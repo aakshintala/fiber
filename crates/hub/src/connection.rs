@@ -12,6 +12,7 @@
 //! the hub. Every connection
 //! opens with `hub_hello`, before any acknowledgement.
 
+pub(crate) use contract::Attribution;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Write};
 use std::net::Shutdown;
@@ -783,6 +784,7 @@ impl Hub {
         };
         // Held into the park: a change or a signal that lands after the
         // checks wakes this thread instead of nobody.
+        let _waiting = until.map(|until| support::clock::waiting("hub.idle", until));
         self.tick.park(self.clock.as_ref(), guard, until);
         Idle::Woken
     }
@@ -1143,72 +1145,7 @@ fn serve_from(
     disconnect(&hub, n);
 }
 
-/// What a connection is, for the session-socket refusals
-/// (`docs/permissions.md`, "Sessions on the sockets"): a local connection
-/// carries the kernel peer pid and every session-process pid on its walk,
-/// a remote websocket or port connection carries nothing, and a local
-/// connection whose peer credential or walk could not be read carries what
-/// is known. An incomplete walk keeps a known peer pid so the keeper
-/// parent-of-parent exception can be checked; `None` never stands for a
-/// remote connection.
-#[derive(Clone)]
-pub(crate) enum Attribution {
-    /// A local connection with its kernel peer pid and matching
-    /// session-process pids.
-    Local {
-        /// The kernel-reported peer pid.
-        peer_pid: support::peer::Pid,
-        /// Every session-process pid on the peer's strict-ancestor walk,
-        /// nearest first.
-        session_process_pids: Vec<support::peer::Pid>,
-    },
-    /// A local connection whose peer credential or walk could not be
-    /// read, failing closed.
-    Incomplete {
-        /// The kernel-reported peer pid, when the credential read held.
-        peer_pid: Option<support::peer::Pid>,
-        /// The unreadable pid, when the walk failed; `None` when the peer
-        /// credential itself could not be read.
-        pid: Option<support::peer::Pid>,
-        /// The peer-credential read's error text, when the credential
-        /// itself could not be read; the refusal names it.
-        peer_error: Option<String>,
-        /// The failed process read and its position in the caller walk.
-        walk: Option<support::peer::IncompleteWalk>,
-    },
-    /// A websocket or port connection: unchanged behavior.
-    Remote,
-}
-
-impl Attribution {
-    /// Whether the connection may belong to a session: an owned local
-    /// connection, or an incomplete local one, failing closed.
-    fn session_owned(&self, _read: &dyn support::peer::ProcessRead) -> bool {
-        match self {
-            Attribution::Local {
-                session_process_pids,
-                ..
-            } => !session_process_pids.is_empty(),
-            Attribution::Incomplete { .. } => true,
-            Attribution::Remote => false,
-        }
-    }
-
-    /// The kernel peer pid, when the credential read held.
-    pub(crate) fn peer_pid(&self) -> Option<support::peer::Pid> {
-        match self {
-            Attribution::Local { peer_pid, .. } => Some(*peer_pid),
-            Attribution::Incomplete { peer_pid, .. } => *peer_pid,
-            Attribution::Remote => None,
-        }
-    }
-}
-
-/// The attribution of one accepted local connection: the kernel peer pid
-/// first, then every session-process pid on its walk. A failed peer
-/// credential or walk reads as [`Attribution::Incomplete`], never as
-/// remote. The accepted socket peer's own arguments are never read: only
-/// strict ancestors are walked.
+/// The process every local caller's walk must reach: this hub.
 pub(crate) fn process_boundary_pid() -> support::peer::Pid {
     #[cfg(test)]
     {
@@ -1221,6 +1158,8 @@ pub(crate) fn process_boundary_pid() -> support::peer::Pid {
     }
 }
 
+/// The attribution of one accepted local connection
+/// ([`Attribution::of_peer`]).
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
@@ -1235,39 +1174,7 @@ pub(crate) fn attribute_peer_at_boundary(
     read: &dyn support::peer::ProcessRead,
     clock: &dyn support::clock::Clock,
 ) -> Attribution {
-    match peer {
-        Err(error) => Attribution::Incomplete {
-            peer_pid: None,
-            pid: None,
-            peer_error: Some(error.to_string()),
-            walk: None,
-        },
-        Ok(peer_pid) => {
-            match support::peer::walk_ancestors_until(
-                peer_pid,
-                boundary,
-                read,
-                clock,
-                contract::session_process::is_session_process,
-                contract::session_process::is_keeper_process,
-            ) {
-                Ok(walk) => Attribution::Local {
-                    peer_pid,
-                    session_process_pids: if walk.reached_boundary {
-                        walk.walk.matched_pids
-                    } else {
-                        Vec::new()
-                    },
-                },
-                Err(incomplete) => Attribution::Incomplete {
-                    peer_pid: Some(peer_pid),
-                    pid: Some(incomplete.pid),
-                    peer_error: None,
-                    walk: Some(incomplete),
-                },
-            }
-        }
-    }
+    Attribution::of_peer(peer, Some(boundary), read, clock)
 }
 
 /// The process reads the refusal paths use: the test seam when set,
@@ -1295,6 +1202,7 @@ fn disconnect(hub: &Hub, n: u64) {
 #[derive(Default)]
 struct Remote {
     search: crate::file_search::Search,
+    pages: crate::recent_worker::Pages,
     login: crate::device_login::Login,
     fed: Option<u64>,
 }
@@ -1396,8 +1304,7 @@ fn on_command(
             crate::machine::on_write_workspace_file(hub, &line.args),
         ),
         "pairing_code" => {
-            let read = read_for(hub);
-            if attribution.session_owned(read.as_ref()) {
+            if attribution.session_owned() {
                 reject(
                     writer,
                     hub,
@@ -1452,12 +1359,7 @@ fn on_command(
             hub.complete_command(writer, &line.id.0, accepted);
         }
         "dismiss" => answer(writer, hub, &line.id, hub.feed.dismiss(&line.args)),
-        "recent" => answer(
-            writer,
-            hub,
-            &line.id,
-            crate::feed::recent_for_hub(hub, &line.args),
-        ),
+        "recent" => remote.pages.submit(line.id, line.args, hub, writer),
         "sessions" => {
             // The hub's own writer and clock travel as one pair, and only
             // at debug: at info no callable is built and no stamp is taken.

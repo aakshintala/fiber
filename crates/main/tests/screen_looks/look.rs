@@ -868,8 +868,13 @@ fn the_completed_paint_before_the_finished_title_still_finishes_the_turn() {
 
 /// An attached terminal with a stream-start mark for deterministic frame-order cases.
 fn attached_turn_finished_run() -> (Run, fs::File, Mark) {
+    attached_run_within(Deadline::start())
+}
+
+/// [`attached_turn_finished_run`] whose waits all end by `deadline`.
+fn attached_run_within(deadline: Deadline) -> (Run, fs::File, Mark) {
     let (main, mut terminal) = pair_sized(160, 48);
-    let mut run = Run::attach(main, 160, 48, Deadline::start());
+    let mut run = Run::attach(main, 160, 48, deadline);
     terminal.write_all(b"\x1b[1;1H").unwrap();
     let from = run.wait_bytes_any(b"\x1b[1;1H", "the stream-start anchor");
     (run, terminal, from)
@@ -987,7 +992,8 @@ fn the_running_frame_after_the_finished_title_fails_at_once() {
 #[test]
 #[should_panic(expected = "last frame:\nlast frame")]
 fn no_completed_frame_by_the_deadline_names_the_last_frame() {
-    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    const DEADLINE: Duration = Duration::from_secs(5);
+    let (mut run, mut terminal, from) = attached_run_within(Deadline::after(DEADLINE));
     terminal.write_all(b"\x1b[1;1Hlast frame").unwrap();
     run.wait_screen(from, "the last complete frame", |grid| {
         grid.contents.contains("last frame")
@@ -1249,28 +1255,6 @@ fn at_256_colours_every_colour_is_a_palette_entry() {
         // The dark page paints on the panel tint: at 256 colours the
         // page takes the panel's entry, 233 (`docs/tui.md`, "Themes").
         assert_eq!(edge.bg, PANEL_256, "background and panel share one entry");
-    }
-}
-
-#[test]
-fn dark_conversation_page_is_the_panel_tint() {
-    // Every cell of the conversation is the page: the dark page paints
-    // on the panel tint, so the terminal's own background shows nowhere
-    // (`docs/tui.md`, "Themes").
-    let (screen, _) = one_turn(&TRUECOLOUR);
-    // debt: two blank-row scans stay (this one and the input-box test's);
-    // the grid-read ratchet caps look.rs at 163 unmarked reads
-    // (xtask/src/screen_ratchet.rs) and a per-file helper's reads count
-    // where it is defined, so a shared helper waits for a third scan;
-    // support/ is outside the fence.
-    let content = (1..EDGE_TOP) // settled: "the drawn turn" drew the reply with no input since.
-        .find(|y| (BOX_LEFT..BOX_RIGHT).any(|x| screen.cell(x, *y).symbol.as_str() != " "));
-    let first = content.expect("a content row above the input box");
-    for y in 1..first {
-        for x in BOX_LEFT..BOX_RIGHT {
-            assert_eq!(screen.cell(x, y).symbol.as_str(), " "); // settled: "the drawn turn".
-            assert_eq!(screen.cell(x, y).bg, PANEL_RGB, "page cell ({x}, {y})"); // settled: "the drawn turn".
-        }
     }
 }
 

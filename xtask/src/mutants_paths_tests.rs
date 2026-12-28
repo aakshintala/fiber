@@ -5,6 +5,7 @@ const LIST: &str = include_str!("../mutants-paths.txt");
 fn patterns() -> impl Iterator<Item = &'static str> {
     LIST.lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.strip_prefix('!').unwrap_or(line))
 }
 
 /// cargo-mutants' `--file` rule for the two forms the list uses: `*` stays
@@ -82,6 +83,21 @@ fn every_listed_path_uses_only_the_two_glob_forms() {
 }
 
 #[test]
+fn shell_exclusion_keeps_other_and_new_files_listed() {
+    let listed = |path: &str| {
+        LIST.lines()
+            .any(|line| !line.starts_with(['#', '!']) && matches(line, path))
+            && !LIST
+                .lines()
+                .filter_map(|line| line.strip_prefix('!'))
+                .any(|pattern| matches(pattern, path))
+    };
+    assert!(!listed("crates/tools/src/shell/guard.rs"));
+    assert!(listed("crates/tools/src/shell/new_file.rs"));
+    assert!(listed("crates/tools/src/shell/nested/new_file.rs"));
+}
+
+#[test]
 fn a_star_stays_in_one_directory() {
     assert!(matches("a/k*.rs", "a/keeper_child.rs"));
     assert!(!matches("a/k*.rs", "a/keeper/child.rs"));
@@ -106,7 +122,7 @@ fn the_pull_request_jobs_both_read_the_list() {
         .lines()
         .filter(|line| line.trim_start().starts_with("cargo mutants --in-diff \""))
         .collect();
-    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs.len(), 3, "{runs:?}");
     for line in runs {
         assert!(line.contains(r#""${file_args[@]}""#), "{line}");
     }
@@ -114,4 +130,26 @@ fn the_pull_request_jobs_both_read_the_list() {
         workflow
             .contains("--in-diff \"$RUNNER_TEMP/diff.patch\"\n            \"${file_args[@]}\"\n")
     );
+}
+
+#[test]
+fn pull_request_shards_keep_their_partition_and_reduce_build_cost() {
+    let workflow = include_str!("../../.github/workflows/ci.yml");
+    let job = workflow
+        .split("  mutants:\n")
+        .nth(1)
+        .unwrap()
+        .split("\n  bug_red_linux:\n")
+        .next()
+        .unwrap();
+    assert!(workflow.contains(
+        "diff -u \"$RUNNER_TEMP/mutants-full-sorted.txt\" \"$RUNNER_TEMP/mutants-union-sorted.txt\""
+    ));
+    assert!(workflow.contains("for ((shard=0; shard<shard_total; shard++))"));
+    assert!(job.contains("max-parallel: 8"));
+    assert!(job.contains("CARGO_PROFILE_DEV_DEBUG: \"0\""));
+    assert_eq!(job.matches("--shard \"$SHARD/$SHARD_TOTAL\"").count(), 2);
+    assert_eq!(job.matches("--sharding round-robin").count(), 2);
+    assert!(job.contains("--baseline=skip"));
+    assert!(job.contains("--timeout 120"));
 }

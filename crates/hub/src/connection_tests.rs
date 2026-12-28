@@ -4677,8 +4677,14 @@ fn prompts(starter: &FakeStarter) -> usize {
 }
 
 /// The first-prompt thread re-checked after an advance of `by` and is
-/// still waiting for `due`.
+/// still waiting for `due`. It first waits for that thread to park at
+/// `due`: the thread starts unarmed, and arming it does not wait for it to
+/// leave its park with no deadline.
 fn still_waiting(clock: &fakes::clock::FakeClock, due: std::time::Instant, by: Duration) {
+    assert!(
+        clock.await_parked(due, fakes::Deadline::after(DEADLINE)),
+        "the bound is armed"
+    );
     let mark = clock.advance_when_parked(Some(due), None, by, &fakes::Deadline::after(DEADLINE));
     assert!(
         clock.await_parked_since(&mark, Some(due), fakes::Deadline::after(DEADLINE)),
@@ -4731,7 +4737,6 @@ fn a_raise_from_summary_to_full_releases_the_prompt() {
     client.send(&relayed_subscribe("c_summary", &session, "summary"));
     let (id, _) = accepted(&client.next("the summary answer"));
     assert_eq!(id, "c_summary");
-    assert!(clock.await_parked(due, fakes::Deadline::after(DEADLINE)));
     still_waiting(&clock, due, Duration::ZERO);
     assert_eq!(prompts(&starter), 0);
     client.send(&relayed_subscribe("c_full", &session, "full"));
@@ -7992,4 +7997,30 @@ fn a_close_after_a_resume_follows_the_new_run() {
     assert_eq!(left["kind"], "session_left", "{left}");
     drop(earlier);
     stop_within(&hub.feed);
+}
+
+#[test]
+fn directories_is_answered_while_recent_requests_still_read_the_index() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let workspace = temp.workspace();
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let reading = hub.feed.index.stall();
+    for n in 0..4 {
+        client.send(&command(
+            &format!("c_{n}"),
+            "recent",
+            json!({"project": format!("p{n}")}),
+        ));
+    }
+    client.send(&command("c_d", "directories", json!({"path": workspace})));
+    let (echoed, _) = accepted(&client.next("the directories answer"));
+    assert_eq!(echoed, "c_d");
+    drop(reading);
+    for n in 0..4 {
+        let (echoed, _) = accepted(&client.next("a recent page"));
+        assert_eq!(echoed, format!("c_{n}"));
+    }
+    hub.feed.stop();
 }

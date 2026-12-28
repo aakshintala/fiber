@@ -164,16 +164,10 @@ impl Responses {
         request: &ModelRequest,
         observation: crate::RequestObservation,
     ) -> Box<dyn ModelCall> {
-        let mut call = self.request(request);
-        if !observation.debugging() {
-            return Box::new(call);
-        }
-        // The digests cost a second encoding, so they run only with the
-        // setting on; the hot path with it off is unchanged.
-        if observation.cache_diagnostics() {
-            call = call.with_hashes(hashes(&self.endpoint, request, self.deferred_tools));
-        }
-        Box::new(call.observed(observation.with_model(self.endpoint.model.clone())))
+        self.request(request)
+            .boxed_observed(observation, &self.endpoint.model, || {
+                hashes(&self.endpoint, request, self.deferred_tools)
+            })
     }
 }
 
@@ -269,8 +263,10 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         "input".into(),
         Value::Array(input(endpoint, request, deferring)),
     );
-    body.insert("tools".into(), Value::Array(tools));
-    body.insert("tool_choice".into(), tool_choice(request));
+    if !tools.is_empty() {
+        body.insert("tools".into(), Value::Array(tools));
+        body.insert("tool_choice".into(), tool_choice(request));
+    }
     body.insert("prompt_cache_key".into(), json!(request.cache_key));
     // OpenAI offers one cache lifetime, so `cache_lifetime` is not sent, and
     // its cache has no markers (`docs/prompt-cache.md`, "Cache lifetime").
@@ -321,16 +317,15 @@ fn wired_tools(request: &ModelRequest, deferring: bool) -> Vec<Value> {
 
 /// The redacted prefix digests of the encoded segments: the instructions,
 /// the tools and each cumulative input prefix as sent. Responses always
-/// sends instructions and a tools list, so both digests are always
-/// present.
+/// sends instructions, so their digest is always present; a request with no
+/// tools sends no list and has no tools digest.
 fn hashes(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> PrefixHashes {
+    let tools = wired_tools(request, deferring);
     PrefixHashes {
         system: Some(crate::cache_diagnostics::segment(&json!(
             request.system_prompt
         ))),
-        tools: Some(crate::cache_diagnostics::segment(&Value::Array(
-            wired_tools(request, deferring),
-        ))),
+        tools: (!tools.is_empty()).then(|| crate::cache_diagnostics::segment(&Value::Array(tools))),
         messages: crate::cache_diagnostics::cumulative(&input(endpoint, request, deferring)),
     }
 }
@@ -383,11 +378,25 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             | Input::ToolSearchResult { .. } => None,
         })
         .collect();
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     request
         .conversation
         .iter()
         .enumerate()
         .filter_map(|(index, input)| match input {
+            input
+                if names.is_some()
+                    && matches!(
+                        input,
+                        Input::ToolCall { .. }
+                            | Input::ToolResult { .. }
+                            | Input::ToolSearchResult { .. }
+                    ) =>
+            {
+                names
+                    .as_ref()
+                    .and_then(|names| text_item(endpoint, request, input, names))
+            }
             Input::User { text, images } => {
                 let prepared = crate::images::prepare(
                     text,
@@ -503,6 +512,55 @@ fn input(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<Va
             }
         })
         .collect()
+}
+
+/// A call or result as a plain message, for a request that declares no
+/// tool; `None` for any other input.
+fn text_item(
+    endpoint: &Endpoint,
+    request: &ModelRequest,
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+) -> Option<Value> {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let result = |line: String, images, pdfs| {
+        let prepared = crate::images::prepare(
+            &line,
+            images,
+            pdfs,
+            &request.media,
+            endpoint.text_only,
+            crate::images::PdfForm::Native,
+        );
+        json!({ "role": "user", "content": output(prepared) })
+    };
+    match input {
+        Input::ToolCall { call, model, .. } => Some(json!({
+            "role": "assistant",
+            "content": crate::wire::call_line(model, &call.name, &call.arguments),
+        })),
+        Input::ToolSearchResult { action_id, loaded } => Some(result(
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[],
+            &[],
+        )),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => Some(result(
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images,
+            pdfs,
+        )),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => None,
+    }
 }
 
 /// A `function_call_output`'s `output`: the plain text when no image or PDF

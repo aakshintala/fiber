@@ -387,6 +387,55 @@ fn calls_echo_hi() -> Response {
 }
 
 #[test]
+fn a_refused_shell_command_does_not_create_its_marker() {
+    let setup = support::Setup::new();
+    let marker = setup.workspace().join("refused-marker");
+    let command = format!("touch '{}'", marker.display());
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_refused", "call_id": "refused", "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_refused", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    let server = ProviderServer::start([Response::stream(body), hello()]).unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "ask", "tool": "shell", "prefix": command})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    let prompt = run.write(b"run it\r");
+    run.wait_screen(prompt, "the approval choices", |grid| {
+        grid.contents.contains("Deny")
+    });
+    run.wait_bytes(prompt, WAITING_TITLE, "the waiting turn");
+    let denied = run.write(b"\x1b[B\r");
+    run.wait_screen(denied, "the finished turn", |grid| {
+        grid.contents.contains("completed")
+    });
+    assert!(!marker.exists(), "the refused command created its marker");
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+#[test]
 fn a_standing_ask_opens_the_approval_panel_and_allow_once_runs_the_call() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([calls_echo_hi(), hello()]).unwrap();
@@ -728,7 +777,7 @@ fn resize_redraws_the_grid_at_the_new_size() {
             && grid
                 .rows
                 .get(5)
-                .is_some_and(|row| row.trim() == "›  ? for shortcuts")
+                .is_some_and(|row| row.trim() == "› /? for shortcuts")
             && grid
                 .rows
                 .get(9)
@@ -1047,7 +1096,7 @@ fn resume_with_an_unknown_prefix_fails_before_any_frame() {
     let setup = support::Setup::new();
     let mut run = terminal(&setup, 120, 32, &["resume", "s_zzz"], &[]);
     run.wait_screen_any("the usage error", |grid| {
-        grid.contents.contains("no session at")
+        grid.contents.contains("no session matching s_zzz")
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(1));
@@ -1393,7 +1442,7 @@ impl Screen {
 /// marker and size, then the compaction rows; the scripted turn's fixed
 /// usage reads `tokens in / out  10 / 3` with 40% cache hits, the
 /// cache-reset countdown, the context sits at 0% with the compaction
-/// marker at 70.0k, the cost is still unknown, and one turn ran
+/// marker at 70k, the cost is still unknown, and one turn ran
 /// (`panel.rs`).
 fn expected_card(text: usize, _panel: u16) -> Vec<String> {
     let pad = text - "Session status".len() - "auto".len();
@@ -1405,14 +1454,14 @@ fn expected_card(text: usize, _panel: u16) -> Vec<String> {
         " ".repeat(text - "fake/m".len() - "high".len())
     ));
     // The context rows: the 17-cell bar with its marker and size, then
-    // the compaction rows. The trigger reads 70.0k.
+    // the compaction rows. The trigger reads 70k.
     let bar_pad = text - 17 - 1 - "13".len();
     rows.push(format!(
         "{}│{}13",
         "\u{2586}".repeat(17),
         " ".repeat(bar_pad)
     ));
-    let compaction = "compacts at 70.0k";
+    let compaction = "compacts at 70k";
     let share = "0% of window";
     if compaction.len() + 1 + share.len() <= text {
         rows.push(format!(
@@ -1458,10 +1507,10 @@ fn fit_row(row: &str, text: usize) -> String {
 fn session_card_rows_are_cut_with_an_ellipsis() {
     // `docs/tui.md` "Layout": the panel is `tui.panel.width` percent
     // of the screen, kept from 30 to 60 columns. The terminal stays at
-    // 160 by 48; 10.0% (16 columns) lands the panel on its 30-column
-    // floor and 50.0% (80 columns) on its 60-column ceiling, beside a
+    // 160 by 48; 15.0% (24 columns) lands the panel on its 30-column
+    // floor and 45.0% (72 columns) on its 60-column ceiling, beside a
     // conversation of at least 84 either way.
-    for (panel, share) in [(30u16, 10.0), (60u16, 50.0)] {
+    for (panel, share) in [(30u16, 15.0), (60u16, 45.0)] {
         session_card_cut_with_an_ellipsis(panel, share);
     }
 }
@@ -2019,10 +2068,10 @@ fn resumed_turn_kinds() -> Vec<&'static str> {
 fn notice_step_heads_back_up_from_the_dismiss_cross() {
     // The box spans its row past the grip: its run starts the row's
     // second cell.
-    assert_eq!(notice_step(&[false, true, true]), None);
+    assert_eq!(notice_step(&[false, true, true], false), None);
     // The grip's own cell never ends the walk.
     assert_eq!(
-        notice_step(&[true, false, false]),
+        notice_step(&[true, false, false], false),
         Some(b"\x1b[A".as_slice())
     );
     // The cross sits at the conversation column's right edge, about
@@ -2030,8 +2079,11 @@ fn notice_step_heads_back_up_from_the_dismiss_cross() {
     // where a last-column check would step Down.
     let mut row = [false; 120];
     row[90] = true;
-    assert_eq!(notice_step(&row), Some(b"\x1b[A".as_slice()));
-    assert_eq!(notice_step(&[false; 120]), Some(b"\x1b[B".as_slice()));
+    assert_eq!(notice_step(&row, false), Some(b"\x1b[A".as_slice()));
+    assert_eq!(
+        notice_step(&[false; 120], false),
+        Some(b"\x1b[B".as_slice())
+    );
 }
 
 /// Spawns `fiber resume <id> --credential <label>` on a terminal.
@@ -3482,6 +3534,133 @@ fn credential_with_a_label_switches_and_saves() {
     credential_journey(None);
 }
 
+/// Stores `<label>-key` under `label` through the open `/login` list, then
+/// leaves the reviewer step without saving, back on the list.
+#[track_caller]
+fn log_in_as(run: &mut support::pty::Run, label: &str) {
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the key entry", |grid| shows(grid, "Key for fake:"));
+    run.write(format!("{label}-key").as_bytes());
+    run.write(b"\t");
+    let mark = run.write(label.as_bytes());
+    run.wait_screen(mark, "the typed label", |grid| shows(grid, label));
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the reviewer step", |grid| {
+        shows(grid, "Enter/Space save")
+    });
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the provider list again", |grid| {
+        shows(grid, "Enter log in")
+    });
+}
+
+/// One person's two accounts from a terminal attached to `hub`'s sessions:
+/// log both in, take a turn, switch, take a turn, log the second out, and
+/// start a new session. `client` is the other device, or `None` for a
+/// terminal on the hub's own machine (see `docs/testing/journeys.md`).
+fn account_journey(hub: &support::Setup, server: &ProviderServer, client: Option<&support::Setup>) {
+    let mut run = match client {
+        Some(client) => terminal(client, 120, 32, &["--hub", "box"], &[]),
+        None => terminal(hub, 120, 32, &[], &[]),
+    };
+    run.wait_screen_any("the first-run login", |grid| shows(grid, "Log in"));
+    run.ready();
+    log_in_as(&mut run, "home");
+    log_in_as(&mut run, "work");
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the login list closed", |grid| !shows(grid, "Log in"));
+    if client.is_some() {
+        // Another device carries no workspace of the hub's: choose one.
+        let mark = run.write(b"w");
+        run.wait_screen(mark, "the focused hub workspace", |grid| shows(grid, "› w"));
+        let mark = run.write(b"\r");
+        run.wait_screen(mark, "the chosen hub workspace", |grid| {
+            !shows(grid, "Workspaces") && !shows(grid, "[no workspace]")
+        });
+    }
+    assert!(server.requests().is_empty(), "logging in bills nothing");
+
+    let mark = run.write(b"first\r");
+    run.turn_finished(mark);
+    assert_eq!(server.requests().len(), 1);
+    assert_fingerprint(&server.requests()[0], "Bearer home-key");
+
+    let mark = run.write(b"/credential work\r");
+    run.wait_screen(mark, "the cache rebuild notice", |grid| {
+        shows(grid, "cache_rebuild")
+    });
+    let mark = run.write(b"second\r");
+    assert!(server.await_requests(2, hub.deadline), "the second request");
+    run.turn_finished(mark);
+    assert_eq!(server.requests().len(), 2);
+    assert_fingerprint(&server.requests()[1], "Bearer work-key");
+
+    let mark = run.write(b"/logout\r");
+    run.wait_screen(mark, "the logout list", |grid| shows(grid, "Enter delete"));
+    // The account in use, `work`, is listed first and focused.
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the confirmation", |grid| {
+        shows(grid, "Delete fake/work?")
+    });
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the removed account", |grid| {
+        shows(grid, "Removed credentials/fake/work")
+    });
+    assert!(!hub.home().join("credentials/fake/work").exists());
+    assert!(hub.home().join("credentials/fake/home").exists());
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the logout list closed", |grid| {
+        !shows(grid, "Enter delete")
+    });
+
+    // A new session asks for the account this one was using: it is refused,
+    // and the other account is not billed in its place.
+    let mark = run.write(b"/clear\r");
+    run.wait_screen(mark, "the refused new session", |grid| {
+        shows(grid, "credential_missing")
+    });
+    assert_eq!(server.requests().len(), 2, "nothing sent after logout");
+    quit_live(run);
+}
+
+/// A hub-side provider whose only keys are the ones `/login` stores, with
+/// the first-run import offer already answered.
+fn account_provider(setup: &support::Setup, server: &ProviderServer) {
+    provider_full(setup, &json!({}), server, None, "FIBER_TEST_NO_KEY");
+    for receipt in ["import-claude-code.json", "import-codex.json"] {
+        write_json(
+            &setup.home().join(receipt),
+            &json!({"source": receipt, "imported_at": 1}),
+        );
+    }
+}
+
+#[test]
+fn each_account_is_billed_after_a_switch_and_not_after_logout() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    account_provider(&setup, &server);
+    account_journey(&setup, &server, None);
+}
+
+#[test]
+fn each_account_is_billed_after_a_switch_and_not_after_logout_from_another_device() {
+    let hub = support::Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    account_provider(&hub, &server);
+    let served = installed_hub(&hub);
+    let client = paired_client(&hub, &served, false);
+    let _session = support::SessionGuard::arm(
+        hub.deadline,
+        &hub.home(),
+        &hub.workspace().to_string_lossy(),
+    );
+    account_journey(&hub, &server, Some(&client));
+    // The other device stored neither account.
+    assert!(!client.home().join("credentials/fake").exists());
+    reap_served(served);
+}
+
 /// Installs both credential-taking providers in one extension.
 fn credential_provider_pair(setup: &support::Setup, server: &ProviderServer) {
     let source = setup.root.path().join("credential-pair");
@@ -4194,6 +4373,7 @@ fn remote_login_list_omits_function_credential_providers() {
     provider(&hub, &server);
     install_function_provider(&hub, "bedrock");
     install_function_provider(&hub, "vertex");
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4327,6 +4507,7 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     let hub = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&hub, &server);
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4336,9 +4517,9 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "")],
     );
-    // The remote reads the hub's import receipts, which the seeded
-    // client home does not cover, so the first-run import offer opens:
-    // say not now.
+    // The remote reads the hub's import receipts and source directories,
+    // which the seeded client home does not cover, so the first-run
+    // import offer opens: say not now.
     run.wait_screen_any("the first-run import offer", |grid| {
         grid.contents.contains("Import settings")
     });
@@ -4423,5 +4604,48 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     // settled: `grid` is the grid the Esc wait above returned.
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
     let __pty_mark_232 = run.write(b"/quit\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Two old sessions, then a person searches for words from the older one's
+/// answer and opens the session the search names (`docs/invocation.md`,
+/// "Commands and flags": `sessions search`, `resume`).
+#[test]
+fn journey_search_text_then_open_that_old_session() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        reply("The marmalade ledger balances."),
+        reply("The copper kettle shines."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    for prompt in ["first question", "second question"] {
+        let mut command = setup.fiber(&["ask", prompt]);
+        command
+            .current_dir(setup.workspace())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test");
+        let asked = support::run_to_exit(setup.deadline, "`fiber ask`", command);
+        assert_eq!(
+            asked.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
+    let found = ask(&setup, &["sessions", "search", "MARMALADE"]);
+    assert_eq!(found.status.code(), Some(0));
+    let found = String::from_utf8(found.stdout).unwrap();
+    let id = found
+        .split_once("session ")
+        .and_then(|(_, rest)| rest.split([' ', ',']).next())
+        .unwrap_or_else(|| panic!("the search names no session: {found}"));
+    let mut run = terminal(&setup, 120, 32, &["resume", id], &[]);
+    run.wait_screen_any("the old session the search named", |grid| {
+        grid.alternate_screen && grid.contents.contains("The marmalade ledger balances.")
+    });
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
     assert_eq!(run.wait().status.code(), Some(0));
 }

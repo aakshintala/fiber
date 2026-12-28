@@ -78,6 +78,9 @@ struct Requests {
     closed: bool,
 }
 
+/// The tools a script may call, by name, as they were when its call started.
+pub(crate) type Lookup = Arc<BTreeMap<String, Arc<dyn contract::tool::Tool>>>;
+
 /// The runner for a stream's inner calls. Raising and closing share one lock.
 pub(crate) struct InnerSlot {
     pub(crate) action: ActionId,
@@ -85,6 +88,7 @@ pub(crate) struct InnerSlot {
     pub(crate) depth: u8,
     wake: Arc<SharedWake>,
     requests: Mutex<Requests>,
+    lookup: Lookup,
 }
 
 impl InnerSlot {
@@ -95,7 +99,14 @@ impl InnerSlot {
             depth,
             wake,
             requests: Mutex::default(),
+            lookup: Lookup::default(),
         }
+    }
+
+    /// The slot answering `host.tool_info` from `lookup`.
+    pub(crate) fn with_lookup(mut self, lookup: Lookup) -> Self {
+        self.lookup = lookup;
+        self
     }
 
     pub(crate) fn take_raised(&self) -> Vec<Raised> {
@@ -113,6 +124,20 @@ impl InnerSlot {
 }
 
 impl InnerCalls for InnerSlot {
+    fn info(&self, name: &str) -> Result<Option<Value>, String> {
+        let Some(tool) = self.lookup.get(name) else {
+            return Ok(None);
+        };
+        let definition = tool.definition();
+        let mut info = serde_json::Map::new();
+        info.insert("description".to_owned(), definition.description.into());
+        info.insert("input_schema".to_owned(), definition.input_schema);
+        if let Some(guidelines) = tool.guidelines() {
+            info.insert("guidelines".to_owned(), guidelines.into());
+        }
+        Ok(Some(Value::Object(info)))
+    }
+
     fn run(
         &self,
         extension: &str,
@@ -461,14 +486,20 @@ impl crate::Loop {
             Some(&id),
         )?;
         let cancel = origin.cancel;
-        let stream = Arc::new(Stream::new(Arc::clone(wake), id.clone(), false).with_inner(
-            Arc::new(InnerSlot::new(
+        let slot = Arc::new(
+            InnerSlot::new(
                 Arc::clone(wake),
                 id.clone(),
                 call.name.clone(),
                 origin.depth,
-            )),
-        ));
+            )
+            .with_lookup(self.script_callable()),
+        );
+        let stream = Arc::new(
+            Stream::new(Arc::clone(wake), id.clone(), false)
+                .with_inner(slot)
+                .with_off(self.off_names()),
+        );
         // As `run_batch` records each model call's turn.
         if let Some(turn) = turn {
             self.call_turns.insert(id.clone(), turn.clone());

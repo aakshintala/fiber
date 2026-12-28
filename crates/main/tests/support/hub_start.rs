@@ -15,10 +15,12 @@ use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use contract::clock::Clock;
 use fakes::MUST_SUCCEED_WITHIN;
+use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 
 use crate::support::{CapturedStderr, Deadline, HubProc, Setup, SystemClock, bounded};
 
@@ -402,6 +404,7 @@ pub(crate) fn hello_slice_with_budgets(
 ) -> (std::io::Result<doors::hub::Hub>, HubProc) {
     let (wait, root) = waits;
     let home = setup.home();
+    let pid = process.child.as_ref().map(std::process::Child::id);
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         bounded(wait, "the installed hub's hello", move || {
             let current_bound = hello_bound(root.left()).ok_or_else(|| {
@@ -413,7 +416,7 @@ pub(crate) fn hello_slice_with_budgets(
             connect_attempt(
                 &home,
                 &mut || Ok(()),
-                &SystemClock,
+                &EndsWithChild(pid),
                 bound.min(current_bound),
             )
         })
@@ -437,6 +440,53 @@ pub(crate) fn hello_slice_with_budgets(
             std::panic::resume_unwind(payload);
         }
     }
+}
+
+/// The process clock, an hour ahead once the hub child `0` has exited, so
+/// the connect's bind wait ends on the exit instead of running out: a hub
+/// that exited never binds. The child stays unreaped.
+pub(crate) struct EndsWithChild(pub(crate) Option<u32>);
+
+impl Clock for EndsWithChild {
+    fn now(&self) -> std::time::Instant {
+        let exited = self.0.and_then(rustix_pid).is_some_and(|pid| {
+            let peek = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            matches!(waitid(WaitId::Pid(pid), peek), Ok(Some(_)))
+        });
+        // Each reading after the exit is a further hour ahead, so a deadline
+        // made from an earlier reading has passed even when the hub had
+        // exited before the first.
+        static HOURS: AtomicU64 = AtomicU64::new(0);
+        let hours = if exited {
+            HOURS.fetch_add(1, Ordering::Relaxed) + 1
+        } else {
+            0
+        };
+        SystemClock.now() + Duration::from_secs(hours * 3600)
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        SystemClock.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        SystemClock.sleep(d);
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        wait(until.map(|until| until.saturating_duration_since(self.now())));
+    }
+
+    #[track_caller]
+    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
+}
+
+fn rustix_pid(pid: u32) -> Option<Pid> {
+    i32::try_from(pid).ok().and_then(Pid::from_raw)
 }
 
 /// Waits for the hub's `hub_hello`, looking at the hub's exit between

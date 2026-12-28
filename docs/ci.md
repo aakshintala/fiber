@@ -18,9 +18,20 @@ CI is GitHub Actions on GitHub-hosted runners: `ubuntu-24.04` for Linux
 x86_64, `ubuntu-24.04-arm` for Linux arm64, and a macOS arm64 runner. The
 repository is public, so minutes cost nothing. The account is on GitHub Pro,
 which runs at most 40 jobs at once and at most 5 macOS jobs at once, shared
-by every repository on the account. A pull request runs Linux x86_64 jobs
-(`lint` and `test_linux`, plus `bug_red_linux` on bug pull requests unless
-their body has a complete `## Budget breach` section) and macOS arm64 jobs
+by every repository on the account. A code pull request uses `lint`,
+`test_archive`, two `test_parts` machines, `platform_checks`, and the
+`test_linux` collector (six Linux x86_64 check/test jobs in all, plus
+selection and verdict), plus `bug_red_linux` on bug pull requests unless
+their body has a complete `## Budget breach` section. The archive and its
+parts do not overlap; the collector starts after the parts finish. Outside
+mutation shards, a pull request holds at most 6 Linux machines at once,
+including a bug-red leg and the conditional `arm64_static_pie` job: 15% of
+the account's 40 slots. The partition count is set once in selection (two),
+not independently in each consumer. It stays at two even if the Linux run
+misses the 15-minute target. Yard shares these slots; this split may merge
+only after Yard's split has had a day of queue-time observation, and must
+wait for Yard to cut parts if one job in ten waits over a minute.
+Pull requests also run macOS arm64 jobs
 (the macOS leg of `test` when an added or removed line contains `target_os` or
 a changed `.rs` file present at head has `worktree` in its path,
 `bug_red_macos` on the same bug pull requests under that same condition or
@@ -38,7 +49,8 @@ the binary is a static PIE, launches it, and runs the paging jig. This
 pull-request check does not replace the release and nightly launch checks in
 `release.yml`.
 Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
-Linux-side job changes. The scripts job is selected only for pull requests
+macOS job is split or added by Linux test partitioning. The scripts job is
+selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
 a break or budget breach may exempt its bug-red legs only with an unfenced
 `## Budget breach` section; see "The merge gate" for the required measurements
@@ -148,7 +160,8 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the
   whole run. A file under `research/tui-prototype/` is an exception: it
-  selects `lint`, which checks the prototype, and no tests. A file a crate
+  selects `lint`, which checks the prototype, and no tests. A script
+  self-test's input selects `lint` too ("Script self-tests"). A file a crate
   compiles in is another exception, below. A file
   under `providers/` or `extensions/` is the last exception: it runs the
   package readers, below, even when it is Markdown.
@@ -233,18 +246,60 @@ The selector has its own tests.
 A pull request's mutation testing blocks a merge only for the files where a
 fault is dangerous: permissions and the command reviewer, saved sessions,
 crashes, cancelling and processes, and secrets. `xtask/mutants-paths.txt` lists
-them as `cargo mutants --file` globs, and `scripts/mutants-file-args` hands the
-same list to Selection and to every mutants shard. In a listed file a missed or
-timed-out mutant fails `CI`. A diff that touches none of them starts no shard.
+them as `cargo mutants --file` globs, with `!` introducing an `--exclude`
+glob, and `scripts/mutants-file-args` hands the same list to Selection and to
+every mutants shard. `crates/tools/src/shell/guard.rs` is excluded: it only
+adds a reviewer note, and its small plain and `sudo` note tests remain in the
+suite, including when the test cut reaches them. The rest of the shell tree,
+including new files, remains listed. In a listed file a missed mutant fails
+`CI`; a timed-out mutant is named in the job summary but does not fail it,
+even when another mutant is missed (which still fails). Other failures, such
+as out of memory or disk, still fail. A diff that touches none of them starts no shard.
 The scheduled run still mutates all code over its rotation and reports
 survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
 second role's agreement.
 
+## Script self-tests
+
+`scripts/check` runs the self-tests of our own scripts through
+`scripts/test-script-selftests --base REV`, except in `--scans` and, unless
+the diff is docs only and selects no crate, `--shared-only`. They all run when the change from the merge base with REV touches
+`scripts/` or a file a self-test reads outside it, and otherwise none does.
+`scripts/script-selftest-inputs` lists those files; a self-test that starts
+reading another file adds it there, and one whose inputs cannot be listed runs
+on every change. The reviewer-eval drift check runs code compiled from more
+crates than can usefully be listed, so it also runs, alone, on any change under
+`crates/`. On a pull request that runs no `test_linux`, a changed file in the
+list selects `lint`, which runs them. They all run on `main`, so a missing entry shows there, and whenever
+there is no base to compare with; `scripts/check` then runs them before
+selection, which fails.
+
+The self-tests run at the same time, at most as many as the check's thread
+count, or one per CPU where the check keeps the runner's own count. Each one's
+output is printed whole when it finishes, and any failure fails the run.
+`leak-scan` and `measure-process-tree` read the machine's process table, so
+each runs alone, before the rest.
+
 ## On every pull request that changes code
 
-On every pull request, ready or draft, one Linux x86_64 job (`test_linux`)
-runs `scripts/check`, the gate CI applies (`docs/workflow.md`, "The gate").
+On every code pull request, ready or draft, `test_archive` builds the
+selected Linux x86_64 test binaries once with `cargo nextest archive` through
+`scripts/check --archive`. Two `ubuntu-24.04` machines (`test_parts`) run
+`--partition` from that archive, with fail-fast disabled so both finish.
+`platform_checks` runs clippy, script self-tests, extension cases and doc
+tests beside the archive and partitions; `lint` runs the shared checks
+beside them. The archive job also runs the leak probe against its build.
+`test_linux` joins the partition results with `scripts/check --merge`, then
+runs the ignored systemd tests from the same archive. When selection omits
+`main`, the builder also archives just `hub_service` separately, preserving
+that always-run check without enlarging the selected suite. It preserves the
+`junit` artifact, retry lists, touched-retry check, head-vs-base comparison
+and `mutants_eligible` output. Missing, unfinished or miscounted partitions
+fail closed, as do leak failures; only complete test-only failures can be
+compared with the base. All three new job IDs are in `ci`'s `needs` and
+explicitly checked by its verdict. `scripts/check` without a split mode
+still runs the whole gate locally (`docs/workflow.md`, "The gate").
 A pull request fails only on the tests it newly broke against its base. The
 Linux arm64 test leg of `test`, the release build and size check, and the
 stress run move to the post-merge run on `main` ("The backstop on `main`").
@@ -254,12 +309,18 @@ at head has a path that ends in `.rs` and contains `worktree`, selection gives
 or a rename that changes no line, selects no macOS tests. The path trigger is
 there because Git worktree code behaves differently on macOS without saying
 `target_os`; it does not select `clippy_macos`. The pull request runs only that
-macOS arm64 combination, while the backstop runs both test legs. `test_linux` runs on the backstop too.
-Each job:
+macOS arm64 combination, while the backstop runs both test legs. `test_linux`
+runs the original, unsplit platform checks on the backstop too.
+The unsplit platform check:
 
 - first checks free space in the scratch directory and on the `target`
   filesystem (`scripts/check-resources preflight`), and exits 75 without
-  building when either is too low (`docs/workflow.md`)
+  building when either is too low (`docs/workflow.md`). On Linux,
+  `FIBER_CHECK_DISK_FLOORS=ci` picks CI's floors instead of the local ones,
+  for a machine that runs one check at a time; its only value is `ci`, and
+  yard sets it only for checks it sends to such a machine. Hosts that run
+  several checks at once keep the local floors. Any other value, or `ci` off
+  Linux, exits 2.
 - exits 75 when a compile or link step is killed for lack of resources
   (`scripts/check-resources classify`)
 - compiles the selected crates with the debug profile, every target,
@@ -275,6 +336,12 @@ Each job:
 - scans for processes the tests leaked, failing with their PIDs and commands
   (`docs/testing.md`, "Running tests")
 - reports how many tests ran
+- prints each phase's seconds as `== time: <phase> <n>s`, and all of them
+  again before the pass or fail line, on success and on failure; the test
+  build and the test run are separate phases
+- runs the extension tests with the `fiber` and sibling `fiber-keeper` the
+  test build made when the selection includes `main`; otherwise, or in the
+  checks-only job, builds both before running the cases
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -288,7 +355,8 @@ job.
 
 When a pull request's names-only diff contains a path under `scripts/`, the
 `scripts_self_test_macos` job runs `scripts/test-script-selftests` on macOS
-arm64 with the runner's system `/bin/bash`. Before it, the job runs
+arm64 with the runner's system `/bin/bash`, all of them ("Script
+self-tests"). Before it, the job runs
 `cargo fetch --locked` for `research/session-search`, so the offline clean in
 the session-search lockfile self-test finds its registry index; the job restores
 no Cargo cache. This is the same entry point that
@@ -316,6 +384,72 @@ base that does not build, or whose test list fails, proves nothing old, so
 every head failure fails the pull request. Both files travel to the verdict
 as an artifact; a missing file fails closed there too.
 
+### Test partitions
+
+`scripts/check` can run the selected tests as several partitions, on several
+machines, from one build. Pull requests use these modes; backstops keep the
+single-machine run. `scripts/check` with none of them still runs everything
+in one command. `--platform-checks-only` runs the platform checks without
+nextest or its leak probe, for the parallel `platform_checks` job.
+
+The archive artifact is already zstd-compressed, so upload compression is
+disabled. Each part downloads it, and the collector downloads it for ignored
+tests; its retention is one day. This trades one upload and three downloads
+against compiling the selected test binaries on each test machine. The
+904 MB archive took 5 s to upload and 10 to 63 s to download on the three
+jobs, against 4m47s for the step that builds it; transfer is cheaper than
+recompiling.
+
+Two hosted runs measured from run start:
+
+| Run | Commit | Last test part | Collector finished | Result |
+|---|---|---|---|---|
+| 52234711933 | `9ed6e653` | 12m01s | 14m30s | Green |
+| 52200068264 | `6f04e83c` | 12m33s | 23m52s | Failed tests rerun on the base |
+
+Both runs held at most four Linux machines at once (lint, archive, platform
+checks and arm64 launch). Both finished the test parts within 15 minutes;
+the base rerun took the second run's collector beyond that target. Do not
+increase the two parts to meet it; report the times and remaining cost if
+it is missed.
+
+- `scripts/check --archive FILE [--base REV]` builds the selected crates'
+  tests and writes them to a nextest archive (`FILE` ends in `.tar.zst`),
+  with the examples the tests start. It runs no test. A selection with no
+  crate writes no archive and passes.
+- `scripts/check --partition N/M --archive-file FILE --results DIR` runs part
+  N of M from the archive and compiles no test. The archive unpacks into the
+  checkout's `target`, and a test starts `fiber` by the path it was built at,
+  so the checkout is the commit the archive was built from, at the same path
+  as on the building machine. `NEXTEST_PROFILE` applies as in a whole run, so
+  under `ci` a failed binary-level test retries once. The leak scan runs
+  after the tests, and a leak fails the partition. `DIR/partition-N` then
+  holds the partition's `junit.xml` and a `result.txt` with the partition, the
+  number of tests the whole selection has, the leak scan's exit code and the
+  run's exit code. nextest keeps its own thread count.
+- `scripts/check --merge DIR` finds every `result.txt` under `DIR` and joins
+  them (`scripts/partition-results`). It fails, naming each reason, when a
+  partition is missing, unfinished or failed, when a test ran in two
+  partitions, when the partitions disagree about the selected total, or when
+  the tests they ran do not add up to it. It prints how many tests ran.
+
+The merge writes to `DIR` what the steps after a whole run read:
+
+| File | Holds | Read by |
+|---|---|---|
+| `junit.xml` | every partition's test cases | the `junit` artifact |
+| `flaky-tests.txt` | the tests that passed on retry | `flake_decide`, `cargo xtask touched-retries` |
+| `collection-complete.txt` | `true` when the partitions add up, else `false` | `flake_decide`, the `touched_retries` step |
+| `head-failures.txt` | the failed tests' nextest ids | the comparison with the base, `mutants_eligible` |
+
+`head-failures.txt` can excuse a failed run, because a test that also fails at
+the base does not block. The merge leaves it out when the partitions do not
+add up, when a partition's leak scan failed, even beside a failed test, and
+when a partition failed with no failed test, so none of these can be excused.
+
+These modes run only the tests: the leak probe, the script self-tests, clippy,
+the extension cases and the doc-tests are not in them.
+
 ### The one-week trial
 
 For one week after this gate lands, count pull-request CI failures where
@@ -331,13 +465,18 @@ installs `gdb` when the runner image lacks it.
 A failed binary-level test retries once. A pass on retry does not fail the
 run, except for a test the pull request touched (below): CI opens a flake
 issue for the test's file, or comments on the open one
-(`docs/testing.md`, "Flaky tests"). An area binary in `crates/main/tests/<area>/`
-is keyed by its first test-module segment, the file the test lives in, as in
-`Flaky tests: main::reviewer_setup` for
-`main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`, while a unit-test
-binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
-single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
+(`docs/testing.md`, "Flaky tests"). The consolidated `main::integration`
+program retains area and file modules: for
+`main::integration extension_host::reviewer_setup::the_setup_saves`, the title
+stays `Flaky tests: main::reviewer_setup`. A root-level area test keeps
+`Flaky tests: main::<area>`, and a formerly single-file integration test keeps
+`Flaky tests: main::<file>`. Old area-binary ids are still recognized so
+existing reports find the same issues. Consolidated non-main binaries, including
+`config::integration`, `extensions::integration` and `provider::integration`,
+are keyed per file module: `extensions::integration lua::case` gives
+`Flaky tests: extensions::lua`. A unit-test binary is keyed per file,
+as in `Flaky tests: extensions::host::exec`, and other single-file integration
+binaries keep `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The
 read-only `flake_decide` job holds only `contents: read` and `issues: read`:
 it downloads each selected test leg's exact `flaky-tests-<runner>.txt`
@@ -428,7 +567,9 @@ test job (`cargo xtask touched-retries`).
 
 Names are the test ids on the linked issue's marker lines, the body and the
 comments together: the filer's "The test `...` passed after a retry" sentence
-names one test per sighting, normalised past the binary prefix. The plan step
+names one test per sighting, normalised past the binary prefix. Old integration
+program ids from before the programs merged are matched to their current
+module-qualified names. The plan step
 writes the body and each comment to a file and `stress-plan` reads the names
 from it, matching each against the tests the plan selected; a name that
 matches no selected test runs nowhere and is reported as unmatched in the
@@ -515,12 +656,7 @@ On Linux x86_64 alone:
   also fails `CI`. The arm64 and macOS legs, the `test` job, run in parallel
   and still gate `CI`. Each shard runs `cargo mutants --in-place
   --baseline=skip --timeout 120`; `test_linux` already ran the head tests, and
-  the base-red filter above leaves only tests that pass on the head. Shards
-  build the test fakes `scripts/check` builds, then run the unmutated test
-  `process_extension::tests::startup_captures_each_json_line_exactly` before
-  `cargo mutants`. The test starts the process-extension fake, so the shard
-  fails if the test cannot find it. Mutant logs can contain the missing-fake
-  message even when the fake is built, so shards do not search those logs.
+  the base-red filter above leaves only tests that pass on the head.
   A systemd user scope caps the run at 12 GiB, leaving 4 GiB of the
   runner's 16 GiB for the host. `OOMPolicy=kill` kills the whole scope on an
   out-of-memory event, so the shard fails instead of counting a killed test as
@@ -533,15 +669,25 @@ On Linux x86_64 alone:
   job summary on every code pull request event, draft or not, whether or not
   shards will run. A run that selects no tests runs no mutants. The selection
   counts those mutants and plans one shard per 15 of them, rounded up, at
-  most 16; a diff with no mutants, such as one that touches no listed file,
+  most 16; Selection also lists every planned round-robin shard and compares
+  their sorted concatenation with the full list, including duplicates, failing
+  if they differ. A diff with no mutants, such as one that touches no listed file,
   starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline
   took 1 to 3.5 minutes, so 15 mutants keep a shard near 10 minutes; a
   `crates/main` mutant takes 50 to 74 seconds. Shards split the list
   round-robin, so every shard holds the same mix of crates and
-  the count alone sets its size. Past 240 mutants the cap makes shards larger,
-  and their time limit grows with them ("Job time limits"). Two pull requests at the cap
-  leave 8 of the 40 jobs for everything else.
+  the count alone sets its size. At most 8 shards of one pull request run at
+  once, leaving 32 of the account's 40 job slots for other work. A pull request
+  with 9 to 16 shards runs in two waves: ignoring queueing, the added delay is
+  the time until a first-wave shard finishes (about one shard duration if they
+  finish together), instead of all shards starting at once. Past 240 mutants
+  the cap makes shards larger, and their time limit grows with them ("Job time
+  limits"). The mutation step sets `CARGO_PROFILE_DEV_DEBUG=0` to reduce
+  repeated builds and linking while retaining dev-profile debug assertions and
+  the same tests. This differs from the shared build cache's debug information,
+  so the first build may rebuild cached artifacts. The 15-minute target is not
+  yet measured with this setting.
   Mutants run under nextest's `mutants` profile (`.cargo/mutants.toml`),
   which stops every running test at the first failure. A mutant that makes
   one test hang until its deadline is then caught by a faster test, not
@@ -553,13 +699,7 @@ On Linux x86_64 alone:
   (a failed binary-level test retries once), then a list job plans the new
   code's shards ("New code first", below), counts the workspace mutants and
   picks one rotation day's 16 shards. Once the baseline passes, the new code's
-  shards run, then the rotation's. Each scheduled shard builds the test fakes `scripts/check`
-  builds, then runs the unmutated test
-  `process_extension::tests::startup_captures_each_json_line_exactly` before
-  `cargo mutants --in-place`. The test starts the process-extension fake, so
-  the shard fails if the test cannot find it. Mutant logs can contain the
-  missing-fake message even when the fake is built, so scheduled shards do not
-  search those logs.
+  shards run, then the rotation's.
 
   **New code first.** The list job finds the last scheduled run whose new-code
   shards all finished, from the `mutants-new-code-state` artifact that run
@@ -570,7 +710,9 @@ On Linux x86_64 alone:
   dropped: the state keeps the same two commits, and the following nights run
   the next shards of that range, at its own head commit, until none are left;
   only then does a night take newer merges. A night on which a new-code shard
-  fails saves no state, so the next starts from the same place. With no saved
+  fails saves no state, so the next starts from the same place. A night whose
+  lookup of the last finished run failed saves no state either: the state from
+  that run stays, so the next night goes on from where it stopped. With no saved
   state, the first run starts from the commit before the one that added
   `xtask/mutants-paths.txt`. If the lookup fails, or the history lacks what it
   needs, the run takes the last 48 hours of merges and its summary says so.
@@ -663,10 +805,10 @@ On Linux x86_64 alone:
   on `main` runs the tests that exist only under those features, on Linux
   x86_64, Linux arm64 and macOS arm64: the `diag` unit tests
   (`cargo nextest run -p diag --lib --features alloc-stats`) and one exact
-  test each inside the `timings` binary
-  (`test(=alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
+  test each inside the `integration` binary
+  (`test(=timings::alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
   `alloc-stats`,
-  `test(=dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
+  `test(=timings::dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
   never the whole suite under either feature.
 
 No pull request runs `release`. The backstop measures the release build on
@@ -674,7 +816,10 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
+commit (`scripts/release-size`). On each head it builds, the script runs
+`cargo xtask release-switch` on the stripped `fiber` and `fiber-keeper` to
+refuse a debug clock control in either artifact, before writing the cache.
+It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
@@ -823,7 +968,7 @@ even when a later check fails, and saves nothing when the build fails.
 Dev and test builds carry line tables only (`Cargo.toml`, `[profile.dev]`),
 which keeps the cache small and the link fast; a backtrace still names file
 and line. rust-cache's key leaves out `[profile]`, so a profile change also
-changes the `shared-key:` the build cache steps carry (`ci-line-tables`; a
+changes the `shared-key:` the build cache steps carry (`ci-opt-deps`; a
 `key:` input is ignored beside it), or the old builds restore as an exact
 match and every build recompiles the dependencies.
 
@@ -887,68 +1032,88 @@ release merge. It selects a release only when the version is stable and its
 from the push's parent. An existing tag lets preflight succeed and skips every
 later stable job.
 
-Stable preflight stops before any build if the selected SHA is not a full
-40-character commit ID, is absent from the checkout, or is not an ancestor of
-the release merge. The selected commit's `.github/workflows/` tree must also
-match the release merge's tree. This avoids building a release that GitHub's
-release API cannot publish without wider workflow permissions.
+Stable preflight stops before acquiring files if the selected SHA is not a
+full 40-character commit ID, is absent from the checkout, or is not an ancestor
+of the release merge. The selected commit's `.github/workflows/` tree must also
+match the release merge's tree, so the release API can publish without wider
+workflow permissions. Do not merge between choosing that commit and publishing;
+a workflow change makes the candidate ineligible.
 
-The selected commit must have a published nightly or candidate built from it.
-For each published build, preflight reads the install smoke in the latest
-attempt of the run that published it. A nightly's run starts at its own commit,
-so preflight finds it by that commit. A candidate's run starts from `main`, so
-preflight follows the run link on the candidate's release page and requires a
-`release.yml` dispatch from `main` in this repository whose
-`Candidate publish` job succeeded. When there is more than one build, the smoke
-that started last decides. Preflight checks the workflow token first, then
-falls back to the public API. A failed, cancelled, skipped or running smoke,
-missing evidence, a smoke with no start time, or evidence still unreadable
-after a few retries fails with a message naming which. A successful rerun
-clears an earlier failed attempt. The check adds no workflow permissions.
+The version and full commit identify exactly `candidate-<version>`, never a
+nightly or another candidate found by search. Its tag must point at that commit
+(annotated tags are peeled), and its Release must be a published pre-release.
+The page must link one publishing attempt of a `release.yml` dispatch from
+`main` in this repository, with a successful `Candidate publish` job. The latest
+attempt of that same run must have exactly one completed, successful
+`Candidate install smoke`, with a readable start time. A smoke-only rerun is
+accepted; digests still come from that publishing run. Failed, cancelled,
+skipped or running smoke, missing or ambiguous evidence, and unreadable replies
+after bounded retries refuse with a named reason. API reads try the workflow
+token first, then the public API; publish needs no new actions permission.
 
-The selected commit's `CHANGELOG.md` must also hold a non-empty section for the
-release version, headed exactly `## <version>` (the form `/release-notes`
-reads; a bracketed heading fails), after the nightly checks. The version's section reaches `main`
-in its own pull request before the nightly is chosen, so a release in the
-documented order meets this check (`docs/releasing.md`, "Cutting a release").
-The binaries report the notes from the selected source, while the publish step
-uses the merge's section, so a missing or empty section in the selected commit
-fails with a message naming the commit and the version. The check reads the
-file from the commit with no API request.
+Preflight paginates stable releases and refuses a published non-draft stable
+release equal to or higher than the selected version, compared numerically.
+Unreadable or malformed listings refuse too. Drafts and pre-releases do not
+count. The existing-tag no-op above applies only to initial preflight: once
+promotion is selected, a new stable tag or equal/higher release refuses rather
+than succeeding without publication. A published Release already named
+`v<version>` also refuses even when its tag is missing or it is a pre-release;
+an unreadable collision lookup refuses too.
 
-A failed tag listing, malformed or pre-release version, a version decrease,
-or a missing `CHANGELOG.md` section in the release merge also fails before a
-release builds, as does a missing or empty section in the selected commit (see
-below). If the
-tag is absent but a published Release already exists, preflight refuses to
-build over it, and it refuses too when it cannot find out. Before the release
-workflow publishes anything, it:
+The selected commit's `CHANGELOG.md` must hold a non-empty section headed
+exactly `## <version>` (the form `/release-notes` reads; brackets fail).
+Preflight reads it locally before release evidence. The section reaches `main`
+in its own pull request before the candidate is chosen (`docs/releasing.md`,
+"Cutting a release"). The binaries report those source notes; publication uses
+the release merge's section. A failed tag listing, noncanonical or pre-release
+version, version decrease, or missing merge section also refuses.
 
-- builds the release artifacts from the selected commit, with `--locked`,
-  one target per runner
-- runs the full test suite, with no selection, on all three platforms, with
-  binary-level tests run against the unpacked `fiber` and matching
-  `fiber-keeper` from those exact artifacts, except the keeper cases that
-  shorten the post-crash bound, which need a debug-only setting
-  (`docs/tools.md`, "The keeper") and run against the gate's debug build;
-  this includes the built binary's fresh-home install of the docs and
-  extensions archives
-- uses the release merge's version and `CHANGELOG.md` section, while the tag
-  points at the selected commit
-- verifies both Linux musl release binaries are static PIEs and starts them
-  with `--version` (in both the stable and nightly build jobs)
-- runs cargo-deny's advisory check
-- gates the Linux x86_64 benchmark rows that judge budgets, and reports the
-  Linux arm64 and macOS arm64 measurements without gating; benchmark artifact
-  names and release-lower provenance use the selected commit
-  (`docs/performance.md`)
+`candidate-files` acquires that candidate's files and the independent SHA-256
+manifest retained by its publishing run. It requires one unexpired artifact
+named `candidate-<version>` on that exact run, downloads its validated ID, and
+accepts only a zip containing the regular file `SHA256SUMS`. The artifact is
+retained for 90 days. Missing, deleted, expired, ambiguous or unreadable evidence
+refuses with the next-number remedy. Every upload must match the manifest:
+exactly the installer, five archives and five sidecars, with no missing, extra,
+changed, unsafe or nonregular entry. Sidecars on the release page are not the
+authority; replacing an archive and its sidecar together still refuses. Evidence
+and provenance stay outside the asset directory in the current run's handoff.
+Only this new job adds `contents: read` and `actions: read`; stable `publish`
+keeps only `contents: write`.
 
-The Release is created as a draft and published last, with the version's
-`CHANGELOG.md` section as its notes; publishing is what creates
-`v<version>`, so a failure before publishing leaves no tag and no Release. A
-nightly's install smoke (`docs/ci.md`, "The nightly install smoke") runs after
-the publish, so its failure fails the run and leaves the published nightly in
-place.
+No stable job compiles or signs Fiber. The candidate build, assets and gate
+already perform the locked three-target build, Linux static-PIE/start checks,
+notices, full unselected suite against the unpacked binaries, pinned older
+binary checks, and fresh-home archive install. macOS signing/notarisation
+finishes before the candidate's retained digests are recorded. Binary-level
+cases use the unpacked `fiber` and matching `fiber-keeper`, except keeper
+cases shortening the post-crash bound and moved-clock cases: those need
+debug-only controls (`docs/tools.md`, "The keeper", and
+`docs/testing/fakes.md`, "Fakes") and use the gate's debug build. The suite
+checks that neither shipped binary contains the debug clock control and
+that both debug binaries do contain it. A line-by-line
+comparison found no stable-only check to lose. Stable still:
+
+- checks fresh cargo-deny advisories in the selected commit's tree, with that
+  tree's `deny.toml` and lockfile stamped to the candidate's final version
+- gates the Linux x86_64 budget benchmarks on the unchanged candidate archive
+- reports Linux arm64 and macOS arm64 measurements without gating; macOS uses
+  the signed candidate archive, and benchmark names and `release-lower`
+  provenance still use the selected commit (`docs/performance.md`)
+
+`release-pack publish-release --candidate` wraps the shared draft, upload and
+publish code with promotion checks. It repeats qualification, order, retained
+artifact expiry and file verification before creating the draft and immediately
+before publishing it. The late check redownloads the candidate files against
+the handed-off retained manifest, detecting replacement during benchmarks. It
+uploads only the verified filenames, unchanged, targets the candidate's commit
+and publishes `v<version>` last with the merge's changelog section as notes.
+The candidate page and tag stay. A refusal or upload failure cleans only this
+invocation's identified draft, never a published release or another draft.
+The API checks are immediate but cannot atomically lock remote changes; the
+first real candidate and stable release remain the final production proof.
+A nightly's install smoke ("The nightly install smoke") runs after publication
+and leaves the published nightly in place on failure.
 
 After a stable release, the release workflow writes a patch that lowers the
 ceilings of `measured` rows as `docs/performance.md`, "When a budget is exceeded",
@@ -972,7 +1137,9 @@ trees match, it targets the first parent and proves a release of a commit
 behind `main`. When they differ, it targets `github.sha` and says in the
 summary that a target behind `main` was not proven. The draft target, notes
 range and cleanup all use the one resolved SHA. Cleanup fails if that SHA was
-not resolved.
+not resolved. The rehearsal shares draft/upload/publish mechanics; its stand-in
+assets do not prove candidate qualification, retained-digest authentication,
+production signing or the first real promotion.
 
 Only `main` can run a rehearsal: the `release` environment deploys only from
 `main`.
@@ -981,13 +1148,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the inputs and picks the number.
+job runs. `candidate-preflight` validates the final version and refuses reused
+or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
-commit, stamp the candidate version and run what the nightly's build, assets
+commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release, uploads and publishes; only it holds
-`contents: write`. A failed or cancelled publish deletes only the draft whose
-page links that run attempt.
+creates the draft pre-release under `candidate-<version>` and uploads the
+files. Before publishing, it saves SHA-256 digests of every uploaded file in a
+workflow artifact named for the candidate tag, retained for 90 days. Only
+publish holds `contents: write`. A failed or cancelled publish deletes only
+the draft whose page links that run attempt.
 
 `Candidate install smoke` then installs the published candidate with
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
@@ -996,6 +1166,13 @@ nightly smoke's four checks ("The nightly install smoke"), after one that
 characters. Its last step writes the candidate, its full commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
+
+`candidate-hooks-version` runs `cargo xtask newest-stable` against origin's
+tags before the smoke. The extension check expects `hooks` at that stable
+version, because the candidate has no `v<version>` tag yet; every other row
+must stay at the candidate's final version. A failed lookup fails the run and
+skips the smoke. If a stable release arrives between lookup and smoke, rerun
+the lookup and smoke jobs.
 
 A candidate runs no journey suite, update check, benchmarks or site deploy,
 and files no issue: a candidate failure is not a red nightly.
@@ -1040,6 +1217,7 @@ cannot dispatch it.
 
 The `nightly-install-smoke` job in `.github/workflows/release.yml` proves that
 what a nightly published installs and works for a person with nothing set up.
+Candidates reuse its checks with a stable `hooks` expectation ("Candidate runs").
 It runs only after a nightly publishes, under the same publish gate as the
 update check, on Linux x86_64; macOS can follow. The job runs in a clean
 `ubuntu:24.04` container, and its install step fails when `$HOME/.fiber`
@@ -1144,6 +1322,34 @@ front page and the nightly's docs. Nothing else hosts Fiber's documentation.
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
 regenerates it and fails when the committed copy differs.
+
+## Sampled breaking edits of the agent loop
+
+`.github/workflows/loop-test-sample.yml` compares what the original tests of
+`crates/loop` and the smaller set (`research/loop-test-cut/README.md`) catch.
+It starts only on a pull request that changes
+`research/loop-test-cut/mutants/request.json`, which names the base commit, the
+seed and the number of edits. It reads the repository with `contents: read`,
+uses no secret, gates no merge, and a newer run of the same pull request cancels
+the older one.
+
+The list job rebuilds the smaller set with `cut.py`, which fails the job when
+the tree hash is wrong. It takes the full `cargo mutants --list` of
+`crates/loop` in both trees, draws the sample from the base list with the seed,
+and uploads the lists, the sample and the rebuilt crate.
+`scripts/mutants-sample` matches each sampled edit to the smaller tree by its
+change and its place in the function, not its line. An edit without exactly one
+match is reported as unmatched and runs against the original tests only.
+
+The unedited tests of each set must pass before any edit runs. At most 16 shards,
+at most 8 of them at once so that other checks still get runners, then run
+`cargo mutants --in-place --baseline=skip --timeout 120` on their edits, once
+per set, testing `crates/loop` only, under the same `mutants`
+profile, test fakes and 12 GiB cap as the scheduled run. Each shard prints one
+line per edit and set: caught, missed, timeout or does not build, with its build
+and test seconds. A missed edit does not fail the job. Each shard uploads those
+lines and both `mutants.out` directories, even when it fails. The unedited
+runs record their build and run times in the job summary and an artifact.
 
 ## Manually dispatched workflows
 

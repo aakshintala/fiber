@@ -1,0 +1,138 @@
+//! Configured `tools."<name>".max_result_bytes` as the bound the loop
+//! applies (`docs/tools.md`, "Bounded results"): through the loop's public
+//! API, with tools passed through `capped` before they are registered.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code, helpers included"
+)]
+
+use crate::support;
+
+use std::sync::Arc;
+
+use contract::Envelope;
+use contract::events::{EventKind, TurnOutcome};
+use contract::tool::{Bound, Tool};
+use fakes::Scripted;
+use r#loop::{ResultCaps, capped};
+use serde_json::Value;
+
+use support::{Session, TestTool, calls_reply, completed, delivery, kinds, paris, text_first};
+
+/// A session whose first reply makes `calls` and whose second says "Done.",
+/// with `tools` passed through `capped` with `caps` before they are
+/// registered. Runs one turn and returns its lines.
+fn turn(
+    tools: Vec<Arc<dyn Tool>>,
+    caps: &ResultCaps,
+    calls: &[(&str, Value)],
+) -> (Session, Vec<Envelope>) {
+    let wrapped = capped(
+        tools
+            .into_iter()
+            .map(|tool| ("builtin".to_owned(), tool))
+            .collect(),
+        caps,
+    );
+    let tools: Vec<Arc<dyn Tool>> = wrapped.into_iter().map(|(_, tool)| tool).collect();
+    let mut session = Session::with_tools(
+        vec![calls_reply("", calls), Scripted::text("Done.")],
+        None,
+        tools,
+    );
+    session.inbox.send(delivery("go")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let lines = session.lines();
+    // The complete turn, in order: a `tool_call_delta` line is ephemeral,
+    // so it is dropped before comparing (`docs/testing.md`, "Event
+    // streams"). The `cat` tool only reads, so no `permission_` line is
+    // written (`docs/permissions.md`, "Fast paths").
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)
+            .into_iter()
+            .filter(|kind| *kind != EventKind::ToolCallDelta)
+            .collect::<Vec<_>>()),
+        &([
+            support::OPENING,
+            support::STEP,
+            &[
+                "assistant_message_started",
+                "assistant_message_delta",
+                "tool_call_arguments_delta",
+                "tool_call_requested",
+                "usage_recorded",
+                "assistant_message_completed",
+                "tool_call_started",
+                "tool_call_completed",
+            ],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
+        ]
+        .concat()
+        .into_iter()
+        .map(EventKind::from_name)
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    (session, lines)
+}
+
+/// A tool returning `size` bytes of text, cut to `bound`, plus one image
+/// part.
+fn long(size: usize, bound: Bound) -> (Arc<TestTool>, String) {
+    let full: String = (0..size)
+        .map(|i| char::from(b'a' + u8::try_from(i % 26).unwrap()))
+        .collect();
+    let mut tool = TestTool::reads("cat", &full);
+    tool.output
+        .content
+        .push(contract::shapes::ContentPart::Image {
+            path: "artifacts/i.png".into(),
+            mime_type: "image/png".into(),
+            width: 1,
+            height: 1,
+        });
+    tool.bound = bound;
+    (Arc::new(tool), full)
+}
+
+fn caps(entries: &[(&str, u64)]) -> ResultCaps {
+    entries
+        .iter()
+        .map(|(name, cap)| ((*name).to_owned(), *cap))
+        .collect()
+}
+
+#[test]
+fn a_cap_smaller_than_the_tools_own_keeps_that_many_bytes_and_moves_the_rest_to_an_artifact() {
+    let (tool, full) = long(20 * 1024, Bound::DEFAULT);
+    let (session, lines) = turn(
+        vec![tool as Arc<dyn Tool>],
+        &caps(&[("cat", 1000)]),
+        &[("cat", paris())],
+    );
+    let done = completed(&lines)[0];
+    let id = done.action_id.clone().unwrap().0;
+    let artifact = format!("artifacts/{id}.txt");
+    assert_eq!(done.payload["artifact"], artifact.as_str());
+    let path = session.dir.join(&artifact);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), full);
+    let kept = text_first(done);
+    let (head, notice) = kept.split_once('\n').unwrap();
+    assert_eq!(head, &full[..1000]);
+    assert_eq!(
+        notice,
+        format!(
+            "[19480 bytes cut. The full output is in {}; read it with `read`.]",
+            path.display()
+        )
+    );
+    assert_eq!(done.payload["content"][1]["type"], "image");
+}

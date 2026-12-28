@@ -26,6 +26,218 @@ use super::{
 use crate::CliError;
 
 #[test]
+fn update_all_names_a_moved_unrequested_dependency_once_and_continues() {
+    fakes::within(
+        "CLI moved dependency",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let setup = Setup::new();
+            let repo = fakes::git::repo("cli-moved-dependency");
+            let dep = "example.com/acme/dep";
+            write_file(
+                &repo.path().join("extension.json"),
+                &manifest(dep).to_string(),
+            );
+            fakes::git::git(repo.path(), &["add", "."]);
+            fakes::git::git(repo.path(), &["commit", "-qm", "original"]);
+            fakes::git::git(repo.path(), &["tag", "v1.0.0"]);
+            let original = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let path = repo.path().to_owned();
+            let origin = Origin::new("git", move |_| format!("file://{}", path.display()));
+            for name in ["a-root", "z-root"] {
+                let mut root = manifest(name);
+                root["depends"] = serde_json::json!({dep:"1.0"});
+                let source = setup.source(name, &root, &[]);
+                assert_eq!(
+                    run_install(
+                        &setup.home(),
+                        Request::Path(source),
+                        &origin,
+                        false,
+                        &mut Unread
+                    )
+                    .1
+                    .unwrap(),
+                    0
+                );
+            }
+            write_file(&repo.path().join("code"), "moved");
+            fakes::git::git(repo.path(), &["add", "."]);
+            fakes::git::git(repo.path(), &["commit", "-qm", "moved"]);
+            fakes::git::git(repo.path(), &["tag", "-f", "v1.0.0"]);
+            let candidate = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let (text, result) = run_update_all(&setup.home(), &origin, false, &mut Unread);
+            assert_eq!(result.unwrap(), 0);
+            assert_eq!(text.matches("tag moved").count(), 1);
+            for expected in [
+                dep,
+                &original,
+                &candidate,
+                "fiber: installed a-root",
+                "fiber: installed z-root",
+            ] {
+                assert!(text.contains(expected), "{text}");
+            }
+            assert!(!text.contains("fiber: installed example.com/acme/dep"));
+            let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+            assert!(
+                !listing
+                    .installed
+                    .iter()
+                    .find(|item| item.name == dep)
+                    .unwrap()
+                    .requested
+            );
+        },
+    );
+}
+
+#[test]
+fn moved_tags_are_reported_once_without_claiming_to_install_them() {
+    fakes::within(
+        "moved tag CLI",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            for request in [
+                Request::Update("example.com/acme/ext".into()),
+                Request::UpdateAll("example.com/acme/ext".into()),
+                Request::Install("example.com/acme/ext".into()),
+            ] {
+                let setup = Setup::new();
+                let repo = fakes::git::repo("cli-moved-tag");
+                let name = "example.com/acme/ext";
+                write_file(
+                    &repo.path().join("extension.json"),
+                    &manifest(name).to_string(),
+                );
+                fakes::git::git(repo.path(), &["add", "."]);
+                fakes::git::git(repo.path(), &["commit", "-qm", "original"]);
+                fakes::git::git(repo.path(), &["tag", "v1.0.0"]);
+                let original = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+                let path = repo.path().to_owned();
+                let origin = Origin::new("git", move |_| format!("file://{}", path.display()));
+                assert_eq!(
+                    run_install(
+                        &setup.home(),
+                        Request::Install(name.into()),
+                        &origin,
+                        false,
+                        &mut Unread
+                    )
+                    .1
+                    .unwrap(),
+                    0
+                );
+                write_file(&repo.path().join("code"), "moved");
+                fakes::git::git(repo.path(), &["add", "."]);
+                fakes::git::git(repo.path(), &["commit", "-qm", "moved"]);
+                fakes::git::git(repo.path(), &["tag", "-f", "v1.0.0"]);
+                let candidate = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+                let (text, result) = if matches!(request, Request::UpdateAll(_)) {
+                    run_update_all(&setup.home(), &origin, true, &mut Unread)
+                } else {
+                    run_install(&setup.home(), request, &origin, true, &mut Unread)
+                };
+                assert_eq!(result.unwrap(), 0);
+                assert_eq!(text.matches("tag moved").count(), 1);
+                for expected in [name, &original, &candidate, "keeping the installed commit"] {
+                    assert!(text.contains(expected), "{text}");
+                }
+                assert!(!text.contains("fiber: installed"), "{text}");
+            }
+        },
+    );
+}
+
+#[test]
+fn release_mismatch_reaches_cli_and_provider_install_errors_before_approval() {
+    fakes::within(
+        "CLI release mismatch",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let setup = Setup::new();
+            let repo = first_party_repo();
+            let origin = fixture_origin(repo.path());
+            let actual = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let expected = "0000000000000000000000000000000000000000";
+            let release = super::ExtensionRelease {
+                version: "0.1.0",
+                commit: Some(expected),
+            };
+            let clock = fakes::clock::SystemClock;
+            let mut text = Vec::new();
+            let error = super::install_with_release_commit(
+                &setup.home(),
+                Request::Install("openai".into()),
+                None,
+                release,
+                &origin,
+                &clock,
+                Io {
+                    terminal: true,
+                    input: &mut Unread,
+                    err: &mut text,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::IoFailed);
+            for value in ["v0.1.0", expected, &actual] {
+                assert!(error.to_string().contains(value));
+            }
+            assert!(text.is_empty());
+            let config = first_party_config(&setup);
+            let error = super::install_first_party_with_release_commit(
+                &setup.home(),
+                &config,
+                "openai",
+                release,
+                &origin,
+                &clock,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::IoFailed);
+            assert!(error.to_string().contains(&actual));
+            assert!(
+                extensions::list(&setup.home(), &clock)
+                    .unwrap()
+                    .installed
+                    .is_empty()
+            );
+            super::install_first_party_with_release_commit(
+                &setup.home(),
+                &config,
+                "openai",
+                super::ExtensionRelease {
+                    version: "0.1.0",
+                    commit: Some(&actual),
+                },
+                &origin,
+                &clock,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                extensions::list(&setup.home(), &clock).unwrap().installed[0].provenance,
+                extensions::Provenance::Git { commit: actual }
+            );
+        },
+    );
+}
+
+#[test]
+fn release_identity_requires_a_published_build_and_a_commit() {
+    assert_eq!(super::release_commit(Some("1"), Some("abc")), Some("abc"));
+    assert_eq!(super::release_commit(None, Some("abc")), None);
+    assert_eq!(super::release_commit(Some("1"), None), None);
+    assert_eq!(super::release_commit(Some("1"), Some("")), None);
+    assert_eq!(
+        super::extension_release_commit(Some("abc")),
+        super::release_commit(option_env!("FIBER_RELEASE_BUILD"), Some("abc"))
+    );
+}
+
+#[test]
 fn public_install_wrapper_propagates_project_scope() {
     const SCOPED_CHILD: &str = "FIBER_TEST_SCOPED_INSTALL_CHILD";
     if std::env::var_os(SCOPED_CHILD).is_some() {
@@ -1166,11 +1378,9 @@ fn install_from_a_path_without_a_terminal_installs_and_names_it() {
 #[test]
 fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
     let setup = Setup::new();
-    let mut manifest = manifest(NAME_A);
-    manifest["process"] = serde_json::json!({"program": "prog-acme", "args": ["--serve", "8080"], "exit_timeout_ms": 0});
     let source = setup.source(
         "aaa",
-        &manifest,
+        &manifest(NAME_A),
         &[provider(
             "p",
             &["http://b.test/v1", "http://a.test/v1", "http://b.test/v1"],
@@ -1194,7 +1404,6 @@ fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
             "Install {NAME_A} from {}\n\
              Version v1.0.0\n\
              Provider p: http://a.test/v1, http://b.test/v1\n\
-             Runs the program: prog-acme --serve 8080\n\
              Go ahead? [y/N/s to show the full source] fiber: installed {NAME_A}\n",
             shown.display(),
         )
@@ -1696,8 +1905,20 @@ fn run_case(case: &str) {
                 FIBER_VERSION,
                 &*clock,
             ),
-            "update-one" => super::extension_update(Some(NAME_A), FIBER_VERSION, &*clock),
-            "update-all" => super::extension_update(None, FIBER_VERSION, &*clock),
+            "update-one" => super::extension_update_with_bases(
+                Some(NAME_A),
+                FIBER_VERSION,
+                None,
+                &super::ReleaseBases::production(),
+                &*clock,
+            ),
+            "update-all" => super::extension_update_with_bases(
+                None,
+                FIBER_VERSION,
+                None,
+                &super::ReleaseBases::production(),
+                &*clock,
+            ),
             "remove" => super::extension_remove(NAME_A, true, &*clock),
             "reinstall" => super::extension_reinstall(NAME_A, FIBER_VERSION, &*clock),
             "install-by-name" => super::extension_install(
@@ -2507,124 +2728,4 @@ fn stable_extension_update_without_stable_release_fails() {
         result,
         Err(CliError::Extensions(extensions::Error::StableNoRelease))
     ));
-}
-
-#[test]
-fn first_party_candidate_without_newer_release_is_a_silent_noop() {
-    for (name, latest, running, archive_version) in [
-        (
-            Some("memory"),
-            "/releases/tag/v0.1.0",
-            "1.2.0-rc.1",
-            "1.2.0-rc.1",
-        ),
-        (None, "/releases/tag/v0.1.0", "1.2.0-rc.1", "1.2.0-rc.1"),
-        (Some("memory"), "/releases", "1.2.0-rc.1", "1.2.0-rc.1"),
-        (None, "/releases", "1.2.0-rc.1", "1.2.0-rc.1"),
-        (
-            Some("memory"),
-            "/releases/tag/v0.2.0",
-            FIBER_VERSION,
-            "0.2.0",
-        ),
-    ] {
-        let setup = Setup::new();
-        install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
-        let record = setup.home().join("extensions/memory/.fiber.json");
-        let mut data: serde_json::Value =
-            serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
-        data["version"] = "v1.2.0-rc.1".into();
-        data["floor"] = "v1.1.0".into();
-        fs::write(&record, serde_json::to_vec(&data).unwrap()).unwrap();
-        let before = fs::read(&record).unwrap();
-        let manifest = archive_extension_manifest(ARCHIVE_MEMORY, archive_version);
-        let server =
-            serve_extension_archive_with_latest(archive_version, &[("memory", &manifest)], latest);
-        let bases = ReleaseBases {
-            web: server.url(),
-            api: server.url(),
-        };
-        let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
-        let clock = fakes::clock::FakeClock::new();
-        let mut err = Vec::new();
-        let result = super::update_from_channel(
-            &setup.home(),
-            name,
-            ExtensionUpdateContext {
-                fiber_version: running,
-                running_commit: Some(ARCHIVE_RELEASE_COMMIT),
-                channel: Channel::Stable,
-                bases: &bases,
-                origin: &origin,
-                clock: clock.as_ref(),
-            },
-            Io {
-                terminal: true,
-                input: &mut Unread,
-                err: &mut err,
-            },
-        );
-        assert_eq!(result.unwrap(), 0, "{}", String::from_utf8_lossy(&err));
-        assert!(err.is_empty(), "{}", String::from_utf8_lossy(&err));
-        assert_eq!(fs::read(&record).unwrap(), before);
-    }
-}
-
-#[test]
-fn update_of_a_candidate_with_nothing_newer_asks_nothing_and_succeeds() {
-    let setup = Setup::new();
-    let source = setup.source(
-        "aaa",
-        &manifest(NAME_A),
-        &[provider("p", &["http://127.0.0.1:1/v1"])],
-    );
-    for args in [
-        vec!["init", "--quiet"],
-        vec!["add", "."],
-        vec!["commit", "--quiet", "-m", "release"],
-        vec!["tag", "v1.0.0"],
-    ] {
-        fakes::git::git(&source, &args);
-    }
-    let origin = Origin::new("git", move |_| format!("file://{}", source.display()));
-    let mut unread = Unread;
-    let (err, got) = run_install(
-        &setup.home(),
-        Request::Install(NAME_A.into()),
-        &origin,
-        false,
-        &mut unread,
-    );
-    assert_eq!(got.unwrap(), 0, "{err}");
-    let installed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
-    assert_eq!(installed.installed.len(), 1);
-    // The install as a candidate binary would have left it: newer than the
-    // repository's only tag.
-    let record = config::extensions_dir(&setup.home())
-        .read_dir()
-        .unwrap()
-        .map(|entry| entry.unwrap().path().join(".fiber.json"))
-        .find(|file| file.is_file())
-        .unwrap();
-    let text = fs::read_to_string(&record).unwrap();
-    fs::write(&record, text.replace("v1.0.0", "v1.2.0-rc.1")).unwrap();
-
-    let clock = fakes::clock::FakeClock::new();
-    let mut err = Vec::new();
-    let got = super::update_named_git(
-        &setup.home(),
-        NAME_A,
-        "1.2.0-rc.1",
-        &origin,
-        &*clock,
-        Io {
-            terminal: true,
-            input: &mut Unread,
-            err: &mut err,
-        },
-    );
-    let err = String::from_utf8(err).unwrap();
-    assert_eq!(got.unwrap(), 0, "{err}");
-    assert_eq!(err, "");
-    assert!(fs::read_to_string(&record).unwrap().contains("v1.2.0-rc.1"));
 }

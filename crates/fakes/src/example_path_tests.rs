@@ -68,9 +68,9 @@ fn example_directory_rejects_paths_just_outside_cargo_test_layouts() {
 fn cold_example_source_warms_the_profile_example() {
     let executable = std::env::current_exe().expect("the test binary knows its path");
     let examples = crate::example_directory(&executable).expect("Cargo test executable layout");
-    let expected = examples.join("process-extension");
-    let source = crate::cold_example_path("process-extension");
-    let warmed = source.warm(&["bogus-mode"], 2);
+    let expected = examples.join("provider-server");
+    let source = crate::cold_example_path("provider-server");
+    let warmed = source.warm(&[], 2);
 
     assert_eq!(warmed.path(), expected);
 }
@@ -81,10 +81,10 @@ fn cold_example_source_hard_links_the_built_jig() {
 
     let executable = std::env::current_exe().expect("the test binary knows its path");
     let examples = crate::example_directory(&executable).expect("Cargo test executable layout");
-    let jig = examples.join("process-extension");
+    let jig = examples.join("provider-server");
     let dir = crate::TempDir::under(&examples, "fiber-jig-hard-link");
-    let link = dir.path().join("process-extension");
-    let source = crate::cold_example_path("process-extension");
+    let link = dir.path().join("provider-server");
+    let source = crate::cold_example_path("provider-server");
 
     source
         .hard_link(&link)
@@ -104,8 +104,8 @@ fn cold_example_source_hard_links_the_built_jig() {
 fn shared_example_path_is_warmed_and_uses_the_profile_examples_directory() {
     let executable = std::env::current_exe().expect("the test binary knows its path");
     let examples = crate::example_directory(&executable).expect("Cargo test executable layout");
-    let expected = examples.join("process-extension");
-    let warmed = crate::example_path("process-extension", &["bogus-mode"], 2);
+    let expected = examples.join("provider-server");
+    let warmed = crate::example_path("provider-server", &[], 2);
 
     assert_eq!(warmed.path(), expected);
 }

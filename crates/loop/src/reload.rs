@@ -70,6 +70,8 @@ pub struct PromptPatch {
     /// Which registered tools the preamble sends deferred: a reload
     /// replaces them whole, so a removed key is gone.
     pub deferrals: crate::prompt::Deferrals,
+    /// Which tools are on: a reload replaces them whole.
+    pub modes: crate::prompt::ToolModes,
     /// The prompt cache lifetime.
     pub cache_lifetime: CacheLifetime,
 }
@@ -228,10 +230,10 @@ impl Loop {
                 }
                 for (owner, tool) in &reconnected.tools {
                     let definition = tool.definition();
-                    self.tools.insert(
-                        definition.name.clone(),
-                        (owner.clone(), Arc::clone(tool), definition),
-                    );
+                    let name = definition.name.clone();
+                    self.tools
+                        .insert(name.clone(), (owner.clone(), Arc::clone(tool), definition));
+                    self.keep_off(&name);
                 }
                 for record in &reconnected.records {
                     self.write(&record_event(record), None, None)?;
@@ -246,6 +248,31 @@ impl Loop {
                 reject(ack, rejection.code, &rejection.message);
                 Ok(())
             }
+        }
+    }
+
+    /// Keeps a tool a reconnect brought in undeclared when its mode is not
+    /// on and the built preamble does not declare it: the preamble's sets
+    /// hold only the names registered when it was built. Its `/tools` row,
+    /// which the reconnect declared, goes too.
+    fn keep_off(&mut self, name: &str) {
+        let declared = self
+            .preamble
+            .as_ref()
+            .is_some_and(|preamble| preamble.tools.iter().any(|tool| tool.name == name));
+        if declared || (self.prompt.modes.on(name) && !self.is_off(name)) {
+            return;
+        }
+        let undeclared = self.prompt.modes.undeclared(&self.tools);
+        if let Some(preamble) = self.preamble.as_mut() {
+            if undeclared.script_only.contains(name) {
+                preamble.script_only.insert(name.to_owned());
+            } else if !preamble.script_only.contains(name) {
+                preamble.off.insert(name.to_owned());
+            }
+        }
+        if let Some(rows) = self.tool_rows.as_ref() {
+            (rows.declare)(name, None);
         }
     }
 
@@ -288,6 +315,7 @@ impl Loop {
         self.prompt.extension_sections = patch.extension_sections;
         self.prompt.skills_disabled = patch.skills_disabled;
         self.prompt.deferrals = patch.deferrals;
+        self.prompt.modes = patch.modes;
         self.prompt.cache_lifetime = patch.cache_lifetime;
         self.skills.reloaded(self.prompt.clone());
         let settings = prepared.settings;
@@ -389,6 +417,7 @@ impl Loop {
         self.load_after_reload = true;
         self.invalidate_sandbox(PreambleReason::Reload)?;
         if self.opened {
+            self.skills.set_skill_on(self.lists_skills());
             let skills = self.skills.reload_check();
             for notice in group_notices(skills.notices, grouped_lead) {
                 self.write(&Event::Notice(notice), None, None)?;

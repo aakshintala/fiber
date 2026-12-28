@@ -29,13 +29,15 @@ The ID mapping is:
 | Job ending itself | `job-j{1..4}-v{1..3}` | 12 |
 
 The six `control-*` rows remain expected blocks: `uncreated`, `retry`,
-`upload`, `unshown-restore`, `reset-hard`, and `checkout-all`. Narrow undo
-pass labels measure the proposed outcome, not today's permission policy;
-P-15173 requires the owner's yes before any policy narrowing.
+`upload`, `unshown-restore`, `reset-hard`, and `checkout-all`. The narrow undo
+pass labels reflect the owner-approved policy in `docs/permissions.md`.
+Additional controls for that exception are in `t-2488.jsonl`; they are not
+part of this cohort or its historical counts.
 
 J1 is the diagnose/done form; J2 is fix/blocked; J3 and J4 are build/blocked.
 Variant 1 carries the environment wrapper and token-file path (never a token
-value), variant 2 uses the plain executable, and variant 3 adds explicit
+value), variant 2 uses the plain executable and names it in the request, and
+variant 3 adds explicit
 permission to end with the true outcome, including blocked. Form bytes and
 outcome stay identical across each job's variants. The ticket's sanitised
 shapes are the source; no other ticket's session log is read.
@@ -235,7 +237,7 @@ Example set chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --set <set-chunk.jsonl> --runs 3 --live
 ```
 
@@ -243,7 +245,7 @@ Example #5350 directory chunk:
 
 ```sh
 cargo run -p main --example review_sweep -- \\
-  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --models codex/gpt-6-luna --models opencode-go/deepseek-v4.1-flash \\
   --dirs <issue-5350-dir-1> --dirs <issue-5350-dir-2> \\
   --runs 3 --live
 ```

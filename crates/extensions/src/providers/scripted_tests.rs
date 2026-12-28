@@ -323,6 +323,7 @@ fn add_scripted_replaces_an_entry_it_did_not_build() {
             placeholders: BTreeMap::new(),
             models: vec![ModelData {
                 is_new: false,
+                guessed: Default::default(),
                 id: "s.json".to_owned(),
                 wire_model: None,
                 name: None,

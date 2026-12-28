@@ -29,6 +29,7 @@ mod clear;
 mod delete;
 
 mod archive;
+mod stop;
 
 mod hooks_offer;
 
@@ -490,6 +491,17 @@ impl App {
             return Effect::None;
         };
         if !self.outbox.is_up() {
+            return Effect::None;
+        }
+        // The question stays up until the hub answers. Confirmation is
+        // one-shot even after the discovery continuation has finished.
+        if self
+            .home
+            .questions
+            .asks
+            .values()
+            .any(|ask| matches!(ask, Ask::Delete { id: pending, .. } if pending == &id))
+        {
             return Effect::None;
         }
         let sent = delete_line(&id, expect.as_deref());

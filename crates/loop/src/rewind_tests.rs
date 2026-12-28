@@ -35,6 +35,7 @@ fn fork_workspace_is_the_exact_paragraph_and_does_not_refill_paths() {
         1,
         "check it",
         &notice,
+        true,
     );
     assert!(
         task.contains(&format!("\n\n{notice}\n\nNobody is present")),
@@ -51,7 +52,8 @@ fn fork_task_is_the_ruled_message_with_the_unattended_paragraph() {
             &SessionId::parse("s_1488584fef15f5d5").expect("canonical session ID"),
             1,
             "check it",
-            ""
+            "",
+            true
         ),
         "Fiber: you are a fork of session s_1488584fef15f5d5, started at delegate depth 1. The conversation above is your parent's, up to the point where it called `delegate_fork`. From here you work alone, and your final message goes back to your parent. Jobs started above belong to your parent, not to you.\n\nNobody is present to answer questions in this session. Work through to the end on your own judgment, and state every assumption you made in your final reply. Ask with `ask_user` only when you cannot go on without an answer: asking ends the run, and the caller answers by resuming the session.\n\nYour task:\n\ncheck it"
     );
@@ -64,7 +66,8 @@ fn fork_task_names_its_depth() {
             &SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             2,
             "check it",
-            ""
+            "",
+            true
         )
         .contains("started at delegate depth 2.")
     );
@@ -77,9 +80,26 @@ fn fork_task_leaves_braces_in_the_prompt_alone() {
         1,
         "use {depth} and {unattended} and {prompt}",
         "",
+        true,
     );
     assert!(text.ends_with("Your task:\n\nuse {depth} and {unattended} and {prompt}"));
     assert_eq!(text.matches("Your task:").count(), 1);
+}
+
+#[test]
+fn fork_task_leaves_out_ask_user_when_it_is_off() {
+    let task = fork_task(
+        &SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
+        1,
+        "check it",
+        "",
+        false,
+    );
+    assert!(
+        task.contains("in your final reply.\n\nYour task:"),
+        "{task}"
+    );
+    assert!(!task.contains("ask_user"), "{task}");
 }
 
 fn requested(name: &str, arguments: Value) -> Event {
@@ -368,6 +388,8 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -493,6 +515,8 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -644,6 +668,8 @@ fn parent_named(name: &str, by: contract::events::NamedBy) -> Event {
 fn parent_built() -> Event {
     use contract::events::{CacheLifetime, PreambleBuilt, PreambleReason};
     Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -674,6 +700,8 @@ fn assert_rewound_child_settings_round_trip(
     let child_id = SessionId::parse("s_cb4c4235214a0fad").expect("canonical session ID");
     let parent_dir = home.join(parent_id.as_str());
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -1477,6 +1505,7 @@ fn a_compaction_started_with_no_completion_does_not_apply() {
     let died = Event::FiberStarted(FiberStarted {
         version: "0.0.1".to_owned(),
         resumed: false,
+        gone: Vec::new(),
     });
     write_chain(
         &sessions,
@@ -1944,6 +1973,8 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         payload: event.payload().unwrap(),
     };
     let built = Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,

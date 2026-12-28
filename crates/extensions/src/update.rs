@@ -19,17 +19,14 @@ use crate::release::{
     DOCS, EXTENSIONS, Release, fetch_tag_commit_observed, fetch_verified_observed, layout,
     stage_docs_from, swap_docs_in, unpack_release_archive,
 };
-use crate::resolve::{candidate_parts, nightly_parts};
+use crate::resolve::nightly_parts;
 use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
 
 /// The version a release's own archives are checked against: a nightly
-/// or candidate stands in for its base triple, anything else is itself,
-/// so either satisfies the same-base stable minimums its own archives
-/// state.
+/// stands in for its base triple, anything else is itself, so it satisfies
+/// the same-base stable minimums its own archives state.
 pub(crate) fn compat(version: &str) -> String {
-    let base = candidate_parts(version)
-        .map(|(base, _)| base)
-        .or_else(|| nightly_parts(version).ok().map(|(base, _)| base));
+    let base = nightly_parts(version).ok().map(|(base, _)| base);
     match base {
         Some([major, minor, patch]) => format!("{major}.{minor}.{patch}"),
         None => version.to_owned(),
@@ -229,7 +226,7 @@ fn stage_archive_members(
 }
 
 fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Error> {
-    for item in plan.items() {
+    for item in plan.items().filter(|item| !item.is_retained()) {
         prepare_binary(item.staged(), &item.manifest, observe)?;
     }
     Ok(())
@@ -305,51 +302,9 @@ fn commit_extensions(
 /// archive-covered members from the release, and prepares every staged
 /// member, so the commit downloads nothing. A removed first-party
 /// extension stays removed: only installed names are adopted from the
-/// archives, keeping their requested and floor. The observed entry
-/// carries the release and member-binary downloads' lines;
-/// [`stage_update`] stays silent.
-pub fn stage_update<'c>(
-    home: &Path,
-    release: &Target,
-    origin: &Origin,
-    clock: &'c dyn Clock,
-    stage_docs: bool,
-    installed_binary: Option<&Path>,
-) -> Result<StagedUpdate<'c>, Error> {
-    stage_update_observed(
-        home,
-        release,
-        origin,
-        clock,
-        stage_docs,
-        BinaryDestinations {
-            fiber: installed_binary,
-            keeper: None,
-        },
-        &Observe {
-            debug: None,
-            clock: &support::clock::System,
-        },
-    )
-}
-
-/// As [`stage_update`], writing the downloads' lines on `observe`.
-pub fn stage_update_observed<'c>(
-    home: &Path,
-    release: &Target,
-    origin: &Origin,
-    clock: &'c dyn Clock,
-    stage_docs: bool,
-    binaries: BinaryDestinations<'_>,
-    observe: &Observe<'_>,
-) -> Result<StagedUpdate<'c>, Error> {
-    stage_update_observed_with_commit(
-        home, release, origin, clock, stage_docs, binaries, None, observe,
-    )
-}
-
-/// As [`stage_update_observed`], using the already-resolved release commit
-/// when supplied. A missing commit keeps the standalone staging fallback.
+/// archives, keeping their requested and floor. The release and
+/// member-binary downloads' lines go to `observe`. A supplied release
+/// commit is used as is; a missing one is resolved from the tag.
 #[allow(
     clippy::too_many_arguments,
     reason = "the optional release commit keeps standalone staging compatible"
@@ -493,21 +448,8 @@ pub fn stage_update_observed_with_commit<'c>(
 /// Stages installed extensions from the selected release's extensions
 /// archive. A named root and only dependencies that need archived members
 /// are staged; without a name, every installed extension is updated. This
-/// path never fetches or replaces Fiber's binary or docs.
-pub fn stage_extensions_update_observed<'c>(
-    home: &Path,
-    release: &Target,
-    origin: &Origin,
-    clock: &'c dyn Clock,
-    name: Option<&str>,
-    observe: &Observe<'_>,
-) -> Result<StagedExtensionsUpdate<'c>, Error> {
-    stage_extensions_update_observed_with_commit(home, release, origin, clock, name, None, observe)
-}
-
-/// As [`stage_extensions_update_observed`], using the already-resolved
-/// release commit when supplied. A missing commit keeps the standalone
-/// staging fallback.
+/// path never fetches or replaces Fiber's binary or docs. A supplied
+/// release commit is used as is; a missing one is resolved from the tag.
 pub fn stage_extensions_update_observed_with_commit<'c>(
     home: &Path,
     release: &Target,

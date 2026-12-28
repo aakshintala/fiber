@@ -71,6 +71,45 @@ The session log stores `-c` values as plain text. Do not put a password, key,
 or other secret in an override. Use [credential storage](../configuration.md#secrets)
 instead.
 
+## Switch tools off
+
+Set `tools_default` globally or for a project to turn off built-in tools:
+
+```sh
+fiber config set tools_default off
+fiber config set --project tools_default off
+```
+
+For one run, pass `-c tools_default=off`. To keep shell while the other
+built-ins are off, also set `tools."shell".mode` to `on`. A tool's own mode
+wins over `tools_default` even across layers; a global shell mode of `on`
+survives a run's `tools_default=off`. Repository configuration cannot set
+either key. Extension and MCP tools have their own switches; see
+[tool modes](../configuration.md#keys).
+
+To hide a tool from the model but let a `codemode` script call it, set its
+mode to `script_only`, for one tool or for every built-in ("code mode only"):
+
+```sh
+fiber config set tools.web_fetch.mode script_only
+fiber -c tools_default=script_only
+```
+
+The model is told the script-only names, and a script reads a tool's
+description and schema with `host.tool_info`. With `codemode` off, the model
+cannot reach script-only tools, and Fiber says so. See
+[tool modes](../tools.md#which-tools-the-model-sees).
+
+For the smallest first request, switch off the built-ins and the `codemode`
+and `memory` extensions, and supply a short nonempty `SYSTEM.md` to replace
+Fiber's default system text:
+
+```sh
+fiber -c tools_default=off -c extensions.codemode.enabled=false -c extensions.memory.enabled=false
+```
+
+See [system prompt files](../system-prompt.md) for where to put `SYSTEM.md`.
+
 ## Open the settings view
 
 In the terminal, type `/settings` or `/config` to open the configuration keys. See [terminal commands](../tui.md) for how the settings view works.

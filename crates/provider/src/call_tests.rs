@@ -1,7 +1,7 @@
 //! Observation state tests: the record's milestones count from the send,
 //! the first token latches once, the clock never runs backwards and every
 //! conversion saturates. Transport milestones and the recorded target are
-//! covered in `http_tests.rs`; the wire, in `tests/diagnostics.rs`.
+//! covered in `http_tests.rs`; the wire, in `tests/integration/diagnostics.rs`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
@@ -202,19 +202,6 @@ fn millisecond_conversion_saturates() {
 }
 
 #[test]
-fn the_byte_counter_saturates_at_the_edge() {
-    let mut counted = crate::http::CountingReader::new(std::io::empty());
-    counted.add(u64::MAX - 1);
-    assert_eq!(counted.count(), u64::MAX - 1, "limit minus one holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "the limit holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "past the limit saturates");
-    counted.add(u64::MAX);
-    assert_eq!(counted.count(), u64::MAX, "a huge addition saturates");
-}
-
-#[test]
 fn the_attempt_ordinal_caps_at_u32_max() {
     assert_eq!(NonZeroU32::MIN.saturating_add(0).get(), 1);
     assert_eq!(NonZeroU32::MIN.saturating_add(1).get(), 2);
@@ -267,192 +254,6 @@ fn finish_writes_once() {
         "the drop after an error writes nothing more"
     );
     assert_eq!(lines[0].total_ms, 0, "the first finish stands");
-}
-
-#[test]
-fn an_open_body_counts_and_finishes_once() {
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let body = std::io::Cursor::new(b"hello, world".to_vec());
-    let mut open = OpenBody::observed(Box::new(body), finish);
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut open, &mut text).unwrap();
-    assert_eq!(text, "hello, world");
-    drop(open);
-    let lines = log.lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].response_bytes, 12);
-    assert_eq!(lines[0].first_token_ms, None, "an open has no deltas");
-}
-
-#[test]
-fn an_open_body_dropped_unread_records_zero_bytes() {
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let body = std::io::Cursor::new(b"hello".to_vec());
-    drop(OpenBody::observed(Box::new(body), finish));
-    let lines = log.lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].response_bytes, 0);
-}
-
-#[test]
-fn an_open_body_ending_in_error_writes_once() {
-    struct Fails;
-    impl std::io::Read for Fails {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let _ = buf;
-            Err(std::io::Error::other("gone"))
-        }
-    }
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let mut open = OpenBody::observed(Box::new(Fails), finish);
-    let error = std::io::Read::read_to_string(&mut open, &mut String::new()).unwrap_err();
-    assert_eq!(error.to_string(), "gone");
-    drop(open);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the drop after the error writes nothing more"
-    );
-}
-
-#[test]
-fn an_open_body_finishes_at_eof_while_still_alive() {
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let body = std::io::Cursor::new(b"hello".to_vec());
-    let mut open = OpenBody::observed(Box::new(body), finish);
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut open, &mut text).unwrap();
-    assert_eq!(text, "hello");
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the end of the stream finishes the line while the reader is still alive"
-    );
-    assert_eq!(log.lines()[0].response_bytes, 5);
-    drop(open);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the drop after the end writes nothing more"
-    );
-}
-
-#[test]
-fn an_empty_buffer_read_never_ends_the_record() {
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let body = std::io::Cursor::new(b"hi".to_vec());
-    let mut open = OpenBody::observed(Box::new(body), finish);
-    // A zero-length read without end-of-stream never ends the record.
-    assert_eq!(std::io::Read::read(&mut open, &mut []).unwrap(), 0);
-    assert!(log.lines().is_empty(), "no line on a zero-length read");
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut open, &mut text).unwrap();
-    assert_eq!(text, "hi");
-    assert_eq!(log.lines().len(), 1);
-    assert_eq!(log.lines()[0].response_bytes, 2);
-    drop(open);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the drop after the end writes nothing more"
-    );
-}
-
-#[test]
-fn a_zero_length_read_with_a_nonempty_buffer_ends_the_record() {
-    struct EmptyOnce {
-        empty: bool,
-    }
-    impl std::io::Read for EmptyOnce {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.empty {
-                self.empty = false;
-                return Ok(0);
-            }
-            if buf.is_empty() {
-                return Ok(0);
-            }
-            buf[0] = b'x';
-            Ok(1)
-        }
-    }
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let mut open = OpenBody::observed(Box::new(EmptyOnce { empty: true }), finish);
-    let mut one = [0u8; 1];
-    // `Ok(0)` with a nonempty buffer is the end of the stream: it
-    // finishes the line while the reader is still alive.
-    assert_eq!(std::io::Read::read(&mut open, &mut one).unwrap(), 0);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the end finishes the line while the reader is still alive"
-    );
-    assert_eq!(log.lines()[0].response_bytes, 0);
-    drop(open);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the drop after the end writes nothing more"
-    );
-}
-
-#[test]
-fn an_interrupted_read_never_ends_the_record() {
-    struct InterruptedOnce {
-        interrupted: bool,
-    }
-    impl std::io::Read for InterruptedOnce {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.interrupted {
-                self.interrupted = false;
-                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
-            }
-            if buf.is_empty() {
-                return Ok(0);
-            }
-            buf[0] = b'y';
-            Ok(1)
-        }
-    }
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let mut open = OpenBody::observed(Box::new(InterruptedOnce { interrupted: true }), finish);
-    let mut one = [0u8; 1];
-    let error = std::io::Read::read(&mut open, &mut one).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
-    assert!(log.lines().is_empty(), "no line on an interrupted read");
-    assert_eq!(std::io::Read::read(&mut open, &mut one).unwrap(), 1);
-    drop(open);
-    let lines = log.lines();
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].response_bytes, 1);
 }
 
 /// How long a test waits for one transport call to return: the server
@@ -591,36 +392,6 @@ fn a_non_2xx_through_run_keeps_its_status_and_partial_bytes() {
     assert_eq!(line.status, Some(500));
     assert_eq!(line.response_bytes, body.len() as u64);
     assert!(line.headers_ms.is_some(), "the error keeps its header time");
-}
-
-#[test]
-fn a_failed_read_finishes_before_the_drop() {
-    struct Fails;
-    impl std::io::Read for Fails {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let _ = buf;
-            Err(std::io::Error::other("gone"))
-        }
-    }
-    let log = Capture::new(true);
-    let clock = fakes::clock::FakeClock::new();
-    let mut finish = record(&log, &clock, clock.now());
-    finish.sent(clock.now(), 200);
-    finish.set_redact(Secrets::default());
-    let mut open = OpenBody::observed(Box::new(Fails), finish);
-    let error = std::io::Read::read_to_string(&mut open, &mut String::new()).unwrap_err();
-    assert_eq!(error.to_string(), "gone");
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the failed read finishes the line while the reader is still alive"
-    );
-    drop(open);
-    assert_eq!(
-        log.lines().len(),
-        1,
-        "the drop after the error writes nothing more"
-    );
 }
 
 #[test]

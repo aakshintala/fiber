@@ -53,7 +53,11 @@ fn user_texts(body: &Value) -> Vec<String> {
         .collect()
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fa_root() -> Self;
+}
+
+impl SetupExt for Setup {
     fn new_with_fa_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::under(std::path::Path::new("/tmp"), "fa");

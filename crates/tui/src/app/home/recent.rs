@@ -23,6 +23,34 @@ pub(super) struct Recent {
     queued: VecDeque<(String, bool)>,
 }
 
+/// Which project's recent sessions a request covers.
+#[derive(Clone, Copy)]
+enum Scope {
+    Scoped,
+    Archived,
+}
+
+impl Scope {
+    fn archived(self) -> bool {
+        matches!(self, Self::Archived)
+    }
+
+    fn out(self, outbox: &Outbox, project: &str) -> bool {
+        match self {
+            Self::Scoped => scoped_out(outbox, project),
+            Self::Archived => archived_out(outbox, project),
+        }
+    }
+
+    fn ask(self, project: &str, page: bool) -> RecentAsk {
+        match (self, page) {
+            (Self::Scoped, _) => RecentAsk::Scoped(project.to_owned()),
+            (Self::Archived, false) => RecentAsk::Archived(project.to_owned()),
+            (Self::Archived, true) => RecentAsk::ArchivedPage(project.to_owned()),
+        }
+    }
+}
+
 /// Whether a scoped `recent` ask for `project` is out.
 fn scoped_out(outbox: &Outbox, project: &str) -> bool {
     outbox.tags().any(|(_, waiting)| {
@@ -40,7 +68,7 @@ fn unscoped_out(outbox: &Outbox) -> bool {
 /// Whether an archived scoped `recent` ask for `project` is out.
 fn archived_out(outbox: &Outbox, project: &str) -> bool {
     outbox.tags().any(|(_, waiting)| {
-        matches!(waiting, Waiting::Recent(RecentAsk::Archived(asked)) if asked == project)
+        matches!(waiting, Waiting::Recent(RecentAsk::Archived(asked) | RecentAsk::ArchivedPage(asked)) if asked == project)
     })
 }
 
@@ -101,6 +129,8 @@ pub(super) enum Outcome {
     },
     /// An archived scoped recent answer for one project.
     Archived {
+        /// Whether this replaces the project's loaded archived rows.
+        first: bool,
         /// The project whose archived rows and total this answer owns.
         project: String,
         /// Its archived rows and total, or a refusal or malformed answer.
@@ -211,7 +241,7 @@ impl Recent {
                     result,
                 });
             }
-            RecentAsk::Archived(project) => {
+            RecentAsk::Archived(project) | RecentAsk::ArchivedPage(project) => {
                 let result = if accepted {
                     scoped_result(payload).ok_or_else(|| Notice::from_payload(payload))
                 } else {
@@ -221,6 +251,7 @@ impl Recent {
                     sessions.clear_archived_dirty(project);
                 }
                 return Some(Outcome::Archived {
+                    first: matches!(ask, RecentAsk::Archived(_)),
                     project: project.clone(),
                     result,
                 });
@@ -295,30 +326,23 @@ impl Recent {
         connected: bool,
         outbox: &mut Outbox,
     ) -> Vec<Sent> {
-        if project.is_empty() || !connected {
-            return Vec::new();
-        }
-        self.queued
-            .retain(|(key, archived)| key != project || *archived);
-        if scoped_out(outbox, project) {
-            sessions.mark_dirty(project);
-            return Vec::new();
-        }
-        let id = CommandId(support::mint("c_"));
-        outbox.wait(
-            &id.0,
-            Waiting::Recent(RecentAsk::Scoped(project.to_owned())),
-        );
-        vec![recent_line(&id, Some(project), None, false)]
+        self.first_for(Scope::Scoped, project, sessions, connected, outbox)
     }
 
-    /// Sends one archived scoped `recent` first page for `project`,
-    /// recording its id. While one is in flight for the project, marks
-    /// it archived-dirty instead of duplicating the ask: the answer
-    /// sends exactly one follow-up. Nothing goes out with no home,
-    /// with the link down, or for an empty project.
+    /// Sends an archived first page, or marks an in-flight request dirty.
     pub(super) fn archived_first(
         &mut self,
+        project: &str,
+        sessions: &mut Sessions,
+        connected: bool,
+        outbox: &mut Outbox,
+    ) -> Vec<Sent> {
+        self.first_for(Scope::Archived, project, sessions, connected, outbox)
+    }
+
+    fn first_for(
+        &mut self,
+        scope: Scope,
         project: &str,
         sessions: &mut Sessions,
         connected: bool,
@@ -328,17 +352,17 @@ impl Recent {
             return Vec::new();
         }
         self.queued
-            .retain(|(key, archived)| key != project || !*archived);
-        if archived_out(outbox, project) {
-            sessions.mark_archived_dirty(project);
+            .retain(|(key, archived)| key != project || *archived != scope.archived());
+        if scope.out(outbox, project) {
+            match scope {
+                Scope::Scoped => sessions.mark_dirty(project),
+                Scope::Archived => sessions.mark_archived_dirty(project),
+            }
             return Vec::new();
         }
         let id = CommandId(support::mint("c_"));
-        outbox.wait(
-            &id.0,
-            Waiting::Recent(RecentAsk::Archived(project.to_owned())),
-        );
-        vec![recent_line(&id, Some(project), None, true)]
+        outbox.wait(&id.0, Waiting::Recent(scope.ask(project, false)));
+        vec![recent_line(&id, Some(project), None, scope.archived())]
     }
 
     /// One scoped `recent` first page per project lacking a stored total
@@ -355,21 +379,47 @@ impl Recent {
         connected: bool,
         outbox: &mut Outbox,
     ) -> Vec<Sent> {
+        self.fan_out(
+            (Scope::Scoped, before),
+            listed,
+            sessions,
+            launch_project,
+            connected,
+            outbox,
+        )
+    }
+
+    fn fan_out(
+        &mut self,
+        (scope, before): (Scope, &BTreeSet<String>),
+        listed: &[String],
+        sessions: &mut Sessions,
+        launch_project: Option<&str>,
+        connected: bool,
+        outbox: &mut Outbox,
+    ) -> Vec<Sent> {
         if !connected {
             return Vec::new();
         }
         let projects: Vec<String> = fan_out_projects(sessions, launch_project, listed)
             .into_iter()
             .filter(|project| {
+                let total = match scope {
+                    Scope::Scoped => sessions.total_for(project),
+                    Scope::Archived => sessions.archived_total_for(project),
+                };
                 !project.is_empty()
                     && !before.contains(project)
-                    && sessions.total_for(project).is_none()
-                    && !scoped_out(outbox, project)
-                    && !self.queued.contains(&(project.clone(), false))
+                    && total.is_none()
+                    && !scope.out(outbox, project)
+                    && !self.queued.contains(&(project.clone(), scope.archived()))
             })
             .collect();
-        self.queued
-            .extend(projects.into_iter().map(|project| (project, false)));
+        self.queued.extend(
+            projects
+                .into_iter()
+                .map(|project| (project, scope.archived())),
+        );
         self.drain_counts(connected, outbox)
     }
 
@@ -418,22 +468,14 @@ impl Recent {
         connected: bool,
         outbox: &mut Outbox,
     ) -> Vec<Sent> {
-        if !connected {
-            return Vec::new();
-        }
-        let projects: Vec<String> = fan_out_projects(sessions, launch_project, listed)
-            .into_iter()
-            .filter(|project| {
-                !project.is_empty()
-                    && !before.contains(project)
-                    && sessions.archived_total_for(project).is_none()
-                    && !archived_out(outbox, project)
-                    && !self.queued.contains(&(project.clone(), true))
-            })
-            .collect();
-        self.queued
-            .extend(projects.into_iter().map(|project| (project, true)));
-        self.drain_counts(connected, outbox)
+        self.fan_out(
+            (Scope::Archived, before),
+            listed,
+            sessions,
+            launch_project,
+            connected,
+            outbox,
+        )
     }
 
     /// Folds valid archived rows into the project's stored archived
@@ -443,9 +485,14 @@ impl Recent {
         project: &str,
         rows: Vec<Row>,
         total: usize,
+        first: bool,
         sessions: &mut Sessions,
     ) -> bool {
-        sessions.archived_scoped(project, rows);
+        if first {
+            sessions.archived_first_scoped(project, rows);
+        } else {
+            sessions.archived_scoped(project, rows);
+        }
         sessions.note_archived_total(project, total);
         sessions.is_archived_dirty(project)
     }
@@ -462,25 +509,9 @@ impl Recent {
         connected: bool,
         outbox: &mut Outbox,
     ) -> Option<Sent> {
-        if project.is_empty() || !connected {
-            return None;
-        }
-        if archived_out(outbox, project) {
-            return None;
-        }
-        let id = CommandId(support::mint("c_"));
-        outbox.wait(
-            &id.0,
-            Waiting::Recent(RecentAsk::Archived(project.to_owned())),
-        );
-        Some(recent_line(&id, Some(project), before, true))
+        self.page_for(Scope::Archived, project, before, connected, outbox)
     }
 
-    /// Asks the next scoped `recent` page for `project` past `before`,
-    /// recording its id. While one is in flight for the project, sends
-    /// nothing: paging is not a re-trigger, so it marks nothing dirty.
-    /// Nothing goes out with no home, with the link down, or for an
-    /// empty project.
     fn scoped_page(
         &mut self,
         project: &str,
@@ -488,18 +519,23 @@ impl Recent {
         connected: bool,
         outbox: &mut Outbox,
     ) -> Option<Sent> {
-        if project.is_empty() || !connected {
-            return None;
-        }
-        if scoped_out(outbox, project) {
+        self.page_for(Scope::Scoped, project, before, connected, outbox)
+    }
+
+    fn page_for(
+        &mut self,
+        scope: Scope,
+        project: &str,
+        before: Option<&str>,
+        connected: bool,
+        outbox: &mut Outbox,
+    ) -> Option<Sent> {
+        if project.is_empty() || !connected || scope.out(outbox, project) {
             return None;
         }
         let id = CommandId(support::mint("c_"));
-        outbox.wait(
-            &id.0,
-            Waiting::Recent(RecentAsk::Scoped(project.to_owned())),
-        );
-        Some(recent_line(&id, Some(project), before, false))
+        outbox.wait(&id.0, Waiting::Recent(scope.ask(project, true)));
+        Some(recent_line(&id, Some(project), before, scope.archived()))
     }
 
     /// Asks the next `recent` page past the focused last row. When the
@@ -557,7 +593,12 @@ impl Recent {
     ) -> Vec<Sent> {
         self.fed = false;
         outbox.settle_where(|waiting| matches!(waiting, Waiting::Recent(RecentAsk::Scoped(_))));
-        outbox.settle_where(|waiting| matches!(waiting, Waiting::Recent(RecentAsk::Archived(_))));
+        outbox.settle_where(|waiting| {
+            matches!(
+                waiting,
+                Waiting::Recent(RecentAsk::Archived(_) | RecentAsk::ArchivedPage(_))
+            )
+        });
         let projects: Vec<String> = sessions
             .sections(launch_project)
             .into_iter()
@@ -749,13 +790,21 @@ impl App {
                     Some(Vec::new())
                 }
             },
-            Outcome::Archived { project, result } => match result {
+            Outcome::Archived {
+                project,
+                first,
+                result,
+            } => match result {
                 Ok((rows, total)) => {
                     self.session_labels(&rows);
                     let home = &mut self.home;
-                    let dirty =
-                        home.recent
-                            .answer_archived(&project, rows, total, &mut home.sessions);
+                    let dirty = home.recent.answer_archived(
+                        &project,
+                        rows,
+                        total,
+                        first,
+                        &mut home.sessions,
+                    );
                     home.refill_picker();
                     let outbox = &mut self.outbox;
                     let mut lines: Vec<String> = if dirty {

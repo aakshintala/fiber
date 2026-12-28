@@ -2324,3 +2324,29 @@ fn ci_passes_a_successful_leg_despite_a_touched_retry_signal() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn a_selftest_input_with_no_crate_to_test_selects_lint() {
+    let inputs = "# note\nresearch/session-search/*\ncrates/*/tests/* ExampleFixture\nCargo.toml\n";
+    let docs_plan = |path: &str, pull_request: bool| {
+        let base = plan(
+            "docs",
+            &[],
+            "pull_request",
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                head_ref: String::new(),
+                count: 0,
+                reuse: None,
+            },
+        );
+        plan_with_selftest_inputs(base, pull_request, &[path.to_owned()], inputs).jobs["lint"]
+    };
+    assert!(docs_plan("research/session-search/a/b.md", true));
+    assert!(docs_plan("Cargo.toml", true));
+    assert!(!docs_plan("research/other/a.md", true));
+    assert!(!docs_plan("crates/a/tests/b.md", true));
+    assert!(!docs_plan("research/session-search/a.md", false));
+}

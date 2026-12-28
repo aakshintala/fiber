@@ -608,11 +608,11 @@ fn hub_start_failure_reports_status_and_log_tail() {
     fs::write(logs.join("hub.log"), format!("{marker}\n")).unwrap();
     fs::write(setup.home().join("config.json"), "{invalid-2664").unwrap();
     let hub = Arc::new(Mutex::new(None));
-    // The connect's five-second bind wait spans ten seconds here, three
-    // short of this wait, so its `did not bind` error arrives before this
+    // The connect's five-second bind wait runs unstretched here, three
+    // seconds short of this wait, so its `did not bind` error arrives before this
     // wait's own timeout.
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        connect_hub_within(&setup, &hub, Duration::from_secs(13))
+        connect_hub_within(&setup, &hub, Duration::from_secs(8))
     }));
     let message = failed
         .err()

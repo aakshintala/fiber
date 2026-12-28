@@ -420,6 +420,10 @@ pub enum CommandResult {
     Tools {
         /// One per declared tool.
         tools: Vec<ToolInfo>,
+        /// A built-in tool is switched off, so the list leaves it out;
+        /// absent when every built-in is on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        built_in_off: bool,
     },
     /// For `mcp_servers`.
     McpServers {
@@ -559,32 +563,6 @@ pub enum CommandResult {
         /// order and run order, then watchers in registration order.
         hooks: Vec<HookInfo>,
     },
-    /// For `call`: what the Lua call returned.
-    Call(CallResult),
-}
-
-/// The `call` command's answer: the return wrapped as `value`, absent when
-/// the call returns nothing and distinct from a present JSON null.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CallResult {
-    /// The return; any JSON value. Absent when the call returns nothing.
-    #[serde(
-        default,
-        deserialize_with = "present_value",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub value: Option<Value>,
-}
-
-/// Reads a present JSON value as `Some`, keeping an explicit `null` apart
-/// from an absent key: `{"value": null}` is a null return, while `{}` is no
-/// return. A plain `Option` reads both as `None`.
-fn present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Value::deserialize(deserializer).map(Some)
 }
 
 /// A zero count is the absent old-hub shape, so it stays off the wire.

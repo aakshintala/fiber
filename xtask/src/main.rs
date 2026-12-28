@@ -18,6 +18,7 @@
 //! - `plan --base REV --mode M --packages "A B" --event E --draft true|false --bug true|false --mutant-count N [--labels "L1 L2" --head-ref BRANCH --lookup-ok true|false --head H --run-id R --runs FILE --jobs DIR --pr N]`:
 //!   which CI jobs run, the mutant shards and each shard's time limit,
 //!   as `key=value` lines
+//! - `newest-stable --remote URL`: prints the newest stable release version.
 //! - `plan reuse-candidates --runs FILE`: prints unique run IDs from the raw
 //!   Actions runs response, one per line; invalid input is an error
 //! - `verdict`: reads `NEEDS` and `JOBS` from the environment and passes only
@@ -58,6 +59,7 @@
 //!   takes the path the skip list for the remeasure run is written to, when a
 //!   gated timing row breaches on a pull request; `--head-extra` and
 //!   `--base-extra` judge again with the remeasure run's samples merged in
+//! - `release-switch FILE...`: refuses debug-only clock switches in release binaries
 //! - `release-lower --commit SHA --doc FILE [--report FILE] --output FILE`:
 //!   lowers measured budget ceilings under the rounding and class-floor rule
 //!   using the exact release-commit backstop report; `--report` reads its commit
@@ -165,6 +167,7 @@ mod census_ratchet;
 mod ci_needs;
 mod doc_citations;
 mod docs;
+mod durations;
 mod flake_report;
 mod journey_streak;
 mod loaded_runs;
@@ -173,9 +176,11 @@ mod models_dev;
 mod models_dev_table;
 mod must_succeed;
 mod narrating_comments;
+mod newest_stable;
 mod nightly_fixture;
 mod nightly_pair;
 mod nightly_publish_gate;
+mod release_switch;
 mod rules;
 mod screen_ratchet;
 mod select;
@@ -341,6 +346,12 @@ fn run(args: &[String]) -> Result<bool, String> {
                 event == "pull_request",
                 &changed_paths,
                 target_os_line,
+            );
+            let plan = select::plan_with_selftest_inputs(
+                plan,
+                event == "pull_request",
+                &release_paths,
+                &selftest_inputs()?,
             );
             let shards: Vec<u64> = (0..plan.shards).collect();
             println!(
@@ -693,6 +704,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                 "ok",
             )
         }
+        "newest-stable" => newest_stable::run(rest),
         "site" => site::run(rest),
         "compiled-in" => {
             let members = workspace_members()?;
@@ -908,6 +920,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             Ok(true)
         }
         "logo-mask" => logo::run(rest),
+        "release-switch" => release_switch::run(rest),
         "release-lower" => {
             let commit = flag(rest, "--commit")?;
             let doc_path = flag(rest, "--doc")?;
@@ -1346,6 +1359,16 @@ fn changed_test_diff(root: &Path, base: &str) -> Result<String, String> {
         }
     }
     Ok(diff)
+}
+
+/// The script self-tests' outside inputs; empty where the tree has no list.
+fn selftest_inputs() -> Result<String, String> {
+    let path = "scripts/script-selftest-inputs";
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
 }
 
 /// The head diff's paths and current contents for the Select trigger rules.

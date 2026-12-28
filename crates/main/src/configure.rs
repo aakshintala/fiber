@@ -32,7 +32,11 @@ use crate::switch::Reads;
 /// The seam over Fiber home.
 pub(crate) struct Seam {
     home: PathBuf,
+    /// The person's `HOME`, where the harnesses an import reads live.
+    person_home: Option<PathBuf>,
     origin: Arc<extensions::Origin>,
+    /// The running published release's identity; local builds have none.
+    release_commit: Option<String>,
     /// The process's shared credential reads: a `models` refresh runs
     /// its credential commands through these, so one cancel reaches
     /// them all.
@@ -50,7 +54,10 @@ impl Seam {
     pub(crate) fn new(home: PathBuf) -> Self {
         Self {
             home,
+            person_home: std::env::var_os("HOME").map(PathBuf::from),
             origin: Arc::new(extensions::Origin::github()),
+            release_commit: cli::extension_release_commit(option_env!("FIBER_COMMIT"))
+                .map(str::to_owned),
             reads: Arc::new(Reads::default()),
             locks: Arc::new(::tools::PathLocks::new()),
             projects: Mutex::new(HashMap::new()),
@@ -279,7 +286,7 @@ impl tui::Configure for Seam {
     }
 
     fn import_pending(&self) -> bool {
-        config::import_pending(&self.home)
+        config::import_pending(&self.home, self.person_home.as_deref())
     }
 
     fn install_provider(
@@ -471,7 +478,18 @@ impl tui::Configure for Seam {
     }
 
     fn delete_stored(&self, name: &str, label: Option<String>) -> Result<String, ConfigureError> {
-        logout::delete(&self.home, name, label)
+        self.delete_stored_with_selection(&self.home, name, label)
+            .map(|(path, _)| path)
+    }
+
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let config = self.load(workspace)?;
+        logout::delete(&self.home, name, label, &config)
     }
 
     fn reviewer_notes(&self, workspace: &Path) -> Result<tui::ReviewerNotes, ConfigureError> {

@@ -17,13 +17,15 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, is_bundled_update_conflict,
-    release_triple, stage_extensions_update_observed, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, StagedExtensionsUpdate, StagedUpdate, Target,
+    is_bundled_update_conflict, release_triple, stage_extensions_update_observed_with_commit,
+    stage_update_observed_with_commit,
 };
 use crate::manage::{ArchiveMember, Request, plan};
 use crate::release::{Release, install_release_observed};
-use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error, Origin};
 use contract::ErrorCode;
+use contract::clock::Clock;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
 
 const RELEASE: &str = "0.2.0";
@@ -33,6 +35,59 @@ const TRIPLE: &str = "x86_64-unknown-linux-musl";
 /// The nightly release the fixture serves above [`RELEASE`].
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
 const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// Stages with no release commit supplied and no download lines written.
+fn stage_update<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    installed_binary: Option<&Path>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed(
+        home,
+        release,
+        origin,
+        clock,
+        stage_docs,
+        BinaryDestinations {
+            fiber: installed_binary,
+            keeper: None,
+        },
+        &Observe {
+            debug: None,
+            clock: &support::clock::System,
+        },
+    )
+}
+
+/// Stages with no release commit supplied, so staging resolves the tag.
+fn stage_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    binaries: BinaryDestinations<'_>,
+    observe: &Observe<'_>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed_with_commit(
+        home, release, origin, clock, stage_docs, binaries, None, observe,
+    )
+}
+
+/// As [`stage_update_observed`], for the extensions-only path.
+fn stage_extensions_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    name: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedExtensionsUpdate<'c>, Error> {
+    stage_extensions_update_observed_with_commit(home, release, origin, clock, name, None, observe)
+}
 
 #[test]
 fn fetch_scratch_refused_in_home_fails_stage_update() {
@@ -829,43 +884,6 @@ fn stage_update_to_a_nightly_release_stages_nightly_installed_records() {
     let record = setup.record("memory");
     assert_eq!(record["version"], NIGHTLY);
     assert_eq!(record["requested"], true);
-}
-
-/// A candidate's own archives may need the stable version on its base.
-#[test]
-fn a_candidate_release_stages_an_extension_needing_its_base() {
-    let setup = Setup::new();
-    let memory = serde_json::json!({
-        "name": "github.com/aakshintala/fiber/extensions/memory",
-        "version": "0.2.1-rc.1",
-        "fiber": "0.2.1",
-        "api": 1,
-    })
-    .to_string();
-    let server = serve_version_with_commit(
-        "0.2.1-rc.1",
-        b"marker",
-        None,
-        b"docs",
-        &[("memory", &memory)],
-        "[]",
-        fakes::Response::status(200, format!(r#"{{"sha":"{TAG_COMMIT}"}}"#)),
-    );
-    let clock = fakes::clock::FakeClock::new();
-    stage_update(
-        &setup.home(),
-        &Target {
-            base: server.url(),
-            api: server.url(),
-            version: "0.2.1-rc.1".into(),
-            triple: TRIPLE.into(),
-        },
-        &setup.origin(),
-        clock.as_ref(),
-        true,
-        None,
-    )
-    .unwrap();
 }
 
 /// `fresh` holds only members not yet installed: the installed widget
@@ -1765,6 +1783,76 @@ fn an_empty_extensions_archive_errors_before_any_rename() {
     };
     assert_eq!(archive, "fiber-extensions.tar.gz");
     assert_eq!(setup.installed_state(), before);
+}
+
+#[test]
+fn a_moved_git_member_keeps_its_prepared_binary_without_downloading_or_running_steps() {
+    fakes::within(
+        "retained update binary",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let mut setup = Setup::new();
+            let name = "github.com/acme/widget";
+            setup.member(name, "1.0.0");
+            let body = b"#!/bin/sh\necho original\n";
+            let binary_server =
+                fakes::ProviderServer::start([fakes::Response::status(200, body.to_vec())])
+                    .unwrap();
+            let original_manifest = serde_json::json!({
+                "name":name,"version":"1.0.0","fiber":"0.0.0","api":1,
+                "install":["sh","-c","echo original >> counter"],
+                "binaries":{crate::prepare::platform():{"url":format!("{}/tool",binary_server.url()),"sha256":sha(body)}},
+            });
+            let repo = &setup.repos[name];
+            fs::write(repo.join("extension.json"), original_manifest.to_string()).unwrap();
+            fakes::git::git(repo, &["add", "."]);
+            fakes::git::git(repo, &["commit", "-qm", "binary"]);
+            fakes::git::git(repo, &["tag", "-f", "v1.0.0"]);
+            setup.install(name);
+            let original = commit_of(repo, "v1.0.0");
+            drop(binary_server);
+            fs::write(repo.join("extension.json"), serde_json::json!({"name":name,"version":"1.0.0","fiber":"0.0.0","api":1,"install":["sh","-c","exit 99"]}).to_string()).unwrap();
+            fakes::git::git(repo, &["add", "."]);
+            fakes::git::git(repo, &["commit", "-qm", "moved"]);
+            fakes::git::git(repo, &["tag", "-f", "v1.0.0"]);
+            let candidate = commit_of(repo, "v1.0.0");
+            setup.tag_release();
+            let server = serve(
+                b"marker",
+                b"docs",
+                &[(
+                    "memory",
+                    &manifest("github.com/aakshintala/fiber/extensions/memory", RELEASE),
+                )],
+                "[]",
+            );
+            let clock = fakes::clock::SystemClock;
+            let staged = stage_update(
+                &setup.home(),
+                &setup.target(&server),
+                &setup.origin(),
+                &clock,
+                true,
+                None,
+            )
+            .unwrap();
+            let notices: Vec<_> = staged.plan().moved_tags().collect();
+            assert_eq!(notices.len(), 1);
+            assert_eq!(notices[0].installed, original);
+            assert_eq!(notices[0].candidate, candidate);
+            staged.commit().unwrap();
+            let installed = setup.home().join("extensions/github.com-acme-widget");
+            assert_eq!(fs::read(installed.join("bin/widget")).unwrap(), body);
+            assert_eq!(
+                fs::read_to_string(installed.join("counter")).unwrap(),
+                "original\n"
+            );
+            assert_eq!(
+                setup.record("github.com-acme-widget")["source"]["commit"],
+                original
+            );
+        },
+    );
 }
 
 #[test]

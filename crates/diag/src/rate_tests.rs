@@ -33,6 +33,8 @@ fn sent(definition: Value) -> SentTool {
 
 fn built(reason: PreambleReason, system_prompt: &str) -> PreambleBuilt {
     PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason,
         model: "m".into(),
         context_window: 7,

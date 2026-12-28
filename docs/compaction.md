@@ -103,8 +103,7 @@ The tool returns a tool result carrying `control.compact`, the note
 on the tool's name, because tool identity is an opaque name. Any tool, built in
 or from an extension, may set `control.compact`.
 
-The `compact` tool is always declared, because tool definitions never change
-during a session. It declares no effects, so it is never reviewed. Its
+When on, the `compact` tool is declared for the session. It declares no effects, so it is never reviewed. Its
 description tells the model that the next request misses the prompt cache.
 
 A tool-started compaction makes no request for a note: the tool's argument is the
@@ -275,7 +274,12 @@ Scrollback keeps everything. A compaction shortens what the model sees, never
 what a person can scroll back to.
 
 The terminal draws a divider at each compaction, showing the trigger and the
-context size before and after. The note can be expanded under the divider. This
+context size before and after. The size before is the tokens the last reply
+reported (input, cache reads and writes, and output) plus an estimate of what was
+added since, so it includes the preamble; when no reply has measured the context,
+it is an estimate of the conversation alone, without the preamble. The size after
+is the input tokens, cache included, of the first later request that reports them,
+preamble included. The note can be expanded under the divider. This
 includes a note supplied by a checked call that Fiber records but does not run.
 
 A driver sees the same thing as events: `compaction_started`, the note request's

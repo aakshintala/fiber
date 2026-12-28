@@ -97,7 +97,16 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
 fn import_pending_reads_the_seam_homes_receipts() {
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let person = home.join("person");
+    fs::create_dir_all(&person).unwrap();
+    let mut seam = Seam::new(home.clone());
+    seam.person_home = Some(person.clone());
+    assert_eq!(
+        result(&seam, "import_pending", json!({})),
+        json!({"pending": false}),
+        "neither source directory exists, so there is nothing to offer"
+    );
+    fs::create_dir_all(person.join(".codex")).unwrap();
     assert_eq!(
         result(&seam, "import_pending", json!({})),
         json!({"pending": true})
@@ -1754,6 +1763,30 @@ fn remote_operation_documentation_lists_the_complete_wire_surface() {
             "switch_skill",
             "skill_text"
         ]
+    );
+}
+
+#[test]
+fn logout_wire_keeps_the_selection_note_out_of_the_path() {
+    let dirs = Dirs::new();
+    let home = dirs.home();
+    let workspace = dirs.workspace("logout");
+    let seam = Seam::new(home.clone());
+    install(&home);
+    for label in ["work", "home"] {
+        result(
+            &seam,
+            "store_key",
+            json!({"name":"acme","key":"fake","label":label}),
+        );
+    }
+    assert_eq!(
+        result(
+            &seam,
+            "delete_stored",
+            json!({"name":"acme","label":"work","workspace":workspace})
+        ),
+        json!({"path":"credentials/acme/work","selection_note":true})
     );
 }
 

@@ -1,0 +1,32 @@
+# What the script self-tests read outside `scripts/`. A change to `scripts/` or
+# to a path below makes `scripts/test-script-selftests --base REV` run them all
+# (`docs/ci.md`, "Script self-tests"). Add a line when a self-test starts
+# reading another file.
+#
+# One entry per line: a shell pattern, where `*` also crosses `/`. A second
+# word narrows the entry to a change that adds a line holding that word.
+
+# Workflow steps the report, plan and release self-tests extract and run.
+.github/*
+# test-no-lfs
+.gitattributes
+# test-retry-filter
+.config/nextest.toml
+# Self-tests that run cargo: xtask, its manifests and the toolchain.
+.cargo/*
+rust-toolchain.toml
+Cargo.toml
+*/Cargo.toml
+Cargo.lock
+xtask/*
+# test-session-search-lockfile
+research/session-search/*
+# test-class-data
+docs/performance.md
+# test-release-stamp-version
+providers/*
+extensions/*
+# The reviewer-eval drift check and its bite (`scripts/check-reviewer-eval`).
+crates/loop/examples/review.rs
+crates/loop/tests/support/*
+crates/loop/tests/fixtures/*

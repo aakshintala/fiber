@@ -994,7 +994,6 @@ dependencies = [
  "libc",
  "rustix",
  "serde_json",
- "signal-hook",
  "support",
 ]
 
@@ -3194,6 +3193,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 name = "support"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "libc",
  "ring",
  "rustix",

@@ -54,6 +54,40 @@ pub(crate) fn before_spawn() {
 #[cfg(not(test))]
 pub(crate) fn before_spawn() {}
 
+/// Runs once a stdio server's process is running, before the thread that
+/// started it hands it to the start: the test holds the hand-over there.
+/// Nothing outside can widen that window, so the pause point stays as the
+/// only way to stop a start inside it on demand.
+#[cfg(test)]
+pub(crate) fn after_spawn() {
+    crate::server::tests::after_spawn();
+}
+
+#[cfg(not(test))]
+pub(crate) fn after_spawn() {}
+
+/// Runs once the spawn thread has handed its process to the waiting start:
+/// the test waits here to know the hand-over is done, which nothing outside
+/// can see.
+#[cfg(test)]
+pub(crate) fn after_hand_over() {
+    crate::server::tests::after_hand_over();
+}
+
+#[cfg(not(test))]
+pub(crate) fn after_hand_over() {}
+
+/// Runs as the waiting start is about to look for its process: the test
+/// holds it there, so a process can arrive after the grace while the start
+/// has not looked. Nothing outside can deschedule that thread on demand.
+#[cfg(test)]
+pub(crate) fn before_claim() {
+    crate::server::tests::before_claim();
+}
+
+#[cfg(not(test))]
+pub(crate) fn before_claim() {}
+
 /// Runs after a process that started too late has been killed and reaped,
 /// with its pid: nothing outside can tell when that is done, so the test
 /// hears it here.

@@ -4,7 +4,7 @@ What is true now about Fiber's extension system. Vocabulary is `GLOSSARY.md`.
 The seams are `docs/architecture.md`; the runtime choice and its reasoning are
 [ADR 0006](adr/0006-extension-runtime-lua.md); the trust model is
 `docs/permissions.md`. The measurements behind all of it are in
-`research/extension-runtime/` and `research/extension-process/`.
+`research/extension-runtime/`.
 
 ## What an extension is
 
@@ -21,18 +21,12 @@ An extension is meant to build anything a person wants on top of a coding
 agent: a memory system, a connector to an outside service, a goal that keeps
 the agent working, a research prototype of a better compaction.
 
-Its code runs in one of two ways, and a package may use both:
-
-- a **Lua extension** runs Lua 5.4 inside the session's own process, at about
-  120 to 150 KiB
-- a **process extension** is a separate program in any language, which the
-  session starts and talks to over a pipe
-
-Both register the same things, receive the same calls and have the same host
-calls, with the same names and meaning. The only difference is what the
-operating system gives a process directly: files, sockets, timers and any
-library in its language, npm's included. A package that draws in the terminal
-also carries a TUI extension ("Commands and screens").
+Its code is Lua 5.4: a **Lua extension** runs inside the session's own process,
+at about 120 to 150 KiB. A package that draws in the terminal also carries a
+TUI extension ("Commands and screens"). A tool written in another language, or
+one that needs a library from npm or a long-lived connection of its own, reaches
+Fiber as an MCP server (`docs/mcp.md`), or as a program an extension runs with
+`host.exec` ("Host calls").
 
 ## What a package holds
 
@@ -48,9 +42,6 @@ An extension is one directory. Its manifest, `extension.json`, states
 - the other extensions it depends on, each with a minimum version
 - the native binaries it ships, if any, with one download URL and one sha256
   per platform
-- for a process extension, the program to run and its arguments, whether the
-  session needs it (`required`), and how long it may take to finish when the
-  session ends (`exit_timeout_ms`, no default)
 - an install step, if it has one, such as `npm ci`
 - the built-in tools and commands it replaces, and the providers it
   registers with each one's base URLs (`replaces` and `providers`). `replaces`
@@ -87,7 +78,6 @@ Beside the manifest it may hold:
 - Lua scripts, as many as it needs
 - libraries it vendors: a copy of someone else's Lua code, kept inside the
   extension's own directory
-- a process extension's program and its dependencies
 - a TUI extension's Lua scripts
 - skills, prompt templates and themes, each kind in its own directory
 - a prompt file, whose text goes in the system prompt (`docs/system-prompt.md`,
@@ -140,7 +130,7 @@ personal install, so a copy's dependency answers even when a different
 version sits beside it, and a copy whose dependency is missing names it
 without reading Fiber home.
 
-The binary for this platform installs as `bin/<last segment of the manifest name>`: with `"name": "github.com/acme/fiber-acme"` that is `bin/fiber-acme` on every platform. A binary installed before this change gets that name at the next `fiber extension update`. A native binary is run as a process extension, or through `host.exec` ("Host calls") as `host.exec("bin/fiber-acme", args)`.
+The binary for this platform installs as `bin/<last segment of the manifest name>`: with `"name": "github.com/acme/fiber-acme"` that is `bin/fiber-acme` on every platform. A binary installed before this change gets that name at the next `fiber extension update`. A native binary is run through `host.exec` ("Host calls") as `host.exec("bin/fiber-acme", args)`.
 
 ## Lua extensions
 
@@ -164,76 +154,6 @@ install` is contained: not at all at runtime, only by the decision to install
 it. Trust is resolved when an extension is installed or approved, not while
 it runs, and an approval holds only for the exact files approved. How that
 works is [Distribution](#distribution).
-
-## Process extensions
-
-A process extension is a client of its session with extra rights. It is not
-an MCP server: MCP covers tools, questions to a person and model calls, and
-has nothing for hooks, watchers, state, providers or commands. An extension
-that only brings tools can still ship an MCP server (`docs/mcp.md`).
-
-The session starts the program with pipes on its stdin and stdout, in the
-session's workspace. The pipe carries JSON lines with the event stream's
-envelope and `schema_version` (`docs/events.md`), and three kinds of traffic:
-
-- **what any client gets:** the event stream, and the driver commands it may
-  send (`docs/invocation.md`, "Driver commands")
-- **from Fiber:** a first message, `extension_hello`, with the session's id,
-  why it started (new, resume, fork, rewind or compaction), its workspace, the extension's
-  data directories and its folded state; then each hook, watcher delivery and
-  command as a request the extension answers
-- **from the extension:** its registrations, and host calls as requests Fiber
-  answers
-
-> **The extension's calls are driver commands.** A registration, a `host` call or a `state` call is the command `call`, with `args` `{ "call": "<name>", "args": [ ... ] }`: the name as Lua writes it, such as `fiber.tool`, `host.http` or `state.set`, and the Lua call's arguments as a JSON array. A key whose Lua value is a function, such as `run`, a computed `effects`, or a provider's `sign` or `cost`, is sent as `true`, and Fiber calls it with a request. A call is answered by `command_accepted`, whose `result` is `{ "value": <what the Lua call returns> }`, with `value` absent when it returns nothing, or by `command_rejected` with the `code` and `message` a Lua call raises. A registration that would fail in Lua is rejected with the message its notice carries. `host.after`, `host.every`, `host.utf8_lossy` and `host.drive` are not calls: the program keeps its own timers and sends driver commands directly. The extension ends its registrations with the command `ready`, which takes no `args`. The startup deadline is met when `ready` arrives. A call made while answering a request names it with `request_id` in its `args`. Fiber treats it as made inside that request's callback, with every rule a Lua call in that callback follows: which calls it may make, what `ran_by` names, the timeout it counts against, whether a state write goes with a hook's change, and what is cancelled when the callback ends. A call with no `request_id` before `ready` is treated as made while the entry script runs. One after `ready` is treated as made from a timer with no timeout of its own. A call naming a request that is no longer pending, because it was answered, timed out or was cancelled, is rejected `stale_request` and runs nothing. When a request ends, each call still running under it is stopped as the Lua callback's would be, and answered `stale_request`.
->
-> **Bytes are base64.** JSON strings are text, so every position below that holds bytes in Lua carries them as a string of standard base64, both ways. Every other string is text, as JSON carries it.
->
-> | Call | Bytes positions |
-> |---|---|
-> | `host.http` | `opts.body`; the result's `body` |
-> | `host.oauth.poll` | `body` |
-> | `host.exec` | `opts.input`; the result's `stdout` and `stderr` |
-> | `host.fs.read` | its result |
-> | `host.fs.write` | the contents argument |
-> | `host.sha256` | its argument (the result is hex text) |
-> | `host.hmac_sha256` | both arguments and the result, so one result passes unchanged as the next call's key |
->
-> A bytes position that is not valid base64 is rejected `invalid_arguments`, naming the call and the argument.
->
-> **Functions are requests.** A function passed as a value, whether a key such as `run`, `sign`, `cost` or a computed `effects`, or a positional argument such as `host.oauth.refresh`'s, is sent as `true`. Fiber calls it with an `extension_request`. Its `key` is the key's name or, for a positional argument, its 1-based position as a string, such as `"1"`. `host.after`, `host.every`, `host.utf8_lossy` and `host.drive` are not calls (above). The `json` helpers are available, but are not host calls.
->
-> **JSON is exact.** Lua cannot tell an empty object from an empty list (an empty table), and the rule that settles it in Lua ("`json.encode({})` is `{}`") does not apply on the wire. What the extension sends is read as sent, and what Fiber sends is the value as recorded, so `{}` and `[]` stay distinct. A whole number Lua requires, such as a `timeout`, must be a JSON integer, and a fraction there is rejected as it is in Lua.
->
-> **Size.** Each line is bounded by the framing cap (64 MiB), counted after base64, which adds a third. A line the extension sends over the cap closes the pipe, as it closes a client's connection, and the extension counts as dead ("One that dies is restarted once"). A result Fiber cannot fit under the cap is answered `command_rejected` `too_large` in place of the result. The call's own limits still apply first, such as `state_too_large`.
->
-> **Fiber's requests are lines the extension answers with `reply`.** Each is an ephemeral line of kind `extension_request`, whose payload holds `request_id`, `registration` (the `id` of the `call` command that registered it), `key` (the function's key, such as `run`) and `args` (the arguments the Lua function receives, as a JSON array). The extension answers with `reply`: `request_id` and `result` (what the Lua function returns), or `request_id` and `error`, `{ code, message }`, which fails the call as a Lua error does. Stream items, meaning hooks, watcher deliveries and commands, are sent one at a time, each after the reply to the last one. Tool calls are sent as they arrive, so several can be outstanding. A reply to a request that is no longer pending, such as one past its timeout, is rejected `stale_request` and changes nothing. That is how a late reply is dropped.
->
-> **`extension_hello`** is the first line Fiber sends, ephemeral, with payload keys `session_id`, `reason` (`new`, `resume`, `fork`, `rewind`, `compaction`, or `call` for a provider call outside a session, such as a call case or the credential precheck), `workspace` (the workspace root), `data_dirs` (`{ machine, project }`, the paths `host.data_dir` returns) and `state` (the extension's folded state, as `state.get` reads it). After a restart it is sent again, with the state as it stands in the session. With reason `call`, `session_id` is absent and `state` is `{}`. The extension has `host.http`, `host.exec`, `host.oauth`, `host.secret`, `host.data_dir`, `host.log`, `host.fs` reads, the hashes and `json`; any other host call raises `not_available` (`<call>: not available here`).
-
-Every session starts its own process extensions, a delegate included, as it
-starts its own MCP servers. Nothing is shared between sessions
-([ADR 0009](adr/0009-each-session-is-one-process.md)). They start at session
-start, in parallel with MCP servers, and must send their registrations within
-the same startup deadline: 5 seconds, which configuration can change per
-extension. One that misses it, or fails to start, is left out for the session
-and the log records a `notice`; one marked `required` makes that fatal, as a
-required MCP server does (`docs/mcp.md`, "Starting servers").
-
-One that dies is restarted once, on its next call. If it dies again it stays
-dead for the session: its tools stay declared, so the prompt cache holds, and
-every call to them fails with code `extension_unavailable`. Its hooks then
-fail as their `on_failure` says.
-
-A process extension that misses a hook's timeout is not stopped. The hook has
-failed ("When a hook fails"), and a late reply is dropped.
-
-A process extension written in Node, Bun or Python costs a runtime: an idle
-Node process measured 40 MiB, Bun 20 MiB and Python 10 MiB, against about
-120 to 150 KiB for a Lua extension (macOS arm64, `research/extension-process/`). A
-round trip over the pipe took 56 to 79 µs for 16 KiB, against under 10 µs into
-Lua. An extension too heavy to run once per session is its author's to make
-smaller.
 
 ## How an extension runs
 
@@ -283,24 +203,19 @@ Reading, compiling and running it is bounded at 2 seconds. A provider file,
 `providers/<name>.lua`, has the same bound, starting when Fiber asks to load it.
 These scripts are not callbacks, so they declare no timeout.
 
-A process extension keeps the same order: Fiber sends it the stream's items
-one at a time and waits for each reply. How it schedules its own timers and
-background work is up to the program.
-
 Fiber's own Rust code has no async runtime
 ([ADR 0004](adr/0004-blocking-threads-no-async-runtime.md)). An extension's
-loop runs on the extension's thread, or in its own process.
+loop runs on the extension's thread.
 
 ## What an extension can do
 
 A Lua extension reaches everything through three globals: `fiber` to register,
-`host` for capabilities, and `state` for its state in the session. A process
-extension sends the same calls as messages.
+`host` for capabilities, and `state` for its state in the session.
 
 ### Registering
 
 ```
-fiber.tool(name, { description, input_schema, effects, timeout, run, keep? })
+fiber.tool(name, { description, input_schema, effects, timeout, run, keep?, runs_scripts? })
 fiber.provider(name, { models, quota, credential, sign, cost })
 fiber.search_backend(name, { timeout, run })
 fiber.hook(point, { phase, on_failure, timeout, run })
@@ -320,7 +235,9 @@ any tool may set (`docs/tools.md`, "What a result carries"). A raised error fail
 of the end of a long result the model is sent: `head` maps to `Bound.start` and `tail` to
 `Bound.end`. Either may be omitted (0), both are whole numbers, and at least one is above 0.
 Absent `keep` means the first 16 KiB. It is a value, not a function of the call. Any other key,
-including `start` and `end`, fails registration with a message naming it. A configured `tools."<name>".max_result_bytes` still wins
+including `start` and `end`, fails registration with a message naming it. `runs_scripts`
+is a boolean, `false` when absent: `true` says the tool runs scripts that call other
+tools ("Code mode"). A configured `tools."<name>".max_result_bytes` still wins
 (`docs/tools.md`, "Bounded results"). When two extensions register one tool name,
 neither gets it, a `notice` names both, and configuration can leave one out
 (`extensions."<name>".tools.disabled`, `docs/configuration.md`).
@@ -361,6 +278,7 @@ host.http(opts)                    -- one HTTP request; returns { status, body }
 host.model(opts)                   -- one model request; returns { text, usage }
 host.exec(program, args, opts)     -- run a program; returns { exit_code, signal, stdout, stderr }
 host.tool(name, args)              -- run a tool the session can call; returns its outcome
+host.tool_info(name)               -- a callable tool's description, input schema and guidelines
 host.delegate(spec, { timeout, run })  -- start a delegate job; returns its job_id
 host.fs.read / write / list / stat / mkdir / remove / rename
 host.config.get(key) / host.config.set(key, value, scope)   -- scope: "machine" or "project"
@@ -421,8 +339,7 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   `extension_exec` does not log it. Inside a
   tool call, the tool's declared `executes` effect is what the permission
   decision judges. Outside one, in a hook, watcher, timer, command or provider callback, it runs
-  without asking: the person approved the extension, and a process extension
-  can start programs unseen anyway. Fiber logs each such run as
+  without asking: the person approved the extension. Fiber logs each such run as
   `extension_exec` (`docs/events.md`), so the session shows it happened.
   While the entry script runs it raises `not_available`
   (`host.exec: not available while init.lua runs`).
@@ -431,6 +348,13 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   entry script runs it raises `not_available` (`host.tool: not available
   while init.lua runs`); outside a running tool call it raises
   `not_available` (`host.tool: called outside a running tool call`).
+- **`host.tool_info`** returns `{ description, input_schema, guidelines }`
+  for a tool `host.tool` can run, `guidelines` absent when the tool has none.
+  It starts nothing, raises no review and writes no line. A name no such tool
+  has raises `unknown_tool`; a `name` that is not a string raises a string.
+  It works inside a running tool call only: the entry script, a command, a
+  hook, a watcher and a timer get `not_available`. A process extension has no
+  such call.
 - **`host.delegate`** takes the arguments the model's delegate tool takes and
   starts a job the session owns, with the same limits and the same stop
   (`docs/delegates.md`). `job_started` names the extension. The delegate's
@@ -494,8 +418,8 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   sandbox off.
   An extension never approves a tool call, here or in a hook. An inbox
   extension uses `steer` or `prompt`; a `/goal` extension may use `cancel`.
-  This is the extension contract, not a wall: a process extension could open
-  the session's socket as an ordinary client, and the trust model accepts
+  This is the extension contract, not a wall: a program an extension runs could
+  open the session's socket as an ordinary client, and the trust model accepts
   that. While the entry script runs it raises `not_available`
   (`host.drive: not available while init.lua runs`).
 - **`host.ask`** raises one of the closed interactions ("Commands and
@@ -536,7 +460,8 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   (`docs/state.md`, "What each part holds"), and sends it live to attached clients
   and `fiber ask` as an `extension_log` event (`docs/events.md`). Fiber
   records the line as given. People attach `logs/` to bug reports, so an
-  extension never logs a secret, a token or a person's content.
+  extension never logs a secret, a token or a person's content. The built-in
+  terminal does not draw the event, a hook's line included.
 
 ### Running a tool
 
@@ -594,8 +519,7 @@ that is running when it makes one is the **outer call**.
 
 `host.tool` is not a fence. `host.exec`, `host.fs` and `host.delegate` run
 with no judgement of their own, inside a tool call or outside one: an
-extension has the account's full rights, and a process extension can start
-programs unseen
+extension has the account's full rights
 ([#39](https://github.com/aakshintala/fiber/issues/39)). `host.tool` exists so
 that a well-behaved extension's tool runs get the same denies, hooks and log
 as the model's, not to contain an extension.
@@ -612,8 +536,10 @@ fits.
 
 - **Input.** An object with one required string, `source`, the Lua to run:
   `{"source": "print('hi')"}`. The script's output is what it passes to
-  `print`; a chunk's return value is ignored. `host.tool` is its only host
-  call.
+  `print`; a chunk's return value is ignored. `host.tool` and
+  `host.tool_info` ("Host calls") are its only host calls. `codemode`
+  registers with `runs_scripts`, which tells Fiber it can reach script-only
+  tools (`docs/tools.md`, "Which tools the model sees").
 - **It is on by default.** It is part of a fresh install ("A fresh install")
   and loads unless switched off. It has a 60 s timeout.
 - **Three ways to turn it off, each different.**
@@ -801,6 +727,8 @@ Run `fiber extension test` in a package directory, or pass the package path.
 The runner reads each `*.json` file directly inside `tests/`, in filename byte
 order. Each file is one case. Its optional `name` defaults to the file stem.
 Each case runs with a fresh Fiber home and workspace.
+A failed case prints, below its reasons, each line its case process wrote to
+stderr, so a session that could not start says why.
 
 Before any case, the runner checks each provider that has a `providers/<name>.json`
 file against its Lua. It loads the package in a temporary Fiber home and reads which
@@ -1389,8 +1317,10 @@ registers each one as a real hook or watcher, so a declared hook follows every
 rule on this page. Installing Fiber installs it ("A fresh install"), and it
 loads only in a session whose configuration has a `hooks` key.
 
-If a person removed `hooks` and configuration still declares hooks, they are
-not silently dropped. When any entry is `blocking`, a headless run fails with
+`fiber extension remove hooks` also deletes the declarations in Fiber home,
+global and per project. If a person removed `hooks` and configuration still
+declares hooks, from another layer such as the repository's or a file written
+later, they are not silently dropped. When any entry is `blocking`, a headless run fails with
 `extension_missing`, and the terminal offers to install `hooks` before the
 session starts, so a guard never fails open. When every entry is
 `non-blocking`, the session starts and a `notice` names the missing
@@ -1504,10 +1434,7 @@ A watcher learns what happened in a session and changes nothing. A worklog, a
 memory written as a session ends, and a counter of test runs are watchers.
 
 A Lua extension registers one with `fiber.watch(kinds, { timeout, run })`,
-naming the event kinds it wants (`docs/events.md`). A process extension
-already reads the whole event stream as a client does, and asks Fiber to send
-it the kinds it wants in the stream it answers in order ("How an extension
-runs").
+naming the event kinds it wants (`docs/events.md`).
 
 A watcher that falls behind loses ephemeral events and never durable ones, as
 any watcher does (`docs/architecture.md`, "Streaming"). A watcher that fails
@@ -1572,7 +1499,8 @@ multi-select, text input and form, raised with `host.ask`. A model picker is
 a multi-select and a setup wizard is a series of forms. `host.status` sets one
 line of status and `host.widget` sets a named block of lines. Both are data:
 each client shows them or not, and a client that attaches late gets the
-latest of each. In a session nobody can answer, such as one started by
+latest of each. The built-in terminal shows a widget as a card in its panel
+and does not show the status line. In a session nobody can answer, such as one started by
 `fiber ask`, `host.ask` returns declined.
 
 A session never sends drawing code to a client. An extension that draws
@@ -1765,8 +1693,7 @@ exception is a load stuck where the hook cannot stop it: after the timeout
 plus 1 second, Fiber abandons the VM. That extension's tools, hooks and
 commands are unavailable until restart; other providers and the session go on.
 
-A process extension costs its process from session start, because it
-must register before the session's first request. A TUI extension's VM is
+A TUI extension's VM is
 created before the terminal's first frame, since a replaced layout or input
 box changes that frame (`docs/tui.md`, "How a TUI extension runs").
 
@@ -1788,15 +1715,13 @@ manifest"). The install summary shows a raised cap ("What an install shows").
 The `reload` driver command (`docs/invocation.md`) reloads extensions. It is how
 a running session picks up an installed or updated extension. Each reloaded
 Lua extension with `init.lua` runs it again in a new VM before the new tool set is
-declared, except a lazy extension that never started, which stays unstarted,
-and each process extension is restarted. Both are handed their current state again, as it stands in the session.
+declared, except a lazy extension that never started, which stays unstarted. It is handed its current state again, as it stands in the session.
 
 ## When an extension misbehaves
 
 - **It errors.** A Lua error is caught at the call boundary. The extension's call
   fails; the session survives and the VM stays usable. Errors carry the
-  extension's filename and line. A process extension's error reply fails the
-  call the same way.
+  extension's filename and line.
 - **It loops or hangs.** Every callback answers under the timeout it declared
   ("How an extension runs"). In Lua, enforcement is a two-stage
   interrupt: a cheap instruction hook normally, escalating to fire on every
@@ -1813,12 +1738,9 @@ and each process extension is restarted. Both are handed their current state aga
   abandoned thread may continue using CPU until Fiber restarts. If Fiber
   abandons a provider during a credential refresh, its VM keeps holding the
   credential file's lock until its thread ends, so other sessions waiting to
-  refresh that credential stay blocked. A process extension is not interrupted:
-  Fiber stops waiting, and its late reply is dropped.
+  refresh that credential stay blocked.
 - **It allocates without bound.** A per-extension memory cap turns this into an
-  error in that extension's VM, not an out-of-memory kill of the process. A
-  process extension's memory is its own process's.
-- **It dies.** A process extension is restarted once ("Process extensions").
+  error in that extension's VM, not an out-of-memory kill of the process.
 - **It is hostile.** Nothing stops it at runtime; it has the account's rights.
   This is the trust model, not a gap. Fiber's obligation is that installing or
   approving an extension is a deliberate act.
@@ -1836,10 +1758,7 @@ written at session end runs. It writes to the extension's data directory
 deliveries come after `fiber_exited`, the last line the log takes, so
 `state.set`, `state.unset`, `host.model` and `host.drive` fail with code
 `closing`. `host.delegate` is refused to a watcher at any time, so there
-it fails with `not_available`, not `closing`. A process extension
-then has its manifest's `exit_timeout_ms` to finish, and after that gets
-the shutdown sequence every child gets: SIGTERM, 800 ms, then SIGKILL
-(`docs/invocation.md`, "Shutdown").
+it fails with `not_available`, not `closing`.
 
 Before replaying, the drain waits until no watcher delivery is still
 queued or running: a durable delivery the live fan-out already covered
@@ -1875,8 +1794,8 @@ nothing.
 - In Lua, do not reach for `io`, `os`, `fetch`, sockets or environment
   variables — they are absent. Route every side effect through `host`.
 - Keep what must survive a resume in `state`, never in globals.
-- Need npm, a long-lived connection or a language other than Lua? Write a
-  process extension.
+- Need npm, a long-lived connection or a language other than Lua? Write an MCP
+  server (`docs/mcp.md`), or run a program with `host.exec`.
 - Test with `fiber extension test`: use a session case to test a run or a call
   case to test a provider function. See [Testing an extension](#testing-an-extension)
   for the case format. Fiber tests its own extensions with the same tooling
@@ -1899,12 +1818,13 @@ together.
   `api` is Fiber's own. Otherwise the extension is not loaded, and a `notice`
   with the code `extension_incompatible` names it and both numbers. `fiber
   extension install` refuses it with the same code.
-- **One exception keeps it.** Taking out the terminal's slots for what Fiber
+- **Two exceptions keep it.** Taking out the terminal's slots for what Fiber
   draws itself, with their inputs and functions, keeps the number, because TUI
   extensions are a preview ("Commands and screens"). A TUI script that
   registers a removed slot does not load, as with an unknown slot name; its
-  package's session half still does. Every other removal or rename raises the
-  number.
+  package's session half still does. Taking out process extensions, which ran
+  an extension as a separate program, keeps the number too, because no
+  extension used one. Every other removal or rename raises the number.
 
 The API starts at 1.
 
@@ -1922,6 +1842,10 @@ rest is a path inside it. A name can mark where the repository ends with a
 `.git` suffix, as Go does, so a repository inside subgroups can be named:
 `gitlab.com/group/subgroup/repo.git/path`. A name whose repository or tag does
 not exist fails with `extension_not_found`.
+
+A git address has no `https://`, `ssh://` or `git@host:` form. Fiber fetches
+`https://<repository>`, so SSH is used only when your git configuration rewrites
+that URL.
 
 Every first-party extension also has a short name: its last path segment.
 First-party means every extension Fiber builds and ships, so every package
@@ -1956,7 +1880,31 @@ only when something raises its minimum.
 
 A git address a person installs by name gets the repository's newest version tag. A repository with no version tag cannot be installed from its git address: the install fails with `extension_not_found`. A local path install needs no tag.
 
-A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
+A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule, selecting the newest tag unchecked. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
+
+For a published binary, a short name at its own release tag must clone the
+commit that binary was built from. A mismatch fails before installing anything,
+with `io_failed`, naming the tag, the release commit and the cloned commit.
+Published binaries carry the build-time `FIBER_RELEASE_BUILD` marker and
+`FIBER_COMMIT`; a local build or a build without a commit skips this check.
+Neither this comparison nor recorded commits are publisher signatures. A
+third-party first install and a new version trust their repository.
+
+If a git install or update selects the version already recorded, but its tag
+now names a different commit, Fiber keeps the installed version, commit and
+files. It reports the extension's name and both commits, without running an
+install step or fetching the old commit again. Other extensions still update.
+This includes repeating `fiber extension install` on an installed name. The
+request and version floor are recorded as for an unmoved tag, transactionally
+with the rest of the install. Remove the extension, then install it again to
+accept the new commit. `reinstall` instead always uses the recorded commit.
+When both checks apply, the running release's commit check runs first: a
+mismatch is an error, not a moved-tag notice, and leaves the installed copy
+and record untouched. A match can still retain a different recorded commit.
+Existing records need no migration. This rule covers selected git dependencies
+and batch updates too; an installed dependency left unselected is not fetched
+just to probe its tag. Members supplied by a release's extensions archive do
+not use either git comparison and keep the archive update behavior.
 
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a
@@ -1977,22 +1925,17 @@ tag meets. A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 
-A candidate version, such as `v1.2.0-rc.1`, is the exception. It sorts above
-the nightlies and below the stable release on its base, and its number compares
-as a number, so `rc.10` is above `rc.9`. No search over tags picks a candidate,
-even when a minimum is a nightly. A candidate is no valid minimum: it is refused
-as the `fiber` version or a dependency's minimum in a manifest, as either bound
-of `tui.session_versions`, and as a record's floor. The exact match stays: a
-first-party short name on a candidate binary selects the candidate's own tag.
-An update leaves an installed candidate as it is when no tag it allows is newer,
-and updating everything keeps the floor the extension had instead of recording a
-candidate.
+A candidate reports the final version it is for, such as `1.2.0`. Its tag,
+`candidate-1.2.0`, is no version tag, so no search picks it; nor does a search
+pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
+released. Until `v1.2.0` exists, a first-party short name on that binary
+installs from the newest stable tag.
 
-A release's own archives are checked against the base version of a nightly or
-candidate, on a fresh install and on an update, so a bundled extension that
-needs `1.2.0` installs with `1.2.0-rc.1`. The record keeps the version that was
-installed. An extension a person installs, or one a repository declares, is
-checked against the running version as it is.
+A release's own archives are checked against the base version of a nightly,
+on a fresh install and on an update, so a bundled extension that needs
+`1.2.0` installs with `1.2.0-nightly.20261226`. The record keeps the version
+that was installed. An extension a person installs, or one a repository
+declares, is checked against the running version as it is.
 
 Fiber records the exact commit it installed and loads only that. Nothing is
 signed. The fetch runs over TLS or SSH, and a binary is checked against the
@@ -2027,7 +1970,9 @@ asking: choosing it is the approval.
 Each prints `installed <name>` on stderr for every extension it put in place.
 
 Installing an extension that is already installed installs it again: a name
-at its newest version, a path from that path's current files. An extension
+at its newest version, a path from that path's current files. If the same
+version's tag moved, the installed commit and files stay, with the notice
+and request/floor metadata described in [Versions](#versions). An extension
 installed from a path keeps its path, so `fiber extension update` on it
 installs again from that path, not from a tag. `fiber extension list` shows
 `local` in place of the commit for an extension installed from a path.
@@ -2292,8 +2237,7 @@ everywhere.
   the repository and that it loads in this project only
 - the built-in tools and commands it replaces, and the providers it registers,
   each with its base URLs
-- the program a process extension runs, and its install step, which runs its
-  dependencies' own install scripts too
+- its install step, which runs its dependencies' own install scripts too
 - the memory cap of a Lua extension, when its manifest raises it above 1 MiB
 - the skills, prompt templates, themes, binaries and TUI files it carries
 

@@ -200,9 +200,9 @@ impl Loop {
             // The post-offer load runs only after the offer step. A reload
             // builds without it and marks that load due for the first turn.
             self.load_approved()?;
-            let large = self.construct_preamble()?;
+            let notices = self.construct_preamble()?;
             let opened = self.ensure_opening()?;
-            if let Some(notice) = large {
+            for notice in notices {
                 self.append_early(&Event::Notice(notice))?;
             }
             return Ok(opened);
@@ -213,13 +213,13 @@ impl Loop {
     /// Builds the preamble without writing an opening or running the
     /// post-offer load, so a reload can build before the first turn.
     fn build_preamble(&mut self) -> Result<(), Error> {
-        if let Some(notice) = self.construct_preamble()? {
+        for notice in self.construct_preamble()? {
             self.append_early(&Event::Notice(notice))?;
         }
         Ok(())
     }
 
-    fn construct_preamble(&mut self) -> Result<Option<contract::events::Notice>, Error> {
+    fn construct_preamble(&mut self) -> Result<Vec<contract::events::Notice>, Error> {
         // The first actual construction in the process owns the one
         // `startup.preamble` scope; a same-session rebuild stays silent.
         // The latch is marked before the build, so a construction that
@@ -262,6 +262,7 @@ impl Loop {
         // The loop owns the effective budget; the builder leaves it
         // absent and every build passes through here.
         event.budget = self.budget;
+        event.built_in_off = self.prompt.modes.any_built_in_off();
         #[cfg(test)]
         if crate::timing_tests::take_fail_preamble_write() {
             return Err(crate::timing_tests::log_io_error());
@@ -273,8 +274,21 @@ impl Loop {
         // provider defers (`docs/tools.md`, "Deferral is a property of
         // the model"): the notice and the request rendering below read
         // the same value, so they cannot disagree.
-        let deferring = self.tool_search.is_some() && self.provider.defers();
-        let large = prompt::definitions_notice(&event, deferring);
+        let supported = self.tool_search.is_some() && self.provider.defers();
+        let search_on = self.prompt.modes.on(contract::provider::TOOL_SEARCH);
+        let deferring = supported && search_on;
+        let undeclared = self.prompt.modes.undeclared(&self.tools);
+        let script_runner = event.tools.iter().any(|sent| {
+            self.tools
+                .get(&sent.name)
+                .is_some_and(|(_, tool, _)| tool.runs_scripts())
+        });
+        let mut notices = self.prompt.modes.notices(&self.tools);
+        notices.extend(prompt::unreachable_notice(
+            &event.script_only,
+            script_runner,
+        ));
+        notices.extend(prompt::definitions_notice(&event, supported, search_on));
         // The effective deferred set the requests render logged searches
         // against (`docs/tools.md`, "Tool search"): `None` is a model
         // without deferral, `Some(D)` the deferred names, empty or not.
@@ -296,6 +310,7 @@ impl Loop {
         // The insert rides the loop until the next build drops it.
         self.inserted_search = search;
         self.preamble = Some(Preamble {
+            built_in_off: event.built_in_off,
             system_prompt,
             tools,
             // A fresh build sends what its own tools wire.
@@ -304,7 +319,11 @@ impl Loop {
             cache_lifetime: event.cache_lifetime,
             thinking: self.prompt.thinking,
             deferred,
+            off: undeclared.off,
+            script_only: undeclared.script_only,
+            script_runner,
         });
+        self.sync_read();
         #[cfg(test)]
         pause_preamble_for_test();
         self.publish_preamble_rows(dropped.as_deref());
@@ -313,7 +332,7 @@ impl Loop {
         drop(_timer);
         #[cfg(test)]
         crate::timing_tests::preamble_exit(self.log.clock().as_ref());
-        Ok(large)
+        Ok(notices)
     }
 
     /// Writes the opening message and its notices, once per session: after
@@ -341,6 +360,7 @@ impl Loop {
         for event in out.files.into_iter().map(Event::InstructionFile) {
             self.append_early(&event)?;
         }
+        self.skills.set_skill_on(self.lists_skills());
         let skills = self.skills.check();
         // One pass's notices, grouped by code: the instruction files',
         // the skills', and the refreshed commands', so one pass raises
@@ -420,18 +440,27 @@ impl Loop {
     /// "Seeing the tools"). A dropped search the rebuild did not declare
     /// again publishes its removal first, so `/tools` lists every declared
     /// tool and nothing else. With no setter the publication is skipped.
-    fn publish_preamble_rows(&self, dropped: Option<&str>) {
+    pub(crate) fn publish_preamble_rows(&self, dropped: Option<&str>) {
         let Some(rows) = self.tool_rows.as_ref() else {
             return;
         };
         if let Some(name) = dropped.filter(|name| !self.tools.contains_key(*name)) {
             (rows.declare)(name, None);
         }
+        (rows.built_in_off)(
+            self.preamble
+                .as_ref()
+                .is_some_and(|preamble| preamble.built_in_off),
+        );
         let deferred = self
             .preamble
             .as_ref()
             .and_then(|preamble| preamble.deferred.as_ref());
         for (name, (by, _, definition)) in &self.tools {
+            if self.is_off(name) {
+                (rows.declare)(name, None);
+                continue;
+            }
             let state = if deferred.is_some_and(|deferred| deferred.contains(name)) {
                 ToolState::Deferred
             } else {

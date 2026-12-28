@@ -381,10 +381,11 @@ fn keepers_stopped(result: &Value) -> Result<u64, CliError> {
 /// part only when keepers stopped, so zero keepers print byte-identical to
 /// today (`docs/invocation.md`, "Commands and flags").
 fn stopped_line(sessions: u64, keepers: u64) -> String {
+    let noun = if sessions == 1 { "session" } else { "sessions" };
     match keepers {
-        0 => format!("Stopped {sessions} sessions and the hub."),
-        1 => format!("Stopped {sessions} sessions, 1 keeper and the hub."),
-        _ => format!("Stopped {sessions} sessions, {keepers} keepers and the hub."),
+        0 => format!("Stopped {sessions} {noun} and the hub."),
+        1 => format!("Stopped {sessions} {noun}, 1 keeper and the hub."),
+        _ => format!("Stopped {sessions} {noun}, {keepers} keepers and the hub."),
     }
 }
 

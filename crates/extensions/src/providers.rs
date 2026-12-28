@@ -131,16 +131,15 @@ pub struct Providers {
     /// [`Providers::secrets`] still lists the name once
     /// (`docs/configuration.md`, "Secrets").
     secrets_by_extension: BTreeMap<String, BTreeSet<String>>,
-    /// The loaded extensions that need code to serve their providers: a
-    /// `process` program, an `init.lua`, or a `providers/*.lua` script.
+    /// The loaded extensions that need code to serve their providers: an
+    /// `init.lua` or a `providers/*.lua` script.
     /// Doctor checks only providers whose extension is not in here.
     coded: BTreeSet<String>,
     /// The providers an enabled, healthy, compatible extension declared
     /// with Lua code that could register, by provider name: an `init.lua`
     /// can register any of its extension's declared providers, and a
     /// `providers/<name>.lua` script its own. Recorded during the load
-    /// without running code; a process-only package supplies no Lua, and
-    /// disabled, damaged or incompatible extensions record nothing.
+    /// without running code; disabled, damaged or incompatible extensions record nothing.
     code_candidates: BTreeSet<String>,
     /// Each loaded candidate's directory, by extension name: the pinned
     /// copy for a repository entry, the personal install otherwise. What
@@ -541,12 +540,15 @@ impl Providers {
     /// Reads every installed provider merged with the repository set,
     /// with no enabled filter: every personal install loads, as
     /// [`Providers::load`] reads, with approved repository entries merged
-    /// in. An empty set loads what `load` loads.
+    /// in. An empty set loads what `load` loads. With `credentials`, a
+    /// logged-out provider raises no `model_omitted`; a caller with no
+    /// configuration to read them from passes `None`.
     pub fn load_all_repository(
         home: &Path,
         repository: &crate::RepositorySet,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
-        Self::load_with(home, |_: &str| true, repository, false, None)
+        Self::load_with(home, |_: &str| true, repository, false, credentials)
     }
 
     /// Reads the provider table an install will put in place before committing.
@@ -822,13 +824,12 @@ impl Providers {
                 .or_default()
                 .extend(manifest.secrets.iter().cloned());
             // A provider served with code in the loop cannot be checked
-            // without running it: a `process` program, an `init.lua`, or
-            // a `providers/*.lua` script names the extension coded. Only
+            // without running it: an `init.lua` or a
+            // `providers/*.lua` script names the extension coded. Only
             // active code counts: a disabled package's entry script never
             // runs, so it supplies no active registration.
             if active
-                && (manifest.process.is_some()
-                    || dir.join("init.lua").is_file()
+                && (dir.join("init.lua").is_file()
                     || provider_scripts(&dir).is_ok_and(|scripts| !scripts.is_empty()))
             {
                 providers.coded.insert(manifest.name.clone());
@@ -954,8 +955,7 @@ impl Providers {
     /// declared provider when an `init.lua` is present — the
     /// conservative criterion, an uncertain registration is never a
     /// definite absence — else only the providers with their own
-    /// `providers/<name>.lua` script. A process-only package supplies
-    /// no Lua. Runs during the load, without running code. A disabled
+    /// `providers/<name>.lua` script. Runs during the load, without running code. A disabled
     /// package's entry script never runs, so its providers stay eligible
     /// only through their own scripts.
     fn record_code_candidates(&mut self, dir: &Path, manifest: &config::Manifest, active: bool) {
@@ -1170,7 +1170,7 @@ impl Providers {
 
     /// Whether the provider can be checked without running extension
     /// code. A provider in data is checkable when its extension serves
-    /// it with no `process` program, `init.lua` or `providers/*.lua`
+    /// it with no `init.lua` or `providers/*.lua`
     /// script. A provider absent from data is uncertain, never checked:
     /// it could register when an enabled, healthy, compatible extension
     /// declared it with Lua code that could register it. A disabled,

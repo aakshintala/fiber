@@ -343,6 +343,15 @@ pub(crate) fn run_add(
             server: name.to_owned(),
         });
     }
+    // Only an `http` or `https` address with a host can name a server, the
+    // same rule the token's file name is made by.
+    if let Some(url) = url
+        && remote.token_key(url).is_err()
+    {
+        return Err(CliError::McpUrlInvalid {
+            server: name.to_owned(),
+        });
+    }
     // Every secret value is read before anything is stored, so an empty
     // one writes nothing.
     let mut values = Vec::new();

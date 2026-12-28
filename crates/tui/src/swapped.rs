@@ -518,6 +518,27 @@ pub(crate) struct Frame {
     pub(crate) chrome: Option<Chrome>,
 }
 
+impl Frame {
+    /// A frame with empty content and the usual drawing defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            title: String::new(),
+            command: String::new(),
+            rows: Vec::new(),
+            joins: Vec::new(),
+            list: List::default(),
+            gutter_mark: Style::default(),
+            below: Vec::new(),
+            field: None,
+            footer: String::new(),
+            footer_action: false,
+            split_body: None,
+            title_accessory: None,
+            chrome: None,
+        }
+    }
+}
+
 /// Cells for one line in a split pane. The optional spot receives a
 /// click target covering exactly the text drawn in that cell.
 pub(crate) type SplitCells = Vec<(String, Option<Spot>, Style)>;
@@ -600,7 +621,7 @@ fn footer_with_esc(text: &str, verb: &str) -> String {
 }
 
 /// Keeps a styled footer and adds the shared Esc suffix when it lacks one.
-fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
+pub(crate) fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     if footer_esc_verb(&text).is_some() {
         return spans.to_vec();
@@ -867,7 +888,7 @@ pub(crate) fn draw(
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None
-    } else if let Some(frame) = app.session_view_screen(area.width) {
+    } else if let Some(frame) = app.session_view_window(area.width, height) {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None
@@ -1147,22 +1168,53 @@ pub(crate) fn render_with_view(
         render_split_body(frame, split, view, area, buf, targets, title_esc);
         return;
     }
-    let footer_parts = frame_footer_parts(frame, title_esc);
-    let footer_row_count = wrapped_footer_rows(&footer_parts, area.width).len();
-    let footer_extra = footer_row_count.saturating_sub(1);
-    let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
-    let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
-    let footer = area.bottom().saturating_sub(footer_height);
+    let layout = footer_layout(frame, area, title_esc);
+    let (footer, shown) = (layout.top, layout.shown);
     let top_placement = frame
         .chrome
         .as_ref()
         .map_or(ChromeTopPlacement::AfterTitleGap, |chrome| {
             chrome.top_placement
         });
-    let mut y = area.y.saturating_add(match top_placement {
+    let y = area.y.saturating_add(match top_placement {
         ChromeTopPlacement::UnderTitle => 1,
         ChromeTopPlacement::AfterTitleGap => 2,
     });
+    let mut body_top = draw_top_chrome(frame, area, y, footer, buf);
+    if top_placement == ChromeTopPlacement::UnderTitle {
+        // Keep the body's blank row below the fixed metadata row.
+        body_top = body_top.saturating_add(1);
+    }
+    let body = Rect::new(body_x, body_top, body_width, 1);
+    draw_rows(frame, Pane::Whole, view, body, shown, buf, targets);
+    draw_inline(frame, area, body_top, shown, area.right(), buf);
+    draw_below_and_footer(frame, area, body, &layout, buf, targets);
+}
+
+/// The footer's styled parts, the row it starts on and the body rows left
+/// above it.
+struct FooterLayout {
+    parts: Vec<(String, Style)>,
+    top: u16,
+    shown: usize,
+}
+
+fn footer_layout(frame: &Frame, area: Rect, title_esc: Option<&str>) -> FooterLayout {
+    let parts = frame_footer_parts(frame, title_esc);
+    let row_count = wrapped_footer_rows(&parts, area.width).len();
+    let extra = row_count.saturating_sub(1);
+    let shown = rows_height(frame, usize::from(area.height)).saturating_sub(extra);
+    let height = u16::try_from(row_count).unwrap_or(u16::MAX);
+    FooterLayout {
+        parts,
+        top: area.bottom().saturating_sub(height),
+        shown,
+    }
+}
+
+/// Draws the fixed top rows from `y`, stopping at the footer, and returns
+/// the row below them.
+fn draw_top_chrome(frame: &Frame, area: Rect, mut y: u16, footer: u16, buf: &mut Buffer) -> u16 {
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
             if y >= footer {
@@ -1182,11 +1234,32 @@ pub(crate) fn render_with_view(
             y = y.saturating_add(1);
         }
     }
-    if top_placement == ChromeTopPlacement::UnderTitle {
-        // Keep the body's blank row below the fixed metadata row.
-        y = y.saturating_add(1);
-    }
-    let body_top = y;
+    y
+}
+
+/// Which body the rows draw in: they differ in their click targets and in
+/// which row is marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pane {
+    /// The one-pane body: every row is a target.
+    Whole,
+    /// The two-pane body's left pane: only rows with an action are marked,
+    /// and only visible cells are targets.
+    Left,
+}
+
+/// Draws the frame's rows from `body`'s top left, `body.width` wide.
+fn draw_rows(
+    frame: &Frame,
+    pane: Pane,
+    view: Option<(&[FittedLine], &Cache)>,
+    body: Rect,
+    shown: usize,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) {
+    let right = body.x.saturating_add(body.width);
+    let mut y = body.y;
     let mut control_gap_drawn = false;
     for (at, cells) in frame
         .rows
@@ -1204,26 +1277,26 @@ pub(crate) fn render_with_view(
             y = y.saturating_add(1);
             control_gap_drawn = true;
         }
-        let line = Rect::new(body_x, y, body_width, 1);
-        targets.push(Target {
-            id: crate::view::extension_view::row_target(at),
-            rect: line,
-        });
+        let line = Rect::new(body.x, y, body.width, 1);
+        let action = match pane {
+            Pane::Whole => {
+                targets.push(Target {
+                    id: crate::view::extension_view::row_target(at),
+                    rect: line,
+                });
+                true
+            }
+            Pane::Left => cells
+                .iter()
+                .any(|(_, spot, _)| spot.as_ref().is_some_and(row_action)),
+        };
         let gutter = frame.list.is_gutter();
-        // The rebinding screen notes how its wrapped lines join: its
-        // focused action reads barred on every display line, with the
-        // gutter mark on the first only. Every other view keeps its
-        // shape: a plain list bars its selected row, a gutter list
-        // notes no bar.
-        let span = gutter && !frame.joins.is_empty();
-        let mut x = body_x;
+        let mut x = body.x;
         if gutter {
-            if at == frame.list.selected() {
+            if action && at == frame.list.selected() {
                 buf.set_stringn(x, y, "› ", GUTTER, frame.gutter_mark);
             }
-            x = x
-                .saturating_add(crate::text::to_u16(GUTTER))
-                .min(body_right);
+            x = x.saturating_add(crate::text::to_u16(GUTTER)).min(right);
         }
         if let Some((lines, cache)) = view
             && let Some(replacement) = lines.get(at)
@@ -1231,20 +1304,25 @@ pub(crate) fn render_with_view(
             crate::view::extension_view::paint_line(
                 cache,
                 replacement,
-                Rect::new(x, y, body_right.saturating_sub(x), 1),
+                Rect::new(x, y, right.saturating_sub(x), 1),
                 buf,
                 targets,
             );
         } else {
             for (text, spot, ink) in cells {
+                if pane == Pane::Left && x >= right {
+                    break;
+                }
                 let (end, _) = buf.set_stringn(
                     x,
                     y,
                     text,
-                    usize::from(body_right.saturating_sub(x)),
+                    usize::from(right.saturating_sub(x)),
                     ink.style(),
                 );
-                if let Some(spot) = spot {
+                if let Some(spot) = spot
+                    && (pane == Pane::Whole || end > x)
+                {
                     targets.push(Target {
                         id: TargetId::View(*spot),
                         rect: Rect::new(x, y, end.saturating_sub(x), 1),
@@ -1253,12 +1331,16 @@ pub(crate) fn render_with_view(
                 x = end;
             }
         }
-        let barred = if frame.list.has_surface_selection() {
-            at == frame.list.selected()
-        } else if span {
-            focused_span(frame, at)
-        } else {
-            !gutter && at == frame.list.selected()
+        // The rebinding screen notes how its wrapped lines join: its
+        // focused action reads barred on every display line, with the
+        // gutter mark on the first only. Every other view keeps its
+        // shape: a plain list bars its selected row, a gutter list
+        // notes no bar.
+        let barred = match pane {
+            Pane::Left => action && at == frame.list.selected(),
+            Pane::Whole if frame.list.has_surface_selection() => at == frame.list.selected(),
+            Pane::Whole if gutter && !frame.joins.is_empty() => focused_span(frame, at),
+            Pane::Whole => !gutter && at == frame.list.selected(),
         };
         if barred {
             let style = if frame.list.has_surface_selection() {
@@ -1270,6 +1352,18 @@ pub(crate) fn render_with_view(
         }
         y = y.saturating_add(1);
     }
+}
+
+/// Draws the in-row edit field over its row when that row is shown, up to
+/// `right`.
+fn draw_inline(
+    frame: &Frame,
+    area: Rect,
+    body_top: u16,
+    shown: usize,
+    right: u16,
+    buf: &mut Buffer,
+) {
     if let Some(inline) = frame
         .chrome
         .as_ref()
@@ -1284,13 +1378,26 @@ pub(crate) fn render_with_view(
             Rect::new(
                 x,
                 body_top.saturating_add(crate::text::to_u16(shown_row)),
-                area.right().saturating_sub(x),
+                right.saturating_sub(x),
                 1,
             ),
             buf,
             "",
         );
     }
+}
+
+/// Draws the lines below the rows and the edit field in `column`'s columns,
+/// then the footer.
+fn draw_below_and_footer(
+    frame: &Frame,
+    area: Rect,
+    column: Rect,
+    layout: &FooterLayout,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) {
+    let (x, width, footer) = (column.x, column.width, layout.top);
     let mut y = footer
         .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
         .saturating_sub(u16::from(frame.field.is_some()))
@@ -1299,19 +1406,20 @@ pub(crate) fn render_with_view(
         if y >= footer {
             break;
         }
-        buf.set_stringn(body_x, y, line, usize::from(body_width), Ink::Muted.style());
+        buf.set_stringn(x, y, line, usize::from(width), Ink::Muted.style());
         y = y.saturating_add(1);
     }
     if let Some((text, caret)) = &frame.field
         && y < footer
     {
-        field_in(text, *caret, Rect::new(body_x, y, body_width, 1), buf, "> ");
+        field_in(text, *caret, Rect::new(x, y, width, 1), buf, "> ");
     }
     if footer > area.y {
         draw_footer(
             buf,
             area,
-            footer_parts
+            layout
+                .parts
                 .iter()
                 .map(|(text, style)| (text.as_str(), *style)),
             TargetId::View(Spot::Esc),
@@ -1383,107 +1491,11 @@ fn render_split_body(
     let right_x = split_x.saturating_add(2).min(body_right);
     let right_width = body_right.saturating_sub(right_x);
 
-    let footer_parts = frame_footer_parts(frame, title_esc);
-    let footer_row_count = wrapped_footer_rows(&footer_parts, area.width).len();
-    let footer_extra = footer_row_count.saturating_sub(1);
-    let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
-    let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
-    let footer = area.bottom().saturating_sub(footer_height);
-    let mut y = area.y.saturating_add(2);
-    if let Some(chrome) = &frame.chrome {
-        for spans in &chrome.top {
-            if y >= footer {
-                break;
-            }
-            let mut x = area.x;
-            for (text, style) in spans {
-                let (end, _) = buf.set_stringn(
-                    x,
-                    y,
-                    text,
-                    usize::from(area.right().saturating_sub(x)),
-                    *style,
-                );
-                x = end;
-            }
-            y = y.saturating_add(1);
-        }
-    }
-    let body_top = y;
-    let mut control_gap_drawn = false;
-    for (at, cells) in frame
-        .rows
-        .iter()
-        .enumerate()
-        .skip(frame.list.top())
-        .take(shown)
-    {
-        if !control_gap_drawn
-            && frame.list.has_surface_selection()
-            && cells
-                .iter()
-                .any(|(_, spot, _)| matches!(spot, Some(Spot::Cell(..))))
-        {
-            y = y.saturating_add(1);
-            control_gap_drawn = true;
-        }
-        let line = Rect::new(body_x, y, left_width, 1);
-        let action = cells
-            .iter()
-            .any(|(_, spot, _)| spot.as_ref().is_some_and(row_action));
-        let gutter = frame.list.is_gutter();
-        let mut x = body_x;
-        if gutter {
-            if action && at == frame.list.selected() {
-                buf.set_stringn(x, y, "› ", GUTTER, frame.gutter_mark);
-            }
-            x = x
-                .saturating_add(crate::text::to_u16(GUTTER))
-                .min(left_right);
-        }
-        if let Some((lines, cache)) = view
-            && let Some(replacement) = lines.get(at)
-        {
-            crate::view::extension_view::paint_line(
-                cache,
-                replacement,
-                Rect::new(x, y, left_right.saturating_sub(x), 1),
-                buf,
-                targets,
-            );
-        } else {
-            for (text, spot, ink) in cells {
-                if x >= left_right {
-                    break;
-                }
-                let (end, _) = buf.set_stringn(
-                    x,
-                    y,
-                    text,
-                    usize::from(left_right.saturating_sub(x)),
-                    ink.style(),
-                );
-                if let Some(spot) = spot
-                    && end > x
-                {
-                    targets.push(Target {
-                        id: TargetId::View(*spot),
-                        rect: Rect::new(x, y, end.saturating_sub(x), 1),
-                    });
-                }
-                x = end;
-            }
-        }
-        if action && at == frame.list.selected() {
-            let style = if frame.list.has_surface_selection() {
-                Style::new().bg(Role::Surface.color())
-            } else {
-                SELECTED
-            };
-            buf.set_style(line, style);
-        }
-        y = y.saturating_add(1);
-    }
+    let layout = footer_layout(frame, area, title_esc);
+    let (footer, shown) = (layout.top, layout.shown);
+    let body_top = draw_top_chrome(frame, area, area.y.saturating_add(2), footer, buf);
+    let body = Rect::new(body_x, body_top, left_width, 1);
+    draw_rows(frame, Pane::Left, view, body, shown, buf, targets);
 
     for (offset, cells) in split.right_header.iter().take(shown).enumerate() {
         let row = body_top.saturating_add(crate::text::to_u16(offset));
@@ -1531,66 +1543,8 @@ fn render_split_body(
         );
     }
 
-    if let Some(inline) = frame
-        .chrome
-        .as_ref()
-        .and_then(|chrome| chrome.draft.as_ref())
-        && let Some(shown_row) = inline.row.checked_sub(frame.list.top())
-        && shown_row < shown
-    {
-        let x = inline_x(frame, area, inline);
-        field_in(
-            &inline.text,
-            inline.caret,
-            Rect::new(
-                x,
-                body_top.saturating_add(crate::text::to_u16(shown_row)),
-                left_right.saturating_sub(x),
-                1,
-            ),
-            buf,
-            "",
-        );
-    }
-    let mut below_y = footer
-        .saturating_sub(u16::try_from(frame.below.len()).unwrap_or(u16::MAX))
-        .saturating_sub(u16::from(frame.field.is_some()))
-        .max(area.y.saturating_add(1));
-    for line in &frame.below {
-        if below_y >= footer {
-            break;
-        }
-        buf.set_stringn(
-            body_x,
-            below_y,
-            line,
-            usize::from(left_width),
-            Ink::Muted.style(),
-        );
-        below_y = below_y.saturating_add(1);
-    }
-    if let Some((text, caret)) = &frame.field
-        && below_y < footer
-    {
-        field_in(
-            text,
-            *caret,
-            Rect::new(body_x, below_y, left_width, 1),
-            buf,
-            "> ",
-        );
-    }
-    if footer > area.y {
-        draw_footer(
-            buf,
-            area,
-            footer_parts
-                .iter()
-                .map(|(text, style)| (text.as_str(), *style)),
-            TargetId::View(Spot::Esc),
-            targets,
-        );
-    }
+    draw_inline(frame, area, body_top, shown, left_right, buf);
+    draw_below_and_footer(frame, area, body, &layout, buf, targets);
 }
 
 /// The column an inline field starts at: the row's text start (after the

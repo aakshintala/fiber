@@ -411,9 +411,17 @@ fn archive_refuses_a_running_session_without_appending() {
         .open(&held)
         .unwrap();
     let script = setup.workspace().join("wait.sh");
+    // The script says it runs before it holds, so the test can move it to
+    // a job without waiting out the 30 seconds that moves it by itself.
+    let started = setup.workspace().join("started");
+    fakes::fifo(&started);
     fs::write(
         &script,
-        format!("read -r _ < {}\necho done\n", held.display()),
+        format!(
+            "echo started > {}\nread -r _ < {}\necho done\n",
+            started.display(),
+            held.display()
+        ),
     )
     .unwrap();
     let _watchdog = fakes::Watchdog::matching(script.to_str().unwrap());
@@ -440,6 +448,11 @@ fn archive_refuses_a_running_session_without_appending() {
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.write(b"run it\r");
     let __pty_mark_4 = run.ready();
+    super::wait_started(&setup, started);
+    let running = only_session(&setup);
+    let client = Socket::connect(setup.deadline, &setup.hub_socket());
+    subscribe(&client, &running);
+    super::move_to_job(&client, &running);
     run.wait_screen_leading(
         __pty_mark_4,
         "the running shell job",
@@ -539,8 +552,8 @@ fn archive_refuses_a_running_session_without_appending() {
     assert_eq!(refused.status.code(), Some(1));
     let (_, err) = text(&refused);
     assert!(err.contains("held"), "{err}");
-    // A live turn keeps appending its own lines (a shell past 30 s is
-    // backgrounded and the turn moves on), so byte equality with a live
+    // A live turn keeps appending its own lines (the shell is a job and the
+    // turn moves on), so byte equality with a live
     // session cannot hold. What the refusal owns is archive writes: no
     // archived marker in the log, no archived row for the session.
     let after: Vec<Value> = fs::read_to_string(&log)
@@ -566,6 +579,8 @@ fn archive_refuses_a_running_session_without_appending() {
         recent.iter().all(|row| row.get("archived").is_none()),
         "a refused archive writes no row: {recent:?}"
     );
+    // The hub idles out below only with no client connected.
+    drop(client);
     let __pty_mark_5 = run.write(b"\x03\x03\r");
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
@@ -842,12 +857,12 @@ fn sessions_all_lists_every_project_through_the_wrapper() {
 #[test]
 fn slash_archive_before_the_first_scan_sees_the_session_finishes() {
     let setup = Setup::new();
-    let (mut run, guard, id, feed_watch, held) = crate::delete::launch_unscanned(&setup);
+    let (mut run, guard, id, feed_watch, held) = crate::commands::delete::launch_unscanned(&setup);
     let entered = run.write(b"/archive\r");
-    crate::delete::left_then(&feed_watch, &id, "session_archived");
+    crate::commands::delete::left_then(&feed_watch, &id, "session_archived");
     run.wait_screen(entered, "home after archive", |grid| {
         grid.contents.contains("no live sessions") && grid.contents.contains("archived · 1")
     });
     drop(held);
-    crate::delete::quit_pty(run, guard);
+    crate::commands::delete::quit_pty(run, guard);
 }

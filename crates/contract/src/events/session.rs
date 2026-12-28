@@ -14,6 +14,10 @@ pub struct FiberStarted {
     pub version: String,
     /// `false` for a new session, `true` for a resumed one.
     pub resumed: bool,
+    /// On a resume that rebuilt the session's worktree, the files earlier
+    /// calls changed that the rebuilt worktree lacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
 }
 
 /// `fiber_exited`: the last line a process writes for a session.
@@ -515,6 +519,10 @@ pub struct SessionStatus {
     pub tool_output_at: Option<u64>,
     /// When the session started, as `ts`.
     pub started: u64,
+    /// When this process started, from its latest `fiber_started`, as `ts`.
+    /// Absent from writers that predate the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_started: Option<u64>,
     /// Tool calls the session has made so far.
     pub calls: u64,
     /// How many tool calls in a row, ending with the latest, had the same
