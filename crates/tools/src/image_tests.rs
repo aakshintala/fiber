@@ -896,10 +896,10 @@ fn process_on_thread(
     (spawned_rx, done_rx, worker)
 }
 
-fn run_to_end_on_thread(
+fn run_to_end_on_thread<C: Clock + 'static>(
     mut command: Command,
     cancel: CancelToken,
-    clock: Arc<Manual>,
+    clock: Arc<C>,
 ) -> (
     mpsc::Receiver<u32>,
     mpsc::Receiver<RunResult>,
@@ -945,14 +945,70 @@ fn release_slow_child(gate: &mut std::fs::File) {
     gate.write_all(b"continue\n").unwrap();
 }
 
-fn advance_until_result<T>(clock: &Manual, done: &mpsc::Receiver<T>) -> T {
-    let deadline = Deadline::after(WAIT);
-    loop {
-        if let Some(result) = advance_polls_or_result(clock, done, 1) {
-            return result;
-        }
-        assert!(!deadline.left().is_zero(), "the released child returns");
+// Freeze drain deadlines after release while letting the pipe readers run.
+struct FreezableClock {
+    manual: Arc<Manual>,
+    frozen: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl FreezableClock {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            manual: Manual::with_sleep(Sleep::Waits),
+            frozen: std::sync::Mutex::new(None),
+        })
     }
+
+    fn freeze(&self) {
+        *self.frozen.lock().unwrap() = Some(self.manual.now());
+    }
+}
+
+impl Clock for FreezableClock {
+    fn now(&self) -> std::time::Instant {
+        self.frozen
+            .lock()
+            .unwrap()
+            .unwrap_or_else(|| self.manual.now())
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.manual.wall()
+    }
+
+    fn sleep(&self, duration: std::time::Duration) {
+        let frozen = self.frozen.lock().unwrap().is_some();
+        if frozen {
+            support::clock::System.sleep(duration);
+        } else {
+            self.manual.sleep(duration);
+        }
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<std::time::Duration>),
+    ) {
+        self.manual.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn support::clock::Wake>) {
+        self.manual.subscribe(waker);
+    }
+}
+
+fn finish_slow_child<T>(
+    clock: &FreezableClock,
+    gate: &mut std::fs::File,
+    done: &mpsc::Receiver<T>,
+) -> T {
+    clock.freeze();
+    release_slow_child(gate);
+    clock.manual.advance(POLL);
+    Deadline::after(WAIT)
+        .recv(done)
+        .expect("the released child returns")
 }
 
 fn slow_process_past_two_seconds(dir: &TempDir) -> ProcessResult {
@@ -973,7 +1029,7 @@ fn slow_process_past_two_seconds(dir: &TempDir) -> ProcessResult {
             fakes::shell_quote(ready.path()),
         ),
     );
-    let clock = Manual::with_sleep(Sleep::Waits);
+    let clock = FreezableClock::new();
     let worker_clock: Arc<dyn Clock> = clock.clone();
     let child = ImageChild::new(fiber, dir.path().join("artifacts")).with_clock(worker_clock);
     let (spawned, done, worker) = process_on_thread(child, b"small".to_vec(), CancelToken::new());
@@ -982,12 +1038,8 @@ fn slow_process_past_two_seconds(dir: &TempDir) -> ProcessResult {
         .expect("the image child spawn is reported");
     let watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let result = advance_polls_or_result(&clock, &done, 41);
-    if result.is_none() {
-        release_slow_child(&mut gate);
-        assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    }
-    let result = result.unwrap_or_else(|| advance_until_result(&clock, &done));
+    let result = advance_polls_or_result(&clock.manual, &done, 41);
+    let result = result.unwrap_or_else(|| finish_slow_child(&clock, &mut gate, &done));
     assert!(
         group_empties(group, Deadline::after(WAIT)),
         "the slow image child exits"
@@ -1013,19 +1065,15 @@ fn slow_run_to_end_past_two_seconds(dir: &TempDir) -> RunResult {
         fakes::shell_quote(&gate_path),
         fakes::shell_quote(ready.path()),
     ));
-    let clock = Manual::with_sleep(Sleep::Waits);
+    let clock = FreezableClock::new();
     let (spawned, done, worker) = run_to_end_on_thread(command, CancelToken::new(), clock.clone());
     let group = Deadline::after(WAIT)
         .recv(&spawned)
         .expect("the child spawn is reported");
     let watchdog = Watchdog::group(group);
     assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    let result = advance_polls_or_result(&clock, &done, 41);
-    if result.is_none() {
-        release_slow_child(&mut gate);
-        assert_eq!(ready.wait(Deadline::after(WAIT)).first(), Some(&group));
-    }
-    let result = result.unwrap_or_else(|| advance_until_result(&clock, &done));
+    let result = advance_polls_or_result(&clock.manual, &done, 41);
+    let result = result.unwrap_or_else(|| finish_slow_child(&clock, &mut gate, &done));
     assert!(
         group_empties(group, Deadline::after(WAIT)),
         "the slow child exits"
