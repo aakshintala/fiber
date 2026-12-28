@@ -30,7 +30,8 @@ use support::journey::{
     shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
 use support::pty::{
-    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
+    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, focus_notice_sending,
+    reversed_cells, until_hub_exits,
 };
 use support::{PIXEL, PIXEL_BASE64, Setup, TRUECOLOUR, write_json};
 
@@ -1728,6 +1729,189 @@ fn the_working_line_shows_mcp_startup_progress() {
         "the primary screen with the resume line",
         |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
     );
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// One skill in two discovered places, so the session's opening stacks a
+/// `skill_shadowed` notice.
+fn shadowed_skill(setup: &Setup) {
+    let body = "---\nname: dup\ndescription: dup skill.\n---\ndup does things.\n";
+    for root in [setup.workspace(), setup.root.path().to_path_buf()] {
+        let skill = root.join(".agents/skills/dup");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), body).unwrap();
+    }
+}
+
+/// Why `focus_notice` needs still stops: turn rows that land between a key
+/// and its redraw change the reversed cells, so the walk takes that frame
+/// for the key's effect and sends the same key again. It then returns on
+/// the box with a key still to come, which moves focus to the dismiss
+/// cross, where Enter dismisses.
+#[test]
+fn rows_landing_before_a_keys_redraw_make_the_notice_walk_send_one_too_many() {
+    const TAB: &[u8] = b"\x1b[Z";
+    const DOWN: &[u8] = b"\x1b[B";
+    let setup = Setup::new();
+    let model = ProviderServer::start([support::hello()]).unwrap();
+    model.hold();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    shadowed_skill(&setup);
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt_mark = run.write(b"say hi\r");
+    run.wait_screen(prompt_mark, "the held turn", |screen| {
+        shows(screen, "is shadowed") && shows(screen, "you ") && shows(screen, "Esc to interrupt")
+    });
+    // Each key the walk sends, and whether the turn (not the notice) had
+    // the focus on the screen it chose that key from.
+    let mut sent: Vec<(Vec<u8>, bool)> = Vec::new();
+    let mut late: Option<Vec<u8>> = None;
+    let mut unsent: Option<Vec<u8>> = None;
+    focus_notice_sending(&mut run, "is shadowed", |run, seen, key| {
+        let turn = reversed_row(seen, "say hi") && !reversed_row(seen, "is shadowed");
+        sent.push((key.to_vec(), turn));
+        match sent.len() {
+            // The first Down is held back until the reply's rows are read.
+            2 => {
+                late = Some(key.to_vec());
+                let release_mark = run.write(b"");
+                model.release();
+                run.wait_screen(release_mark, "the finished turn", |screen| {
+                    shows(screen, "completed") && reversed_cells(screen) != reversed_cells(seen)
+                });
+                release_mark
+            }
+            // Only now does it arrive; the walk's own next key is behind it.
+            3 => {
+                unsent = Some(key.to_vec());
+                run.write(&late.take().unwrap())
+            }
+            _ => run.write(key),
+        }
+    });
+    assert_eq!(
+        sent,
+        [
+            (TAB.to_vec(), false),
+            (DOWN.to_vec(), true),
+            (DOWN.to_vec(), true)
+        ]
+    );
+    let on_box = run.wait_screen_any("the walk's last screen", |_| true);
+    let extra_mark = run.write(&unsent.unwrap());
+    let after = run.wait_screen(extra_mark, "the extra key's redraw", |screen| {
+        reversed_cells(screen) != reversed_cells(&on_box)
+    });
+    assert_cross_focused(&after);
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the primary screen", |screen| {
+        !screen.alternate_screen && shows(screen, "fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// The notice row has the focus, but not on its box: on its dismiss cross.
+#[track_caller]
+fn assert_cross_focused(grid: &Grid) {
+    // settled: every caller passes a grid a wait returned.
+    let dump = &grid.contents;
+    let (_, y) = grid.text_at("is shadowed").expect("the notice row");
+    assert!(reversed_row(grid, "is shadowed"), "{dump}");
+    // settled: the same grid.
+    assert!(!grid.cell(1, y).inverse, "{dump}");
+}
+
+/// Whether the row showing `needle` has any reversed cell.
+fn reversed_row(grid: &Grid, needle: &str) -> bool {
+    grid.text_at(needle)
+        .is_some_and(|(_, y)| reversed_cells(grid).iter().any(|&(_, row)| row == y))
+}
+
+/// The notice walk starting below the notice: between the opening's
+/// notices and `turn_started` no turn item is drawn, so Shift+Tab lands on
+/// the footer's context gauge, the last stop. A held `session_start` hook
+/// keeps the session there; releasing it between the first arrow key and
+/// its redraw runs the turn, which resizes the focused gauge. The walk
+/// takes that frame for its key's effect and sends the key again, so the
+/// key must be one that leaves the last stop.
+#[test]
+fn the_notice_walk_climbs_from_the_footer_as_the_turn_lands() {
+    const TAB: &[u8] = b"\x1b[Z";
+    const UP: &[u8] = b"\x1b[A";
+    let setup = Setup::new();
+    let model = ProviderServer::start([support::hello()]).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    shadowed_skill(&setup);
+    let release = setup.root.path().join("release");
+    fakes::fifo(&release);
+    let mut hold = fakes::Hold::on(&release, release.to_str().unwrap());
+    let source = setup.root.path().join("holdstart");
+    fs::create_dir_all(&source).unwrap();
+    write_json(
+        &source.join("extension.json"),
+        &json!({"name": "holdstart", "version": "v0.0.0", "fiber": "0.0.0", "api": 1}),
+    );
+    fs::write(
+        source.join("init.lua"),
+        format!(
+            "fiber.hook('session_start', {{ timeout = 60000, on_failure = 'non-blocking', \
+             run = function() host.exec('/bin/sh', {{ '-c', 'read -r _ < \"$1\"', 'sh', '{}' }}) end }})\n",
+            release.display()
+        ),
+    )
+    .unwrap();
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(source),
+        "0.0.0",
+        None,
+    );
+    let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt_mark = run.write(b"say hi\r");
+    run.wait_screen(prompt_mark, "the notice above the held start", |screen| {
+        shows(screen, "is shadowed") && shows(screen, "Esc to interrupt")
+    });
+    // Each key the walk sends, and whether the gauge had the focus on the
+    // screen it chose that key from. Every key reaches Fiber one step late,
+    // so the walk reads the turn's frame before its first arrow arrives.
+    let mut sent: Vec<(Vec<u8>, bool)> = Vec::new();
+    let mut late: Option<Vec<u8>> = None;
+    focus_notice_sending(&mut run, "is shadowed", |run, seen, key| {
+        sent.push((key.to_vec(), reversed_row(seen, "ctx ")));
+        match (sent.len(), late.replace(key.to_vec())) {
+            (1, _) => {
+                late = None;
+                run.write(key)
+            }
+            (2, _) => {
+                let release_mark = run.write(b"");
+                hold.release().write_all(b"go\n").unwrap();
+                run.wait_screen(release_mark, "the finished turn", |screen| {
+                    shows(screen, "completed") && reversed_cells(screen) != reversed_cells(seen)
+                });
+                release_mark
+            }
+            (_, due) => run.write(&due.unwrap()),
+        }
+    });
+    assert_eq!(
+        sent[..3],
+        [
+            (TAB.to_vec(), false),
+            (UP.to_vec(), true),
+            (UP.to_vec(), true)
+        ]
+    );
+    hold.stand_down(setup.deadline.cleanup_phase());
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the primary screen", |screen| {
+        !screen.alternate_screen && shows(screen, "fiber resume")
+    });
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
