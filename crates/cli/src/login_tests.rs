@@ -36,7 +36,7 @@ use doors::failure;
 use super::{
     ClaimProbe, KeyReader, LoginIo, LoginName, LoginStored, LogoutTarget, Plain, ReviewerModels,
     credential_key, login, login_inventory, login_store, login_targets, login_with_notices, logout,
-    logout_inventory, reviewer_stage, run_login, run_logout, store, targets, write_prompt,
+    reviewer_stage, run_login, run_logout, store, targets, write_prompt,
 };
 use crate::{CliError, Refusal, finish};
 
