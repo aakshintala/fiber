@@ -1055,6 +1055,11 @@ excludes the exact Muse ID `sam-3.1`. Complete positive or negative models.dev
 capability data wins over these name markers. A generated model with no live
 catalog row stays under the generated list's rules.
 
+A vendor may list a model only by its dated snapshot and still take the
+undated alias. When the live list holds `<alias>-YYYYMMDD` and the generated
+list holds both ids, the alias stays listed beside the snapshot, so a setting
+that names it keeps working.
+
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
 (`cargo xtask models-dev` above).
