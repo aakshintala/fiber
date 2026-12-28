@@ -33,10 +33,6 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// a parent that died lets the child go on and exit.
 const HELD_SECONDS: i64 = 10;
 
-/// How long a creation is watched for while the lock is held. One that takes
-/// no lock returns within microseconds.
-const BLOCKED: Duration = Duration::from_millis(200);
-
 /// Runs `start` on a thread with a command whose child stops between fork and
 /// exec, and reads whether the spawn lock is held while it is stopped. Returns
 /// the reaped child's `start` value and that reading.
@@ -134,7 +130,8 @@ fn waits_for_the_lock<T: 'static>(make: fn() -> std::io::Result<T>) {
     Deadline::after(DEADLINE)
         .recv(&called)
         .expect("the thread started before the deadline");
-    let early = Deadline::after(BLOCKED).recv(&made);
+    // A creation that takes no lock returns within microseconds.
+    let early = Deadline::after(Duration::from_millis(200)).recv(&made);
     drop(held);
     assert!(
         matches!(early, Err(RecvTimeoutError::Timeout)),
