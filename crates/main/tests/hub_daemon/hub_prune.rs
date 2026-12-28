@@ -253,11 +253,11 @@ fn remote_delete_confirms_only_the_displayed_cascade() {
     )
     .unwrap();
     let mut run = pty(&world, &["sessions", "delete", ROOT, "--cascade"]);
-    let screen = run.wait_screen_any("the delete prompt", |grid| {
+    run.wait_screen_any("the delete prompt and its cascade", |grid| {
         grid.contents.contains("delete? [y/N]")
+            && grid.contents.contains(ROOT)
+            && grid.contents.contains(FORK)
     });
-    assert!(screen.contents.contains(ROOT));
-    assert!(screen.contents.contains(FORK));
     let _mark = run.write(b"y\r");
     let result = run.wait();
     assert_eq!(result.status.code(), Some(0));
