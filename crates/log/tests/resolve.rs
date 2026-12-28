@@ -138,7 +138,7 @@ fn no_match_is_not_found() {
 
     assert!(matches!(
         resolve(&sessions, "s_zzz", &|_| true),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
 }
 
@@ -150,7 +150,7 @@ fn a_directory_without_events_jsonl_is_ignored() {
 
     assert!(matches!(
         resolve(&sessions, "s_ghost", &|_| true),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         resolve(&sessions, "s_r", &|_| true).unwrap().as_str(),
@@ -180,7 +180,7 @@ fn empty_and_path_selectors_match_nothing() {
         assert!(
             matches!(
                 resolve(&sessions, selector, &|_| true),
-                Err(log::Error::NotFound(_))
+                Err(log::Error::SelectorNotFound(_))
             ),
             "{selector:?}"
         );
@@ -211,7 +211,7 @@ fn an_empty_log_is_ignored() {
     // shared prefix ambiguous with the real session.
     assert!(matches!(
         resolve(&sessions, "s_ab1", &|_| true),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         resolve(&sessions, "s_ab", &|_| true).unwrap().as_str(),
@@ -233,7 +233,7 @@ fn a_log_whose_first_line_is_not_session_started_is_ignored() {
 
     assert!(matches!(
         resolve(&sessions, "s_xx1", &|_| true),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         resolve(&sessions, "s_xx", &|_| true).unwrap().as_str(),
@@ -254,7 +254,7 @@ fn only_sessions_in_this_project_resolve() {
     // ambiguous: it resolves to the one session in this project.
     assert!(matches!(
         resolve(&sessions, "s_x1", &in_project),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         resolve(&sessions, "s_x", &in_project).unwrap().as_str(),
@@ -278,7 +278,7 @@ fn a_torn_first_line_is_ignored() {
 
     assert!(matches!(
         resolve(&sessions, "s_t1", &|_| true),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         resolve(&sessions, "s_t", &|_| true).unwrap().as_str(),
@@ -561,7 +561,7 @@ fn resolve_checks_the_recorded_repository_when_present() {
     );
     assert!(matches!(
         resolve(&sessions, "s_repo", &|recorded| recorded == "/gone"),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
 }
 
@@ -602,7 +602,7 @@ fn lookup_checks_the_workspace_without_a_recorded_repository() {
     );
     assert!(matches!(
         resolve(&sessions, "s_legacy", &|recorded| recorded == "/r/.git"),
-        Err(log::Error::NotFound(_))
+        Err(log::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         log::most_recent(&sessions, &|recorded| recorded == "/w")

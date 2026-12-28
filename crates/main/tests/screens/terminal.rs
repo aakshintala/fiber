@@ -1047,7 +1047,7 @@ fn resume_with_an_unknown_prefix_fails_before_any_frame() {
     let setup = support::Setup::new();
     let mut run = terminal(&setup, 120, 32, &["resume", "s_zzz"], &[]);
     run.wait_screen_any("the usage error", |grid| {
-        grid.contents.contains("no session at")
+        grid.contents.contains("no session matching s_zzz")
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(1));

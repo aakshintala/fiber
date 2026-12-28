@@ -274,14 +274,17 @@ pub(crate) fn ask_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let id = match crate::open::resolve_project_sessions(
-        &home,
-        &project,
-        &resuming.selector,
-        &in_project,
-    ) {
+    // `ask` resumes a delegate named by id; the session commands refuse one.
+    let found =
+        crate::open::find_project_sessions(&home, &project, &resuming.selector, &in_project);
+    let id = match found {
         Ok(id) => id,
-        Err(error) => return ask_failed(error),
+        Err(log::Error::Delegate { id, .. }) => SessionId(id),
+        Err(error) => {
+            let error =
+                log::explain_missing(&home, &project, &resuming.selector, &in_project, error);
+            return ask_failed(failed(error.code(), error));
+        }
     };
     let Some(sessions) = candidates
         .into_iter()
