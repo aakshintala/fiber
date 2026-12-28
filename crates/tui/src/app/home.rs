@@ -11,6 +11,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::{App, Effect, Kind};
+use crate::format::hint_key;
 use crate::graphics::logo::Shown;
 use crate::home::{
     Chip, Header, HomeScreen, Launch, Left, ListLine, Section, Sessions, Spot, State, cascade_line,
@@ -189,24 +190,6 @@ impl Home {
             })
             .map(str::to_owned)
     }
-}
-
-/// One bold key with its dim label, joined by dim ` · `.
-fn hint_key(spans: &mut Vec<Span<'static>>, key: &str, label: &str) {
-    if !spans.is_empty() {
-        spans.push(Span::styled(
-            " · ",
-            Style::new().add_modifier(Modifier::DIM),
-        ));
-    }
-    spans.push(Span::styled(
-        key.to_owned(),
-        Style::new().add_modifier(Modifier::BOLD),
-    ));
-    spans.push(Span::styled(
-        format!(" {label}"),
-        Style::new().add_modifier(Modifier::DIM),
-    ));
 }
 
 /// The back part of the foot hint: `→ or Esc back to the session`

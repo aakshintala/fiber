@@ -44,13 +44,10 @@ set -euo pipefail
 echo "cargo $*" >>"$CARGO_TRACE"
 case "$*" in
   'xtask select'*)
-    if [ "${NO_MAIN-}" = 1 ]; then
-      printf '%s\n' 'mode=crates' 'packages=log' 'package_specs=log@0.0.0' \
-        'library_specs=log@0.0.0' 'extension_packages=extensions/hooks'
-    else
-      printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' \
-        'library_specs=log@0.0.0' 'extension_packages=extensions/hooks'
-    fi
+    packages='log main' specs='log@0.0.0 main@0.0.0'
+    [ "${WITHOUT_MAIN-}" != 1 ] || { packages=log specs=log@0.0.0; }
+    printf '%s\n' 'mode=crates' "packages=$packages" "package_specs=$specs" \
+      'library_specs=log@0.0.0' 'extension_packages=extensions/hooks'
     ;;
   'xtask threads'*) echo 2 ;;
   metadata*) printf '{"target_directory":"%s","version":1}\n' "$FAKE_TARGET" ;;
@@ -91,7 +88,7 @@ called "cargo nextest run --no-run --cargo-quiet $specs"
 called "leak-probe $specs"
 # With main selected the extension tests run the binary the test build made.
 called 'fiber extension test extensions/hooks'
-! grep -Eq '^cargo (run -q|build .*--bins)' "$CARGO_TRACE" || fail "fiber was built again"
+! grep -Eq '^cargo (run -q|build .*--bin fiber)' "$CARGO_TRACE" || fail "fiber was built again"
 
 # Parallel checks must keep lint, extensions and doc tests, but must not run
 # the suite a second time or spend another machine's time building its tests.
@@ -100,15 +97,15 @@ run --platform-checks-only
 checks='selection,self-tests,lint,extension build and tests,doc tests,leak scan'
 [ "$(timed)" = "$checks" ] || fail "parallel checks timed: $(timed)"
 called "cargo clippy -q --keep-going --all-targets $specs -- -D warnings"
-called 'cargo build -q -p main --bins'
+called 'cargo build -q -p main --bin fiber --bin fiber-keeper'
 called 'fiber extension test extensions/hooks'
 called 'cargo test --doc -p log@0.0.0'
 ! grep -Eq '^cargo nextest|^leak-probe' "$CARGO_TRACE" || fail "parallel checks ran nextest or its probe"
 
-# When main is not selected, session-based cases still need both binaries.
-NO_MAIN=1 run
-[ "$code" -eq 0 ] || fail "extension-only build exited $code"
-called 'cargo build -q -p main --bins'
+# Without main selected nothing else builds the binaries a session case needs.
+WITHOUT_MAIN=1 run
+[ "$code" -eq 0 ] || fail "run without main exited $code"
+called 'cargo build -q -p main --bin fiber --bin fiber-keeper'
 called 'fiber extension test extensions/hooks'
 
 # A named build target puts the binary under that target's directory.

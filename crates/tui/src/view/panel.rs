@@ -857,7 +857,11 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
                 .saturating_add(written);
             out.push(figure_row(
                 "tokens in / out",
-                format!("{} / {}", short_tokens(inside), short_tokens(tokens.output)),
+                format!(
+                    "{} / {}",
+                    format::tokens_figure(inside),
+                    format::tokens_figure(tokens.output)
+                ),
                 Some(Spot::Usage),
                 text,
             ));
@@ -1276,15 +1280,6 @@ fn countdown_due_wall(expiry_ms: u64, now_ms: u64) -> Option<u64> {
             .saturating_add(remaining - remaining / unit * unit)
             .saturating_add(1),
     )
-}
-
-/// A token count without its trailing `token` word.
-fn short_tokens(n: u64) -> String {
-    let text = format::tokens(n);
-    text.strip_suffix(" tokens")
-        .or_else(|| text.strip_suffix(" token"))
-        .unwrap_or(&text)
-        .to_owned()
 }
 
 /// A widget card's rows : a dim title row, then each

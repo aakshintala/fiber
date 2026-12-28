@@ -159,8 +159,16 @@ pub(crate) fn question_inner(area_w: u16) -> usize {
 /// The question-class frame's body rows in `height` rows: two edges,
 /// two pad rows, the title and its gap, and the footer and its gap,
 /// leaving the rest, at least one row.
-pub(crate) fn question_capacity(height: u16) -> usize {
+fn question_capacity(height: u16) -> usize {
     usize::from(height.saturating_sub(8)).max(1)
+}
+
+/// The question-class frame's body rows in `area` after reserving the
+/// wrapped rows of `footer`.
+pub(crate) fn question_body_capacity(footer: &Row, area: Rect) -> usize {
+    question_capacity(area.height).saturating_sub(usize::from(
+        footer::height(footer, area.width).saturating_sub(1),
+    ))
 }
 
 /// The overlay's full height in rows: two edges, two pad rows, the title
