@@ -119,6 +119,27 @@ impl Watchdog {
     }
 }
 
+impl Watchdog {
+    /// Signals now: closes the watchdog's standard input and waits for it
+    /// to exit, at most what remains of `deadline`, so its kill is over on
+    /// return and cannot reach a process started afterwards. A plain drop
+    /// does not wait. A watchdog that outlives the bound is left running:
+    /// this never panics, so it is safe while a test unwinds.
+    pub fn fire(mut self, deadline: Deadline) {
+        drop(self.stdin.take());
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || match done.send(child.wait()) {
+            Ok(()) | Err(mpsc::SendError(_)) => {}
+        });
+        match Deadline::after(deadline.left()).recv(&finished) {
+            Ok(_) | Err(_) => {}
+        }
+    }
+}
+
 impl Drop for Watchdog {
     fn drop(&mut self) {
         // Closing `stdin` is EOF, which tells the watchdog to kill the group.
