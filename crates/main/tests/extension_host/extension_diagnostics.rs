@@ -537,21 +537,21 @@ impl Running {
         Socket::connect(self.deadline, socket)
     }
 
-    /// Reads stdout lines until one of `kind` arrives.
+    /// Reads stdout lines until a `notice` with `code` arrives.
     #[track_caller]
-    fn wait_for(&self, kind: &str) {
+    fn wait_for_notice(&self, code: &str) {
         loop {
             let line = match self.deadline.recv(&self.lines) {
                 Ok(line) => line,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    panic!("waited until the deadline for {kind} on the session's stdout")
+                    panic!("waited until the deadline for a {code} notice on the session's stdout")
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    panic!("the session's stdout closed before {kind}")
+                    panic!("the session's stdout closed before a {code} notice")
                 }
             };
             let value: Value = serde_json::from_str(&line).unwrap();
-            if value["kind"] == kind {
+            if value["kind"] == "notice" && value["payload"]["code"] == code {
                 return;
             }
         }
@@ -637,7 +637,10 @@ fn late_switch_starts_fresh_with_the_sink() {
     let id = ::support::mint("s_");
     let running = start_session(&setup, &id);
     let client = running.connect(&setup.session_socket(&id));
-    running.wait_for("extensions_loaded");
+    // Startup writes the `model_guessed` notice for test/m1 after
+    // `extensions_loaded`. It is ephemeral, so a subscriber sees it only if
+    // it subscribes first: wait for it, so the stream never holds it.
+    running.wait_for_notice("model_guessed");
     subscribe_direct(&client);
     prompt(&client, "c_prompt", "hi");
     let mut stream = until(&client, "the first turn", |line| {
@@ -657,12 +660,19 @@ fn late_switch_starts_fresh_with_the_sink() {
     for line in &stream {
         assert!(line.get("kind").is_some(), "no diagnostic line: {line}");
     }
+    // A kinds mismatch names no `notice`, so the failure prints each one's
+    // payload.
+    let notices: Vec<&Value> = stream
+        .iter()
+        .filter(|line| line["kind"] == "notice")
+        .map(|line| &line["payload"])
+        .collect();
     support::assert_kinds_multiset(
         &stream,
         &SWITCH_KINDS_SEGMENTS.concat(),
         &["clients"],
         None,
-        support::COUNT_DOC,
+        &format!("{}; notice payloads seen: {notices:?}", support::COUNT_DOC),
     );
     super::assert_session_order(&stream);
     let changed = stream
