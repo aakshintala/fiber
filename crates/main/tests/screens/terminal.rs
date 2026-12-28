@@ -4690,6 +4690,7 @@ fn a_blocked_command_shows_why_when_opened() {
     let prompt = run.write(b"make the marker\r");
     run.turn_finished(prompt);
     run.click_where("the turn's collapsed commands", |grid| {
+        // settled: `grid` is the frame `click_where` clicks in.
         (0u16..).zip(&grid.rows).find_map(|(y, row)| {
             let at = row.find("Ran 1 command")?;
             row.contains('▸')
@@ -4698,6 +4699,7 @@ fn a_blocked_command_shows_why_when_opened() {
     });
     let row = run.click_where("the denied call's row", |grid| {
         (0u16..)
+            // settled: `grid` is the frame `click_where` clicks in.
             .zip(&grid.rows)
             .find(|(_, row)| row.contains("touch blocked-marker") && row.contains("denied"))
             .and_then(|(y, row)| {
@@ -4736,8 +4738,8 @@ fn a_new_session_exports_from_the_terminal_and_the_command_line() {
     run.turn_finished(prompt);
     let id = only_session(&setup);
     run.write(b"/export notes.md\r");
-    // The terminal shows no extension status (`docs/extensions.md`,
-    // "Commands"), so the written file is the only signal.
+    // The terminal shows no extension status, so the written file is the
+    // only signal (`docs/extensions.md`, "Commands and screens").
     let expected = format!("# Session {id}\n\n> the exported question\n\nThe exported answer.\n\n");
     let notes = setup.workspace().join("notes.md");
     let wait = setup.deadline.start_wait();
@@ -4762,7 +4764,7 @@ fn a_new_session_exports_from_the_terminal_and_the_command_line() {
 }
 
 /// A file chosen with `@` goes into the prompt as its path, the model
-/// reads it, and its text reaches the model (`docs/tui.md`, "File search").
+/// reads it, and its text reaches the model (`docs/tui.md`, "Rules").
 #[test]
 fn a_file_attached_with_at_reaches_the_model() {
     let setup = support::Setup::new();
