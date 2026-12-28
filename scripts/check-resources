@@ -73,7 +73,10 @@ disk_floors=${FIBER_CHECK_DISK_FLOORS-}
 case $disk_floors in
   '' | ci) ;;
   *)
-    echo "$prog: FIBER_CHECK_DISK_FLOORS=$disk_floors is not a value; its only value is ci" >&2
+    # Each control character (a newline, a tab) prints as `?`, so the refusal
+    # stays one stderr line whatever the value holds.
+    shown_floors=$(printf '%s' "$disk_floors" | tr -c '[:print:]' '?')
+    echo "$prog: FIBER_CHECK_DISK_FLOORS=$shown_floors is not a value; its only value is ci" >&2
     exit 2
     ;;
 esac

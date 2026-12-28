@@ -490,10 +490,19 @@ fn disk_floors_ci_picks_ci_pair_on_linux() {
 /// A value other than `ci` (a number, which would zero the floor, or a
 /// near-miss spelling) exits 2 and stderr names the variable and the value,
 /// never 75. Generous free space means a script that ignored the value would
-/// pass, so the exit code alone shows the refusal.
+/// pass, so the exit code alone shows the refusal. A value with a newline
+/// prints as one line: each control character shows as `?`, so the refusal
+/// stays one stderr line.
 #[test]
 fn disk_floors_unknown_value_exits_two_and_names_it() {
-    for value in ["0", "1", "CI", "ci ", "true"] {
+    for (value, shown) in [
+        ("0", "0"),
+        ("1", "1"),
+        ("CI", "CI"),
+        ("ci ", "ci "),
+        ("true", "true"),
+        ("bad\nvalue", "bad?value"),
+    ] {
         let dir = TempDir::new("xtask-check-resources");
         let (scratch, target) = scratch_and_target(&dir);
         let path = df_path();
@@ -520,8 +529,13 @@ fn disk_floors_unknown_value_exits_two_and_names_it() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("FIBER_CHECK_DISK_FLOORS") && stderr.contains(&format!("={value} ")),
+            stderr.contains("FIBER_CHECK_DISK_FLOORS") && stderr.contains(&format!("={shown} ")),
             "{value:?} refusal names no variable and value: {stderr}"
+        );
+        assert_eq!(
+            stderr.lines().count(),
+            1,
+            "{value:?} refusal is not one stderr line: {stderr:?}"
         );
         assert!(
             String::from_utf8_lossy(&output.stdout).is_empty(),
