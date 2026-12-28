@@ -138,8 +138,8 @@ pub mod counted {
         #[test]
         fn the_count_saturates_at_the_limit() {
             let mut counted = Counted::new(Huge);
-            counted.read(&mut []).unwrap();
-            counted.read(&mut []).unwrap();
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
             assert_eq!(counted.consumed(), u64::MAX);
         }
 
