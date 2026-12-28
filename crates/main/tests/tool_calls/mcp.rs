@@ -350,15 +350,20 @@ fn a_configured_server_declares_and_runs_its_tools() {
         )],
     );
     let server = ProviderServer::start([
+        hello(),
         stream(&[function_call(
             "call_echo",
             "mcp__fx__echo",
             &json!({"text": "hi"}),
         )]),
         hello(),
+        hello(),
     ])
     .unwrap();
     setup.provider(&server);
+    let before = setup.run(&["ask", "hello"]);
+    assert_eq!(before.code, Some(0), "stderr: {}", before.stderr);
+    assert!(!tool_names(&server.requests()[0].body).contains(&"mcp__fx__echo".to_owned()));
     configure_fx(&setup, &dir, Value::Null);
     let request_mark = server.mark();
 
@@ -368,8 +373,8 @@ fn a_configured_server_declares_and_runs_its_tools() {
     assert_eq!(run.kinds(), read_kinds());
     // The tools in one globally sorted order, with the server's name as
     // the MCP tool's registrar.
-    let requests = server.requests();
-    assert_eq!(server.requests_since(&request_mark).len(), 2);
+    let requests = server.requests_since(&request_mark);
+    assert_eq!(requests.len(), 2);
     assert_eq!(
         tool_names(&requests[0].body),
         [
@@ -440,6 +445,13 @@ fn a_configured_server_declares_and_runs_its_tools() {
         .find(|item| item["type"] == "function_call_output")
         .unwrap();
     assert_eq!(output["output"], "hi");
+    setup.configure(&json!({}));
+    let mark = server.mark();
+    let after = setup.run(&["ask", "hello again"]);
+    assert_eq!(after.code, Some(0), "stderr: {}", after.stderr);
+    assert!(
+        !tool_names(&server.requests_since(&mark)[0].body).contains(&"mcp__fx__echo".to_owned())
+    );
 }
 
 #[test]
