@@ -126,8 +126,8 @@ impl HeadingIndex {
 
 /// The shared parse of a doc; both the Markdown path and the code scan query
 /// this index. The code scan caches one index per target for the run, so a
-/// cited doc is read and parsed once there; `check_file` builds one per
-/// citation it checks.
+/// cited doc is read and parsed once there; the Markdown check also caches
+/// target indexes for the duration of a run.
 pub(crate) fn heading_index(markdown: &str) -> HeadingIndex {
     let parsed = parse(markdown);
     let mut names = Vec::with_capacity(parsed.headings.len());
@@ -250,8 +250,30 @@ fn line_of(text: &str, offset: usize) -> usize {
 }
 
 /// Failures in the Markdown file at `path`, relative to `root`, in source
-/// order.
-pub(crate) fn check_file(root: &Path, path: &str) -> Result<Vec<String>, String> {
+/// order. Target indexes are shared across files within one check run.
+#[derive(Default)]
+pub(crate) struct DocCache {
+    targets: BTreeMap<PathBuf, (BTreeSet<String>, Vec<String>)>,
+}
+
+impl DocCache {
+    fn target(&mut self, path: &Path) -> Result<&(BTreeSet<String>, Vec<String>), String> {
+        match self.targets.entry(path.to_path_buf()) {
+            std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let text =
+                    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok(entry.insert((anchors(&text), headings(&text))))
+            }
+        }
+    }
+}
+
+pub(crate) fn check_file(
+    root: &Path,
+    path: &str,
+    cache: &mut DocCache,
+) -> Result<Vec<String>, String> {
     let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
     let file = root.join(path);
     let dir = file.parent().unwrap_or(root).to_path_buf();
@@ -282,7 +304,7 @@ pub(crate) fn check_file(root: &Path, path: &str) -> Result<Vec<String>, String>
             fail(*offset, format!("link to {target}: no such file"));
         } else if !anchor.is_empty()
             && resolved.extension().is_some_and(|e| e == "md")
-            && !anchors(&read(&resolved)?).contains(anchor)
+            && !cache.target(&resolved)?.0.contains(anchor)
         {
             fail(*offset, format!("link to {target}: no such anchor"));
         }
@@ -298,9 +320,9 @@ pub(crate) fn check_file(root: &Path, path: &str) -> Result<Vec<String>, String>
                 .find(|c| c.is_file());
             let found = match &target {
                 None => None,
-                Some(target) => Some(heading_index(&read(target)?).names().to_vec()),
+                Some(target) => Some(cache.target(target)?.1.as_slice()),
             };
-            if let Some(message) = heading_failure(cited, &heading, found.as_deref()) {
+            if let Some(message) = heading_failure(cited, &heading, found) {
                 fail(*start, message);
             }
         }
