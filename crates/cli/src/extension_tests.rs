@@ -26,6 +26,73 @@ use super::{
 use crate::CliError;
 
 #[test]
+fn update_all_names_a_moved_unrequested_dependency_once_and_continues() {
+    fakes::within(
+        "CLI moved dependency",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let setup = Setup::new();
+            let repo = fakes::git::repo("cli-moved-dependency");
+            let dep = "example.com/acme/dep";
+            write_file(
+                &repo.path().join("extension.json"),
+                &manifest(dep).to_string(),
+            );
+            fakes::git::git(repo.path(), &["add", "."]);
+            fakes::git::git(repo.path(), &["commit", "-qm", "original"]);
+            fakes::git::git(repo.path(), &["tag", "v1.0.0"]);
+            let original = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let path = repo.path().to_owned();
+            let origin = Origin::new("git", move |_| format!("file://{}", path.display()));
+            for name in ["a-root", "z-root"] {
+                let mut root = manifest(name);
+                root["depends"] = serde_json::json!({dep:"1.0"});
+                let source = setup.source(name, &root, &[]);
+                assert_eq!(
+                    run_install(
+                        &setup.home(),
+                        Request::Path(source),
+                        &origin,
+                        false,
+                        &mut Unread
+                    )
+                    .1
+                    .unwrap(),
+                    0
+                );
+            }
+            write_file(&repo.path().join("code"), "moved");
+            fakes::git::git(repo.path(), &["add", "."]);
+            fakes::git::git(repo.path(), &["commit", "-qm", "moved"]);
+            fakes::git::git(repo.path(), &["tag", "-f", "v1.0.0"]);
+            let candidate = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let (text, result) = run_update_all(&setup.home(), &origin, false, &mut Unread);
+            assert_eq!(result.unwrap(), 0);
+            assert_eq!(text.matches("tag moved").count(), 1);
+            for expected in [
+                dep,
+                &original,
+                &candidate,
+                "fiber: installed a-root",
+                "fiber: installed z-root",
+            ] {
+                assert!(text.contains(expected), "{text}");
+            }
+            assert!(!text.contains("fiber: installed example.com/acme/dep"));
+            let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+            assert!(
+                !listing
+                    .installed
+                    .iter()
+                    .find(|item| item.name == dep)
+                    .unwrap()
+                    .requested
+            );
+        },
+    );
+}
+
+#[test]
 fn moved_tags_are_reported_once_without_claiming_to_install_them() {
     fakes::within(
         "moved tag CLI",
@@ -78,6 +145,82 @@ fn moved_tags_are_reported_once_without_claiming_to_install_them() {
                 }
                 assert!(!text.contains("fiber: installed"), "{text}");
             }
+        },
+    );
+}
+
+#[test]
+fn release_mismatch_reaches_cli_and_provider_install_errors_before_approval() {
+    fakes::within(
+        "CLI release mismatch",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let setup = Setup::new();
+            let repo = first_party_repo();
+            let origin = fixture_origin(repo.path());
+            let actual = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let expected = "0000000000000000000000000000000000000000";
+            let release = super::ExtensionRelease {
+                version: "0.1.0",
+                commit: Some(expected),
+            };
+            let clock = fakes::clock::SystemClock;
+            let mut text = Vec::new();
+            let error = super::install_with_release_commit(
+                &setup.home(),
+                Request::Install("openai".into()),
+                None,
+                release,
+                &origin,
+                &clock,
+                Io {
+                    terminal: true,
+                    input: &mut Unread,
+                    err: &mut text,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::IoFailed);
+            for value in ["v0.1.0", expected, &actual] {
+                assert!(error.to_string().contains(value));
+            }
+            assert!(text.is_empty());
+            let config = first_party_config(&setup);
+            let error = super::install_first_party_with_release_commit(
+                &setup.home(),
+                &config,
+                "openai",
+                release,
+                &origin,
+                &clock,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::IoFailed);
+            assert!(error.to_string().contains(&actual));
+            assert!(
+                extensions::list(&setup.home(), &clock)
+                    .unwrap()
+                    .installed
+                    .is_empty()
+            );
+            super::install_first_party_with_release_commit(
+                &setup.home(),
+                &config,
+                "openai",
+                super::ExtensionRelease {
+                    version: "0.1.0",
+                    commit: Some(&actual),
+                },
+                &origin,
+                &clock,
+                None,
+            )
+            .unwrap();
+            assert_eq!(
+                extensions::list(&setup.home(), &clock).unwrap().installed[0].provenance,
+                extensions::Provenance::Git { commit: actual }
+            );
         },
     );
 }

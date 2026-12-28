@@ -20,17 +20,15 @@ fn files(setup: &Setup, name: &str) -> PathBuf {
     setup.home().join("extensions").join(config::dir_name(name))
 }
 
-fn install(setup: &Setup, origin: &Origin, name: &str) {
+fn install(setup: &Setup, origin: &Origin, name: &str) -> Result<Vec<String>, extensions::Error> {
     extensions::plan(
         &setup.home(),
         &Request::Install(name.into()),
         FIBER,
         origin,
         &fakes::clock::SystemClock,
-    )
-    .unwrap()
+    )?
     .commit()
-    .unwrap();
 }
 
 #[test]
@@ -51,7 +49,7 @@ fn named_all_and_repeat_install_keep_moved_code_and_record_the_request() {
                 repos.tag(NAME, "", "v1.0.0", &initial, &[("code", "original")]);
                 let original = repos.commit(NAME, "v1.0.0");
                 let origin = repos.origin();
-                install(&setup, &origin, NAME);
+                install(&setup, &origin, NAME).unwrap();
                 // Start as a dependency with a floor: named operations promote it
                 // and clear that floor; update-all preserves the request bit.
                 let record_file = files(&setup, NAME).join(".fiber.json");
@@ -98,7 +96,7 @@ fn named_all_and_repeat_install_keep_moved_code_and_record_the_request() {
                     .unwrap()
                     .commit()
                     .unwrap();
-                install(&setup, &origin, NAME);
+                install(&setup, &origin, NAME).unwrap();
                 assert_eq!(
                     extensions::list(&setup.home(), &clock).unwrap().installed[0].provenance,
                     Provenance::Git { commit: candidate }
@@ -135,7 +133,7 @@ fn release_check_precedes_retention_but_a_matching_release_keeps_the_recorded_co
             );
             let original = repos.commit(repo, "v0.1.0");
             let origin = repos.origin();
-            install(&setup, &origin, "muse");
+            install(&setup, &origin, "muse").unwrap();
             let before = fs::read(files(&setup, name).join(".fiber.json")).unwrap();
             repos.tag(
                 repo,

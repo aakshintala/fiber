@@ -17,8 +17,10 @@ pub(super) fn provider(
         &seam.home,
         &config,
         provider,
-        env!("CARGO_PKG_VERSION"),
-        seam.release_commit.as_deref(),
+        cli::ExtensionRelease {
+            version: env!("CARGO_PKG_VERSION"),
+            commit: seam.release_commit.as_deref(),
+        },
         &seam.origin,
         clock.as_ref(),
         // First-party binaries record on the hub writer at debug; at

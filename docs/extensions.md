@@ -1973,7 +1973,10 @@ accept the new commit. `reinstall` instead always uses the recorded commit.
 When both checks apply, the running release's commit check runs first: a
 mismatch is an error, not a moved-tag notice, and leaves the installed copy
 and record untouched. A match can still retain a different recorded commit.
-Existing records need no migration.
+Existing records need no migration. This rule covers selected git dependencies
+and batch updates too; an installed dependency left unselected is not fetched
+just to probe its tag. Members supplied by a release's extensions archive do
+not use either git comparison and keep the archive update behavior.
 
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a

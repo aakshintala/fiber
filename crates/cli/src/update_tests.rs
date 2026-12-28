@@ -37,6 +37,53 @@ fn resolve_channel_rejects_any_other_value_naming_it() {
 }
 
 #[test]
+fn full_update_reports_a_moved_git_tag_once_and_updates_archive_members() {
+    fakes::within(
+        "full update moved tag",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+            world.install_widget();
+            let repo = world.root.path().join("widget");
+            let original = fakes::git::git(&repo, &["rev-parse", "HEAD"]);
+            fs::write(repo.join("changed"), "moved").unwrap();
+            fakes::git::git(&repo, &["add", "."]);
+            fakes::git::git(&repo, &["commit", "-qm", "moved"]);
+            fakes::git::git(&repo, &["tag", "-f", "v1.0.0"]);
+            let candidate = fakes::git::git(&repo, &["rev-parse", "HEAD"]);
+            let fiber = world.fiber.clone();
+            let origin = extensions::Origin::new("git", move |name| match name {
+                "github.com/aakshintala/fiber" => format!("file://{}", fiber.display()),
+                "github.com/acme/widget" => format!("file://{}", repo.display()),
+                _ => panic!("unexpected repository {name}"),
+            });
+            let (result, text) = world.run_with_origin("0.1.0", Channel::Stable, &origin);
+            assert_eq!(result.unwrap(), 0);
+            assert_eq!(text.matches("tag moved").count(), 1);
+            for expected in [
+                "github.com/acme/widget",
+                &original,
+                &candidate,
+                "keeping the installed commit",
+            ] {
+                assert!(text.contains(expected), "{text}");
+            }
+            assert!(
+                !text.contains("fiber: installed github.com/acme/widget"),
+                "{text}"
+            );
+            assert_eq!(member_version(&world.home), "0.2.0");
+            assert!(
+                !world
+                    .home
+                    .join("extensions/github.com-acme-widget/changed")
+                    .exists()
+            );
+        },
+    );
+}
+
+#[test]
 fn production_bases_point_at_the_release_roots() {
     let bases = ReleaseBases::production();
     assert_eq!(bases.web, "https://github.com/aakshintala/fiber");

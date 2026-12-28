@@ -298,9 +298,11 @@ fn run(
     for hit in staged.plan().damaged() {
         writeln!(io.err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
+    crate::extension::report_moved_tags(staged.plan(), io.err);
     let names: Vec<String> = staged
         .plan()
         .items()
+        .filter(|item| !item.is_retained())
         .map(|item| item.name.clone())
         .collect();
     let summaries = crate::extension::summaries(staged.plan());

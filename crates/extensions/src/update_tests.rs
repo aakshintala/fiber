@@ -1710,6 +1710,76 @@ fn an_empty_extensions_archive_errors_before_any_rename() {
 }
 
 #[test]
+fn a_moved_git_member_keeps_its_prepared_binary_without_downloading_or_running_steps() {
+    fakes::within(
+        "retained update binary",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let mut setup = Setup::new();
+            let name = "github.com/acme/widget";
+            setup.member(name, "1.0.0");
+            let body = b"#!/bin/sh\necho original\n";
+            let binary_server =
+                fakes::ProviderServer::start([fakes::Response::status(200, body.to_vec())])
+                    .unwrap();
+            let original_manifest = serde_json::json!({
+                "name":name,"version":"1.0.0","fiber":"0.0.0","api":1,
+                "install":["sh","-c","echo original >> counter"],
+                "binaries":{crate::prepare::platform():{"url":format!("{}/tool",binary_server.url()),"sha256":sha(body)}},
+            });
+            let repo = &setup.repos[name];
+            fs::write(repo.join("extension.json"), original_manifest.to_string()).unwrap();
+            fakes::git::git(repo, &["add", "."]);
+            fakes::git::git(repo, &["commit", "-qm", "binary"]);
+            fakes::git::git(repo, &["tag", "-f", "v1.0.0"]);
+            setup.install(name);
+            let original = commit_of(repo, "v1.0.0");
+            drop(binary_server);
+            fs::write(repo.join("extension.json"), serde_json::json!({"name":name,"version":"1.0.0","fiber":"0.0.0","api":1,"install":["sh","-c","exit 99"]}).to_string()).unwrap();
+            fakes::git::git(repo, &["add", "."]);
+            fakes::git::git(repo, &["commit", "-qm", "moved"]);
+            fakes::git::git(repo, &["tag", "-f", "v1.0.0"]);
+            let candidate = commit_of(repo, "v1.0.0");
+            setup.tag_release();
+            let server = serve(
+                b"marker",
+                b"docs",
+                &[(
+                    "memory",
+                    &manifest("github.com/aakshintala/fiber/extensions/memory", RELEASE),
+                )],
+                "[]",
+            );
+            let clock = fakes::clock::SystemClock;
+            let staged = stage_update(
+                &setup.home(),
+                &setup.target(&server),
+                &setup.origin(),
+                &clock,
+                true,
+                None,
+            )
+            .unwrap();
+            let notices: Vec<_> = staged.plan().moved_tags().collect();
+            assert_eq!(notices.len(), 1);
+            assert_eq!(notices[0].installed, original);
+            assert_eq!(notices[0].candidate, candidate);
+            staged.commit().unwrap();
+            let installed = setup.home().join("extensions/github.com-acme-widget");
+            assert_eq!(fs::read(installed.join("bin/widget")).unwrap(), body);
+            assert_eq!(
+                fs::read_to_string(installed.join("counter")).unwrap(),
+                "original\n"
+            );
+            assert_eq!(
+                setup.record("github.com-acme-widget")["source"]["commit"],
+                original
+            );
+        },
+    );
+}
+
+#[test]
 fn a_member_binary_mismatch_in_pre_stage_renames_nothing() {
     let mut setup = Setup::new();
     setup.member("github.com/acme/widget", "1.0.0");

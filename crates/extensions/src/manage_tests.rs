@@ -202,6 +202,161 @@ fn a_superseded_copy_that_cannot_be_removed_keeps_its_item() {
     assert!(!fresh.exists());
 }
 
+/// A moved dependency can first be superseded by another batch candidate.
+/// Resolution must use the retained manifest, not either fetched manifest;
+/// its record-only change also rolls back if another member fails.
+#[test]
+fn batch_retains_moved_dependencies_without_the_old_git_object_and_rolls_back_records() {
+    fakes::within(
+        "batch moved dependency",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            use fakes::git::git;
+            for (superseded, fail) in [(false, false), (true, false), (false, true)] {
+                let fixture = ArchiveFixture::new();
+                let dep = "example.com/acme/a-dep";
+                let leaf = "example.com/acme/leaf";
+                let sibling = "example.com/acme/sibling";
+                let root_name = "z-root";
+                let dep_repo = fakes::git::repo("batch-dep");
+                let leaf_repo = fakes::git::repo("batch-leaf");
+                let sibling_repo = fakes::git::repo("batch-sibling");
+                let publish = |dir: &std::path::Path,
+                               name: &str,
+                               tag: &str,
+                               depends: Value,
+                               step: &str| {
+                    fs::write(dir.join("extension.json"), json!({"name":name,"version":"1.0.0","fiber":"0.0.0","api":1,"depends":depends,"install":["sh","-c",step]}).to_string()).unwrap();
+                    git(dir, &["add", "."]);
+                    git(dir, &["commit", "--allow-empty", "-qm", "release"]);
+                    git(dir, &["tag", tag]);
+                };
+                publish(leaf_repo.path(), leaf, "v1.0.0", json!({}), "true");
+                publish(
+                    dep_repo.path(),
+                    dep,
+                    "v1.0.0",
+                    dependencies(&[(leaf, "1.0")]),
+                    "echo original >> counter",
+                );
+                publish(sibling_repo.path(), sibling, "v1.0.0", json!({}), "true");
+                let original = git(dep_repo.path(), &["rev-parse", "HEAD"]);
+                let paths = [
+                    (dep, dep_repo.path().to_path_buf()),
+                    (leaf, leaf_repo.path().to_path_buf()),
+                    (sibling, sibling_repo.path().to_path_buf()),
+                ];
+                let origin = Origin::new("git", move |repo| {
+                    let path = paths.iter().find(|(name, _)| *name == repo).unwrap();
+                    format!("file://{}", path.1.display())
+                });
+                let clock = fakes::clock::SystemClock;
+                for name in [dep, sibling] {
+                    super::plan(
+                        &fixture.home,
+                        &super::Request::Install(name.into()),
+                        "1.0.0",
+                        &origin,
+                        &clock,
+                    )
+                    .unwrap()
+                    .commit()
+                    .unwrap();
+                }
+                let dep_files = fixture.home.join("extensions").join(config::dir_name(dep));
+                let record_file = dep_files.join(".fiber.json");
+                let mut record: Value =
+                    serde_json::from_slice(&fs::read(&record_file).unwrap()).unwrap();
+                record["requested"] = json!(false);
+                fs::write(&record_file, record.to_string()).unwrap();
+                let before = fs::read(&record_file).unwrap();
+                let root_source = fixture.install_path(root_name, root_name, "1.0.0");
+                // The new path root starts requiring the old major only after
+                // the batch has selected each installed git member.
+                fs::write(root_source.join("extension.json"), json!({"name":root_name,"version":"1.0.0","fiber":"0.0.0","api":1,"depends":dependencies(&[(dep,"1.0")]),"install":["sh","-c",if fail { "exit 17" } else { "true" }]}).to_string()).unwrap();
+                let branch = git(dep_repo.path(), &["symbolic-ref", "--short", "HEAD"]);
+                git(dep_repo.path(), &["checkout", "--orphan", "replacement"]);
+                git(dep_repo.path(), &["rm", "-rf", "."]);
+                git(dep_repo.path(), &["tag", "-d", "v1.0.0"]);
+                publish(
+                    dep_repo.path(),
+                    dep,
+                    "v1.0.0",
+                    dependencies(&[("example.com/acme/unavailable", "1.0")]),
+                    "exit 99",
+                );
+                let candidate = git(dep_repo.path(), &["rev-parse", "HEAD"]);
+                if superseded {
+                    git(dep_repo.path(), &["tag", "v2.0.0"]);
+                }
+                git(dep_repo.path(), &["branch", "-D", &branch]);
+                git(
+                    dep_repo.path(),
+                    &["reflog", "expire", "--expire=now", "--all"],
+                );
+                git(dep_repo.path(), &["gc", "--prune=now"]);
+                // The original object is genuinely absent, not merely untagged.
+                let remaining = git(dep_repo.path(), &["rev-list", "--all"]);
+                assert!(!remaining.contains(&original));
+                publish(sibling_repo.path(), sibling, "v1.1.0", json!({}), "true");
+                let plan = super::plan_updates(
+                    &fixture.home,
+                    "1.0.0",
+                    &origin,
+                    &clock,
+                    &std::collections::BTreeSet::new(),
+                    |_, _| Ok(()),
+                )
+                .unwrap();
+                let notices: Vec<_> = plan.moved_tags().collect();
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0].name, dep);
+                assert_eq!(notices[0].installed, original);
+                assert_eq!(notices[0].candidate, candidate);
+                let retained = plan.items().find(|item| item.name == dep).unwrap();
+                assert!(retained.is_retained());
+                assert_eq!(
+                    retained.manifest.depends,
+                    std::collections::BTreeMap::from([(leaf.into(), "1.0".into())])
+                );
+                let result = plan.commit();
+                if fail {
+                    assert!(result.is_err());
+                    assert_eq!(fs::read(&record_file).unwrap(), before);
+                } else {
+                    let names = result.unwrap();
+                    assert!(!names.contains(&dep.to_string()));
+                    let after = crate::list(&fixture.home, &clock).unwrap();
+                    let retained = after
+                        .installed
+                        .iter()
+                        .find(|item| item.name == dep)
+                        .unwrap();
+                    assert!(!retained.requested);
+                    assert_eq!(retained.provenance, Provenance::Git { commit: original });
+                    assert_eq!(
+                        retained.floor.as_deref(),
+                        if superseded { None } else { Some("v1.0.0") }
+                    );
+                    assert_eq!(
+                        after
+                            .installed
+                            .iter()
+                            .find(|item| item.name == sibling)
+                            .unwrap()
+                            .version,
+                        "v1.1.0"
+                    );
+                }
+                assert_eq!(
+                    fs::read_to_string(dep_files.join("counter")).unwrap(),
+                    "original\n"
+                );
+            }
+        },
+    );
+}
+
 const MUSE: &str = "github.com/aakshintala/fiber/providers/muse";
 const NEEDS_MUSE: &str = "github.com/aakshintala/fiber/providers/needs-muse";
 const UNRELATED: &str = "github.com/acme/unrelated";

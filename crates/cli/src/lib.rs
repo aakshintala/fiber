@@ -64,10 +64,10 @@ pub use config::{config_get, config_set, config_set_text};
 pub use contract::feedback::FrameShape;
 pub use doctor::{capture, capture_report, doctor, first_blocker, with_fix};
 pub use extension::{
-    FirstPartyInstall, Io, LoginNeed, extension_install, extension_install_with_commit,
-    extension_list, extension_reinstall, extension_release_commit, extension_remove,
-    extension_update, extension_update_with_bases, install_first_party,
-    install_first_party_with_commit, install_first_party_with_release_commit,
+    ExtensionRelease, FirstPartyInstall, Io, LoginNeed, extension_install,
+    extension_install_with_commit, extension_list, extension_reinstall, extension_release_commit,
+    extension_remove, extension_update, extension_update_with_bases, install_first_party,
+    install_first_party_with_release_commit,
 };
 pub use extension_test::extension_test;
 pub use feedback::diagnostics;
