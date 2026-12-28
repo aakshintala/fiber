@@ -2019,10 +2019,10 @@ fn resumed_turn_kinds() -> Vec<&'static str> {
 fn notice_step_heads_back_up_from_the_dismiss_cross() {
     // The box spans its row past the grip: its run starts the row's
     // second cell.
-    assert_eq!(notice_step(&[false, true, true]), None);
+    assert_eq!(notice_step(&[false, true, true], false), None);
     // The grip's own cell never ends the walk.
     assert_eq!(
-        notice_step(&[true, false, false]),
+        notice_step(&[true, false, false], false),
         Some(b"\x1b[A".as_slice())
     );
     // The cross sits at the conversation column's right edge, about
@@ -2030,8 +2030,11 @@ fn notice_step_heads_back_up_from_the_dismiss_cross() {
     // where a last-column check would step Down.
     let mut row = [false; 120];
     row[90] = true;
-    assert_eq!(notice_step(&row), Some(b"\x1b[A".as_slice()));
-    assert_eq!(notice_step(&[false; 120]), Some(b"\x1b[B".as_slice()));
+    assert_eq!(notice_step(&row, false), Some(b"\x1b[A".as_slice()));
+    assert_eq!(
+        notice_step(&[false; 120], false),
+        Some(b"\x1b[B".as_slice())
+    );
 }
 
 /// Spawns `fiber resume <id> --credential <label>` on a terminal.
