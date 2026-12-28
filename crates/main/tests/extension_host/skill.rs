@@ -366,6 +366,14 @@ fn listing_path(lines: &[Value], name: &str) -> String {
 #[test]
 fn a_listed_skill_returns_its_body_under_its_path() {
     let setup = Setup::new();
+    let (before, _) = ask(&setup, "list skills", vec![hello()]);
+    assert!(
+        line(&before, "opening_message")["payload"]["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|skill| skill["name"] != "tdd")
+    );
     install_skill(
         &setup,
         "tdd",
@@ -394,6 +402,15 @@ fn a_listed_skill_returns_its_body_under_its_path() {
     assert_eq!(
         completed["payload"]["control"],
         json!({"skill": {"name": "tdd", "path": path}})
+    );
+    fs::remove_dir_all(setup.root.path().join(".agents/skills/tdd")).unwrap();
+    let (after, _) = ask(&setup, "list skills", vec![hello()]);
+    assert!(
+        line(&after, "opening_message")["payload"]["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|skill| skill["name"] != "tdd")
     );
 }
 

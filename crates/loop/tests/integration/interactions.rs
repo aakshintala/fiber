@@ -1314,7 +1314,7 @@ fn prepare_to(provider: Arc<ScriptedProvider>) -> r#loop::Prepare {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,

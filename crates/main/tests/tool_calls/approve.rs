@@ -26,7 +26,15 @@ use support::{Deadline, Output, Setup, spawn_watched};
 
 const HOOKS_FILE: &str = ".fiber/config/hooks.json";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_repository() -> Self;
+    fn repository(&self, name: &str) -> PathBuf;
+    fn project_approvals(&self, name: &str) -> PathBuf;
+    fn names(dir: &Path) -> Vec<String>;
+    fn approve(&self, name: &str, args: &[&str], input: Option<&str>) -> Output;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_repository() -> Self {
         let deadline = Deadline::start();

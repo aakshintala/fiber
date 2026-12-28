@@ -999,7 +999,7 @@ impl History {
 
     /// A process starts.
     fn start_process(&self, resumed: bool) {
-        r#loop::fiber_started(&self.log, "0.0.0", resumed).unwrap();
+        r#loop::fiber_started(&self.log, "0.0.0", resumed, Vec::new()).unwrap();
     }
 
     /// The process exits as `main` ends one, after the run `summary`

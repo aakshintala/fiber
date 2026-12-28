@@ -1646,7 +1646,7 @@ fn a_switch_before_the_first_prompt_loads_nothing() {
                 provider: None,
             }),
             web_search: r#loop::Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: Vec::new(),
             observe: None,

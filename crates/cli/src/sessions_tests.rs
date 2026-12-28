@@ -211,7 +211,7 @@ fn an_unknown_id_is_not_found() {
     )
     .unwrap_err();
     assert!(
-        matches!(&error, CliError::Log(log::Error::NotFound(_))),
+        matches!(&error, CliError::Log(log::Error::SelectorNotFound(_))),
         "{error:?}"
     );
     assert_eq!(error.code(), ErrorCode::SessionNotFound);
@@ -783,7 +783,7 @@ fn an_unknown_selector_is_not_found_and_never_connects() {
         run_delete(&setup, &[accepted()], "s_zz", false, true, false, Unread);
     let error = got.unwrap_err();
     assert!(
-        matches!(&error, CliError::Log(log::Error::NotFound(_))),
+        matches!(&error, CliError::Log(log::Error::SelectorNotFound(_))),
         "{error:?}"
     );
     assert_eq!(error.code(), ErrorCode::SessionNotFound);
@@ -1300,7 +1300,9 @@ fn hub_delete_refuses_successful_dry_run_with_held_before_asking() {
         );
         assert_eq!(
             error.to_string(),
-            format!("Session `{held}` is held by another process.")
+            format!(
+                "Session `{held}` is held by another process. To stop it, open it with `fiber resume {held} --hub box` and use `/stop`."
+            )
         );
         assert_eq!(out, "", "a held dry run prints no preview");
         assert_eq!(err, "", "a held dry run prints no prompt");
@@ -1334,7 +1336,9 @@ fn hub_delete_reports_the_first_held_session_in_preview_order() {
     let error = got.unwrap_err();
     assert_eq!(
         error.to_string(),
-        format!("Session `{HUB_ROOT}` is held by another process.")
+        format!(
+            "Session `{HUB_ROOT}` is held by another process. To stop it, open it with `fiber resume {HUB_ROOT} --hub box` and use `/stop`."
+        )
     );
     assert_eq!(out, "");
     assert_eq!(err, "");
@@ -1569,7 +1573,10 @@ fn hub_delete_keeps_refusal_codes() {
         ),
         "{error:?}"
     );
-    assert_eq!(error.to_string(), "Session is held.");
+    assert_eq!(
+        error.to_string(),
+        "Session is held. To stop it, open it with `fiber resume s_11111111111111a1 --hub box` and use `/stop`."
+    );
     assert_eq!(out, "", "a refused dry run prints nothing");
 
     // A set changed mid-prompt fails the confirm with its own code and
@@ -1721,7 +1728,12 @@ fn archive_keeps_refusal_codes() {
         );
         let error = got.unwrap_err();
         assert!(matches!(&error, CliError::Rejected { .. }), "{error:?}");
-        assert_eq!(error.to_string(), message);
+        let hint = if code == "session_held" {
+            " To stop it, open it with `fiber resume s_11111111111111a1 --hub box` and use `/stop`."
+        } else {
+            ""
+        };
+        assert_eq!(error.to_string(), format!("{message}{hint}"));
         assert_eq!(sent.len(), 3, "the refused archive is still sent");
     }
     // A failing archived query resolves nothing: the archive never sends.

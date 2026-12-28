@@ -576,6 +576,7 @@ fn process_started() -> Event {
     Event::FiberStarted(contract::events::FiberStarted {
         version: "1.2.3".to_owned(),
         resumed: false,
+        gone: Vec::new(),
     })
 }
 

@@ -92,8 +92,9 @@ box stay there. With an empty box, a `1` or `2` pressed before the hub connects
 still imports once it does, so an early answer is never lost. Esc puts the offer
 aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
-import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
-`fiber import` first, writes the receipt, and the offer never shows again.
+import runs (`docs/configuration.md`, "Importing"). The offer shows on each
+launch until an import completes, from the offer or from `fiber import`; that
+writes the receipt, and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -150,7 +151,7 @@ the session starts in a new worktree of the workspace, by the same rules a
 delegate's worktree follows (`docs/invocation.md`, "Isolation"). Outside a git
 repository the switch is not shown.
 
-**The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
+**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
 **The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
 `[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
@@ -200,7 +201,7 @@ the missing steps itself, in this order, each one only if it is not done:
    `docs/model-routing.md`). Once the login's last step saves, the overlay
    closes and the model picker opens ("The model picker"), with no row
    chosen for the person. Saving writes the config default.
-3. **The import offer** shows on home as above, once.
+3. **The import offer** shows on home as above, until an import completes.
 
 A login opened this way closes when its last step saves. A `/login` the
 person typed goes back to the provider list as described in "Logging in".
@@ -331,6 +332,17 @@ then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
 Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
+A crashed row accepts a status only from a process with a later `process_started`,
+regardless of its `since`: replay may restore a state older than the dead
+process's last retry. A late status from the crashed process does not clear
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -1203,7 +1215,8 @@ install still running.
 
   The top row is `Context` bold and `/context` dim, with no Esc label.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
-  chosen file's hunks. The hunks are the workspace's current diff against
+  chosen file's hunks. A file a resume's rebuilt worktree lacks leaves the
+  list (`docs/events.md`, `fiber_started`). The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
   not make; the row under the top row says "N files · diff against HEAD",
   dim.
@@ -1778,7 +1791,8 @@ so a stalled hub can't freeze the screen or input.
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
   Text streamed before Esc interrupts the turn remains in the transcript and can
-  be reached by scrolling or PageUp. The conversation follows new output and
+  be reached by scrolling or PageUp, until the session is reopened
+  (`docs/events.md`). The conversation follows new output and
   pauses when the person scrolls up. The
   mouse wheel over the conversation scrolls it 3 rows a step, a starting
   point, not a measurement; PageUp and PageDown page it ("Keys"). The
@@ -2098,7 +2112,9 @@ notice shows the whole text in an overlay.
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
 first item and lists every item. In one terminal run, a notice whose code
-and text match one already shown does not show again.
+and text match one already shown does not show again. `model_guessed` is the
+exception: the terminal shows every one a session process raises, so it shows
+again when a session is reopened and in each new session.
 
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
@@ -2155,6 +2171,7 @@ and an expiry wakes the loop even with no input.
 | `io_failed` | event | Fades 10 s after it shows. |
 | `login_url` | condition | No automatic clear: finish the login in X, then dismiss with ✕. |
 | `malformed` | event | Fades 10 s after it shows. |
+| `model_guessed` | event | Fades 10 s after it shows. |
 | `model_invalid` | event | Fades 10 s after it shows. |
 | `model_omitted` | event | Fades 10 s after it shows. |
 | `model_unconfigured` | event | Fades 10 s after it shows. |

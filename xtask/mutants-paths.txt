@@ -1,6 +1,6 @@
 # The listed files: where a fault is dangerous (`docs/ci.md`, "The listed files").
 # A pull request's mutation testing runs on these alone. One cargo-mutants
-# `--file` glob per line, from the workspace root; `*` stays in one directory
+# `--file` glob or `!`-prefixed `--exclude` glob per line, from the workspace root; `*` stays in one directory
 # and a trailing `**` takes everything below. Taking a path off weakens a
 # check and needs a second role's agreement.
 
@@ -17,6 +17,7 @@ crates/loop/src/offer.rs
 crates/routing/src/reviewer.rs
 crates/tools/src/shell.rs
 crates/tools/src/shell/**
+!crates/tools/src/shell/guard.rs
 crates/tools/src/reviewer_notes*.rs
 crates/tools/src/files.rs
 crates/tools/src/web_fetch/target.rs

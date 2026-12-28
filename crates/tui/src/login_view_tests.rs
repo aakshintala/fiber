@@ -138,7 +138,7 @@ fn ctx(fake: &Fake) -> Ctx<'_> {
 fn at(fake: &Fake, index: usize) -> Login {
     let context = ctx(fake);
     let mut login = Login::open(&context);
-    login.selected = index;
+    login.list.selected = index;
     login
 }
 
@@ -378,7 +378,7 @@ fn tag_targets_cover_only_drawn_tags() {
 fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let fake = fake_with(many_targets());
     let mut login = Login::open(&ctx_h(&fake, 12));
-    login.selected = 3;
+    login.list.selected = 3;
     let area = Rect::new(0, 0, 26, 12);
     let (framed, _) = login.list_framed(area);
     let footer = framed.footer.as_ref().expect("list footer");
@@ -555,11 +555,11 @@ fn esc_from_done_and_failed_returns_to_the_list() {
         };
         login.step(LoginTicket(1), crate::login_worker::LoginStep::Done(result));
         assert!(!rows_open(&login));
-        let before = login.selected;
+        let before = login.list.selected;
         let stores = fake.stores().len();
         assert!(matches!(login.key(&Key::Esc, &ctx(&fake)), Act::Stay));
         assert!(rows_open(&login));
-        assert_eq!(login.selected, before);
+        assert_eq!(login.list.selected, before);
         assert_eq!(fake.stores().len(), stores);
     }
 }
@@ -732,7 +732,7 @@ fn page_down_lands_on_a_drawn_target() {
     let fake = fake_with(targets());
     let mut login = at(&fake, 1);
     press_h(&mut login, &fake, 10, &[Key::PageDown]);
-    assert_eq!(login.selected, 2);
+    assert_eq!(login.list.selected, 2);
     let (buf, _) = overlaid(&login, 80, 10);
     let barred = barred_rows(&buf, 80, 10);
     assert_eq!(barred.len(), 1);
@@ -753,7 +753,7 @@ fn scrolled_click_targets_name_the_rows_under_them() {
             let TargetId::View(Spot::Row(at)) = target.id else {
                 continue;
             };
-            let super::Item::Target(t) = login.items[at] else {
+            let super::Item::Target(t) = login.list.items[at] else {
                 continue;
             };
             let name = login.targets[t].name.clone();
@@ -798,7 +798,7 @@ fn no_targets_says_so() {
 fn a_failed_read_says_why_and_enter_does_nothing() {
     let fake = failed_fake("config.json: not JSON");
     let mut login = Login::open(&ctx(&fake));
-    assert!(login.items.is_empty());
+    assert!(login.list.items.is_empty());
     assert!(drawn(&login, 80, 24).contains("config.json: not JSON"));
     assert!(matches!(login.key(&Key::Enter, &ctx(&fake)), Act::Stay));
     assert!(!panel_open(&login));
@@ -809,7 +809,7 @@ fn a_failed_read_says_why_and_enter_does_nothing() {
 fn open_focuses_the_first_target() {
     let fake = fake_with(targets());
     let login = Login::open(&ctx(&fake));
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
 }
 
 #[test]
@@ -825,20 +825,20 @@ fn down_and_up_step_over_targets_only() {
     let fake = fake_with(targets());
     let mut login = Login::open(&ctx(&fake));
     press(&mut login, &fake, &[Key::Down]);
-    assert_eq!(login.selected, 2);
+    assert_eq!(login.list.selected, 2);
     // Down from codex skips the gap and the Secrets heading.
     press(&mut login, &fake, &[Key::Down]);
-    assert_eq!(login.selected, 5);
+    assert_eq!(login.list.selected, 5);
     // Up from the secret skips back past the gap.
     press(&mut login, &fake, &[Key::Up]);
-    assert_eq!(login.selected, 2);
+    assert_eq!(login.list.selected, 2);
     press(&mut login, &fake, &[Key::Up]);
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
     // Up on the first target wraps to the last, and Down wraps back.
     press(&mut login, &fake, &[Key::Up]);
-    assert_eq!(login.selected, 5);
+    assert_eq!(login.list.selected, 5);
     press(&mut login, &fake, &[Key::Down]);
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
 }
 
 #[test]
@@ -863,7 +863,7 @@ fn page_up_and_page_down_land_on_targets() {
     ] {
         let mut login = at(&fake, from);
         press_h(&mut login, &fake, height, &[key]);
-        assert_eq!(login.selected, to, "height {height} from {from}");
+        assert_eq!(login.list.selected, to, "height {height} from {from}");
     }
 }
 
@@ -871,13 +871,13 @@ fn page_up_and_page_down_land_on_targets() {
 fn paging_with_one_target_stays() {
     let fake = fake_with(vec![targets()[0].clone()]);
     let mut login = Login::open(&ctx(&fake));
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
     press(
         &mut login,
         &fake,
         &[Key::PageDown, Key::PageUp, Key::Down, Key::Up],
     );
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
 }
 
 #[test]
@@ -887,7 +887,7 @@ fn keys_with_no_targets_do_nothing() {
     for key in [Key::Up, Key::Down, Key::PageUp, Key::PageDown, Key::Enter] {
         assert!(matches!(login.key(&key, &ctx(&fake)), Act::Stay));
     }
-    assert_eq!(login.selected, 0);
+    assert_eq!(login.list.selected, 0);
     assert!(!panel_open(&login));
     assert!(fake.stores().is_empty());
 }
@@ -899,7 +899,7 @@ fn keys_on_a_failed_read_do_nothing() {
     for key in [Key::Up, Key::Down, Key::PageUp, Key::PageDown, Key::Enter] {
         assert!(matches!(login.key(&key, &ctx(&fake)), Act::Stay));
     }
-    assert_eq!(login.selected, 0);
+    assert_eq!(login.list.selected, 0);
     assert!(!panel_open(&login));
     assert!(fake.stores().is_empty());
 }
@@ -922,7 +922,7 @@ fn the_window_maths_saturate() {
     let fake = fake_with(targets());
     let mut login = Login::open(&ctx(&fake));
     press_h(&mut login, &fake, 1, &[Key::PageDown, Key::PageUp]);
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
 }
 
 #[test]
@@ -934,7 +934,7 @@ fn with_no_row_shown_down_and_up_leave_both_selections() {
         for key in [&Key::Down, &Key::Up, &Key::PageDown, &Key::PageUp] {
             let mut login = Login::open(&ctx(&fake));
             press_h(&mut login, &fake, height, std::slice::from_ref(key));
-            assert_eq!(login.selected, 1, "at height {height} with {key:?}");
+            assert_eq!(login.list.selected, 1, "at height {height} with {key:?}");
         }
     }
 }
@@ -944,7 +944,7 @@ fn with_one_row_shown_down_moves_the_selection() {
     let fake = fake_with(targets());
     let mut login = Login::open(&ctx(&fake));
     press_h(&mut login, &fake, 9, &[Key::Down]);
-    assert_eq!(login.selected, 2);
+    assert_eq!(login.list.selected, 2);
 }
 
 #[test]
@@ -953,7 +953,7 @@ fn enter_on_a_heading_or_the_note_does_nothing() {
     let mut login = Login::open(&ctx(&fake));
     // The headings and the gap never take focus: Enter on each stays.
     for selected in [0, 3, 4] {
-        login.selected = selected;
+        login.list.selected = selected;
         assert!(matches!(login.key(&Key::Enter, &ctx(&fake)), Act::Stay));
         assert!(!panel_open(&login));
     }
@@ -1448,11 +1448,11 @@ fn esc_in_the_panel_stores_nothing_and_returns_to_the_list() {
     let mut login = Login::open(&ctx(&fake));
     open_key_panel(&mut login, &fake);
     typed(&mut login, &fake, "sk-a");
-    let before = login.selected;
+    let before = login.list.selected;
     assert!(matches!(login.key(&Key::Esc, &ctx(&fake)), Act::Stay));
     assert!(!panel_open(&login));
     assert!(rows_open(&login));
-    assert_eq!(login.selected, before);
+    assert_eq!(login.list.selected, before);
     assert!(fake.stores().is_empty());
     assert!(drawn(&login, 80, 24).contains("Providers"));
 }
@@ -1653,12 +1653,12 @@ fn a_click_selects_a_row_and_the_x_closes() {
     let fake = fake_with(targets());
     let mut login = Login::open(&ctx(&fake));
     assert!(matches!(login.click(Spot::Row(5), &ctx(&fake)), Act::Stay));
-    assert_eq!(login.selected, 5);
+    assert_eq!(login.list.selected, 5);
     // A click on the Secrets heading, the gap or past the last item
     // leaves the selection.
     for spot in [Spot::Row(4), Spot::Row(3), Spot::Row(99)] {
         assert!(matches!(login.click(spot, &ctx(&fake)), Act::Stay));
-        assert_eq!(login.selected, 5);
+        assert_eq!(login.list.selected, 5);
     }
     assert!(matches!(login.click(Spot::Close, &ctx(&fake)), Act::Close));
 }
@@ -2519,10 +2519,10 @@ fn esc_from_every_wait_leaves_the_list_and_cancels_once() {
             LoginTicket(1),
             held.clone() as std::sync::Arc<dyn crate::configure::BrowserLogin>,
         ));
-        let before = login.selected;
+        let before = login.list.selected;
         assert!(matches!(login.key(&Key::Esc, &ctx(&fake)), Act::Stay));
         assert!(rows_open(&login));
-        assert_eq!(login.selected, before);
+        assert_eq!(login.list.selected, before);
         assert_eq!(held.cancels(), 1);
     }
 }
@@ -2741,7 +2741,7 @@ fn the_starting_step_keeps_the_lists_height() {
     }]);
     let context = ctx(&one);
     let mut login = Login::open(&context);
-    login.selected = 1;
+    login.list.selected = 1;
     login.wait(LoginTicket(1));
     let (step_buf, _) = stepped(&login, 80, 24);
     let (list_buf, _) = overlaid(&Login::open(&context), 80, 24);
@@ -3631,7 +3631,7 @@ fn space_and_click_on_provider_rows_run_enter() {
     let fake = fake_with(targets());
     let mut key_click = Login::open_on(&ctx(&fake), "acme");
     assert!(matches!(
-        key_click.click(Spot::Row(key_click.selected), &ctx(&fake)),
+        key_click.click(Spot::Row(key_click.list.selected), &ctx(&fake)),
         Act::Stay
     ));
     assert!(panel_open(&key_click));
@@ -3640,7 +3640,7 @@ fn space_and_click_on_provider_rows_run_enter() {
     let fake = fake_with(targets());
     let mut browser_click = Login::open_on(&ctx(&fake), "codex");
     assert!(matches!(
-        browser_click.click(Spot::Row(browser_click.selected), &ctx(&fake)),
+        browser_click.click(Spot::Row(browser_click.list.selected), &ctx(&fake)),
         Act::Login(name) if name == "codex"
     ));
 }
@@ -4161,16 +4161,16 @@ fn wheel_keeps_a_visible_focus_and_shifts_the_window_three() {
     let fake = fake_with(many_targets());
     let context = ctx_h(&fake, 24);
     let mut login = Login::open(&context);
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
     for _ in 0..5 {
         login.key(&Key::Down, &context);
     }
-    assert_eq!(login.selected, 6);
-    assert_eq!(login.top, 0);
+    assert_eq!(login.list.selected, 6);
+    assert_eq!(login.list.top, 0);
     assert!(matches!(login.wheel(false, &context), Act::Stay));
-    assert_eq!(login.top, 3);
+    assert_eq!(login.list.top, 3);
     assert_eq!(
-        login.selected, 6,
+        login.list.selected, 6,
         "a focus still on screen stays where it was"
     );
 }
@@ -4185,7 +4185,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     for _ in 0..15 {
         login.key(&Key::Down, &context);
     }
-    let (stored, selected) = (login.top, login.selected);
+    let (stored, selected) = (login.list.top, login.list.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
     let footer = super::shared_list_footer(true, 80);
     let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log in", &footer);
@@ -4196,7 +4196,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     assert_ne!(rendered, stored, "the focus left the stored window");
     assert!(matches!(login.wheel(false, &context), Act::Stay));
     assert_eq!(
-        login.top,
+        login.list.top,
         rendered.saturating_add(3).min(end),
         "one step down moves three rows from what was visible"
     );
@@ -4233,11 +4233,11 @@ fn wheel_clamps_a_leaving_focus_to_the_window() {
     let fake = fake_with(many_targets());
     let context = ctx_h(&fake, 24);
     let mut login = Login::open(&context);
-    assert_eq!(login.selected, 1);
+    assert_eq!(login.list.selected, 1);
     assert!(matches!(login.wheel(false, &context), Act::Stay));
-    assert_eq!(login.top, 3);
+    assert_eq!(login.list.top, 3);
     assert_eq!(
-        login.selected, 3,
+        login.list.selected, 3,
         "the focus clamps to the nearest shown target row"
     );
 }
@@ -4250,11 +4250,11 @@ fn keyboard_navigation_after_wheel_keeps_its_one_target_step() {
     let context = ctx_h(&fake, 24);
     let mut login = Login::open(&context);
     login.wheel(false, &context);
-    assert_eq!((login.top, login.selected), (3, 3));
+    assert_eq!((login.list.top, login.list.selected), (3, 3));
     login.key(&Key::Down, &context);
-    assert_eq!((login.top, login.selected), (3, 4));
+    assert_eq!((login.list.top, login.list.selected), (3, 4));
     login.key(&Key::Up, &context);
-    assert_eq!((login.top, login.selected), (3, 3));
+    assert_eq!((login.list.top, login.list.selected), (3, 3));
 }
 
 /// The wheel up from the top row moves nothing, and a panel step takes
@@ -4267,12 +4267,12 @@ fn wheel_up_at_the_top_and_over_a_panel_step_moves_nothing() {
     let context = ctx_h(&fake, 24);
     let mut login = Login::open(&context);
     assert!(matches!(login.wheel(true, &context), Act::Stay));
-    assert_eq!((login.top, login.selected), (0, 1));
+    assert_eq!((login.list.top, login.list.selected), (0, 1));
     open_key_panel(&mut login, &fake);
     assert!(matches!(login.wheel(false, &context), Act::Stay));
     assert!(matches!(login.wheel(true, &context), Act::Stay));
     assert_eq!(
-        (login.top, login.selected),
+        (login.list.top, login.list.selected),
         (0, 1),
         "the wheel over a panel step keeps the rows"
     );

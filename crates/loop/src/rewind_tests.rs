@@ -1501,6 +1501,7 @@ fn a_compaction_started_with_no_completion_does_not_apply() {
     let died = Event::FiberStarted(FiberStarted {
         version: "0.0.1".to_owned(),
         resumed: false,
+        gone: Vec::new(),
     });
     write_chain(
         &sessions,

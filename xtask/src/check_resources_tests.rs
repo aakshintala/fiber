@@ -20,6 +20,9 @@ fn script() -> std::path::PathBuf {
 fn run_check_resources(args: &[&str], envs: &[(&str, &str)], what: &str) -> std::process::Output {
     let mut command = Command::new(script());
     command.args(args);
+    // A test that sets no `FIBER_CHECK_DISK_FLOORS` must see it unset, not a
+    // value the developer's shell or CI runner exported.
+    command.env_remove("FIBER_CHECK_DISK_FLOORS");
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -403,5 +406,177 @@ fn classify_guard_bare_killed_compiler_shape_from_test_output_is_ignored() {
         String::from_utf8_lossy(&output.stdout).is_empty(),
         "bare signal without marker printed: {}",
         String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+/// `FIBER_CHECK_DISK_FLOORS` unset and empty both keep the local pair (58472
+/// MiB shared). Free space of 32768 MiB sits between the two pairs, so a
+/// script that wrongly picked CI's 32161 MiB would pass and fail this test.
+#[test]
+fn disk_floors_unset_or_empty_keeps_local_pair() {
+    for value in [None, Some("")] {
+        let dir = TempDir::new("xtask-check-resources");
+        let (scratch, target) = scratch_and_target(&dir);
+        let path = df_path();
+        let mut envs = vec![
+            ("PATH", path.clone()),
+            ("GITHUB_ACTIONS", String::new()),
+            ("CHECK_RESOURCES_DF_AVAIL_KIB", "33554432".to_owned()),
+            (
+                "TMPDIR",
+                scratch.to_str().expect("scratch path is UTF-8").to_owned(),
+            ),
+            (
+                "CARGO_TARGET_DIR",
+                target.to_str().expect("target path is UTF-8").to_owned(),
+            ),
+        ];
+        if let Some(value) = value {
+            envs.push(("FIBER_CHECK_DISK_FLOORS", value.to_owned()));
+        }
+        let envs: Vec<(&str, &str)> = envs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let output = run_check_resources(&["preflight"], &envs, "preflight with local floors");
+        assert_eq!(
+            output.status.code(),
+            Some(75),
+            "{value:?} did not keep the local pair: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("58472 MiB"),
+            "{value:?} refusal names no local pair sum: {stdout}"
+        );
+    }
+}
+
+/// `FIBER_CHECK_DISK_FLOORS=ci` on Linux picks CI's pair: 32768 MiB free
+/// passes the 32161 MiB sum.
+#[cfg(target_os = "linux")]
+#[test]
+fn disk_floors_ci_picks_ci_pair_on_linux() {
+    let dir = TempDir::new("xtask-check-resources");
+    let (scratch, target) = scratch_and_target(&dir);
+    let path = df_path();
+    let output = run_check_resources(
+        &["preflight"],
+        &[
+            ("PATH", path.as_str()),
+            ("GITHUB_ACTIONS", ""),
+            ("FIBER_CHECK_DISK_FLOORS", "ci"),
+            ("CHECK_RESOURCES_DF_AVAIL_KIB", "33554432"),
+            ("TMPDIR", scratch.to_str().expect("scratch path is UTF-8")),
+            (
+                "CARGO_TARGET_DIR",
+                target.to_str().expect("target path is UTF-8"),
+            ),
+        ],
+        "preflight with FIBER_CHECK_DISK_FLOORS=ci on Linux",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "ci floors refused on Linux: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("need 32161 MiB"),
+        "ci pass names no CI pair sum: {stdout}"
+    );
+}
+
+/// A value other than `ci` (a number, which would zero the floor, or a
+/// near-miss spelling) exits 2 and stderr names the variable and the value,
+/// never 75. Generous free space means a script that ignored the value would
+/// pass, so the exit code alone shows the refusal. A value with a newline
+/// prints as one line: each control character shows as `?`, so the refusal
+/// stays one stderr line.
+#[test]
+fn disk_floors_unknown_value_exits_two_and_names_it() {
+    for (value, shown) in [
+        ("0", "0"),
+        ("1", "1"),
+        ("CI", "CI"),
+        ("ci ", "ci "),
+        ("true", "true"),
+        ("bad\nvalue", "bad?value"),
+    ] {
+        let dir = TempDir::new("xtask-check-resources");
+        let (scratch, target) = scratch_and_target(&dir);
+        let path = df_path();
+        let output = run_check_resources(
+            &["preflight"],
+            &[
+                ("PATH", path.as_str()),
+                ("GITHUB_ACTIONS", ""),
+                ("FIBER_CHECK_DISK_FLOORS", value),
+                ("CHECK_RESOURCES_DF_AVAIL_KIB", "100000000"),
+                ("TMPDIR", scratch.to_str().expect("scratch path is UTF-8")),
+                (
+                    "CARGO_TARGET_DIR",
+                    target.to_str().expect("target path is UTF-8"),
+                ),
+            ],
+            "preflight with an unknown FIBER_CHECK_DISK_FLOORS value",
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{value:?} not refused with exit 2: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("FIBER_CHECK_DISK_FLOORS") && stderr.contains(&format!("={shown} ")),
+            "{value:?} refusal names no variable and value: {stderr}"
+        );
+        assert_eq!(
+            stderr.lines().count(),
+            1,
+            "{value:?} refusal is not one stderr line: {stderr:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stdout).is_empty(),
+            "{value:?} refusal printed on stdout"
+        );
+    }
+}
+
+/// `FIBER_CHECK_DISK_FLOORS=ci` off Linux exits 2. A `uname` stub reports
+/// Darwin, so the refusal is tested on every host, not only macOS.
+#[test]
+fn disk_floors_ci_refused_when_not_linux() {
+    let dir = TempDir::new("xtask-check-resources");
+    let (scratch, target) = scratch_and_target(&dir);
+    let stub_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/check_resources/not-linux");
+    let path = format!("{}:{}", stub_dir.display(), df_path());
+    let output = run_check_resources(
+        &["preflight"],
+        &[
+            ("PATH", path.as_str()),
+            ("GITHUB_ACTIONS", ""),
+            ("FIBER_CHECK_DISK_FLOORS", "ci"),
+            ("CHECK_RESOURCES_DF_AVAIL_KIB", "100000000"),
+            ("TMPDIR", scratch.to_str().expect("scratch path is UTF-8")),
+            (
+                "CARGO_TARGET_DIR",
+                target.to_str().expect("target path is UTF-8"),
+            ),
+        ],
+        "preflight with FIBER_CHECK_DISK_FLOORS=ci off Linux",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "ci floors not refused off Linux: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("FIBER_CHECK_DISK_FLOORS=ci") && stderr.contains("Darwin"),
+        "off-Linux refusal names no variable, value and system: {stderr}"
     );
 }

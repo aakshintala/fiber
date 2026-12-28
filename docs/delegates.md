@@ -237,8 +237,8 @@ final message, any questions, usage totals and worktree state. Their keys are
 - Depth is capped at 2: the root session is depth 0, its delegates depth 1,
   theirs depth 2. At depth 2, the delegate tools stay declared and fail with
   `depth_exceeded`.
-- A session runs at most 10 delegates at once. The eleventh start fails with a
-  message saying so; nothing is queued.
+- A session runs at most 10 delegates at once. The eleventh start fails with code
+  `tool_error` and a message saying so; nothing is queued.
 - Both limits are local. A delegate is told its depth when it starts, and each
   session counts only its own delegates, so no state is shared across the tree.
   The worst case for one root is 10 + 100 = 110 delegates.
