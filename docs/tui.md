@@ -910,7 +910,9 @@ under `scoped_models`, or "4 of 12 models" while a query is typed), then "[show 
 while every model shows, and "⟳ refresh all" dim at the right end. These
 counts include models only, not logged-out or not-installed provider rows.
 Each provider is a section, a blank row between them: the provider's name dim,
-then "· updated 2m ago" dim, or "⟳ refreshing" and a spinner in
+then "· updated 2m ago" dim (nothing for a list never fetched, such as
+`opencode-go`'s and `opencode-zen`'s, whose packages list no models live and
+so have no age), or "⟳ refreshing" and a spinner in
 `attention` while its list refreshes. In the choosing picker, a provider
 with models left out for a placeholder with no value shows one count row
 after its heading and before its models, indented four columns and
