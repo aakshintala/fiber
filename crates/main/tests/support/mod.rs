@@ -72,6 +72,7 @@ pub(crate) mod first_frame;
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;
+pub(crate) mod moved_clock;
 pub(crate) mod package;
 pub(crate) mod pty;
 pub(crate) mod repo_provider;
@@ -92,10 +93,15 @@ pub(crate) use fakes::wire::{
 )]
 pub(crate) use fakes::write_record;
 
+/// The debug test build, for controls deliberately absent from release artifacts.
+pub(crate) fn fiber_debug_binary() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fiber"))
+}
+
 /// Resolves the release-gate binary override, falling back to the debug
 /// binary unless it names an existing executable file.
 pub(crate) fn fiber_binary_for(release_bin: Option<&std::ffi::OsStr>) -> PathBuf {
-    let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let fallback = fiber_debug_binary();
     let Some(release_bin) = release_bin.filter(|path| !path.is_empty()) else {
         return fallback;
     };
@@ -525,7 +531,7 @@ impl Setup {
     /// debug-only `keeper_bound` from `FIBER_KEEPER_BOUND_MS`, which the
     /// release binary ignores.
     pub(crate) fn fiber_debug_build(&self, args: &[&str]) -> Command {
-        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
+        self.fiber_at(&fiber_debug_binary(), args)
     }
 
     /// One invocation of an explicitly supplied Fiber executable, with the
