@@ -58,7 +58,22 @@ fn write_stub(file: &Path, text: &str) {
     fs::set_permissions(file, permissions).unwrap();
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_setup(&self, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output;
+    fn hub_units(&self) -> Vec<PathBuf>;
+    fn run_on_terminal(&self, args: &[&str], typed: &str, env: &[(&str, &str)]) -> Output;
+    fn run_on_terminal_for(
+        &self,
+        args: &[&str],
+        typed: &str,
+        env: &[(&str, &str)],
+        what: &str,
+    ) -> Output;
+    fn install_thinking_provider(&self, server: &ProviderServer);
+    fn install_other(&self, server: &ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` and `stdin` piped in (closed when `None`),
     /// `HOME` at the test root and `FIBER_HOME` at the test home, with
     /// `env` added last so a test can extend `PATH` with its stubs.
@@ -135,6 +150,127 @@ impl Setup {
         }
         units.sort();
         units
+    }
+
+    /// Runs `fiber` with `args` and stdin on a new pseudo-terminal fed
+    /// `typed`, stdout and stderr on pipes: stdin is a terminal, so the
+    /// questions are asked. The test types whole answers up front; every
+    /// setup question reads whole lines in order, so nothing is consumed
+    /// early.
+    #[track_caller]
+    fn run_on_terminal(&self, args: &[&str], typed: &str, env: &[(&str, &str)]) -> Output {
+        self.run_on_terminal_for(
+            args,
+            typed,
+            env,
+            &format!("`fiber {}` to exit", args.join(" ")),
+        )
+    }
+
+    /// [`Setup::run_on_terminal`], naming in `what` the event the run's
+    /// exit stands for, so a deadline expiry says what never happened.
+    #[track_caller]
+    fn run_on_terminal_for(
+        &self,
+        args: &[&str],
+        typed: &str,
+        env: &[(&str, &str)],
+        what: &str,
+    ) -> Output {
+        let terminal = support::pty::open(120, 32);
+        let mut command = Command::new(crate::support::fiber_release_binary());
+        command
+            .args(args)
+            .current_dir(self.root.path().join("w"))
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", self.root.path())
+            .env("FIBER_HOME", self.home())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test")
+            .envs(env.iter().copied())
+            .stdin(terminal.stdio())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let (child, watchdog) = support::spawn_watched(&mut command);
+        let group = child.id();
+        let guard = support::KillGroup(group);
+        let mut main = fs::File::from(terminal.main);
+        main.write_all(typed.as_bytes()).unwrap();
+        // The terminal echoes what was typed, and the login's echo change
+        // waits for that output to drain: the master is read until the
+        // run ends.
+        let writer = std::sync::Arc::new(std::sync::Mutex::new(main.try_clone().unwrap()));
+        let reader = support::pty::Reader::start_on(
+            main,
+            std::sync::Arc::new(std::sync::Mutex::new(support::pty::Shared::new(120, 32))),
+            writer,
+            self.deadline,
+        );
+        let (done, finished) = mpsc::channel();
+        thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+        let output = match self.deadline.recv(&finished) {
+            Ok(output) => output.unwrap(),
+            Err(_) => support::expired(self.deadline, group, &finished, what),
+        };
+        assert!(reader.stop(), "the terminal's reader stopped");
+        assert!(
+            !fakes::group_alive(group),
+            "`fiber` left a process in its group behind"
+        );
+        std::mem::forget(guard);
+        watchdog.stand_down(self.deadline.cleanup_phase());
+        Output::from(output)
+    }
+
+    /// Installs `fake` with a thinking model served from `server`.
+    fn install_thinking_provider(&self, server: &ProviderServer) {
+        let source = self.root.path().join("src");
+        support::write_json(
+            &source.join("extension.json"),
+            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
+        );
+        support::write_json(
+            &source.join("providers/fake.json"),
+            &json!({
+                "name": "fake",
+                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+                "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000, "thinking_levels": ["low", "high"], "thinking_default": "low"}]
+            }),
+        );
+        let request = extensions::Request::Path(source);
+        support::install_with_retry(
+            &self.home(),
+            self.deadline.start_wait(),
+            &request,
+            "0.0.0",
+            None,
+        );
+    }
+
+    /// Installs an unsigned second provider with its own model.
+    fn install_other(&self, server: &ProviderServer) {
+        let source = self.root.path().join("other");
+        support::write_json(
+            &source.join("extension.json"),
+            &json!({"name": "other", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"other": [format!("{}/v1", server.url())]}}),
+        );
+        support::write_json(
+            &source.join("providers/other.json"),
+            &json!({
+                "name": "other",
+                "credential": {"env": "FIBER_TEST_OTHER_KEY"},
+                "models": [{"id": "o1", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
+            }),
+        );
+        let request = extensions::Request::Path(source);
+        support::install_with_retry(
+            &self.home(),
+            self.deadline.start_wait(),
+            &request,
+            "0.0.0",
+            None,
+        );
     }
 }
 
@@ -459,129 +595,6 @@ fn thinking_without_a_model_fails_naming_the_step() {
     assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
     // The model step failed, so the later steps never ran.
     assert!(!run.stderr.contains("skipped hub"), "{}", run.stderr);
-}
-
-impl Setup {
-    /// Runs `fiber` with `args` and stdin on a new pseudo-terminal fed
-    /// `typed`, stdout and stderr on pipes: stdin is a terminal, so the
-    /// questions are asked. The test types whole answers up front; every
-    /// setup question reads whole lines in order, so nothing is consumed
-    /// early.
-    #[track_caller]
-    fn run_on_terminal(&self, args: &[&str], typed: &str, env: &[(&str, &str)]) -> Output {
-        self.run_on_terminal_for(
-            args,
-            typed,
-            env,
-            &format!("`fiber {}` to exit", args.join(" ")),
-        )
-    }
-
-    /// [`Setup::run_on_terminal`], naming in `what` the event the run's
-    /// exit stands for, so a deadline expiry says what never happened.
-    #[track_caller]
-    fn run_on_terminal_for(
-        &self,
-        args: &[&str],
-        typed: &str,
-        env: &[(&str, &str)],
-        what: &str,
-    ) -> Output {
-        let terminal = support::pty::open(120, 32);
-        let mut command = Command::new(crate::support::fiber_release_binary());
-        command
-            .args(args)
-            .current_dir(self.root.path().join("w"))
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", self.root.path())
-            .env("FIBER_HOME", self.home())
-            .env("FIBER_TEST_FAKE_KEY", "sk-test")
-            .envs(env.iter().copied())
-            .stdin(terminal.stdio())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let (child, watchdog) = support::spawn_watched(&mut command);
-        let group = child.id();
-        let guard = support::KillGroup(group);
-        let mut main = fs::File::from(terminal.main);
-        main.write_all(typed.as_bytes()).unwrap();
-        // The terminal echoes what was typed, and the login's echo change
-        // waits for that output to drain: the master is read until the
-        // run ends.
-        let writer = std::sync::Arc::new(std::sync::Mutex::new(main.try_clone().unwrap()));
-        let reader = support::pty::Reader::start_on(
-            main,
-            std::sync::Arc::new(std::sync::Mutex::new(support::pty::Shared::new(120, 32))),
-            writer,
-            self.deadline,
-        );
-        let (done, finished) = mpsc::channel();
-        thread::spawn(move || done.send(child.wait_with_output()).unwrap());
-        let output = match self.deadline.recv(&finished) {
-            Ok(output) => output.unwrap(),
-            Err(_) => support::expired(self.deadline, group, &finished, what),
-        };
-        assert!(reader.stop(), "the terminal's reader stopped");
-        assert!(
-            !fakes::group_alive(group),
-            "`fiber` left a process in its group behind"
-        );
-        std::mem::forget(guard);
-        watchdog.stand_down(self.deadline.cleanup_phase());
-        Output::from(output)
-    }
-
-    /// Installs `fake` with a thinking model served from `server`.
-    fn install_thinking_provider(&self, server: &ProviderServer) {
-        let source = self.root.path().join("src");
-        support::write_json(
-            &source.join("extension.json"),
-            &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
-        );
-        support::write_json(
-            &source.join("providers/fake.json"),
-            &json!({
-                "name": "fake",
-                "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-                "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000, "thinking_levels": ["low", "high"], "thinking_default": "low"}]
-            }),
-        );
-        let request = extensions::Request::Path(source);
-        support::install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-    }
-
-    /// Installs an unsigned second provider with its own model.
-    fn install_other(&self, server: &ProviderServer) {
-        let source = self.root.path().join("other");
-        support::write_json(
-            &source.join("extension.json"),
-            &json!({"name": "other", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"other": [format!("{}/v1", server.url())]}}),
-        );
-        support::write_json(
-            &source.join("providers/other.json"),
-            &json!({
-                "name": "other",
-                "credential": {"env": "FIBER_TEST_OTHER_KEY"},
-                "models": [{"id": "o1", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
-            }),
-        );
-        let request = extensions::Request::Path(source);
-        support::install_with_retry(
-            &self.home(),
-            self.deadline.start_wait(),
-            &request,
-            "0.0.0",
-            None,
-        );
-    }
 }
 
 /// The position of `needle` in `text`, for asserting prompt order.

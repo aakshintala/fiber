@@ -380,8 +380,13 @@ fn timeout_report_samples_held_child() {
     if std::env::var_os("FIBER_DEADLINE_BACKTRACE").as_deref() != Some(std::ffi::OsStr::new("1")) {
         let (child, watchdog) = spawn_watched(
             std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "reload::timeout_report_samples_held_child"])
-                .env("FIBER_DEADLINE_BACKTRACE", "1"),
+                .args([
+                    "--exact",
+                    "session_turns::reload::timeout_report_samples_held_child",
+                ])
+                .env("FIBER_DEADLINE_BACKTRACE", "1")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped()),
         );
         let guard = KillGroup(child.id());
         let output = fakes::finished(
@@ -393,6 +398,10 @@ fn timeout_report_samples_held_child() {
         watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         std::mem::forget(guard);
         assert!(output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "the timeout stack child test ran"
+        );
         return;
     }
     let setup = Setup::new();
