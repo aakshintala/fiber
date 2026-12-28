@@ -1445,6 +1445,58 @@ fn issue_test_names_dedups_keeping_first_order() {
 }
 
 #[test]
+fn old_integration_ids_match_their_merged_test_names() {
+    for (id, package, name) in [
+        (
+            "main::hub_daemon hub_list::retry",
+            "main",
+            "hub_daemon::hub_list::retry",
+        ),
+        ("main::leak_probe retry", "main", "leak_probe::retry"),
+        ("doors::connect retry", "doors", "connect::retry"),
+        ("log::dump retry", "log", "dump::retry"),
+        ("xtask::cli retry", "xtask", "cli::retry"),
+        ("tools::call retry", "tools", "call::retry"),
+        ("fakes::provider retry", "fakes", "provider::retry"),
+        ("tui::draw retry", "tui", "draw::retry"),
+        (
+            "main::integration leak_probe::retry",
+            "main",
+            "leak_probe::retry",
+        ),
+    ] {
+        let body = format!("The test `{id}` passed after a retry.\n");
+        let names = super::issue_test_names(&body);
+        let expected = refer(package, Some("integration"), false, name);
+        let unrelated = refer(package, Some("integration"), false, "other::retry");
+        let (named, rest) =
+            super::split_named_tests(&[expected.clone(), unrelated.clone()], &names);
+        assert_eq!(named, vec![expected], "{id}");
+        assert_eq!(rest, vec![unrelated], "{id}");
+    }
+}
+
+#[test]
+fn binary_and_example_ids_match_their_test_names() {
+    for id in [
+        "main::bin/fiber foo::bar",
+        "main::bin/fiber-keeper foo::bar",
+        "xtask::bin/xtask foo::bar",
+        "main::example/demo foo::bar",
+    ] {
+        let body = format!("The test `{id}` passed after a retry.\n");
+        let expected = refer("main", None, true, "foo::bar");
+        let unrelated = refer("main", None, true, "other::bar");
+        let (named, rest) = super::split_named_tests(
+            &[expected.clone(), unrelated.clone()],
+            &super::issue_test_names(&body),
+        );
+        assert_eq!(named, vec![expected], "{id}");
+        assert_eq!(rest, vec![unrelated], "{id}");
+    }
+}
+
+#[test]
 fn test_name_matches_keeps_its_exact_and_suffix_arms() {
     assert!(test_name_matches(
         "reviewer_setup::the_setup_saves",
@@ -1521,7 +1573,11 @@ fn member_module_names_only_a_file_beside_an_area_root() {
         member_module("crates/main/tests/hub_daemon/hub_list.rs", &merged),
         Some("hub_daemon::hub_list".to_owned())
     );
-    // The root itself is no member, a file with no root beside it has no
+    assert_eq!(
+        member_module("crates/main/tests/hub_daemon/mod.rs", &merged),
+        Some("hub_daemon".to_owned())
+    );
+    // The old root itself is no member, a file with no root beside it has no
     // module, and `tests` must be the area's parent directory.
     assert_eq!(
         member_module("crates/main/tests/hub_daemon/main.rs", &area),

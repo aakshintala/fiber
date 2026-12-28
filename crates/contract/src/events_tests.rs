@@ -687,6 +687,10 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"version": "0.0.1", "resumed": false}),
         ),
         (
+            "fiber_started",
+            json!({"version": "0.0.1", "resumed": true, "gone": ["/w/a"]}),
+        ),
+        (
             "fiber_exited",
             json!({"exit_code": 1, "usage": usage, "final_action_id": "a", "text": "t",
             "error": error, "suspended_on": "r", "questions": questions}),

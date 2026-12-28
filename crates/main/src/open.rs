@@ -295,7 +295,22 @@ pub(crate) fn resolve_project_sessions(
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Failure> {
+    find_project_sessions(home, project, selector, in_project).map_err(|error| {
+        let error = log::explain_missing(home, project, selector, in_project, error);
+        crate::failed(error.code(), error)
+    })
+}
+
+/// [`resolve_project_sessions`] with the log's own error, for a caller
+/// that acts on a delegate.
+pub(crate) fn find_project_sessions(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, log::Error> {
     let [legacy, keyed] = log::candidate_sessions_dirs(home, project);
+    let mut delegate = None;
     let mut names = BTreeSet::new();
     for result in [
         log::resolve(&legacy, selector, in_project),
@@ -306,6 +321,7 @@ pub(crate) fn resolve_project_sessions(
                 names.insert(id.0);
             }
             Err(log::Error::Ambiguous { matches, .. }) => names.extend(matches),
+            Err(error @ log::Error::Delegate { .. }) => delegate = Some(error),
             Err(_) => {}
         }
     }
@@ -313,15 +329,14 @@ pub(crate) fn resolve_project_sessions(
         return Ok(SessionId(selector.to_owned()));
     }
     let names: Vec<String> = names.into_iter().collect();
-    let error = match names.as_slice() {
-        [id] => return Ok(SessionId(id.clone())),
-        [] => log::Error::NotFound(legacy),
-        _ => log::Error::Ambiguous {
+    match names.as_slice() {
+        [id] => Ok(SessionId(id.clone())),
+        [] => Err(delegate.unwrap_or_else(|| log::Error::SelectorNotFound(selector.to_owned()))),
+        _ => Err(log::Error::Ambiguous {
             selector: selector.to_owned(),
             matches: names,
-        },
-    };
-    Err(crate::failed(error.code(), error))
+        }),
+    }
 }
 
 /// The project test `resolve` and `most_recent` take for `project`, and

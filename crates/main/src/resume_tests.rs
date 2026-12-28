@@ -541,6 +541,7 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: true,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -602,6 +603,7 @@ fn reviewer_mode_session(dir: &Path) -> Log {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: false,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -789,6 +791,7 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
             &Event::FiberStarted(FiberStarted {
                 version: "test".to_owned(),
                 resumed: true,
+                gone: Vec::new(),
             }),
             None,
             None,
@@ -832,6 +835,37 @@ fn forge_fiber_started_version(dir: &Path, occurrence: usize, from: &str, to: &s
     let after = lines.join("\n") + "\n";
     assert_eq!(after.len(), before.len(), "the forge changes no length");
     std::fs::write(&path, after).unwrap();
+}
+
+/// A rebuilt worktree names the changed files it lacks, and no file it
+/// holds or one outside it.
+#[test]
+fn gone_changes_names_the_workspace_files_that_are_missing() {
+    let home = fakes::TempDir::new("main-resume-gone");
+    let workspace = home.path().join("tree");
+    std::fs::create_dir(&workspace).unwrap();
+    std::fs::write(workspace.join("kept.txt"), "x").unwrap();
+    let dir = home.path().join("sessions").join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    let change = |path: std::path::PathBuf| json!({"path": path, "added": 1, "removed": 0});
+    let done: contract::events::ToolCallCompleted = serde_json::from_value(json!({
+        "status": "completed", "content": [], "changes": [
+            change(workspace.join("kept.txt")),
+            change(workspace.join("lost.txt")),
+            change(home.path().join("elsewhere.txt")),
+        ],
+    }))
+    .unwrap();
+    log.append(
+        &Event::ToolCallCompleted(done),
+        Some(contract::TurnId("t_1".to_owned())),
+        Some(contract::ActionId("a_1".to_owned())),
+    )
+    .unwrap();
+    assert_eq!(
+        super::gone_changes(&dir, &workspace),
+        [workspace.join("lost.txt").to_string_lossy()]
+    );
 }
 
 #[test]
