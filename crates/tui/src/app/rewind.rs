@@ -105,32 +105,6 @@ impl Rewind {
         self.sync_summarise_for_point();
     }
 
-    /// Follows a cursor move onto a visible row without changing the chosen point.
-    pub(crate) fn follow_selection(&mut self, at: usize) {
-        let Some(row) = self.visible_row(at) else {
-            return;
-        };
-        match row {
-            Vis::Turn(ti) => {
-                if let Some(turn) = self.fold.turns().get(ti) {
-                    self.cursor
-                        .select_turn(Some((turn.session.clone(), turn.start)));
-                }
-            }
-            Vis::Bound(ti, bound) => {
-                if let Some((turn, point)) = self.fold.bound_point(ti, bound) {
-                    self.cursor.select_bound(turn, point);
-                }
-            }
-            Vis::Check => self.cursor.select_simple(Sel::Check),
-            Vis::Action => self.cursor.select_simple(Sel::Action),
-            Vis::Retry => self.cursor.select_simple(Sel::Retry),
-            Vis::NoSummary => self.cursor.select_simple(Sel::NoSummary),
-            Vis::Cancel => self.cursor.select_simple(Sel::Cancel),
-        }
-        self.sync_summarise_for_point();
-    }
-
     /// Enter on the cursor's row: what the app does next.
     pub(crate) fn enter(&mut self, at: usize) -> EnterAction {
         let Some(row) = self.visible_row(at) else {

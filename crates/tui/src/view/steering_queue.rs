@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use super::panel::fit_spans;
 use crate::app::App;
 use crate::ext::{Input, RawSpan, SlotDraw, SteeringQueue};
-use crate::format;
+use crate::format::{self, hint_key};
 use crate::mouse::{Target, TargetId};
 use crate::surface;
 use crate::theme::{Role, style};
@@ -72,26 +72,6 @@ fn title_row(count: usize, text: usize) -> Line<'static> {
         Span::raw(" ".repeat(pad)),
         Span::styled(figure, style(Role::Muted)),
     ])
-}
-
-/// One hint key: the key bold and its label dim, after the dim " · "
-/// separator past the first one, as a foot hint reads (`docs/tui.md`,
-/// "Steering").
-fn hint_key(spans: &mut Vec<Span<'static>>, key: &str, label: &str) {
-    if !spans.is_empty() {
-        spans.push(Span::styled(
-            " · ",
-            Style::new().add_modifier(Modifier::DIM),
-        ));
-    }
-    spans.push(Span::styled(
-        key.to_owned(),
-        Style::new().add_modifier(Modifier::BOLD),
-    ));
-    spans.push(Span::styled(
-        format!(" {label}"),
-        Style::new().add_modifier(Modifier::DIM),
-    ));
 }
 
 /// The key hint: each key bold and the rest dim (`docs/tui.md`,

@@ -39,26 +39,44 @@ pub(crate) fn start_with(
         workspace,
         seam,
     } = start;
+    spawn_and_report(
+        spawn,
+        "install",
+        out,
+        {
+            let provider = provider.clone();
+            move || seam.install_provider(&workspace, &provider, clock)
+        },
+        move |result| Input::Install { provider, result },
+    );
+}
+
+/// Runs `work` on a `tui-install` thread and posts its result as `input`.
+/// A thread that cannot be spawned posts the failure as the result, naming
+/// `what` did not start.
+fn spawn_and_report<T: 'static>(
+    spawn: impl FnOnce(
+        thread::Builder,
+        Box<dyn FnOnce() + Send + 'static>,
+    ) -> io::Result<thread::JoinHandle<()>>,
+    what: &str,
+    out: Sender<Input>,
+    work: impl FnOnce() -> Result<T, ConfigureError> + Send + 'static,
+    input: impl FnOnce(Result<T, ConfigureError>) -> Input + Clone + Send + 'static,
+) {
     let thread_out = out.clone();
-    let thread_provider = provider.clone();
+    let thread_input = input.clone();
     let spawned = spawn(
         crate::sources::builder("tui-install"),
         Box::new(move || {
-            let result = seam.install_provider(&workspace, &thread_provider, clock);
-            drop(thread_out.send(Input::Install {
-                provider: thread_provider,
-                result,
-            }));
+            drop(thread_out.send(thread_input(work())));
         }),
     );
     if let Err(source) = spawned {
-        drop(out.send(Input::Install {
-            provider,
-            result: Err(ConfigureError {
-                code: ErrorCode::IoFailed,
-                message: format!("terminal: could not start the install: {source}"),
-            }),
-        }));
+        drop(out.send(input(Err(ConfigureError {
+            code: ErrorCode::IoFailed,
+            message: format!("terminal: could not start the {what}: {source}"),
+        }))));
     }
 }
 
@@ -114,54 +132,25 @@ pub(crate) fn start_hooks_with(
     ) -> io::Result<thread::JoinHandle<()>>,
 ) {
     match job {
-        HooksJob::Query(query) => {
-            let ticket = query.ticket;
-            let thread_out = out.clone();
-            let spawned = spawn(
-                crate::sources::builder("tui-install"),
-                Box::new(move || {
-                    let result = query
-                        .seam
-                        .blocking_hooks(&query.workspace, &query.overrides);
-                    drop(thread_out.send(Input::HooksOfferNames {
-                        ticket: query.ticket,
-                        result,
-                    }));
-                }),
-            );
-            if let Err(source) = spawned {
-                drop(out.send(Input::HooksOfferNames {
-                    ticket,
-                    result: Err(ConfigureError {
-                        code: ErrorCode::IoFailed,
-                        message: format!("terminal: could not start the names query: {source}"),
-                    }),
-                }));
-            }
-        }
-        HooksJob::Install(install) => {
-            let ticket = install.ticket;
-            let thread_out = out.clone();
-            let spawned = spawn(
-                crate::sources::builder("tui-install"),
-                Box::new(move || {
-                    let result = install.seam.install_hooks(clock);
-                    drop(thread_out.send(Input::HooksInstalled {
-                        ticket: install.ticket,
-                        result,
-                    }));
-                }),
-            );
-            if let Err(source) = spawned {
-                drop(out.send(Input::HooksInstalled {
-                    ticket,
-                    result: Err(ConfigureError {
-                        code: ErrorCode::IoFailed,
-                        message: format!("terminal: could not start the install: {source}"),
-                    }),
-                }));
-            }
-        }
+        HooksJob::Query(HooksQuery {
+            ticket,
+            workspace,
+            overrides,
+            seam,
+        }) => spawn_and_report(
+            spawn,
+            "names query",
+            out,
+            move || seam.blocking_hooks(&workspace, &overrides),
+            move |result| Input::HooksOfferNames { ticket, result },
+        ),
+        HooksJob::Install(HooksInstall { ticket, seam }) => spawn_and_report(
+            spawn,
+            "install",
+            out,
+            move || seam.install_hooks(clock),
+            move |result| Input::HooksInstalled { ticket, result },
+        ),
     }
 }
 
