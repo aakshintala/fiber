@@ -906,18 +906,18 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   fi
   if [ -n "$extension_packages" ]; then
     phase "extension build and tests"
-    # A selection with main has built the binary with its tests, and a
-    # `--bin` build would compile it again without their features. Otherwise
-    # it builds here, wrapped so a killed link fails 75.
+    # A selection with main has built both binaries with its tests, and a
+    # separate build would compile them again without their features. Otherwise
+    # build both: session-based extension cases start the sibling keeper.
     case " $packages " in
       *" main "*)
         if [ "$platform_checks_only" = 1 ]; then
-          build_step cargo build -q -p main --bin fiber
+          build_step cargo build -q -p main --bins
         fi
         ;;
       *)
         echo "== fiber extension build"
-        build_step cargo build -q -p main --bin fiber
+        build_step cargo build -q -p main --bins
         ;;
     esac
     target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
