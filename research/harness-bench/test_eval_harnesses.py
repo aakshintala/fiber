@@ -620,6 +620,7 @@ class HarborAgentTests(Case):
         box = FakeBox(turns=[{SESSION: replies}] * 4)
         outcome = self.root / "outcome.json"
         agent = eval_harbor.PiEvalAgent(
+            logs_dir=self.root / "agent-logs",
             tool_setup="bash-only",
             provider="openai",
             outcome_output=str(outcome),
@@ -656,6 +657,7 @@ class HarborAgentTests(Case):
         env = fiber_tree(self.root)
         outcome = self.root / "outcome.json"
         agent = eval_harbor.FiberEvalAgent(
+            logs_dir=self.root / "agent-logs",
             tool_setup="all-tools",
             provider="codex",
             outcome_output=str(outcome),

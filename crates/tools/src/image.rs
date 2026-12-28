@@ -340,7 +340,7 @@ fn drains(
 }
 
 fn drain(pipe: impl Read + AsFd + Send + 'static) -> io::Result<Drain> {
-    let (wake, stop) = io::pipe()?;
+    let (wake, stop) = support::spawn::pipe()?;
     fcntl_setfl(&pipe, fcntl_getfl(&pipe)?.union(OFlags::NONBLOCK))?;
     let reader = thread::spawn(move || read_pipe(pipe, wake));
     Ok(Drain {

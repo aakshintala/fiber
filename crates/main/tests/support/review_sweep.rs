@@ -1928,7 +1928,10 @@ pub(crate) struct SweepModel {
 /// `sweep` refuses an entry-run that would cross the limit. The counter is
 /// a bare atomic, never held across a call.
 pub(crate) struct RequestBudget {
-    /// Reviewer requests sent through the taped provider so far.
+    /// Reviewer requests sent through the taped provider so far: one per
+    /// provider call that ends. A retry and a re-ask each make a new call
+    /// from the loop, so each counts. A provider's `ModelCall::run` posts
+    /// once, so a resend inside one run would go uncounted; none is made.
     pub(crate) sent: AtomicU64,
     /// The owner's billed cap per sweep command.
     pub(crate) limit: u64,
@@ -1942,6 +1945,17 @@ impl RequestBudget {
             limit: MAX_REVIEWER_CALLS,
         }
     }
+}
+
+/// The line a live sweep command prints when it ends: the requests its
+/// budget counted and the cap they were checked against
+/// (`docs/testing/fakes.md`, "Live calls and evals").
+pub(crate) fn requests_line(budget: &RequestBudget) -> String {
+    format!(
+        "requests_sent={} limit={}",
+        budget.sent.load(Ordering::SeqCst),
+        budget.limit
+    )
 }
 
 /// What the reviewer stage said: the text parts of one reply concatenated,

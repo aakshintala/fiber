@@ -272,7 +272,8 @@ impl SessionSockets {
             Err(e) => return Err(io_error(&self.run, e)),
         }
         names.sort();
-        let (mut wake_read, wake_write) = UnixStream::pair().map_err(|e| io_error(&self.run, e))?;
+        let (mut wake_read, wake_write) =
+            support::spawn::socket_pair().map_err(|e| io_error(&self.run, e))?;
         wake_read
             .set_nonblocking(true)
             .map_err(|e| io_error(&self.run, e))?;
@@ -555,7 +556,8 @@ impl SessionSockets {
             .map_err(|e| message_io(path, e))?,
         );
         out.push(b'\n');
-        let (mut wake_read, wake_write) = UnixStream::pair().map_err(|e| message_io(path, e))?;
+        let (mut wake_read, wake_write) =
+            support::spawn::socket_pair().map_err(|e| message_io(path, e))?;
         wake_read
             .set_nonblocking(true)
             .map_err(|e| message_io(path, e))?;

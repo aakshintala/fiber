@@ -55,6 +55,10 @@ the person's `sandbox.deny_read` paths.
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
   or socket access for pushes.
+  Linux has two limits. Below Landlock ABI 3 (before Linux 6.2) a confined
+  call can still truncate a file outside those paths that the person may
+  write. On every kernel it can still change the mode (`chmod`) of a file
+  outside them.
 - Reach extension fetch, update or release staging. It lives in
   `cache/extension-fetch/` in Fiber home, never in the system temp directory,
   so a confined call cannot change a source between its fetch and its
@@ -302,9 +306,13 @@ this Linux policy.
 
 Landlock grants read and execute on the entries the ancestor walk allows,
 full access beneath each granted write root, read and write on granted
-files, read and write on `/dev/null`, and read on `/dev/urandom`. The seccomp
-filter denies the `socket`, `connect`, `bind`, `listen`, `accept`, `accept4`
-and `io_uring_setup` syscalls unconditionally with `EPERM`.
+files, read, write and truncate on `/dev/null`, and read on `/dev/urandom`.
+From ABI 3 truncation is restricted like writing; ABI 2 has no right for it.
+No Landlock ABI covers mode changes, and the seccomp filter allows them,
+because it cannot see paths and so would block `chmod` inside the workspace.
+The seccomp filter denies the `socket`, `connect`, `bind`, `listen`,
+`accept`, `accept4` and `io_uring_setup` syscalls unconditionally with
+`EPERM`.
 
 ## On macOS
 
