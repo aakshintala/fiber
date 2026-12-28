@@ -84,6 +84,7 @@ fn install(setup: &Setup, name: &str, server: &ProviderServer) {
 /// Whether the Session card's cost row reads `figure`.
 fn cost_reads(screen: &Grid, figure: &str) -> bool {
     screen
+        // settled: this helper is only called by screen-wait predicates.
         .rows
         .iter()
         .any(|row| row.contains("cost  ") && row.contains(figure))
