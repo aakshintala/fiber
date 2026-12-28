@@ -4425,3 +4425,46 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     let __pty_mark_232 = run.write(b"/quit\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }
+
+/// Two old sessions, then a person searches for words from the older one's
+/// answer and opens the session the search names (`docs/invocation.md`,
+/// "Commands and flags": `sessions search`, `resume`).
+#[test]
+fn journey_search_text_then_open_that_old_session() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        reply("The marmalade ledger balances."),
+        reply("The copper kettle shines."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    for prompt in ["first question", "second question"] {
+        let mut command = setup.fiber(&["ask", prompt]);
+        command
+            .current_dir(setup.workspace())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test");
+        let asked = support::run_to_exit(setup.deadline, "`fiber ask`", command);
+        assert_eq!(
+            asked.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
+    let found = ask(&setup, &["sessions", "search", "MARMALADE"]);
+    assert_eq!(found.status.code(), Some(0));
+    let found = String::from_utf8(found.stdout).unwrap();
+    let id = found
+        .split_once("session ")
+        .and_then(|(_, rest)| rest.split([' ', ',']).next())
+        .unwrap_or_else(|| panic!("the search names no session: {found}"));
+    let mut run = terminal(&setup, 120, 32, &["resume", id], &[]);
+    run.wait_screen_any("the old session the search named", |grid| {
+        grid.alternate_screen && grid.contents.contains("The marmalade ledger balances.")
+    });
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
