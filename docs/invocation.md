@@ -1094,7 +1094,9 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   "Calls"); a pending elicitation goes with its call. Then each stdio
   server's stdin is closed. Each server runs in its own process session and
   process group, and its process group gets SIGTERM, then SIGKILL 800 ms
-  later.
+  later. A server still starting gets the same if Fiber has its process back
+  from the start within 800 ms of the stop. After that Fiber gives the start
+  up, and kills a process that comes back later without SIGTERM.
 - A credential command a `model` or `credential` switch is reading gets SIGKILL, and the
   switch is rejected `closing`. On a foreground entry path (`fiber models`,
   `fiber refresh-model-lists`, the terminal picker) it gets SIGKILL again until its
