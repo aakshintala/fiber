@@ -188,6 +188,15 @@ impl Resumed {
         self.exit.clone()
     }
 
+    /// The latest build's `/tools` answer: whether a built-in was off, and
+    /// the names it declared. `None` before any build.
+    pub fn listed_tools(&self) -> Option<(bool, std::collections::BTreeSet<String>)> {
+        self.preamble.as_ref().map(|built| {
+            let names = built.tools.iter().map(|tool| tool.name.clone()).collect();
+            (built.built_in_off, names)
+        })
+    }
+
     /// Whether the latest build declared a tool named `name`.
     pub fn declares(&self, name: &str) -> bool {
         self.preamble

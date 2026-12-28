@@ -1588,6 +1588,9 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
 
 - When the model's provider hosts a search, that search is used, even when a
   backend is also installed.
+- `/tools` does not say whether `web_search` is hosted. The session log's
+  `preamble_built` does: a hosted search's `definition` is the vendor's tool type,
+  such as `web_search_20250305`, with no description or schema.
 - Which models host a search, and which type each takes, is the model's
   `web_search` in the provider's extension: the vendor's own tool type, such
   as `web_search_20250305` or `google_search` (`docs/model-routing.md`,
@@ -1939,8 +1942,8 @@ Each entry is one of:
   last value
 
 Until the loader has checked every provider for `quota()`, the quota
-section is the one line `Quota: loading`. Once it has, a session with no
-credentialed label reads `Quota: none`.
+section is the one line `Quota: loading. Call delegate_models again in a few seconds.`
+Once it has, a session with no credentialed label reads `Quota: none`.
 
 A window whose reset time has passed shows as reset. Quota never appears in a
 tool definition or the system prompt (`docs/prompt-cache.md`, "Tools").
@@ -2202,7 +2205,10 @@ context window, the preamble build is followed by a `notice` with code
 that disables tools. When deferral is off for the model (provider data that
 does not set `deferred_tools`, or a protocol that cannot defer; "Deferral is
 a property of the model"), the notice also says so: "Deferral is off for this
-model, so every tool is declared in full." The session runs anyway.
+model, so every tool is declared in full." With `tool_search` off, deferring
+has no effect, so the notice leaves out the advice to defer a tool; on a model
+that defers, it says instead: "Deferral is off because `tool_search` is off,
+so every tool is declared in full." The session runs anyway.
 
 ### Seeing the tools
 

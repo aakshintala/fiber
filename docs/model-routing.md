@@ -1020,18 +1020,19 @@ matching serving endpoint alone does not make a service uncallable; a
 Gateway-only chat service can still be called through its advertised route
 ("Protocols and providers"). Fiber drains each marked entry into one
 `model_omitted` notice naming the model and the reason, the way `model_invalid`
-names a defective declaration. At session start and in `fiber models`, only a
-provider with a credential raises this notice; a logged-out provider's marked
-models are still left out, and a later admission after login reports them.
+names a defective declaration. Only a provider with a credential raises this
+notice; a logged-out provider's marked models are still left out, and a later
+admission after login reports them. When the configuration cannot be loaded,
+which providers have a credential is unknown, and none raises this notice.
 Each reported omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
 The load reports at most one counted `model_invalid` notice per discovery pass
-and each `model_omitted` once per marked entry of a provider with a credential
-at session start and in `fiber models`; a later admission on the same registry
-reports only what the registry has not already reported.
+and each `model_omitted` once per marked entry of a provider with a credential;
+a later admission on the same registry reports only what the registry has not
+already reported.
 
 #### Which models exist, and what Fiber knows about them
 
@@ -1421,7 +1422,11 @@ Without `--as`, the label is the account's email when the login reveals one,
 as `credential()`'s `email` does, and `default` otherwise. A login whose label is
 already stored is refused, and the message names `--as`. The first label a
 provider stores is written to `providers."<name>".credential` in the global
-file, unless that key is already set. A provider that logs in by browser
+file, unless that key is already set. Logging out the selected label clears
+that global key, including with `--all`; a project selection is left alone.
+If other stored labels remain, none is selected automatically: use
+`/credential` to choose one. The next login saves its label when the global
+key is unset. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose

@@ -1749,20 +1749,29 @@ fn without_off_tools(output: &mut Output, arguments: &Map<String, Value>, ask: &
         return;
     };
     let end = text[start..].find('\n').map_or(text.len(), |at| start + at);
-    let mut line = text[start..end].to_owned();
-    let mut leave_out = |clause: &str| line = line.replacen(clause, "", 1);
-    if !jobs && !read {
-        leave_out(" Read it with `read`; `jobs wait` waits for it.");
+    // Fiber's clauses end the line, after the path, so only an ending is
+    // cut: the path may hold the same words.
+    let wait = " Read it with `read`; `jobs wait` waits for it.";
+    let stop = format!(" Stop it with `jobs stop {id}`.");
+    let endings = [
+        (!jobs && !read, wait, ""),
+        (!jobs, stop.as_str(), ""),
+        (
+            !jobs,
+            " Type into it with `jobs write`; `jobs wait` waits for it.",
+            "",
+        ),
+        (!jobs, wait, " Read it with `read`."),
+        (!read, wait, " `jobs wait` waits for it."),
+    ];
+    let line = &text[start..end];
+    let cut = endings.iter().find_map(|(off, ending, kept)| {
+        let head = line.strip_suffix(ending).filter(|_| *off)?;
+        Some(format!("{head}{kept}"))
+    });
+    if let Some(cut) = cut {
+        text.replace_range(start..end, &cut);
     }
-    if !jobs {
-        leave_out(&format!(" Stop it with `jobs stop {id}`."));
-        leave_out(" Type into it with `jobs write`; `jobs wait` waits for it.");
-        leave_out("; `jobs wait` waits for it");
-    }
-    if !read {
-        leave_out("Read it with `read`; ");
-    }
-    text.replace_range(start..end, &line);
 }
 
 /// Writes a bare-wait refusal again without its `jobs wait` clause.

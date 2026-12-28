@@ -515,6 +515,10 @@ pub struct SessionStatus {
     pub tool_output_at: Option<u64>,
     /// When the session started, as `ts`.
     pub started: u64,
+    /// When this process started, from its latest `fiber_started`, as `ts`.
+    /// Absent from writers that predate the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_started: Option<u64>,
     /// Tool calls the session has made so far.
     pub calls: u64,
     /// How many tool calls in a row, ending with the latest, had the same

@@ -288,6 +288,8 @@ pub struct DoctorProvider {
     pub credentials: Vec<DoctorCredential>,
     /// Whether this is the provider used by the configured default model.
     pub is_default: bool,
+    /// A models.dev match warning, without changing startup readiness.
+    pub models_dev_warning: Option<String>,
 }
 
 /// A credential label and its source; it never contains the key.

@@ -7993,3 +7993,29 @@ fn a_close_after_a_resume_follows_the_new_run() {
     drop(earlier);
     stop_within(&hub.feed);
 }
+
+#[test]
+fn directories_is_answered_while_recent_requests_still_read_the_index() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let workspace = temp.workspace();
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let reading = hub.feed.index.stall();
+    for n in 0..4 {
+        client.send(&command(
+            &format!("c_{n}"),
+            "recent",
+            json!({"project": format!("p{n}")}),
+        ));
+    }
+    client.send(&command("c_d", "directories", json!({"path": workspace})));
+    let (echoed, _) = accepted(&client.next("the directories answer"));
+    assert_eq!(echoed, "c_d");
+    drop(reading);
+    for n in 0..4 {
+        let (echoed, _) = accepted(&client.next("a recent page"));
+        assert_eq!(echoed, format!("c_{n}"));
+    }
+    hub.feed.stop();
+}

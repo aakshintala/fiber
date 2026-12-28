@@ -86,7 +86,8 @@ pub fn replace_ending(output: &mut Output, ending: &str, kept: &str) {
     };
     error.message = format!("{start}{kept}");
     if let Some(ContentPart::Text { text }) = output.content.first_mut() {
-        *text = format!("{}\n", error.message);
+        let newline = if text.ends_with('\n') { "\n" } else { "" };
+        *text = format!("{}{newline}", error.message);
     }
 }
 

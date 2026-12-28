@@ -28,6 +28,8 @@ fn ignore_result<T, E>(result: Result<T, E>) {
 
 /// How long the stalled connection is read for when nothing arrives.
 const ABSENT: Duration = Duration::from_secs(1);
+/// The shutdown bound of a drop that gives up on a blocked responder.
+const STUCK: Duration = Duration::from_millis(200);
 
 #[test]
 fn turn_wait_predicate_only_waits_for_an_unstalled_blocked_turn() {
@@ -765,6 +767,8 @@ fn dropping_gives_up_on_a_responder_that_never_returns() {
     // the server moves into the dropper thread; it holds the shared
     // core, so it stays valid past the drop.
     let probe = server.core.drop_probe();
+    // The responder stays stuck, so the drop is meant to run its bound out.
+    server.core.test_shutdown_within(STUCK);
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
         drop(server);
@@ -1799,6 +1803,9 @@ fn dropping_server_stalls_and_wakes_a_queued_responder_turn() {
     );
     let server =
         Arc::try_unwrap(server).unwrap_or_else(|_| panic!("only the test owns the server"));
+    // The first responder stays blocked, so the drop is meant to run its
+    // shutdown bound out.
+    server.core.test_shutdown_within(STUCK);
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
         drop(server);
