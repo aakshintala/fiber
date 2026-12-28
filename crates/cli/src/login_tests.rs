@@ -35,8 +35,8 @@ use doors::failure;
 
 use super::{
     ClaimProbe, KeyReader, LoginIo, LoginName, LoginStored, LogoutTarget, Plain, ReviewerModels,
-    credential_key, login, login_store, login_targets, login_with_notices, logout, reviewer_stage,
-    run_login, run_logout, store, targets, write_prompt,
+    credential_key, login, login_inventory, login_store, login_targets, login_with_notices, logout,
+    logout_inventory, reviewer_stage, run_login, run_logout, store, targets, write_prompt,
 };
 use crate::{CliError, Refusal, finish};
 
@@ -984,7 +984,7 @@ fn run_login_with_uses_the_callers_reader_while_stdin_is_locked() {
 
 #[test]
 fn login_of_an_unknown_provider_names_the_home_installed_providers() {
-    // Pins `home_and_providers`: the message must name the providers the
+    // Pins `home_providers_and_set`: the message must name the providers the
     // child's FIBER_HOME installs. An empty home and empty providers keep
     // the exit code but say none is installed.
     if std::env::var_os(CHILD).is_some() {
@@ -2192,7 +2192,8 @@ impl Setup {
         let (_, project) = crate::project_of(&self.home(), workspace).unwrap();
         let set =
             extensions::RepositorySet::load_pinned(&self.home(), &project, workspace, clock, None);
-        let (providers, notices) = Providers::load_all_repository(&self.home(), &set).unwrap();
+        let (providers, notices) =
+            Providers::load_all_repository(&self.home(), &set, None).unwrap();
         assert!(notices.is_empty(), "{notices:?}");
         providers
     }
@@ -2446,4 +2447,45 @@ fn unapproved_and_never_repository_names_never_log_in() {
         };
         assert!(matches!(error, CliError::StoreRefused { .. }), "{error:?}");
     }
+}
+
+/// Installs `acme` with a cached list holding one omitted model.
+fn install_cached_omission(setup: &Setup) {
+    setup.install("acme", Some("acme"), None);
+    let omitted = json!({"id": "gone", "protocol": "openai-responses", "base_url": "http://x/v1",
+        "context_window": 1000, "omit_reason": "no callable surface"});
+    config::write_model_cache(&setup.home(), "acme", &json!([omitted])).unwrap();
+}
+
+fn names_omission(notices: &[contract::events::Notice]) -> bool {
+    notices.iter().any(|n| n.message.contains("acme/gone"))
+}
+
+#[test]
+fn login_names_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new();
+    install_cached_omission(&setup);
+    let loading = || {
+        let workspace = setup.root.path().join("workspace");
+        login_inventory(&setup.home(), &workspace, fakes::clock::FakeClock::new())
+            .unwrap()
+            .2
+    };
+    assert!(!names_omission(&loading()));
+    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
+    assert!(names_omission(&loading()));
+}
+
+#[test]
+fn logout_names_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new();
+    install_cached_omission(&setup);
+    let loading = || {
+        logout_inventory(&setup.home(), setup.root.path().join("workspace"))
+            .unwrap()
+            .2
+    };
+    assert!(!names_omission(&loading()));
+    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
+    assert!(names_omission(&loading()));
 }

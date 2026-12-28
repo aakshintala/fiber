@@ -25,6 +25,7 @@ fn workspace_providers(
     home: &Path,
     workspace: &Path,
     project: &ProjectKey,
+    credentials: Option<config::Credentials>,
 ) -> Result<(Providers, Vec<Notice>), CliError> {
     let set = RepositorySet::load_pinned(
         home,
@@ -33,7 +34,7 @@ fn workspace_providers(
         Arc::new(support::clock::System),
         None,
     );
-    Ok(Providers::load_all_repository(home, &set)?)
+    Ok(Providers::load_all_repository(home, &set, credentials)?)
 }
 
 /// Prints each notice as one line on standard error: exactly the notice's
@@ -65,7 +66,8 @@ fn run_get(
     // providers' merged with the workspace's approved repository set,
     // each once per command run.
     let mut notices: Vec<Notice> = config.notices().to_vec();
-    if let Ok((_, loading)) = workspace_providers(home, workspace, &project) {
+    let credentials = Some(config.credentials().clone());
+    if let Ok((_, loading)) = workspace_providers(home, workspace, &project, credentials) {
         notices.extend(loading);
     }
     print_notices(err, &notices);
@@ -128,7 +130,8 @@ fn extension_dir(
     project: &ProjectKey,
     extension: &str,
 ) -> Option<PathBuf> {
-    workspace_providers(home, workspace, project)
+    // Only the directory is read; the load's notices are dropped.
+    workspace_providers(home, workspace, project, None)
         .ok()
         .and_then(|(providers, _)| providers.extension_source_dir(extension))
         .or_else(|| config::installed_dir(home, extension))
@@ -305,7 +308,16 @@ pub(crate) fn check_model(
     err: &mut dyn Write,
     clock: &dyn contract::clock::Clock,
 ) -> Result<Vec<Notice>, CliError> {
-    let (providers, loading) = workspace_providers(home, workspace, project)?;
+    // Loaded before the providers, whose omission notices need its
+    // credentials; a failure is reported only where the check needs it.
+    let config = Config::load(Sources {
+        home: home.to_path_buf(),
+        workspace: workspace.to_path_buf(),
+        project: project.clone(),
+        overrides: Vec::new(),
+    });
+    let credentials = config.as_ref().ok().map(|c| c.credentials().clone());
+    let (providers, loading) = workspace_providers(home, workspace, project, credentials)?;
     let mut notices = loading;
     // Without a cached list the reference is accepted unchecked: one
     // naming a provider that is not installed, or one installed with an
@@ -328,12 +340,7 @@ pub(crate) fn check_model(
         // this path: one lenient load still surfaces this command's
         // configuration notices. A configuration that fails to load fails
         // no set.
-        if let Ok(config) = Config::load(Sources {
-            home: home.to_path_buf(),
-            workspace: workspace.to_path_buf(),
-            project: project.clone(),
-            overrides: Vec::new(),
-        }) {
+        if let Ok(config) = config {
             notices.extend(config.notices().iter().cloned());
         }
         return Ok(notices);
@@ -342,13 +349,7 @@ pub(crate) fn check_model(
     // process environment, touching no network: the person may set the
     // host next, so a reference left out with `model_unconfigured` warns
     // and is written. Notices for other left-out models are dropped.
-    let config = Config::load(Sources {
-        home: home.to_path_buf(),
-        workspace: workspace.to_path_buf(),
-        project: project.clone(),
-        overrides: Vec::new(),
-    })
-    .map_err(CliError::from)?;
+    let config = config.map_err(CliError::from)?;
     notices.extend(config.notices().iter().cloned());
     let mut providers = providers;
     let lookup = crate::hub_env::placeholder_lookup(home, &providers, clock);

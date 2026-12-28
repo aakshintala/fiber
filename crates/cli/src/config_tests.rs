@@ -565,13 +565,53 @@ fn config_get_does_not_name_logged_out_cached_omissions() {
     .unwrap();
     let (result, _, err) = setup.get("model");
     result.unwrap();
-    assert!(err.contains("acme/gone"), "credentialed omission lost: {err}");
+    assert!(
+        err.contains("acme/gone"),
+        "credentialed omission lost: {err}"
+    );
     assert!(config::delete_credential(&setup.home(), "acme", "default").unwrap());
     let (result, _, err) = setup.get("model");
     result.unwrap();
     assert!(
         !err.contains("acme/gone"),
         "logged-out cached provider produced an omission notice: {err}"
+    );
+}
+
+#[test]
+fn config_set_model_names_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["ok"]));
+    let mut omitted = model("gone");
+    omitted["omit_reason"] = json!("no callable surface");
+    config::write_model_cache(&setup.home(), "acme", &json!([model("ok"), omitted])).unwrap();
+    let set = || {
+        let mut err = Vec::new();
+        run_set(
+            &setup.home(),
+            &setup.workspace(),
+            Layer::Global,
+            "model",
+            "acme/ok",
+            &mut err,
+            &fakes::clock::SystemClock,
+        )
+        .unwrap();
+        String::from_utf8(err).unwrap()
+    };
+    let err = set();
+    assert!(!err.contains("acme/gone"), "logged-out omission: {err}");
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &config::Secret::new("test-key".into()),
+    )
+    .unwrap();
+    let err = set();
+    assert!(
+        err.contains("acme/gone"),
+        "credentialed omission lost: {err}"
     );
 }
 
