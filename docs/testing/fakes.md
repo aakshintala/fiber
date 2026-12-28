@@ -249,6 +249,7 @@ A crate's first implementation ticket ships the jigs listed for it:
 | `extensions` | `pin_check` | Times checking a repository's declared paths against `pinned.json`, cold and warm, in one process. |
 | `doors` | `connect` | Connects to a running session through the hub, or to its socket, and sends the JSON commands typed on stdin, printing what comes back. |
 | `support` | `framing` | Reads one file through the wire line reader with a stalled read after a cut point, printing what the read returns and what a follow-up read finds. |
+| `support` | `moved_clock` | Waits on the real System clock in one process, in `park`, `sleep` or `off` mode, printing `ready` with the wall time, then `done` with the monotonic and wall time it advanced. |
 
 `contract` has no jig: it holds types, not behaviour. A jig not in this table
 is added to it by the ticket that builds it.
