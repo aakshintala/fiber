@@ -500,11 +500,24 @@ impl PanelState {
             contract::events::Section::Approval(_) => {}
             contract::events::Section::Interactions(_) => {}
             contract::events::Section::RepositoryCode(_) => {}
-            contract::events::Section::UsageAndNotices(_) => {}
-            contract::events::Section::Preamble(_) => {}
+            contract::events::Section::UsageAndNotices(kind) => match kind {
+                contract::events::UsageAndNoticeKind::UsageRecorded
+                | contract::events::UsageAndNoticeKind::QuotaNoticed
+                | contract::events::UsageAndNoticeKind::QuotaRearmed
+                | contract::events::UsageAndNoticeKind::RetryScheduled
+                | contract::events::UsageAndNoticeKind::Notice => {}
+            },
+            contract::events::Section::Preamble(kind) => match kind {
+                contract::events::PreambleKind::PreambleBuilt
+                | contract::events::PreambleKind::ModelChanged => {}
+            },
             contract::events::Section::OpeningMessage(_) => {}
             contract::events::Section::Compaction(_) => {}
-            contract::events::Section::McpServers(_) => {}
+            contract::events::Section::McpServers(kind) => match kind {
+                contract::events::McpServerKind::McpServerFailed
+                | contract::events::McpServerKind::McpServerReady
+                | contract::events::McpServerKind::Reloaded => {}
+            },
             contract::events::Section::Extensions(kind) => match kind {
                 contract::events::ExtensionKind::ExtensionUi => self.fold_widget(envelope),
                 contract::events::ExtensionKind::ExtensionsLoaded
