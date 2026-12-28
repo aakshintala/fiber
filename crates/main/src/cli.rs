@@ -733,7 +733,7 @@ pub(crate) enum ConfigCommands {
         #[arg(value_name = "key")]
         key: String,
         /// The value as JSON, or a bare string when it does not parse as JSON.
-        #[arg(value_name = "value")]
+        #[arg(value_name = "value", allow_negative_numbers = true)]
         value: String,
     },
 }

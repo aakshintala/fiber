@@ -407,21 +407,11 @@ fn store_locked(
             hint: false,
         });
     }
-    let done = write(&lock).and_then(|()| {
-        if let Err(e) = set_global_if_unset(home, &credential_key(name), label.into()) {
-            // A retry must start clean: no key stored without its label.
-            delete_credential_held(home, stored, label, &lock).unwrap_or(false);
-            return Err(CliError::Config(e));
-        }
-        Ok(())
-    });
-    if let Err(error) = done {
-        // A label left with no credential leaves no lock file either. The
-        // login's own error is the one to report.
-        if matches!(read_credential(home, stored, label), Ok(None)) {
-            lock.discard().unwrap_or(());
-        }
-        return Err(error);
+    write(&lock)?;
+    if let Err(e) = set_global_if_unset(home, &credential_key(name), label.into()) {
+        // A retry must start clean: no key stored without its label.
+        delete_credential_held(home, stored, label, &lock).unwrap_or(false);
+        return Err(CliError::Config(e));
     }
     Ok(format!("credentials/{stored}/{label}"))
 }

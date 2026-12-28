@@ -1436,8 +1436,7 @@ If other stored labels remain, none is selected automatically: use
 key is unset. A provider that logs in by browser
 also takes `--device`, which logs in with a device code instead. With the code,
 `fiber login` says how long it waits (the `credential()` timeout) and that
-Ctrl+C cancels. A login that fails to store leaves no lock file for a label
-with no credential.
+Ctrl+C cancels.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose
 credentials Fiber can store or whose data declares a browser login. They omit

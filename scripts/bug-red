@@ -260,7 +260,7 @@ fi
 # Isolate each changed case so untouched failures cannot count.
 case_status=4
 if [ "${#case_files[@]}" -gt 0 ]; then
-  if ! (cd "$tree" && CARGO_TARGET_DIR="$target_dir" cargo build -p main --bin fiber); then
+  if ! (cd "$tree" && CARGO_TARGET_DIR="$target_dir" cargo build -p main --bin fiber --bin fiber-keeper); then
     case_status=101
   else
     fiber="$target_dir/debug/fiber"

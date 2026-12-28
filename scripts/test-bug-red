@@ -950,6 +950,8 @@ for verdict in failing passing refused blocked install-fails hang first-hang mix
   git -C "$repo_case" commit -q -m red
   git -C "$repo_case" commit -q --allow-empty -m fix
   : >"$tmp/output-case"
+  : >"$tmp/build-case"
+  export BUG_RED_BUILD_RECORD="$tmp/build-case"
   cd "$repo_case"
   case "$verdict" in build|fiber-build-rust-fail) export BUG_RED_BUILD_STATUS=1 ;; esac
   case "$verdict" in mixed-case) export BUG_RED_NEXTEST_STATUS=0 ;; rust-build-case-fail) export BUG_RED_NEXTEST_STATUS=101 ;; esac
@@ -963,6 +965,8 @@ for verdict in failing passing refused blocked install-fails hang first-hang mix
   unset BUG_RED_BUILD_STATUS BUG_RED_NEXTEST_STATUS BUG_RED_LEG_FILTER BUG_RED_LEG_DROPPED
   cd "$top"
   case "$verdict" in failing|hang|first-hang|mixed|mixed-case|journey|dropped|narrowed) expected=100 ;; passing) expected=0 ;; refused|blocked|install-fails) expected=4 ;; build|fiber-build-rust-fail|rust-build-case-fail) expected=101 ;; esac
+  # A session case needs fiber-keeper beside fiber.
+  grep -Fxq 'build -p main --bin fiber --bin fiber-keeper' "$tmp/build-case" || { cat "$tmp/build-case" >&2; fail "$verdict case build misses a binary"; }
   grep -Fxq "status=$expected" "$tmp/output-case" || { cat "$tmp/log-case" "$tmp/output-case" >&2; fail "$verdict case reported wrong status"; }
   case "$verdict" in
     refused) grep -Fq 'refused case file' "$tmp/log-case" || fail 'refused case not explained' ;;

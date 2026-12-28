@@ -727,6 +727,8 @@ Run `fiber extension test` in a package directory, or pass the package path.
 The runner reads each `*.json` file directly inside `tests/`, in filename byte
 order. Each file is one case. Its optional `name` defaults to the file stem.
 Each case runs with a fresh Fiber home and workspace.
+A failed case prints, below its reasons, each line its case process wrote to
+stderr, so a session that could not start says why.
 
 Before any case, the runner checks each provider that has a `providers/<name>.json`
 file against its Lua. It loads the package in a temporary Fiber home and reads which
@@ -1878,7 +1880,31 @@ only when something raises its minimum.
 
 A git address a person installs by name gets the repository's newest version tag. A repository with no version tag cannot be installed from its git address: the install fails with `extension_not_found`. A local path install needs no tag.
 
-A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
+A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule, selecting the newest tag unchecked. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
+
+For a published binary, a short name at its own release tag must clone the
+commit that binary was built from. A mismatch fails before installing anything,
+with `io_failed`, naming the tag, the release commit and the cloned commit.
+Published binaries carry the build-time `FIBER_RELEASE_BUILD` marker and
+`FIBER_COMMIT`; a local build or a build without a commit skips this check.
+Neither this comparison nor recorded commits are publisher signatures. A
+third-party first install and a new version trust their repository.
+
+If a git install or update selects the version already recorded, but its tag
+now names a different commit, Fiber keeps the installed version, commit and
+files. It reports the extension's name and both commits, without running an
+install step or fetching the old commit again. Other extensions still update.
+This includes repeating `fiber extension install` on an installed name. The
+request and version floor are recorded as for an unmoved tag, transactionally
+with the rest of the install. Remove the extension, then install it again to
+accept the new commit. `reinstall` instead always uses the recorded commit.
+When both checks apply, the running release's commit check runs first: a
+mismatch is an error, not a moved-tag notice, and leaves the installed copy
+and record untouched. A match can still retain a different recorded commit.
+Existing records need no migration. This rule covers selected git dependencies
+and batch updates too; an installed dependency left unselected is not fetched
+just to probe its tag. Members supplied by a release's extensions archive do
+not use either git comparison and keep the archive update behavior.
 
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a
@@ -1944,7 +1970,9 @@ asking: choosing it is the approval.
 Each prints `installed <name>` on stderr for every extension it put in place.
 
 Installing an extension that is already installed installs it again: a name
-at its newest version, a path from that path's current files. An extension
+at its newest version, a path from that path's current files. If the same
+version's tag moved, the installed commit and files stay, with the notice
+and request/floor metadata described in [Versions](#versions). An extension
 installed from a path keeps its path, so `fiber extension update` on it
 installs again from that path, not from a tag. `fiber extension list` shows
 `local` in place of the commit for an extension installed from a path.

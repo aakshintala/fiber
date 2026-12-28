@@ -1433,6 +1433,8 @@ fn setup_completions_flag_writes_each_shell_once() {
             child_report(case, code);
         }
         // The written line is held: asking again changes nothing.
+        fs::write(home.join(".zshrc"), "eval \"$(fiber completion zsh)\"\n")
+            .expect("the child reseeds");
         child_case_marker("zsh-again");
         flags.completions = Completions::Yes("zsh".into());
         let code = step_completions(&flags, None, &mut std::io::stderr()).unwrap();
@@ -1472,33 +1474,58 @@ fn setup_completions_flag_writes_each_shell_once() {
         "a directory fails reading, not writing: {stderr:?}"
     );
     let zsh = "eval \"$(fiber completion zsh)\"\n";
+    let added = |shell: &str, file: &str| {
+        let file = setup.home().join(file);
+        format!("Added {shell} completions to {}.\n", file.display())
+    };
     assert_eq!(
         child_segment(&stderr, "### case zsh-nonl\n"),
-        format!("### dump zsh-nonl\nx\n{zsh}### end dump\n")
+        format!(
+            "{}### dump zsh-nonl\nx\n{zsh}### end dump\n",
+            added("zsh", ".zshrc")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case zsh-nl\n"),
-        format!("### dump zsh-nl\nx\n{zsh}### end dump\n")
+        format!(
+            "{}### dump zsh-nl\nx\n{zsh}### end dump\n",
+            added("zsh", ".zshrc")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case zsh-empty\n"),
-        format!("### dump zsh-empty\n{zsh}### end dump\n")
+        format!(
+            "{}### dump zsh-empty\n{zsh}### end dump\n",
+            added("zsh", ".zshrc")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case zsh-missing\n"),
-        format!("### dump zsh-missing\n{zsh}### end dump\n")
+        format!(
+            "{}### dump zsh-missing\n{zsh}### end dump\n",
+            added("zsh", ".zshrc")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case bash-missing\n"),
-        "### dump bash-missing\neval \"$(fiber completion bash)\"\n### end dump\n"
+        format!(
+            "{}### dump bash-missing\neval \"$(fiber completion bash)\"\n### end dump\n",
+            added("bash", ".bashrc")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case fish-missing\n"),
-        "### dump fish-missing\neval \"$(fiber completion fish)\"\n### end dump\n"
+        format!(
+            "{}### dump fish-missing\neval \"$(fiber completion fish)\"\n### end dump\n",
+            added("fish", ".config/fish/config.fish")
+        )
     );
     assert_eq!(
         child_segment(&stderr, "### case zsh-again\n"),
-        format!("### dump zsh-again\n{zsh}### end dump\n")
+        format!(
+            "zsh completions are already in {}.\n### dump zsh-again\n{zsh}### end dump\n",
+            setup.home().join(".zshrc").display()
+        )
     );
 }
 

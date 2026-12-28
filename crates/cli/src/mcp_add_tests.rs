@@ -76,10 +76,13 @@ impl McpRemote for FakeRemote {
         self.0
     }
 
-    fn token_key(&self, _url: &str) -> Result<String, Failure> {
+    fn token_key(&self, url: &str) -> Result<String, Failure> {
+        if url.starts_with("https://") || url.starts_with("http://") {
+            return Ok("key".to_owned());
+        }
         Err(crate::failed(
-            contract::ErrorCode::IoFailed,
-            "FakeRemote stores no token",
+            contract::ErrorCode::InvalidArguments,
+            "not a url",
         ))
     }
 
@@ -1347,4 +1350,33 @@ fn a_rollback_failure_is_reported_naming_the_file_and_keeps_going() {
     let printed = String::from_utf8(err).unwrap();
     assert!(printed.contains("mcp.x.TOKEN"), "{printed}");
     assert!(printed.contains("mcp.x.MISSING"), "{printed}");
+}
+
+#[test]
+fn an_address_no_server_can_have_is_a_usage_failure_and_writes_nothing() {
+    let setup = Setup::new();
+    let ran = ok(
+        &setup,
+        Layer::Global,
+        "badurl",
+        Some("notaurl"),
+        &[],
+        &[],
+        &[],
+        "",
+    );
+    let failure = ran.result.unwrap_err();
+    assert_eq!(failure.code(), contract::ErrorCode::Usage, "{failure}");
+    assert!(!setup.file(Layer::Global).exists());
+    assert!(!setup.home().join("locks").exists());
+}
+
+#[test]
+fn an_add_leaves_no_lock_among_the_credentials() {
+    let setup = Setup::new();
+    for _ in 0..2 {
+        // The second is refused as already declared.
+        ok(&setup, Layer::Global, "docs", Some(URL), &[], &[], &[], "");
+    }
+    assert!(!setup.home().join("credentials").exists());
 }

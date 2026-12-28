@@ -534,9 +534,6 @@ fn a_failed_global_write_deletes_the_stored_file() {
     ));
     assert!(matches!(error, CliError::Config(_)), "{error:?}");
     assert!(setup.stored(EMAIL).is_none());
-    let lock = setup.home().join(format!("credentials/codex/{EMAIL}.lock"));
-    assert!(!lock.exists(), "{}", lock.display());
-    assert!(lock.parent().unwrap().is_dir(), "the lock was taken");
 }
 
 #[test]

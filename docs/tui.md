@@ -418,7 +418,8 @@ a floor and a ceiling: the rail 15%, from 22 to 48 columns, and the panel 21%,
 from 30 to 60. Dragging the edge between either and the conversation resizes
 it, and saves the new share as `tui.rail.width` or `tui.panel.width`, so one
 setting suits a laptop and a 4K screen alike. A drag stops where the
-conversation would fall below its minimum width. Each draggable edge shows a
+conversation would fall below its minimum width, and the saved share stays in
+the key's range: 10–40% for the rail, 15–45% for the panel. Each draggable edge shows a
 dim grip, `⋮` on three rows at mid-height; under the pointer, and while
 dragging, the whole edge column takes the `rule` tint, the grip turns bold in
 the accent colour, and the pointer becomes a resize arrow (OSC 22, where the

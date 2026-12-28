@@ -763,11 +763,13 @@ fn a_model_id_holding_a_colon_matches_exactly_before_any_strip() {
 }
 
 #[test]
-fn a_reference_naming_no_installed_provider_is_accepted() {
+fn a_reference_naming_no_installed_provider_is_no_model() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));
-    setup.set(Layer::Global, "model", "zz/top").unwrap();
-    setup.set(Layer::Global, "model", "zz/top:high").unwrap();
+    for typed in ["zz/top", "zz/top:high"] {
+        let e = setup.set(Layer::Global, "model", typed).unwrap_err();
+        assert!(matches!(e, CliError::ModelNone { .. }), "{e:?}");
+    }
 }
 
 #[test]
