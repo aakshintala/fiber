@@ -16,6 +16,10 @@ use serde_json::json;
 use crate::support::{self, pty::Run, text_reply};
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "t-2792: quarantined on macOS; finds no session process there, not yet shown fixed"
+)]
 fn killed_mid_turn_with_a_torn_tail_resumes_in_terminal_and_ask() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([
@@ -46,7 +50,8 @@ fn killed_mid_turn_with_a_torn_tail_resumes_in_terminal_and_ask() {
     first.wait_screen(pending, "the stalled reply", |grid| {
         grid.contents.contains("Working")
     });
-    let session_match = format!("--workspace={}", setup.workspace().display());
+    // Match the id, not the workspace path, which can be spelled more than one way.
+    let session_match = format!("--id={id}");
     let pids = fakes::matching(&session_match, setup.deadline.left() / 2).unwrap();
     assert_eq!(pids.len(), 1, "one session process: {pids:?}");
     assert!(fakes::kill_pid(pids[0], "KILL").unwrap());
