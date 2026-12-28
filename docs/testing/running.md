@@ -67,11 +67,12 @@ run, without changing the exit status. Neither case sends a signal. An
 orphan that is neither is still invisible on macOS: it is caught by the
 test's own cleanup above, not the scan.
 
-The Linux cross-version stop test needs `FIBER_OLDER_BIN`, an absolute path to
-an executable built from Part 1. An unset, invalid, non-executable path, or a
-path to the current binary (including a hard link), fails the test rather
-than skipping it. The test never builds or fetches another version. CI
-provides the pinned binary through a cache. To build it locally from the
+The Linux cross-version stop test, and the test on Linux and macOS that an
+older Fiber's session reopens after `fiber update`, need `FIBER_OLDER_BIN`, an
+absolute path to an executable built from Part 1. An unset or unusable path,
+or one to the current build, fails the test rather than skipping it. Neither
+test builds or fetches another version. CI provides the pinned binary through
+a cache. To build it locally from the
 repository root:
 
 ```sh
