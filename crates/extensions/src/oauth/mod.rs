@@ -21,12 +21,13 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use config::CredentialFile;
 use mlua::{Lua, LuaSerdeExt, Table, Value as LuaValue};
-use ring::digest;
 use ring::rand::{SecureRandom, SystemRandom};
+use support::loopback::{
+    Head, SILENT_POLLS, form_decode, query_pairs, request_target, respond, split_target,
+};
+use support::pkce::challenge;
 
 mod held;
 
@@ -37,22 +38,6 @@ use crate::lua_provider::CredentialPair;
 
 /// How often an off-thread wait looks at its cancel receiver.
 const POLL: Duration = Duration::from_millis(20);
-
-/// The longest request head the callback listener reads. Past it the client
-/// gets a 431 and the listener serves the next connection.
-const MAX_HEAD: usize = 8 * 1024;
-
-/// How many polls in a row a connection may send nothing before the listener
-/// drops it and serves the next. The listener serves one connection at a time
-/// and browsers open idle speculative connections, so silence on one cannot
-/// last to the callback's timeout. The count restarts whenever bytes arrive,
-/// so pauses between bytes do not add up; the callback's own timeout still
-/// ends the whole call.
-const SILENT_POLLS: u32 = 100;
-
-/// What the browser shows after the redirect.
-const PAGE: &str =
-    "<!doctype html><title>Fiber</title><p>You can close this tab and return to Fiber.</p>";
 
 /// Sends a [`Reply`] to the call that waits for it.
 pub(crate) type Deliver = Arc<dyn Fn(Reply) + Send + Sync>;
@@ -471,19 +456,10 @@ pub(crate) fn install(
     ))
 }
 
-/// 32 random bytes as base64url without padding, 43 characters (RFC 7636,
-/// section 4.1).
+/// A PKCE verifier from the system's random source.
 fn verifier() -> Result<String, String> {
-    let mut bytes = [0_u8; 32];
-    SystemRandom::new()
-        .fill(&mut bytes)
-        .map_err(|_| "host.oauth.pkce: the system has no random bytes".to_owned())?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
-}
-
-/// The S256 challenge of `verifier` (RFC 7636, section 4.2).
-fn challenge(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, verifier.as_bytes()))
+    support::pkce::random_43(|bytes| SystemRandom::new().fill(bytes))
+        .map_err(|_| "host.oauth.pkce: the system has no random bytes".to_owned())
 }
 
 /// Binds `port` through the browser and serves one request off the thread,
@@ -577,23 +553,24 @@ fn answer(
     stream.set_read_timeout(Some(POLL)).ok()?;
     let head = match read_head(&mut stream, stop) {
         Head::Complete(head) => head,
-        Head::TooLong => {
+        Head::TooLong(_) => {
             respond(&mut stream, "431 Request Header Fields Too Large");
             return None;
         }
-        Head::Gone => return None,
+        Head::Gone | Head::Stopped => return None,
     };
     let Some(target) = request_target(&head) else {
         respond(&mut stream, "400 Bad Request");
         return None;
     };
+    let (requested, query) = split_target(target);
     if let Some(served) = path
-        && target.split_once('?').map_or(target, |(path, _)| path) != *served
+        && requested != served
     {
         respond(&mut stream, "404 Not Found");
         return None;
     }
-    match parse_query(target.split_once('?').map_or("", |(_, query)| query)) {
+    match parse_query(query) {
         Ok(pairs) => {
             respond(&mut stream, "200 OK");
             Some(Ok(pairs))
@@ -608,66 +585,19 @@ fn answer(
     }
 }
 
-enum Head {
-    Complete(Vec<u8>),
-    TooLong,
-    /// Closed, silent or failing for [`SILENT_POLLS`] reads in a row, or
-    /// cancelled.
-    Gone,
-}
-
 /// Reads through the blank line that ends the head, so closing the socket
-/// leaves nothing unread for the kernel to reset the reply over.
+/// leaves nothing unread for the kernel to reset the reply over. A cancel
+/// ends the read as [`Head::Gone`].
 fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>) -> Head {
-    let mut head = Vec::new();
-    let mut byte = [0_u8; 1];
-    let mut silent = 0;
-    while !head.ends_with(b"\r\n\r\n") && !head.ends_with(b"\n\n") {
-        // Every pass, not only after a silent read: a client that keeps
-        // sending must not outlive the callback.
-        if matches!(stop.try_recv(), Err(TryRecvError::Disconnected)) {
-            return Head::Gone;
-        }
-        if head.len() >= MAX_HEAD {
-            return Head::TooLong;
-        }
-        match stream.read(&mut byte) {
-            Ok(0) => return Head::Gone,
-            Ok(_) => {
-                head.push(byte[0]);
-                silent = 0;
-            }
-            // A read that times out is one silent poll. Any other error
-            // counts as one too, so a connection that keeps failing ends
-            // within the same bound.
-            Err(_) => {
-                silent += 1;
-                if silent >= SILENT_POLLS {
-                    return Head::Gone;
-                }
-            }
-        }
-    }
-    Head::Complete(head)
-}
-
-/// The target of the request line `METHOD target HTTP/x`.
-fn request_target(head: &[u8]) -> Option<&str> {
-    let line = head.split(|b| *b == b'\n').next()?;
-    let line = std::str::from_utf8(line).ok()?;
-    let mut parts = line.split_whitespace();
-    let (_method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
-    (version.starts_with("HTTP/") && parts.next().is_none()).then_some(target)
-}
-
-fn respond(stream: &mut TcpStream, status: &str) {
-    let body = if status.starts_with("200") { PAGE } else { "" };
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
+    let head = support::loopback::read_head(
+        stream,
+        SILENT_POLLS,
+        || matches!(stop.try_recv(), Err(TryRecvError::Disconnected)),
+        |_| {},
     );
-    match stream.write_all(reply.as_bytes()) {
-        Ok(()) | Err(_) => {}
+    match head {
+        Head::Stopped => Head::Gone,
+        head @ (Head::Complete(_) | Head::TooLong(_) | Head::Gone) => head,
     }
 }
 
@@ -677,11 +607,8 @@ fn respond(stream: &mut TcpStream, status: &str) {
 /// parameter's recognised OAuth name, never any query bytes: any other key
 /// gives a generic phrase.
 fn parse_query(query: &str) -> Result<Vec<(String, String)>, String> {
-    query
-        .split('&')
-        .filter(|pair| !pair.is_empty())
-        .map(|pair| {
-            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+    query_pairs(query)
+        .map(|(key, value)| {
             let key = decode(key).map_err(|phrase| format!("a parameter name {phrase}"))?;
             let value = decode(value).map_err(|phrase| {
                 if NAMED.contains(&key.as_str()) {
@@ -707,24 +634,16 @@ const NAMED: &[&str] = &[
 ];
 
 fn decode(text: &str) -> Result<String, &'static str> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut bytes = text.bytes();
-    while let Some(byte) = bytes.next() {
-        match byte {
-            b'+' => out.push(b' '),
-            b'%' => {
-                let hex = |b: Option<u8>| b.and_then(|b| char::from(b).to_digit(16));
-                let (high, low) = (hex(bytes.next()), hex(bytes.next()));
-                let value = high
-                    .zip(low)
-                    .and_then(|(high, low)| u8::try_from(high * 16 + low).ok())
-                    .ok_or("has an invalid % escape")?;
-                out.push(value);
-            }
-            other => out.push(other),
-        }
+    let invalid = text.split('%').skip(1).any(|after| {
+        after
+            .as_bytes()
+            .get(..2)
+            .is_none_or(|hex| !hex.iter().all(u8::is_ascii_hexdigit))
+    });
+    if invalid {
+        return Err("has an invalid % escape");
     }
-    String::from_utf8(out).map_err(|_| "is not UTF-8 once decoded")
+    String::from_utf8(form_decode(text)).map_err(|_| "is not UTF-8 once decoded")
 }
 
 /// Starts the off-thread wait for the pair's credential lock, which delivers
