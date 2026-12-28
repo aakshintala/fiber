@@ -445,7 +445,7 @@ impl ModelCall for Call {
         );
         // The record, built once the send's outcome is known: an unobserved
         // call or a request never sent leaves it absent and writes no line.
-        let mut finish: Option<ObservationFinish> = None;
+        let mut finish: Option<ObservationFinish>;
         let (decoded, should_retry) = match outcome {
             Ok(sent) => {
                 finish = observation.zip(sent.stamps).map(|(observation, stamps)| {
