@@ -34,6 +34,13 @@ expect_job_line() {
   fi
 }
 
+# An early match in a large job must not be lost to a broken pipe.
+(
+  awk() { python3 -c 'print("MATCH\n" + "x" * 1048576)'; }
+  job_has example MATCH || fail 'large job lost an early match'
+  if job_has example ABSENT; then fail 'large job matched absent text'; fi
+)
+
 # The committed workflow must satisfy every trigger path.
 run_check "$top/.github/workflows/release.yml" "$tmp/current.out"
 [ "$check_rc" -eq 0 ] || {
