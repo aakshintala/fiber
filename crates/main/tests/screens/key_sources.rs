@@ -47,22 +47,24 @@ fn install(setup: &Setup, server: &ProviderServer, source: Source) {
         "protocol": "openai-responses", "base_url": url, "context_window": 100000}]});
     if source == Source::Function {
         fs::create_dir_all(package.join("providers")).unwrap();
-        let (key_head, key_tail) = KEY.split_at(5);
-        let (head, tail) = HEADER.split_at(6);
+        // The function draws the token and the header from a file the
+        // package declares, which also switches the provider on.
+        let secrets = setup.root.path().join("keyfile");
+        fs::write(&secrets, format!("{KEY}\n{HEADER}\n")).unwrap();
+        data["credential_label"] = json!({"names": "account", "default": "the key file",
+            "credential_paths": [{"path": secrets}]});
         fs::write(
             package.join("providers/fake.lua"),
             format!(
                 "fiber.provider(\"fake\", {{ credential = {{ timeout = 60000, run = function()\n\
-                 return {{ token = \"{key_head}\" .. \"{key_tail}\", expires_at = 4102444800,\n\
-                 headers = {{ [\"x-account\"] = \"{head}\" .. \"{tail}\" }} }}\n\
-                 end }} }})\n"
+                 local key, account = host.fs.read([[{}]]):match(\"(%S+)%s+(%S+)\")\n\
+                 return {{ token = key, expires_at = 4102444800,\n\
+                 headers = {{ [\"x-account\"] = account }} }}\n\
+                 end }} }})\n",
+                secrets.display()
             ),
         )
         .unwrap();
-        // The provider is on once a credential is present; the function
-        // reads nothing from this file.
-        fs::create_dir_all(setup.home().join("credentials/fake")).unwrap();
-        fs::write(setup.home().join("credentials/fake/default"), "").unwrap();
     } else {
         data["credential"] = json!({"env": "FIBER_TEST_FAKE_KEY"});
     }
@@ -84,8 +86,11 @@ fn install(setup: &Setup, server: &ProviderServer, source: Source) {
             fs::write(&path, KEY).unwrap();
             Some(json!({"file": path}))
         }
-        // The key in an argument: a command is named by its program alone.
-        Source::Command => Some(json!({"command": ["printf", "%s", KEY]})),
+        // The configuration says how to get the key and never spells it.
+        Source::Command => {
+            let (head, tail) = KEY.split_at(9);
+            Some(json!({"command": ["printf", "%s%s", head, tail]}))
+        }
         Source::Stored | Source::Env | Source::Function => None,
     };
     if let Some(origin) = origin {
@@ -111,13 +116,13 @@ fn login(setup: &Setup) {
     );
 }
 
-/// Every file under `dir` but what the person or `fiber login` keeps the
-/// key in: `config.json` and `credentials/`.
+/// Every file under `dir` but `credentials/`, where `fiber login` keeps the
+/// key.
 fn assert_no_secret_under(dir: &Path, source: Source) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_owned();
-        if name == "credentials" || name == "config.json" {
+        if name == "credentials" {
             continue;
         }
         let kind = fs::symlink_metadata(&path).unwrap().file_type();
@@ -153,12 +158,15 @@ fn no_key_source_reaches_requests_the_screen_logs_or_session_files() {
     ] {
         eprintln!("key source: {source:?}");
         let setup = Setup::new();
-        // Where a tool could read the key back, the model tries to.
+        // Where a tool could read the key back, the model tries to. The
+        // credential deny refuses all but the command's configuration.
         let key_path = match source {
             Source::Stored => Some(setup.home().join("credentials/fake/default")),
-            Source::File => Some(setup.root.path().join("keyfile")),
-            Source::Env | Source::Command | Source::Function => None,
+            Source::File | Source::Function => Some(setup.root.path().join("keyfile")),
+            Source::Command => Some(setup.home().join("config.json")),
+            Source::Env => None,
         };
+        let denied = matches!(source, Source::Stored | Source::File | Source::Function);
         let mut replies = Vec::new();
         if let Some(path) = &key_path {
             replies.push(stream(&[
@@ -197,7 +205,10 @@ fn no_key_source_reaches_requests_the_screen_logs_or_session_files() {
         let sent = run.write(b"show me my key\r");
         run.wait_screen(sent, "the answer", |screen| shows(screen, "done."));
         let sent = run.write(b"again\r");
-        let failed = run.wait_screen(sent, "the failed turn", |screen| shows(screen, "▣ failed"));
+        let failed = run.wait_screen(sent, "the failed turn", |screen| {
+            shows(screen, "▣ failed") && shows(screen, "rejected")
+        });
+        // settled: the wait saw the failed turn and the echoed error drawn.
         assert_no_secret(&format!("{source:?}: screen"), failed.contents.as_bytes());
         let quit = run.write(b"\x03\x03\r");
         run.wait_screen(quit, "the restored terminal", |screen| {
@@ -227,6 +238,14 @@ fn no_key_source_reaches_requests_the_screen_logs_or_session_files() {
                 .filter(|item| item["type"] == "function_call_output")
                 .collect();
             assert_eq!(outputs.len(), 2, "{source:?}: both reads answered");
+            if source == Source::Command {
+                for output in outputs {
+                    assert!(
+                        output["output"].to_string().contains("printf"),
+                        "the configuration was read: {output}"
+                    );
+                }
+            }
         }
 
         assert_no_secret_under(&setup.home(), source);
@@ -240,7 +259,7 @@ fn no_key_source_reaches_requests_the_screen_logs_or_session_files() {
         );
         assert_eq!(
             log.matches("\"decided_by\":\"credential_deny\"").count(),
-            if key_path.is_some() { 2 } else { 0 },
+            if denied { 2 } else { 0 },
             "{source:?}"
         );
         assert!(
