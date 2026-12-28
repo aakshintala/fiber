@@ -11,7 +11,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::delegate_provider_message::{
+use super::delegate_provider_message::{
     arm, providers, run_ask, run_ask_with, spawn_call, standing_allow,
 };
 use crate::support;
