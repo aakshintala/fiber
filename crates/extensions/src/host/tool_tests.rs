@@ -96,6 +96,10 @@ impl FakeRunner {
 }
 
 impl InnerCalls for FakeRunner {
+    fn info(&self, name: &str) -> Result<Option<Value>, String> {
+        Ok((name == "read").then(|| json!({"description": "Reads.", "input_schema": {}})))
+    }
+
     fn run(
         &self,
         extension: &str,
@@ -1274,4 +1278,23 @@ fn outcome_never_carries_details_or_changes() {
     assert!(table.get("control").is_none(), "{table:?}");
     assert!(table.get("changed_by").is_none(), "{table:?}");
     assert!(table.get("provider_item").is_none(), "{table:?}");
+}
+
+#[test]
+fn tool_info_returns_what_the_runner_knows_and_raises_for_the_rest() {
+    let clock = FakeClock::new();
+    let body = "function() local known = host.tool_info('read')\n\
+        local ok, unknown = pcall(host.tool_info, 'nope')\n\
+        local bad = select(2, pcall(host.tool_info, 1))\n\
+        return known.description .. '/' .. unknown.code .. '/' .. unknown.message .. '/' .. bad end";
+    let (_dir, ext) = extension(&tool("look", body), &clock);
+    let (runner, _entered) = FakeRunner::scripted(vec![]);
+    let seen = tool_call(&ext, "look", runner.clone()).unwrap().unwrap();
+    let text = seen.to_string();
+    assert!(
+        text.contains("Reads./unknown_tool/No tool is named `nope`./"),
+        "{text}"
+    );
+    assert!(text.contains("`name` must be a string"), "{text}");
+    assert!(runner.calls().is_empty());
 }

@@ -343,20 +343,39 @@ pub(crate) fn hosted(kind: &str) -> Result<(Arc<dyn Tool>, ToolInfo), Failure> {
 type Chosen = Option<(Arc<dyn Tool>, ToolInfo)>;
 
 /// The `web_search` the session declares: the model's hosted search when
-/// it has one, else Fiber's own tool over the chosen backend, else nothing
+/// it has one and `web_search` is not script-only, which a script cannot
+/// call, else Fiber's own tool over the chosen backend, else nothing
 /// (`docs/tools.md`, "web_search": the model sees one tool, whichever way
 /// it runs). At most one `web_search` is registered at any time.
 pub(crate) fn web_search(
+    modes: &r#loop::ToolModes,
     kind: Option<&str>,
     backend: Option<&Arc<dyn SearchBackend>>,
 ) -> Result<Chosen, Failure> {
-    if let Some(kind) = kind {
+    if let Some(kind) = kind.filter(|_| !modes.script_only("web_search")) {
         return hosted(kind).map(Some);
     }
     let Some(backend) = backend else {
         return Ok(None);
     };
     registered(tools::BackendSearch::new(Arc::clone(backend))).map(Some)
+}
+
+/// The notice for a script-only `web_search` that does not exist: no
+/// backend is installed and no other registrant's `web_search` stands
+/// (`docs/tools.md`, "web_search").
+pub(crate) fn script_search_notice(
+    modes: &r#loop::ToolModes,
+    backend: bool,
+    replaced: bool,
+) -> Option<contract::events::Notice> {
+    (modes.script_only("web_search") && !backend && !replaced).then(|| contract::events::Notice {
+        code: contract::ErrorCode::WebSearchUnavailable,
+        message: "`web_search` is script-only, and a script cannot call a hosted search. \
+                  Install a search backend to have `web_search`."
+            .to_owned(),
+        extension: None,
+    })
 }
 
 /// One tool and what the `tools` command answers for it.

@@ -124,7 +124,9 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 Tool modes are read when the preamble is built. A tool's own mode wins over
 `tools_default` regardless of layer: a global `tools."shell".mode = "on"`
 survives `-c tools_default=off`. Set `tools_default` to `"off"` to switch off
-all built-ins, and add `tools."shell".mode = "on"` to keep only shell. Extension
+all built-ins, and add `tools."shell".mode = "on"` to keep only shell. Set it
+to `"script_only"` for code mode only: the built-ins are hidden from the model
+and a script calls them (`docs/tools.md`, "Which tools the model sees"). Extension
 and MCP tools have their own switches: their enabled and disabled lists still
 apply, and a mode of `"on"` cannot bring back a tool excluded by them. A mode
 for an unknown name gives a notice naming it when the preamble is built; the
@@ -163,8 +165,8 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer stage uses the same retry budget (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
-| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"` or `"off"`. It does not apply to other extension or MCP names. |
-| `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
+| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"`, `"script_only"` or `"off"`. It does not apply to other extension or MCP names. |
+| `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"`, `"script_only"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
 | `tools."<name>".deferred` | the tool's own | yes | Whether the tool is deferred (`docs/tools.md`, "What is deferred by default"). |
 | `skills.disabled` | `[]` | no | Names of skills switched off: left out of the listing, refused by the `skill` tool and not expanded by `/name`. The project's list and the global list both apply. The terminal's `/skills` view writes it (`docs/system-prompt.md`, "Skills"). |
