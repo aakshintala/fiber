@@ -355,6 +355,25 @@ impl Call {
         }
     }
 
+    /// What each protocol's `call_observed` returns. An `info` writer runs
+    /// the call exactly as an unobserved one, with no model cloned. The
+    /// digests cost a second encoding, so `hashes` runs only with the cache
+    /// diagnostics setting on.
+    pub(crate) fn boxed_observed(
+        mut self,
+        observation: RequestObservation,
+        model: &str,
+        hashes: impl FnOnce() -> PrefixHashes,
+    ) -> Box<dyn ModelCall> {
+        if !observation.debugging() {
+            return Box::new(self);
+        }
+        if observation.cache_diagnostics() {
+            self = self.with_hashes(hashes());
+        }
+        Box::new(self.observed(observation.with_model(model.to_owned())))
+    }
+
     /// Observes this call, writing one `http_request` line when the
     /// call was sent. At `info` the call runs exactly as an unobserved one
     /// does: no clock is read and no line is written.
@@ -403,23 +422,83 @@ impl Call {
 }
 
 impl ModelCall for Call {
+    /// One `http_request` line when an observed request was sent, whatever
+    /// the call returns. The total runs through decoding and the result, not
+    /// merely the last byte read. A request never sent writes no line, and an
+    /// unobserved call reads no clock.
     fn run(&self, sink: &mut dyn FnMut(Delta)) -> Result<Reply, CallError> {
-        match self.active() {
-            None => {
-                let mut secrets = self.secrets.clone();
-                let (decoded, should_retry) = self.send_plain(sink, &mut secrets);
-                Self::finish_send(
-                    &self.cancel,
-                    self.input_size,
-                    &self.provider,
-                    self.login_advice,
-                    &secrets,
-                    decoded,
-                    should_retry,
-                )
+        let observation = self.active();
+        let observe = observation.map(|observation| http::SendObservation {
+            clock: &observation.clock,
+            timing: observation.timing.as_ref(),
+        });
+        let mut secrets = self.secrets.clone();
+        let outcome = http::send_signed(
+            &self.url,
+            &self.headers,
+            &self.body,
+            self.signer.as_deref(),
+            &self.route,
+            &self.cancel,
+            &mut secrets,
+            observe.as_ref(),
+        );
+        // The record, built once the send's outcome is known: an unobserved
+        // call or a request never sent leaves it absent and writes no line.
+        let mut finish: Option<ObservationFinish> = None;
+        let (decoded, should_retry) = match outcome {
+            Ok(sent) => {
+                finish = observation.zip(sent.stamps).map(|(observation, stamps)| {
+                    let mut record = self.record(observation, stamps.start, &secrets);
+                    record.sent(stamps.headers_at, stamps.status);
+                    record
+                });
+                let mut counted = sent.stream;
+                // The first `Delta` of any kind latches the token stamp
+                // before it is forwarded; every delta reaches the caller
+                // unchanged.
+                let decoded = (self.decode)(
+                    &mut BufReader::new(&mut counted),
+                    self.lifetime,
+                    &mut |delta| {
+                        if let Some(record) = finish.as_mut() {
+                            record.latch_first_token();
+                        }
+                        sink(delta);
+                    },
+                );
+                // The buffered reader may have read ahead: the count, not
+                // the reader's end, says what came. A decoded reply reports
+                // its cache use only with the setting on; a failure or an
+                // unflagged observation leaves it absent, so those lines
+                // stay out of a miss count.
+                if let Some(record) = finish.as_mut() {
+                    record.set_bytes(counted.consumed());
+                    if observation.is_some_and(RequestObservation::cache_diagnostics)
+                        && let Ok(reply) = &decoded
+                    {
+                        record.set_usage(&reply.tokens);
+                    }
+                }
+                (self.named(decoded, sent.request_id), sent.should_retry)
             }
-            Some(observation) => self.run_observed(observation, sink),
+            Err(failed) => {
+                finish = observation
+                    .zip(failed.sent)
+                    .map(|(observation, dispatched)| {
+                        let mut record = self.record(observation, dispatched.start, &secrets);
+                        record.dispatched(&dispatched);
+                        record
+                    });
+                let should_retry = failed.error.should_retry();
+                (Err(((self.on_error)(failed.error), None)), should_retry)
+            }
+        };
+        let result = self.finish_send(&secrets, decoded, should_retry);
+        if let Some(record) = finish.as_mut() {
+            record.finish();
         }
+        result
     }
 
     fn cancel(&self) {
@@ -427,38 +506,29 @@ impl ModelCall for Call {
     }
 }
 
-/// A send's outcome: the decoded reply, carrying its partial usage on
-/// failure, with the response's `x-should-retry` header.
-type Decoded = (Result<Reply, (Error, Option<CallUsage>)>, Option<bool>);
-
 impl Call {
-    /// Sends the request unobserved and decodes the reply: today's send.
-    #[allow(
-        clippy::result_large_err,
-        reason = "the decode carries its partial alongside the error for the call's usage"
-    )]
-    fn send_plain(&self, sink: &mut dyn FnMut(Delta), secrets: &mut Secrets) -> Decoded {
-        match http::post_signed(
+    /// The record of a sent request. The bytes went out, so their digests are
+    /// known even when the reply then fails.
+    fn record(
+        &self,
+        observation: &RequestObservation,
+        start: Instant,
+        secrets: &Secrets,
+    ) -> ObservationFinish {
+        // The request body's length as posted: the same figure as the
+        // call's `InputSize::bytes`.
+        let mut record = ObservationFinish::new(
+            observation,
+            &self.provider,
             &self.url,
-            &self.headers,
-            &self.body,
-            self.signer.as_deref(),
-            &self.route,
-            &self.cancel,
-            secrets,
-        ) {
-            Ok((stream, should_retry, request_id)) => (
-                self.named(
-                    (self.decode)(&mut BufReader::new(stream), self.lifetime, sink),
-                    request_id,
-                ),
-                should_retry,
-            ),
-            Err(e) => {
-                let should_retry = e.should_retry();
-                (Err(((self.on_error)(e), None)), should_retry)
-            }
+            self.body.len() as u64,
+            start,
+        );
+        record.set_redact(self.redact_with(secrets));
+        if let Some(hashes) = &self.hashes {
+            record.set_hashes(hashes.clone());
         }
+        record
     }
 
     /// Builds the call's result from its decoded reply: the cancel that
@@ -468,16 +538,14 @@ impl Call {
         reason = "the error is the model call's, returned unchanged"
     )]
     fn finish_send(
-        cancel: &Cancel,
-        input_size: InputSize,
-        provider: &str,
-        login_advice: crate::LoginAdvice,
+        &self,
         secrets: &Secrets,
         decoded: Result<Reply, (Error, Option<CallUsage>)>,
         should_retry: Option<bool>,
     ) -> Result<Reply, CallError> {
+        let input_size = self.input_size;
         // Whatever a cancelled call returns, the cancel ended it.
-        if cancel.is_cancelled() {
+        if self.cancel.is_cancelled() {
             return Err(CallError::Cancelled {
                 usage: crate::unfinished::carried(&decoded, input_size),
             });
@@ -489,120 +557,11 @@ impl Call {
                 Ok(reply)
             }
             Err((error, _)) => Err(CallError::Failed {
-                failure: error.failure(provider, login_advice, secrets),
+                failure: error.failure(&self.provider, self.login_advice, secrets),
                 should_retry,
                 usage,
             }),
         }
-    }
-
-    /// Runs the call observed: one `http_request` line when the request
-    /// was sent, whatever the call returns. The total runs through decoding
-    /// and the result above, not merely the last byte read. A request never
-    /// sent writes no line.
-    #[allow(
-        clippy::result_large_err,
-        reason = "the error is the model call's, returned unchanged"
-    )]
-    fn run_observed(
-        &self,
-        observation: &RequestObservation,
-        sink: &mut dyn FnMut(Delta),
-    ) -> Result<Reply, CallError> {
-        let mut secrets = self.secrets.clone();
-        // The request body's length as posted: the same figure as the
-        // call's `InputSize::bytes`.
-        let request_bytes = self.body.len() as u64;
-        let outcome = http::post_signed_observed(
-            &self.url,
-            &self.headers,
-            &self.body,
-            self.signer.as_deref(),
-            &self.route,
-            &self.cancel,
-            &mut secrets,
-            &observation.clock,
-            observation.timing.as_ref(),
-        );
-        // The record, built once the send's outcome is known: a request
-        // never sent leaves it absent and writes no line.
-        let mut finish: Option<ObservationFinish> = None;
-        let (decoded, should_retry) = match outcome {
-            Ok(sent) => {
-                let mut record = ObservationFinish::new(
-                    observation,
-                    &self.provider,
-                    &self.url,
-                    request_bytes,
-                    sent.start,
-                );
-                record.sent(sent.headers_at, sent.status);
-                record.set_redact(self.redact_with(&secrets));
-                if let Some(hashes) = &self.hashes {
-                    record.set_hashes(hashes.clone());
-                }
-                let mut counted = sent.stream;
-                // The first `Delta` of any kind latches the token stamp
-                // before it is forwarded; every delta reaches the caller
-                // unchanged.
-                let latched = &mut record;
-                let decoded = (self.decode)(
-                    &mut BufReader::new(&mut counted),
-                    self.lifetime,
-                    &mut |delta| {
-                        latched.latch_first_token();
-                        sink(delta);
-                    },
-                );
-                // The buffered reader may have read ahead: the count, not
-                // the reader's end, says what came. A decoded reply reports
-                // its cache use only with the setting on; a failure or an
-                // unflagged observation leaves it absent, so those lines
-                // stay out of a miss count.
-                record.set_bytes(counted.count());
-                if observation.cache_diagnostics()
-                    && let Ok(reply) = &decoded
-                {
-                    record.set_usage(&reply.tokens);
-                }
-                finish = Some(record);
-                (self.named(decoded, sent.request_id), sent.should_retry)
-            }
-            Err(failed) => {
-                if let Some(dispatched) = failed.sent {
-                    let mut record = ObservationFinish::new(
-                        observation,
-                        &self.provider,
-                        &self.url,
-                        request_bytes,
-                        dispatched.start,
-                    );
-                    record.dispatched(&dispatched);
-                    record.set_redact(self.redact_with(&secrets));
-                    // The bytes went out, so their digests are known even
-                    // though the reply failed; the usage stays absent.
-                    if let Some(hashes) = &self.hashes {
-                        record.set_hashes(hashes.clone());
-                    }
-                    finish = Some(record);
-                }
-                let should_retry = failed.error.should_retry();
-                (Err(((self.on_error)(failed.error), None)), should_retry)
-            }
-        };
-        let result = Self::finish_send(
-            &self.cancel,
-            self.input_size,
-            &self.provider,
-            self.login_advice,
-            &secrets,
-            decoded,
-            should_retry,
-        );
-        if let Some(record) = finish.as_mut() {
-            record.finish();
-        }
-        result
     }
 }
 
