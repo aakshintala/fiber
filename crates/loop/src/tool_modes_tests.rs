@@ -10,7 +10,9 @@ use contract::provider::{
     CostLookup, Delta, ModelCall, ModelRequest, Provider, ReplyAction, ToolDefinition,
 };
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
-use contract::tool::{Ask, BUILT_IN_TOOLS, Cancel, Effects, EffectsError, Output, Tool};
+use contract::tool::{
+    Ask, BUILT_IN_TOOLS, Cancel, Effects, EffectsError, Output, Tool, built_in_names,
+};
 use contract::{CommandId, Envelope, SessionId};
 use fakes::{Scripted, ScriptedProvider, reply};
 use serde_json::{Map, Value, json};
@@ -212,12 +214,11 @@ fn turn(script: Vec<Scripted>, tools: Vec<Arc<dyn Tool>>, modes: ToolModes) -> R
 }
 
 fn every_built_in(ran: &Arc<Mutex<Vec<&'static str>>>, leave_out: &str) -> Vec<Arc<dyn Tool>> {
-    BUILT_IN_TOOLS
-        .iter()
-        .filter(|name| **name != leave_out)
+    built_in_names()
+        .filter(|name| *name != leave_out)
         .map(|name| {
             let mut tool = Fake::new(name, ran);
-            tool.hosted = *name == "web_search";
+            tool.hosted = name == "web_search";
             Arc::new(tool) as Arc<dyn Tool>
         })
         .collect()
@@ -226,7 +227,7 @@ fn every_built_in(ran: &Arc<Mutex<Vec<&'static str>>>, leave_out: &str) -> Vec<A
 #[test]
 fn each_built_in_off_alone_leaves_the_others_byte_for_byte() {
     let ran = Arc::default();
-    for name in BUILT_IN_TOOLS {
+    for name in built_in_names() {
         let off = turn(
             vec![Scripted::text("done")],
             every_built_in(&ran, ""),
@@ -249,7 +250,7 @@ fn each_built_in_off_alone_leaves_the_others_byte_for_byte() {
             "{name}"
         );
         assert!(
-            off.requests[0].tools.iter().all(|tool| tool.name != *name),
+            off.requests[0].tools.iter().all(|tool| tool.name != name),
             "{name}"
         );
     }
@@ -401,6 +402,13 @@ fn a_mode_for_an_unknown_name_is_a_notice_and_the_session_runs() {
         notices,
         ["`tools.\"nope\".mode` has no effect: no tool is named `nope`."]
     );
+    let codes: Vec<&Value> = seen
+        .lines
+        .iter()
+        .filter(|line| line.kind() == EventKind::Notice)
+        .map(|line| &line.payload["code"])
+        .collect();
+    assert_eq!(codes, ["config_key_ignored"]);
     assert_eq!(seen.requests.len(), 1);
 }
 
