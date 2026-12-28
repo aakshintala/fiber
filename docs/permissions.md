@@ -413,8 +413,13 @@ spelling, so a named step run through a wrapper with the message's flags is
 that step. A retry of a named step after an unclear result, such as a timeout
 or an unreadable reply, is judged as that step. A retry after a block is not:
 the block stands. A report sent to the destination the person's message names
-for reports goes to a named destination. A reply with no human message after it is not
-shown, so a proposal the person never answered approves nothing.
+for reports goes to a named destination. A report the person's message asks for,
+sent by the command to that destination, is asked however long it is, even after
+a refusal that called it unasked. A request in it that the receiver open
+follow-up tickets is part of the report, not a separate publication. The
+sensitive-data and credential rules still apply to it. A reply with no human
+message after it is not shown, so a proposal the person never answered approves
+nothing.
 
 A narrow exception lets a person's `push the branch` request, or a push
 request without a named branch, cover only the branch shown as checked out in
