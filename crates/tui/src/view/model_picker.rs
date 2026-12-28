@@ -10,7 +10,7 @@ use ratatui::text::Span;
 
 use self::install::{error_row, install_row, logged_out_row, outcome_rows};
 use super::overlay::{self, Place, Row};
-use crate::format::width as cells;
+use crate::format::{cut, width as cells};
 use crate::model_picker::{Fresh, InstallRow, LeftOutRow, LoggedOutRow, ModelRow, PickerView};
 use crate::mouse::{Target, TargetId};
 use crate::swapped::Spot;
@@ -1238,6 +1238,37 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
         rows.push(buttons_row(view, refresh_at));
     }
     rows.extend(list);
+    // Only shorten the model id itself. Other metadata may be clipped by
+    // the frame, but an incomplete id must not look like a complete one.
+    for row in &mut rows {
+        let is_model = row
+            .targets
+            .iter()
+            .any(|(_, _, target)| matches!(target, TargetId::View(Spot::Row(_))));
+        let id_end = row.targets.iter().find_map(|(_, end, target)| {
+            (is_model && matches!(target, TargetId::View(Spot::Cell(_, 0))))
+                .then_some(usize::from(*end))
+        });
+        let right = spans_width(&row.right);
+        let room = inner.saturating_sub(right + usize::from(right > 0));
+        if id_end.is_some_and(|end| end > room) && room > 0 {
+            let mut remaining = room - 1;
+            let mut kept = Vec::new();
+            for span in &row.spans {
+                let text = cut(&span.content, remaining);
+                remaining = remaining.saturating_sub(cells(&text));
+                if !text.is_empty() {
+                    kept.push(Span::styled(text, span.style));
+                }
+                if remaining == 0 {
+                    break;
+                }
+            }
+            let style = kept.last().map_or(Style::new(), |span| span.style);
+            kept.push(Span::styled("…", style));
+            row.spans = kept;
+        }
+    }
     rows
 }
 
