@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use config::{Config, Layer, ProjectKey, Sources};
+use contract::ErrorCode;
 use contract::events::Notice;
 use contract::shapes::Failure;
 use extensions::{Providers, RepositorySet};
@@ -34,7 +35,18 @@ fn workspace_providers(
         Arc::new(support::clock::System),
         None,
     );
-    Ok(Providers::load_all_repository(home, &set, credentials)?)
+    let known = credentials.is_some();
+    let (providers, mut notices) = Providers::load_all_repository(home, &set, credentials)?;
+    if !known {
+        drop_unchecked_omissions(&mut notices);
+    }
+    Ok((providers, notices))
+}
+
+/// Drops the `model_omitted` notices of a load that had no credentials:
+/// which providers are logged in is unknown, so none raises one.
+pub(crate) fn drop_unchecked_omissions(notices: &mut Vec<Notice>) {
+    notices.retain(|notice| notice.code != ErrorCode::ModelOmitted);
 }
 
 /// Prints each notice as one line on standard error: exactly the notice's

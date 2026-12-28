@@ -1022,7 +1022,11 @@ fn login_inventory(
         .ok()
         .map(|config| config.credentials().clone())
     });
-    let (providers, notices) = Providers::load_all_repository(home, &set, credentials)?;
+    let known = credentials.is_some();
+    let (providers, mut notices) = Providers::load_all_repository(home, &set, credentials)?;
+    if !known {
+        crate::config::drop_unchecked_omissions(&mut notices);
+    }
     Ok((providers, set, notices))
 }
 

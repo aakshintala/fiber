@@ -112,6 +112,31 @@ fn login_after_selected_label_logout_saves_the_new_label() {
 }
 
 #[test]
+fn login_and_logout_print_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    let omitted = json!([{"id":"gone","protocol":"openai-responses","base_url":"http://127.0.0.1:9/v1",
+        "context_window":1000,"omit_reason":"no callable surface"}]);
+    config::write_model_cache(&setup.home(), "acme", &omitted).unwrap();
+    // Each command loads before it changes the credential: the first login
+    // and the last logout run logged out.
+    for (args, input, named) in [
+        (["login", "acme"], "fake-a\n", false),
+        (["login", "acme"], "fake-b\n", true),
+        (["logout", "acme"], "", true),
+        (["logout", "acme"], "", false),
+    ] {
+        let run = setup.login_run_with_input(&args, input);
+        assert_eq!(
+            run.stderr.contains("acme/gone"),
+            named,
+            "{args:?}: {}",
+            run.stderr
+        );
+    }
+}
+
+#[test]
 fn logout_only_clears_the_selected_label_and_explains_how_to_choose() {
     let setup = Setup::new_with_fl_root();
     setup.install_provider("acme", None, None);

@@ -616,6 +616,33 @@ fn config_set_model_names_cached_omissions_only_with_a_credential() {
 }
 
 #[test]
+fn config_set_model_names_no_omission_when_the_configuration_does_not_load() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["ok"]));
+    // Only an omitted row is cached, so the reference goes unchecked.
+    let mut omitted = model("gone");
+    omitted["omit_reason"] = json!("no callable surface");
+    config::write_model_cache(&setup.home(), "acme", &json!([omitted])).unwrap();
+    let (_, project) = crate::project_of(&setup.home(), &setup.workspace()).unwrap();
+    let dir = setup.home().join("projects").join(project.as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("config.json"), "{").unwrap();
+    let mut err = Vec::new();
+    run_set(
+        &setup.home(),
+        &setup.workspace(),
+        Layer::Global,
+        "model",
+        "acme/ok",
+        &mut err,
+        &fakes::clock::SystemClock,
+    )
+    .unwrap();
+    let err = String::from_utf8(err).unwrap();
+    assert!(!err.contains("acme/gone"), "unchecked omission: {err}");
+}
+
+#[test]
 fn a_thinking_level_suffix_is_accepted_and_written_as_typed() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));

@@ -1022,7 +1022,8 @@ Gateway-only chat service can still be called through its advertised route
 `model_omitted` notice naming the model and the reason, the way `model_invalid`
 names a defective declaration. Only a provider with a credential raises this
 notice; a logged-out provider's marked models are still left out, and a later
-admission after login reports them.
+admission after login reports them. When the configuration cannot be loaded,
+which providers have a credential is unknown, and none raises this notice.
 Each reported omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the

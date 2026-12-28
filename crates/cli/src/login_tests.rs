@@ -2462,30 +2462,20 @@ fn names_omission(notices: &[contract::events::Notice]) -> bool {
 }
 
 #[test]
-fn login_names_cached_omissions_only_with_a_credential() {
+fn login_names_no_omission_when_the_configuration_does_not_load() {
     let setup = Setup::new();
     install_cached_omission(&setup);
+    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
+    let workspace = setup.root.path().join("workspace");
     let loading = || {
-        let workspace = setup.root.path().join("workspace");
         login_inventory(&setup.home(), &workspace, fakes::clock::FakeClock::new())
             .unwrap()
             .2
     };
-    assert!(!names_omission(&loading()));
-    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
     assert!(names_omission(&loading()));
-}
-
-#[test]
-fn logout_names_cached_omissions_only_with_a_credential() {
-    let setup = Setup::new();
-    install_cached_omission(&setup);
-    let loading = || {
-        logout_inventory(&setup.home(), setup.root.path().join("workspace"))
-            .unwrap()
-            .2
-    };
+    let (_, project) = crate::project_of(&setup.home(), &workspace).unwrap();
+    let dir = setup.home().join("projects").join(project.as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("config.json"), "{").unwrap();
     assert!(!names_omission(&loading()));
-    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
-    assert!(names_omission(&loading()));
 }
