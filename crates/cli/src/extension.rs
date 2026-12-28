@@ -38,6 +38,25 @@ pub struct LoginNeed {
     pub error: Option<String>,
 }
 
+/// The commit a published release requires for its own extension tag.
+/// Local builds remain unchecked even when their version matches a release.
+pub fn extension_release_commit(running_commit: Option<&str>) -> Option<&str> {
+    release_commit(option_env!("FIBER_RELEASE_BUILD"), running_commit)
+}
+
+fn release_commit<'a>(marker: Option<&str>, commit: Option<&'a str>) -> Option<&'a str> {
+    marker.and(commit).filter(|commit| !commit.is_empty())
+}
+
+/// The running version and its established published-release identity.
+#[derive(Clone, Copy)]
+pub struct ExtensionRelease<'a> {
+    /// The running Fiber version.
+    pub version: &'a str,
+    /// The expected commit, absent for local builds.
+    pub commit: Option<&'a str>,
+}
+
 /// Installs the first-party package serving a provider, without asking.
 /// The plan's binary downloads record on `debug`; `None` stays silent.
 pub fn install_first_party(
@@ -49,22 +68,49 @@ pub fn install_first_party(
     clock: &dyn Clock,
     debug: Option<Arc<dyn contract::diag::DebugLog>>,
 ) -> Result<FirstPartyInstall, CliError> {
+    install_first_party_with_release_commit(
+        home,
+        config,
+        provider,
+        ExtensionRelease {
+            version: fiber_version,
+            commit: None,
+        },
+        origin,
+        clock,
+        debug,
+    )
+}
+
+/// Installs a provider package with an already established published-release identity.
+pub fn install_first_party_with_release_commit(
+    home: &Path,
+    config: &config::Config,
+    provider: &str,
+    release: ExtensionRelease<'_>,
+    origin: &Origin,
+    clock: &dyn Clock,
+    debug: Option<Arc<dyn contract::diag::DebugLog>>,
+) -> Result<FirstPartyInstall, CliError> {
     let package =
         extensions::serving_package(provider).ok_or_else(|| CliError::NoFirstPartyPackage {
             provider: provider.to_owned(),
         })?;
-    let plan = plan_request(
+    let plan = extensions::plan_with_release_commit(
         home,
-        Request::Install(package.to_owned()),
-        fiber_version,
+        &Request::Install(package.to_owned()),
+        release.version,
+        release.commit,
         origin,
         clock,
     )
+    .map_err(CliError::from)
     .map(|plan| plan.with_diagnostics(debug))?;
     let summary = plan
         .damaged()
         .iter()
         .map(extensions::Damaged::skipped)
+        .chain(plan.moved_tags().map(ToString::to_string))
         .chain(
             approve::summary_text(&summaries(&plan))
                 .lines()
@@ -134,6 +180,17 @@ pub fn extension_install(
     fiber_version: &str,
     clock: &dyn Clock,
 ) -> i32 {
+    extension_install_with_commit(name_or_path, project, fiber_version, None, clock)
+}
+
+/// Installs an extension using the running binary's release identity.
+pub fn extension_install_with_commit(
+    name_or_path: &str,
+    project: bool,
+    fiber_version: &str,
+    running_commit: Option<&str>,
+    clock: &dyn Clock,
+) -> i32 {
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
     let ran = config::fiber_home_from_env()
@@ -151,11 +208,14 @@ pub fn extension_install(
             } else {
                 Request::Install(name_or_path.to_owned())
             };
-            install(
+            install_with_release_commit(
                 &home,
                 request,
                 scope.as_ref(),
-                fiber_version,
+                ExtensionRelease {
+                    version: fiber_version,
+                    commit: extension_release_commit(running_commit),
+                },
                 &Origin::github(),
                 clock,
                 Io {
@@ -304,6 +364,7 @@ fn update_from_channel(
     for hit in staged.plan().damaged() {
         writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
+    report_moved_tags(staged.plan(), err);
     let summaries = summaries(staged.plan());
     if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         writeln!(err, "fiber: nothing was installed.").unwrap_or(());
@@ -435,12 +496,42 @@ fn install(
     clock: &dyn Clock,
     io: Io<'_>,
 ) -> Result<i32, CliError> {
+    install_with_release_commit(
+        home,
+        request,
+        scope,
+        ExtensionRelease {
+            version: fiber_version,
+            commit: None,
+        },
+        origin,
+        clock,
+        io,
+    )
+}
+
+fn install_with_release_commit(
+    home: &Path,
+    request: Request,
+    scope: Option<&ScopedInstall>,
+    release: ExtensionRelease<'_>,
+    origin: &Origin,
+    clock: &dyn Clock,
+    io: Io<'_>,
+) -> Result<i32, CliError> {
     let Io {
         terminal,
         input,
         err,
     } = io;
-    let plan = plan_request(home, request, fiber_version, origin, clock)?;
+    let plan = extensions::plan_with_release_commit(
+        home,
+        &request,
+        release.version,
+        release.commit,
+        origin,
+        clock,
+    )?;
     // The plan's binary downloads record on the one-shot writer at
     // debug; building it is best-effort and never fails the install.
     let writer = std::env::current_dir()
@@ -478,6 +569,7 @@ fn update_all(
     for hit in &listing.damaged {
         writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
+    let mut reported = std::collections::BTreeSet::new();
     for ext in &listing.installed {
         let plan = plan_request(
             home,
@@ -487,7 +579,10 @@ fn update_all(
             clock,
         )
         .map(|plan| plan.with_diagnostics(writer.clone()))?;
-        let code = report_update(commit_plan(home, None, plan, terminal, input, err), err)?;
+        let code = report_update(
+            commit_plan_reporting(home, None, plan, terminal, input, err, &mut reported),
+            err,
+        )?;
         if code != 0 {
             return Ok(code);
         }
@@ -715,8 +810,15 @@ fn plan_request<'c>(
     extensions::plan(home, &request, fiber_version, origin, clock).map_err(CliError::from)
 }
 
+pub(crate) fn report_moved_tags(plan: &extensions::Plan<'_>, err: &mut dyn Write) {
+    for notice in plan.moved_tags() {
+        writeln!(err, "fiber: {notice}").unwrap_or(());
+    }
+}
+
 pub(crate) fn summaries(plan: &extensions::Plan<'_>) -> Vec<approve::InstallSummary> {
     plan.items()
+        .filter(|item| !item.is_retained())
         .map(|item| approve::InstallSummary {
             name: item.name.clone(),
             source: item.source(),
@@ -749,6 +851,31 @@ fn commit_plan(
     input: &mut dyn BufRead,
     err: &mut dyn Write,
 ) -> Result<Option<Vec<String>>, CliError> {
+    commit_plan_reporting(
+        home,
+        scope,
+        plan,
+        terminal,
+        input,
+        err,
+        &mut std::collections::BTreeSet::new(),
+    )
+}
+
+fn commit_plan_reporting(
+    home: &Path,
+    scope: Option<&ScopedInstall>,
+    plan: extensions::Plan<'_>,
+    terminal: bool,
+    input: &mut dyn BufRead,
+    err: &mut dyn Write,
+    reported: &mut std::collections::BTreeSet<String>,
+) -> Result<Option<Vec<String>>, CliError> {
+    for notice in plan.moved_tags() {
+        if reported.insert(notice.name.clone()) {
+            writeln!(err, "fiber: {notice}").unwrap_or(());
+        }
+    }
     let summaries = summaries(&plan);
     // An empty plan has nothing to approve.
     if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
