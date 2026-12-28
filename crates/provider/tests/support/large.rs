@@ -2,6 +2,8 @@
 //! (`docs/testing.md`, "What a test asserts"): a recorded block can be tens
 //! of kilobytes, which `assert_eq!` would print whole into the CI log.
 
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
+
 use serde_json::Value;
 
 /// Asserts two byte strings hold the same bytes, reporting only the lengths

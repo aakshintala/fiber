@@ -2501,6 +2501,19 @@ fn reopened_history(older_ending: bool) {
 }
 
 #[test]
+fn page_zero_is_observed_when_page_down_follows_page_up_in_a_batch() {
+    let (mut lp, _theirs, tx, rx) = opened();
+    let (page_zero_tx, page_zero) = mpsc::channel();
+    tx.send(Input::Bytes(b"\x1b[5~".to_vec())).unwrap();
+    tx.send(Input::Bytes(b"\x1b[6~".to_vec())).unwrap();
+    tx.send(quit_leaving_work()).unwrap();
+    pause::install_page_zero(b"\x1b[6~", page_zero_tx);
+    lp.run(&rx)
+        .expect("loop completes without terminal failure");
+    Deadline::after(DEADLINE).recv_or_fail(&page_zero, "page 0 before the keys");
+}
+
+#[test]
 fn a_reopen_ends_the_history_wait_at_the_opening_window() {
     reopened_history(false);
 }

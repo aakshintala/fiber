@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Interpret a pull request shard's cargo-mutants result.
+set -euo pipefail
+status=$1
+if [ "$status" -ne 3 ]; then
+  exit "$status"
+fi
+# A timeout status can also contain misses. Missing results are not evidence
+# of a successful run, so fail closed.
+[ -f mutants.out/missed.txt ] && [ -s mutants.out/timeout.txt ] || exit 3
+{
+  echo 'Timed-out mutants:'
+  cat mutants.out/timeout.txt
+} >>"$GITHUB_STEP_SUMMARY"
+[ ! -s mutants.out/missed.txt ] || exit 2

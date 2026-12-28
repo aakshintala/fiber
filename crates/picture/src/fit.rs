@@ -111,7 +111,7 @@ pub(crate) fn process(input: &[u8]) -> Result<Stored, String> {
             return Ok(stored(png, Primary::Png, &decoded));
         }
     }
-    fit(&decoded, primary)
+    fit(&decoded, primary, MAX_BASE64)
 }
 
 fn within_caps(width: u32, height: u32, bytes: &[u8]) -> bool {
@@ -179,12 +179,14 @@ fn next_side(side: u32) -> u32 {
 /// own size or 2000, whichever is smaller; each failure cuts the longest side
 /// to three quarters, until an attempt fits. A 1 px image always fits; if
 /// [`MAX_ATTEMPTS`] pass first, the last attempt is stored whatever its size.
-fn fit(image: &DynamicImage, primary: Primary) -> Result<Stored, String> {
+///
+/// `max_base64` is the size cap: [`MAX_BASE64`] outside tests.
+fn fit(image: &DynamicImage, primary: Primary, max_base64: u64) -> Result<Stored, String> {
     let start = image.width().max(image.height()).min(MAX_SIDE);
     let mut last = None;
     for side in std::iter::successors(Some(start), |&side| Some(next_side(side))).take(MAX_ATTEMPTS)
     {
-        let (stored, fits) = attempt(image, side, primary)?;
+        let (stored, fits) = attempt(image, side, primary, max_base64)?;
         if fits {
             return Ok(stored);
         }
@@ -195,10 +197,15 @@ fn fit(image: &DynamicImage, primary: Primary) -> Result<Stored, String> {
 
 /// One attempt at `side`: the primary format, then for a PNG a JPEG. Whether
 /// the stored bytes are within the size cap comes with them.
-fn attempt(image: &DynamicImage, side: u32, primary: Primary) -> Result<(Stored, bool), String> {
+fn attempt(
+    image: &DynamicImage,
+    side: u32,
+    primary: Primary,
+    max_base64: u64,
+) -> Result<(Stored, bool), String> {
     let candidate = resized(image, side)?;
     let first = encode(&candidate, primary)?;
-    let fits = |bytes: &[u8]| base64_len(length(bytes)) <= MAX_BASE64;
+    let fits = |bytes: &[u8]| base64_len(length(bytes)) <= max_base64;
     if fits(&first) {
         return Ok((stored(first, primary, &candidate), true));
     }

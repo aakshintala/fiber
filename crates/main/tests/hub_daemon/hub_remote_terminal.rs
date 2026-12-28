@@ -23,7 +23,7 @@ use crate::support;
 use contract::HubEventKind;
 
 use contract::clock::Clock;
-use fakes::ProviderServer;
+use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use std::fs;
 use std::net::TcpListener;
@@ -283,6 +283,11 @@ fn world(default: bool) -> World {
 
 /// [`world`], with the hub's port drawn from `ports`.
 fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
+    world_replying(default, ports, vec![support::hello()])
+}
+
+/// [`world_with`], with the hub's model answering `replies` in order.
+fn world_replying(default: bool, ports: &mut dyn FnMut() -> u16, replies: Vec<Response>) -> World {
     let a = Setup::new();
     let b = Setup::new();
     // The listed hub must ignore the client's repository scope, so the
@@ -348,7 +353,7 @@ fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
     fs::create_dir_all(&session_dir).unwrap();
     fs::write(a.home().join("recent.jsonl"), format!("{row}\n")).unwrap();
     let mut port = ports();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let server = ProviderServer::start(replies).unwrap();
     provider_with_port(&a, &server, port);
     // The hub machine already imported: the first-run offer reads the
     // hub's receipts, and these cases cover the picker and resume
@@ -754,6 +759,33 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     reap(world, &ws, guard);
 }
 
+/// The edit asked for from another device lands in the hub's workspace
+/// file and changes only the asked text; the client's file of the same
+/// name is left alone (`docs/tools.md`, "edit").
+#[test]
+fn an_edit_from_another_device_changes_only_the_asked_text_on_the_hub() {
+    let edit = stream(&[function_call(
+        "e1",
+        "edit",
+        &json!({"path": "notes.txt", "edits": [{"old_text": "bravo", "new_text": "BRAVO"}]}),
+    )]);
+    let world = world_replying(true, &mut free_port, vec![edit, support::hello()]);
+    let before = "alpha\nbravo\ncharlie\n";
+    fs::write(world.a.workspace().join("notes.txt"), before).unwrap();
+    fs::write(world.b.workspace().join("notes.txt"), before).unwrap();
+    let (_, guard) = start_on_hub(&world);
+    let ws = world.a.workspace().display().to_string();
+    assert_eq!(
+        fs::read_to_string(world.a.workspace().join("notes.txt")).unwrap(),
+        "alpha\nBRAVO\ncharlie\n"
+    );
+    assert_eq!(
+        fs::read_to_string(world.b.workspace().join("notes.txt")).unwrap(),
+        before
+    );
+    reap(world, &ws, guard);
+}
+
 #[test]
 fn unknown_hub_and_run_layer_default() {
     let world = world(true);
@@ -931,4 +963,369 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     }
     assert_eq!(draws, PORT_ATTEMPTS, "one port is drawn per attempt");
     drop(held);
+}
+
+/// A model reply that calls the shell with `command`.
+fn calls_shell(command: &str) -> Response {
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_1", "call_id": command, "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    Response::stream(body)
+}
+
+/// A paired client on its way to a session in the hub's workspace, whose
+/// model removes `first` and then `second`: two commands that are reviewed
+/// even when confined (`docs/permissions.md`, "The destructive-command guard").
+fn remote_removals() -> (World, Run, SessionGuard) {
+    let world = world_replying(
+        true,
+        &mut free_port,
+        vec![
+            calls_shell("rm -r first"),
+            calls_shell("rm -r second"),
+            support::hello(),
+        ],
+    );
+    for dir in ["first", "second"] {
+        fs::create_dir(world.a.workspace().join(dir)).unwrap();
+    }
+    let mut run = client(&world, &["--hub", "box"]);
+    run.ready();
+    let mark = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(mark, "the hub home picker", |screen| {
+        shows(screen, "Workspaces") && shows(screen, "› ~/") && recents_row(screen)
+    });
+    run.write(&[0x7f; 64]);
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the chosen hub workspace", |screen| {
+        shows(screen, "[w]") && shows(screen, "[reviewer: auto]") && !shows(screen, "Workspaces")
+    });
+    let ws = world.a.workspace().display().to_string();
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
+    (world, run, guard)
+}
+
+/// Leaves the live session running, stops the client and reaps the world.
+fn leave(world: World, mut run: Run, guard: SessionGuard) {
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+    let ws = world.a.workspace().display().to_string();
+    reap(world, &ws, guard);
+}
+
+#[test]
+fn a_remote_allow_once_runs_only_the_chosen_command_in_auto_mode() {
+    let (world, mut run, guard) = remote_removals();
+    let first = world.a.workspace().join("first");
+    let second = world.a.workspace().join("second");
+    let mark = run.write(b"remove them\r");
+    run.wait_screen(mark, "the first approval, in auto mode", |screen| {
+        shows(screen, "shell rm -r first")
+            && shows(screen, "▸ 1 Allow once")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("auto"))
+    });
+    assert!(first.exists(), "nothing runs before the answer");
+    // The one allow answers the one request: the next command asks again.
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the second approval", |screen| {
+        shows(screen, "shell rm -r second") && shows(screen, "▸ 1 Allow once")
+    });
+    assert!(!first.exists(), "the allowed command ran");
+    assert!(
+        second.exists(),
+        "the other command waits for its own answer"
+    );
+    // Deny is the last choice, however many the request offers.
+    let mark = run.write(b"\x1b[B\x1b[B\x1b[B");
+    run.wait_screen(mark, "the focus on deny", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.contains('▸') && row.contains("Deny"))
+    });
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the finished turn", |screen| shows(screen, "Hello."));
+    run.turn_finished(mark);
+    assert!(second.exists(), "the denied command never ran");
+    leave(world, run, guard);
+}
+
+#[test]
+fn a_remote_yolo_choice_is_the_mode_shown_and_in_force() {
+    let (world, mut run, guard) = remote_removals();
+    // Down to the chips, right to the last one, the reviewer switch.
+    let mut keys = b"\x1b[B".to_vec();
+    keys.extend_from_slice(&b"\x1b[C".repeat(6));
+    keys.push(b'\r');
+    let mark = run.write(&keys);
+    run.wait_screen(mark, "the yolo switch", |screen| {
+        shows(screen, "[reviewer: yolo]")
+    });
+    run.write(b"\x1b[A");
+    let mark = run.write(b"remove them\r");
+    // No request reaches a person: the turn finishes on its own.
+    run.wait_screen(mark, "the finished turn, in yolo mode", |screen| {
+        shows(screen, "Hello.")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("yolo"))
+    });
+    run.turn_finished(mark);
+    for dir in ["first", "second"] {
+        assert!(
+            !world.a.workspace().join(dir).exists(),
+            "{dir}: yolo runs the command without a review"
+        );
+    }
+    leave(world, run, guard);
+}
+
+/// A shell command that records its process group in `file`, then stays.
+fn stays(file: &str) -> String {
+    format!("sh -c 'echo $$ > {file}; sleep 600'")
+}
+
+/// The process group a [`stays`] command recorded, once it runs.
+fn group_in(path: PathBuf, deadline: Deadline) -> u32 {
+    let watched = path.clone();
+    fakes::wait_until("the command to record its group", deadline, move || {
+        fs::read_to_string(&watched).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let group = fs::read_to_string(path).unwrap().trim().parse().unwrap();
+    assert!(fakes::group_alive(group), "the command runs");
+    group
+}
+
+/// From a terminal on the hub's machine (`remote` false) or on a paired
+/// one: interrupt a turn, redirect the next once, list and stop a
+/// background command, read its result, then quit closing all. Fiber's
+/// commands end when told to, and another program survives each step.
+fn stop_work_journey(remote: bool) {
+    const GATE: &str = "sh -c 'read line < gate; echo gate-opened'";
+    let background = stays("first.pid");
+    let foreground = stays("turn.pid");
+    let last = stays("last.pid");
+    let shell = |id: &str, arguments: Value| stream(&[function_call(id, "shell", &arguments)]);
+    let world = world_replying(
+        true,
+        &mut free_port,
+        vec![
+            shell(
+                "c1",
+                json!({"command": background, "run_in_background": true}),
+            ),
+            text_reply("First started."),
+            shell("c2", json!({"command": foreground})),
+            shell("c3", json!({"command": GATE})),
+            text_reply("Redirected."),
+            shell("c4", json!({"command": last, "run_in_background": true})),
+            text_reply("Last started."),
+        ],
+    );
+    let workspace = world.a.workspace();
+    let ws = workspace.display().to_string();
+    let rules: String = [&background, &foreground, &last, &GATE.to_owned()]
+        .iter()
+        .map(|command| {
+            format!(
+                "{}\n",
+                json!({"decision": "allow", "tool": "shell", "prefix": command})
+            )
+        })
+        .collect();
+    fs::write(world.a.home().join("rules"), rules).unwrap();
+    let gate = workspace.join("gate");
+    let mut mkfifo = std::process::Command::new("mkfifo");
+    mkfifo
+        .arg(&gate)
+        .env_clear()
+        .envs(fakes::child_env())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0);
+    succeeds(&run_to_exit(world.a.deadline, "mkfifo", mkfifo));
+    let deadline = world.a.deadline;
+    let mut bystander = Bystander::start();
+    let guard = SessionGuard::arm(deadline, &world.a.home(), &ws);
+
+    let mut run = if remote {
+        client(&world, &["--hub", "box"])
+    } else {
+        Run::spawn(
+            &world.a,
+            120,
+            32,
+            &[],
+            &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+        )
+    };
+    run.ready();
+    let pushed = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    if remote {
+        run.wait_screen(pushed, "the hub home picker", |screen| {
+            shows(screen, "── recents ──") && recents_row(screen)
+        });
+        run.write(&[0x7f; 64]);
+        let chosen = run.write(b"\r");
+        run.wait_screen(chosen, "the chosen hub workspace", |screen| {
+            shows(screen, "[w]") && !shows(screen, "Workspaces")
+        });
+    } else {
+        run.wait_screen(pushed, "the input box", |screen| shows(screen, "›"));
+    }
+
+    let sent = run.write(b"start one\r");
+    run.wait_screen(sent, "the first background command", |screen| {
+        shows(screen, "First started.") && !shows(screen, "Esc to interrupt")
+    });
+    let first = group_in(workspace.join("first.pid"), deadline);
+    let first_guard = KillGroup(first);
+
+    // Interrupt: the turn's own command ends, the background one stays.
+    run.write(b"run it\r");
+    let turn = group_in(workspace.join("turn.pid"), deadline);
+    let turn_guard = KillGroup(turn);
+    let running = run.write(b"");
+    run.wait_screen(running, "the running turn", |screen| {
+        shows(screen, "Esc to interrupt")
+    });
+    let escaped = run.write(b"\x1b[27u");
+    run.wait_screen(escaped, "the interrupted turn", |screen| {
+        shows(screen, "▣ interrupted") && !shows(screen, "Esc to interrupt")
+    });
+    assert!(
+        fakes::group_empties(turn, deadline),
+        "the interrupted command ended"
+    );
+    std::mem::forget(turn_guard);
+    assert!(
+        fakes::group_alive(first),
+        "an interrupt leaves background commands"
+    );
+    bystander.assert_running("the interrupt");
+
+    // Redirect once, while the turn's command waits on the gate.
+    let sent = run.write(b"wait at the gate\r");
+    assert!(
+        world.server.await_requests(4, deadline),
+        "the gated call was asked for"
+    );
+    run.wait_screen(sent, "the gated turn", |screen| {
+        shows(screen, "Esc to interrupt")
+    });
+    let steered = run.write(b"use the other file\r");
+    run.wait_screen(steered, "the queued redirect", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.contains('↳') && row.contains("use the other file"))
+    });
+    let released = bounded(deadline, "the gate to open", move || {
+        fs::write(gate, "go\n")
+    });
+    released.unwrap();
+    run.wait_screen(steered, "the redirected answer", |screen| {
+        shows(screen, "Redirected.") && !shows(screen, "Esc to interrupt")
+    });
+    let requests = world.server.requests();
+    let after = String::from_utf8_lossy(&requests[4].body);
+    assert_eq!(
+        after.matches("use the other file").count(),
+        1,
+        "the model got the redirect once: {after}"
+    );
+
+    // List the background commands, stop the one running, read its result.
+    let listed = run.write(b"/jobs\r");
+    run.wait_screen(listed, "the jobs list", |screen| {
+        shows(screen, "Jobs · 1 running") && shows(screen, "first.pid")
+    });
+    run.write(b"\r");
+    let stop = run.click_where("the job's stop target", |screen| screen.text_at("■ stop"));
+    run.wait_screen(stop, "the stopped command", |screen| {
+        shows(screen, "cancelled") && !shows(screen, "■ stop")
+    });
+    assert!(
+        fakes::group_empties(first, deadline),
+        "the stopped command ended"
+    );
+    std::mem::forget(first_guard);
+    bystander.assert_running("stopping the command");
+    let logs = session_logs(&world.a.home());
+    assert_eq!(logs.len(), 1, "one session");
+    let log = fs::read_to_string(&logs[0]).unwrap();
+    let ended: Vec<Value> = complete_lines(&log)
+        .into_iter()
+        .filter(|line| line["kind"] == "job_completed")
+        .collect();
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0]["payload"]["status"], "cancelled", "{ended:?}");
+    let closed = run.write(b"\x1b[27u");
+    run.wait_screen(closed, "the conversation again", |screen| {
+        !shows(screen, "job_") && shows(screen, "Redirected.")
+    });
+
+    // Quit, closing all, with a background command running.
+    let sent = run.write(b"start another\r");
+    run.wait_screen(sent, "the last background command", |screen| {
+        shows(screen, "Last started.") && !shows(screen, "Esc to interrupt")
+    });
+    let kept = group_in(workspace.join("last.pid"), deadline);
+    let kept_guard = KillGroup(kept);
+    let asked = run.write(b"/quit\r");
+    run.wait_screen(asked, "the quit question", |screen| {
+        shows(screen, "1 session working")
+    });
+    let chose = run.write(b"c");
+    run.wait_screen(chose, "the restored primary screen", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    assert!(
+        fakes::group_empties(kept, deadline),
+        "quit, closing all, ended the command"
+    );
+    std::mem::forget(kept_guard);
+    // The hub runs as installed, so it never idles out, and a terminal on
+    // its machine waits for it to exit: end it only now, after the quit
+    // has done its own work.
+    let World {
+        a, hub, process, ..
+    } = world;
+    drop(hub);
+    process.kill("TERM");
+    assert_eq!(run.wait().status.code(), Some(0));
+    assert_eq!(process.wait().code(), Some(143));
+    bystander.assert_untouched();
+    fakes::kill_matching(&ws, deadline.left() / 2).unwrap();
+    guard.wait_gone();
+    drop(a);
+}
+
+#[test]
+fn stopping_work_at_the_terminal_leaves_other_programs_running() {
+    stop_work_journey(false);
+}
+
+#[test]
+fn stopping_work_from_another_device_leaves_other_programs_running() {
+    stop_work_journey(true);
 }

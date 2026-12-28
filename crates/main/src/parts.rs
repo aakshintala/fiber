@@ -101,6 +101,9 @@ pub(crate) struct Parts {
     /// (`docs/tools.md`, "Stale files"). Empty for a new session; a resume
     /// or continuation fills it from the fold through its point.
     pub(crate) seen_files: BTreeMap<PathBuf, u64>,
+    /// A rewind's or fork's parent tools list, from
+    /// [`r#loop::Resumed::listed_tools`].
+    pub(crate) inherited_tools: Option<(bool, std::collections::BTreeSet<String>)>,
     pub(crate) mcp: mcp_servers::Specs,
     /// MCP starts while the session extensions load; joined before tools register.
     pub(crate) pending_mcp: Option<mcp_servers::PendingMcp>,
@@ -730,6 +733,8 @@ fn parts_inner(
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
+    let model_guesses = Arc::new(extensions::models_dev::ModelGuesses::default());
+    startup_notices.extend(model_guesses.notice_for(&model.reference(), model.model));
     let context_window = settle(
         settings::context_window(model.model, &model.reference()),
         &extensions,
@@ -927,7 +932,8 @@ fn parts_inner(
         loader,
         reads,
     )
-    .deprecations(Arc::clone(&model_deprecations));
+    .deprecations(Arc::clone(&model_deprecations))
+    .guesses(model_guesses);
     // The model's provider file loads at its credential read; other
     // provider files wait for their own first use.
     // The session log's path is set by the caller, which mints the session
@@ -1036,6 +1042,7 @@ fn parts_inner(
         resolve: crate::delegates::resolver(&providers, &config, &model.reference()),
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
+        inherited_tools: None,
     })
 }
 
