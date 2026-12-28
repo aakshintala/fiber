@@ -75,6 +75,12 @@ pub mod stoppable;
 /// One wire line: bytes to the next line feed.
 pub mod framing;
 
+/// One HTTP request on a loopback callback listener.
+pub mod loopback;
+
+/// The PKCE verifier and challenge.
+pub mod pkce;
+
 /// Counts bytes read through a body reader, including a partial read before an error.
 pub mod counted {
     use std::io::{self, Read};
