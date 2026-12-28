@@ -361,7 +361,9 @@ impl HeldCommands {
                     && held.asked.contains(&answer["payload"]["command_id"])
                 {
                     held.answers.push((to_client.try_clone().unwrap(), line));
-                    drop(signal.send(()));
+                    match signal.send(()) {
+                        Ok(()) | Err(_) => {}
+                    }
                 } else if writeln!(to_client, "{line}").is_err() {
                     break;
                 }
