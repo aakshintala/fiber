@@ -525,9 +525,7 @@ impl PanelState {
                 | contract::events::ExtensionKind::ExtensionStateUnset
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
-                | contract::events::ExtensionKind::ExtensionExec
-                | contract::events::ExtensionKind::ExtensionHello
-                | contract::events::ExtensionKind::ExtensionRequest => {}
+                | contract::events::ExtensionKind::ExtensionExec => {}
             },
             contract::events::Section::Jobs(kind) => match kind {
                 contract::events::section_kinds::JobKind::JobStarted => {

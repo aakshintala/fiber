@@ -208,17 +208,15 @@ const DURABLE_KINDS: [&str; 52] = [
 
 /// Event kinds no fold replays: ephemeral lines carry no `seq`, and the
 /// hub's own lines name no session.
-const EPHEMERAL_KINDS: [&str; 22] = [
+const EPHEMERAL_KINDS: [&str; 20] = [
     "assistant_message_delta",
     "attention",
     "clients",
     "command_accepted",
     "command_rejected",
     "device_changed",
-    "extension_hello",
     "extension_log",
     "extension_message",
-    "extension_request",
     "extension_ui",
     "hub_hello",
     "job_delta",
