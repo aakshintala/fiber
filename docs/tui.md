@@ -2111,7 +2111,9 @@ notice shows the whole text in an overlay.
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
 first item and lists every item. In one terminal run, a notice whose code
-and text match one already shown does not show again.
+and text match one already shown does not show again. `model_guessed` is the
+exception: the terminal shows every one a session process raises, so it shows
+again when a session is reopened and in each new session.
 
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
