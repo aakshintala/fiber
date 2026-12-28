@@ -5300,6 +5300,17 @@ fn outside_worktree_removal_during_and_between_calls_stays_removed() {
     let during = register_worktree_with_fiber_state(repo.path(), "during");
     let between = register_worktree_with_fiber_state(repo.path(), "between");
     let home = protected_home(&repo);
+    let alias = home.join("clone-alias");
+    std::fs::create_dir_all(&home).expect("create home");
+    std::os::unix::fs::symlink(repo.path(), &alias).expect("alias the clone");
+    std::fs::write(
+        during.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            alias.join(".git/worktrees/during").display()
+        ),
+    )
+    .expect("use a valid aliased admin path");
     let handle = open_on_fake_clock(&home, &active);
     let mut folders = linked_folders(&active);
     // Even granting the removed checkout cannot remove its admin directory.
@@ -5323,6 +5334,79 @@ fn outside_worktree_removal_during_and_between_calls_stays_removed() {
         "begin must not resurrect a removed checkout"
     );
     assert!(next.guard.finish().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn symlinked_workspace_restores_its_own_protected_paths() {
+    // Explicit grants isolate the workspace from the fixture's writable temp
+    // parent. Private begin/finish provides a deterministic mutation boundary.
+    let workspace = fakes::TempDir::new("fiber-aliased-protection");
+    let home = protected_home(&workspace);
+    let aliases = fakes::TempDir::new("fiber-workspace-alias");
+    let alias = aliases.path().join("workspace-alias");
+    std::os::unix::fs::symlink(workspace.path(), &alias).expect("alias the workspace");
+    let fiber = workspace.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("create state");
+    std::fs::write(fiber.join("state"), b"original").expect("write state");
+    let handle = open_on_fake_clock(&home, &alias);
+    let folders = [workspace.path().canonicalize().expect("workspace resolves")];
+    for remove in [false, true] {
+        let begin = begin_with_folders(&handle, &alias, &folders);
+        if remove {
+            std::fs::remove_dir_all(&fiber).expect("remove state");
+        } else {
+            std::fs::write(fiber.join("state"), b"changed and longer").expect("change state");
+            std::fs::write(fiber.join("new"), b"new state").expect("add state");
+            std::fs::write(alias.join(".git"), b"new invalid pointer").expect("add pointer");
+        }
+        let report = begin.guard.finish();
+        assert!(report.failed.is_empty(), "restore succeeds: {report:?}");
+        assert_eq!(
+            std::fs::read(fiber.join("state")).expect("state restores"),
+            b"original"
+        );
+        assert!(!fiber.join("new").exists(), "unrecorded state is removed");
+        assert!(
+            !alias.join(".git").exists(),
+            "unrecorded pointer is removed"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prepare_refuses_when_grants_cannot_be_persisted() {
+    // A readable baseline and lock allow prepare to reach the provenance
+    // write, but a read-only parent prevents its atomic replacement.
+    let workspace = fakes::TempDir::new("fiber-grant-write-failure");
+    let home = protected_home(&workspace);
+    let handle = open_on_fake_clock(&home, workspace.path());
+    let clock = fakes::clock::FakeClock::new();
+    let begin = handle
+        .begin_tracked(
+            workspace.path(),
+            "git",
+            REGISTRY_IDENTITY_BOUND,
+            clock.as_ref(),
+        )
+        .expect("tracked baseline starts");
+    let path = &begin.guard.dir.baseline;
+    let before = baseline::read_baseline(path).expect("baseline reads");
+    assert!(before.writable_folders.as_ref().is_some_and(Vec::is_empty));
+    let settings_home = fixture();
+    let settings = workspace_settings(settings_home.path());
+    let dir = path.parent().expect("baseline parent");
+    assert!(made_unwritable(dir), "test requires permission enforcement");
+    let result = super::prepare(&settings, workspace.path(), Some(path));
+    made_writable(dir);
+    let error = result
+        .err()
+        .expect("a call must not run with unrecorded grants");
+    assert!(matches!(error, super::SetupError::Open { path: failed, .. } if failed == *path));
+    let after = baseline::read_baseline(path).expect("baseline remains readable");
+    assert!(after.writable_folders.as_ref().is_some_and(Vec::is_empty));
+    assert!(begin.guard.finish().is_empty());
 }
 
 #[cfg(target_os = "linux")]
@@ -5395,7 +5479,7 @@ fn outside_config_edits_survive_but_truncate_and_chmod_restore() {
         assert_eq!(std::fs::read(&config).expect("config reads"), edited);
     }
     let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
-    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0)).expect("chmod config");
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o0)).expect("chmod config");
     let report = begin.guard.finish();
     assert!(report.failed.is_empty(), "chmod restores: {report:?}");
     assert_eq!(

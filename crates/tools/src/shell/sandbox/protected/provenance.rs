@@ -32,10 +32,37 @@ pub(crate) fn record(path: &Path, folders: &[PathBuf]) -> io::Result<()> {
 pub(super) fn covers(folders: Option<&[WritableFolder]>, path: &Path) -> bool {
     #[cfg(target_os = "linux")]
     if let Some(folders) = folders {
-        return folders.iter().any(|folder| path.starts_with(&folder.0));
+        let Some(resolved) = resolve_parent(path) else {
+            return true;
+        };
+        return folders.iter().any(|folder| resolved.starts_with(&folder.0));
     }
     let _ = (folders, path);
     true
+}
+
+/// Resolves the deepest existing ancestor without following the leaf: a
+/// protected symlink is itself an entry, not a grant to its target. Missing
+/// parents still need coverage when restoration has to recreate them.
+#[cfg(target_os = "linux")]
+fn resolve_parent(path: &Path) -> Option<PathBuf> {
+    let mut parent = path.parent()?;
+    let mut suffix = vec![path.file_name()?.to_os_string()];
+    loop {
+        match std::fs::canonicalize(parent) {
+            Ok(mut resolved) => {
+                for part in suffix.iter().rev() {
+                    resolved.push(part);
+                }
+                return Some(resolved);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                suffix.push(parent.file_name()?.to_os_string());
+                parent = parent.parent()?;
+            }
+            Err(_) => return None,
+        }
+    }
 }
 
 /// A removed registration cannot have been removed through a grant to its
@@ -70,6 +97,11 @@ pub(super) fn removed_worktrees(
             .unwrap_or_default();
         let line = line.trim_ascii();
         let declared = PathBuf::from(std::ffi::OsString::from_vec(line.to_vec()));
+        #[cfg(target_os = "linux")]
+        let Some(admin) = resolve_parent(&root.join(declared)) else {
+            continue;
+        };
+        #[cfg(not(target_os = "linux"))]
         let admin = super::super::rooted_path(&root.join(declared));
         if admin.parent() == Some(registry.as_path())
             && std::fs::symlink_metadata(&admin)

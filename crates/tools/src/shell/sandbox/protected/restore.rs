@@ -49,7 +49,12 @@ pub(crate) fn compare_restore_report(dir: &StatePaths) -> Result<Report, std::io
             "the protected-path baseline belongs to another project identity",
         ));
     }
-    Ok(compare_restore_baseline(&baseline, &dir.identity.path))
+    #[cfg(target_os = "linux")]
+    let common = dir.identity.path.as_path();
+    // Only Linux uses write provenance; other platforms restore every entry.
+    #[cfg(not(target_os = "linux"))]
+    let common = Path::new("/");
+    Ok(compare_restore_baseline(&baseline, common))
 }
 
 /// Compares a supplied baseline, allowing an approved write to finish safely
