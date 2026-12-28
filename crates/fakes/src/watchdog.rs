@@ -6,8 +6,13 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use crate::deadline::Deadline;
+
+/// The least [`Watchdog::fire`] waits for the watchdog's kill: longer than
+/// the matching script's three-second bound on its process lookup.
+const FIRE_AT_LEAST: Duration = Duration::from_secs(5);
 
 // debt: ceiling two watchdog implementations, one in each crate. Upgrade trigger: a third copy
 // is needed; consolidate without restoring support's fakes dev edge.
@@ -121,21 +126,33 @@ impl Watchdog {
 
 impl Watchdog {
     /// Signals now: closes the watchdog's standard input and waits for it
-    /// to exit, at most what remains of `deadline`, so its kill is over on
-    /// return and cannot reach a process started afterwards. A plain drop
-    /// does not wait. A watchdog that outlives the bound is left running:
-    /// this never panics, so it is safe while a test unwinds.
-    pub fn fire(mut self, deadline: Deadline) {
+    /// to exit, so its kill is over on return and cannot reach a process
+    /// started afterwards. A plain drop does not wait. The wait is what
+    /// remains of `deadline`, and at least [`FIRE_AT_LEAST`], so a spent
+    /// deadline still lets the kill happen. A watchdog that outlives that is
+    /// killed with its process group, so it signals nothing later. This
+    /// never panics, so it is safe while a test unwinds.
+    pub fn fire(self, deadline: Deadline) {
+        self.fire_within(deadline.left().max(FIRE_AT_LEAST));
+    }
+
+    fn fire_within(mut self, within: Duration) {
         drop(self.stdin.take());
         let Some(mut child) = self.child.take() else {
             return;
         };
+        let group = child.id();
         let (done, finished) = mpsc::channel();
         thread::spawn(move || match done.send(child.wait()) {
             Ok(()) | Err(mpsc::SendError(_)) => {}
         });
-        match Deadline::after(deadline.left()).recv(&finished) {
-            Ok(_) | Err(_) => {}
+        if Deadline::after(within).recv(&finished).is_err() {
+            match crate::kill_group(group, "KILL") {
+                Ok(_) | Err(_) => {}
+            }
+            match Deadline::after(FIRE_AT_LEAST).recv(&finished) {
+                Ok(_) | Err(_) => {}
+            }
         }
     }
 }

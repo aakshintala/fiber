@@ -5,6 +5,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use super::Watchdog;
 use crate::deadline::Deadline;
@@ -88,6 +89,39 @@ fn stand_down_leaves_the_group_alive() {
         status.signal(),
         Some(15),
         "the watchdog signalled the group after stand_down"
+    );
+}
+
+#[test]
+fn firing_on_a_spent_deadline_still_finishes_the_kill_before_returning() {
+    let dir = crate::TempDir::new("wf");
+    let marker = dir.path().to_string_lossy().into_owned();
+    let mut child = marked(&marker);
+    let piped = Piped::new(child.stdout.take().unwrap());
+    piped.forked("the sleep to fork");
+    let watchdog = Watchdog::matching(&marker);
+    let watchdog_pid = watchdog.child.as_ref().expect("a running watchdog").id();
+    watchdog.fire(Deadline::after(Duration::ZERO));
+    assert!(
+        !crate::kill_pid(watchdog_pid, "0").unwrap(),
+        "fire returned with the watchdog still running"
+    );
+    // Closing stdout proves the group is gone before the shell is reaped.
+    piped.closed("the matching process's group to empty");
+    assert_eq!(child.wait().unwrap().signal(), Some(9));
+}
+
+#[test]
+fn firing_kills_a_watchdog_that_outlives_its_bound() {
+    // Stands for a watchdog whose kill is still to come.
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "read -r line || sleep 30"]);
+    let watchdog = Watchdog::spawn(shell);
+    let watchdog_pid = watchdog.child.as_ref().expect("a running watchdog").id();
+    watchdog.fire_within(Duration::ZERO);
+    assert!(
+        !crate::kill_pid(watchdog_pid, "0").unwrap(),
+        "fire left the watchdog able to signal later"
     );
 }
 

@@ -15,7 +15,7 @@ use crate::support;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -2190,9 +2190,17 @@ fn a_dropped_run_has_killed_its_workspace_processes_on_return() {
         .spawn()
         .unwrap();
     drop(run);
-    let status = session.try_wait().unwrap();
-    // Closing stdin ends a session the drop left alive.
+    // Closing stdin ends a session the drop left alive, with an exit code.
+    // A SIGKILL already sent wins over that, however late it is delivered.
     drop(session.stdin.take());
-    session.wait().unwrap();
-    assert!(status.is_some(), "the drop returned before its kill");
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(session.wait()));
+    let status = Deadline::after(fakes::deadline::WAIT)
+        .recv_or_fail(&finished, "the session to exit")
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "the drop returned before its kill"
+    );
 }
