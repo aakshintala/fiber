@@ -1312,6 +1312,7 @@ fn rules_fake() -> (Arc<Fake>, String) {
     if let Ok(mut rules) = fake.rules.lock() {
         *rules = Ok((
             crate::configure::RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/rules"),
                 rows: Ok(vec![crate::configure::RuleRow {
                     line: 1,
@@ -1320,6 +1321,7 @@ fn rules_fake() -> (Arc<Fake>, String) {
                 }]),
             },
             crate::configure::RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/projects/-w/rules"),
                 rows: Ok(Vec::new()),
             },
@@ -2584,6 +2586,7 @@ fn wheel_over_rules_scrolls_the_list_not_the_conversation() {
     let seam = fake();
     if let Ok(mut rules) = seam.rules.lock() {
         let section = |file: &str, texts: &[&str]| crate::configure::RulesSection {
+            bad: Vec::new(),
             file: std::path::PathBuf::from(file),
             rows: Ok(texts
                 .iter()
@@ -4592,4 +4595,19 @@ fn panel_cards_checklist_click_past_the_last_row_does_nothing() {
             "[ ] quota",
         ]
     );
+}
+
+#[test]
+fn reading_the_editor_before_the_link_is_up_says_nothing() {
+    let router = crate::remote::Router::new();
+    let remote = Arc::new(crate::remote::Remote::new(
+        Arc::new(Fake::new(vec![])),
+        "/client".into(),
+        router,
+    ));
+    let mut app = App::new(None);
+    app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
+    app.set_remote(remote);
+    assert_eq!(app.editor_setting(), None);
+    assert!(app.notices().is_empty(), "{:?}", app.notices());
 }

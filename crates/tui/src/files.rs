@@ -253,6 +253,16 @@ fn listable(name: &str) -> bool {
     !name.chars().any(char::is_control)
 }
 
+/// Why the base directory `base_text` cannot be listed, in plain words.
+fn unreadable(base_text: &str, kind: std::io::ErrorKind) -> String {
+    match kind {
+        std::io::ErrorKind::NotFound => format!("No such directory: {base_text}"),
+        std::io::ErrorKind::NotADirectory => format!("Not a directory: {base_text}"),
+        std::io::ErrorKind::PermissionDenied => format!("No permission to read {base_text}"),
+        _ => format!("Cannot read {base_text}"),
+    }
+}
+
 /// The base directory's own entries whose names hold `query`, ignoring
 /// case: directories first, then by lower-cased name, then by name. A
 /// directory row ends in `/`. Reads at most what the `examined` budget
@@ -271,7 +281,7 @@ fn entries(
     let room = limits.visits.saturating_sub(*examined);
     let read = match std::fs::read_dir(base) {
         Ok(read) => read,
-        Err(error) => return Some(Err(error.to_string())),
+        Err(error) => return Some(Err(unreadable(base_text, error.kind()))),
     };
     let query = query.to_lowercase();
     let mut found: Vec<(bool, String, String)> = Vec::new();

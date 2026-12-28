@@ -519,7 +519,7 @@ fn home_row_delete_previews_and_names_every_validated_id() {
     assert_eq!(
         question(&app),
         format!(
-            "Delete old work ({A}) and 3 sessions that continue it: {B}, {C}, {D}? \
+            "Delete old work ({A}) and 3 sessions that continue it: live child ({B}), exited child ({C}), live grandchild ({D})? \
              It cannot be undone · Enter delete all · Esc keep"
         )
     );

@@ -1396,7 +1396,7 @@ fn extensions_loaded_groups_notices_by_code() {
     assert_eq!(streamed[1].payload.get("extension"), None);
     let message = streamed[1].payload["message"].as_str().unwrap();
     assert!(
-        message.starts_with("2 extensions are shadowed: "),
+        message.starts_with("2 extensions are shadowed:"),
         "{message}"
     );
     assert!(message.contains("`a` loads in place"), "{message}");
@@ -1435,7 +1435,7 @@ fn mcp_servers_started_groups_notices_by_code() {
     assert_eq!(streamed[0].payload.get("extension"), None);
     let message = streamed[0].payload["message"].as_str().unwrap();
     assert!(
-        message.starts_with("2 `repository_code_skipped` notices: "),
+        message.starts_with("2 `repository_code_skipped` notices:"),
         "{message}"
     );
     assert!(message.contains("`one` was skipped"), "{message}");

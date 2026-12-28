@@ -124,6 +124,8 @@ pub struct RulesSection {
     pub file: PathBuf,
     /// The file's rules, in order; a missing file holds none.
     pub rows: Result<Vec<RuleRow>, String>,
+    /// The file's line numbers that are not rules.
+    pub bad: Vec<usize>,
 }
 
 /// How a `/login` row logs in (`docs/tui.md`, "Logging in").

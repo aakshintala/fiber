@@ -156,7 +156,7 @@ fn listing_keeps_physical_line_numbers_across_blank_lines() {
 }
 
 #[test]
-fn a_bad_line_is_the_files_error_naming_its_line_and_the_other_file_still_lists() {
+fn a_bad_line_is_named_and_the_good_rules_of_both_files_still_list() {
     let home = home();
     write(
         &home.path().join("rules"),
@@ -169,8 +169,8 @@ fn a_bad_line_is_the_files_error_naming_its_line_and_the_other_file_still_lists(
     let expected = files(&home, "proj").read().unwrap_err().to_string();
     assert!(expected.contains(":2:"), "{expected}");
     let (global, project) = config::list_rules(home.path(), &project_key());
-    let message = global.lines.unwrap_err().to_string();
-    assert_eq!(message, expected);
+    assert_eq!(global.bad, [2]);
+    assert_eq!(global.lines.unwrap()[0].rule.prefix, "ok");
     let lines = project.lines.unwrap();
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].rule.prefix, "p");

@@ -258,6 +258,9 @@ fn setting(row: tui::SettingRow) -> Value {
 
 fn section(section: RulesSection) -> Value {
     let mut result = Map::from_iter([("file".to_owned(), json!(section.file))]);
+    if !section.bad.is_empty() {
+        drop(result.insert("bad".to_owned(), json!(section.bad)));
+    }
     match section.rows {
         Ok(rows) => drop(result.insert(
             "rows".to_owned(),

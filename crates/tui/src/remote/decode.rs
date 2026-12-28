@@ -183,8 +183,13 @@ fn section(value: &Value) -> Option<RulesSection> {
             })
             .collect::<Option<_>>()?)
     };
+    let bad = match value.get("bad") {
+        Some(bad) => Vec::deserialize(bad).ok()?,
+        None => Vec::new(),
+    };
     Some(RulesSection {
         file: file(value)?,
+        bad,
         rows,
     })
 }
