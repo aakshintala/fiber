@@ -39,12 +39,15 @@ assert_failure_line() {
 : >"$TRACE"
 (cd "$work/repo" && bash scripts/check --base HEAD --scans) >"$work/out" 2>&1
 grep -Fx 'scripts/check: PASS' "$work/out"
+grep -Eq '^== scan:docs: [0-9]+s$' "$work/out"
+grep -Eq '^== scan:compiled-in: [0-9]+s$' "$work/out"
 grep -Fx 'xtask unsafe-table' "$TRACE"
 grep -Fx 'xtask dependency-list' "$TRACE"
 if grep -Eq '^(fmt|clippy|nextest|build|test)( |$)' "$TRACE"; then echo 'unexpected post-scan command' >&2; exit 1; fi
 export FAIL_SCANS=loop-tool-names
 run_failure --scans
 assert_failure_line 'scan:loop-tool-names'
+grep -Eq '^== scan:loop-tool-names: [0-9]+s$' "$work/out"
 export FAIL_SCANS='loop-tool-names budget-bounds'
 run_failure --scans
 assert_failure_line 'scan:loop-tool-names scan:budget-bounds'
