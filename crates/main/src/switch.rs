@@ -211,6 +211,9 @@ pub(crate) struct Switching {
     diag: Option<Arc<log::diag::Diag>>,
     /// The session tracker shared by startup and each model switch.
     deprecations: Arc<extensions::models_dev::ModelDeprecations>,
+    /// The new models this process has named, at startup and on a switch;
+    /// a reload keeps it.
+    guesses: Arc<extensions::models_dev::ModelGuesses>,
 }
 
 /// What a switch publishes to the session's door when it applies.
@@ -303,6 +306,7 @@ impl Switching {
             reads,
             diag: None,
             deprecations: Arc::new(extensions::models_dev::ModelDeprecations::new([])),
+            guesses: Arc::default(),
             delegates: OnceLock::new(),
         }
     }
@@ -313,6 +317,12 @@ impl Switching {
         deprecations: Arc<extensions::models_dev::ModelDeprecations>,
     ) -> Self {
         self.deprecations = deprecations;
+        self
+    }
+
+    /// Shares the tracker that already holds the startup model.
+    pub(crate) fn guesses(mut self, guesses: Arc<extensions::models_dev::ModelGuesses>) -> Self {
+        self.guesses = guesses;
         self
     }
 
@@ -862,9 +872,9 @@ pub(crate) fn prepare(
         }
         shared.publish_resolve(&applied_reference);
     });
-    if let Some(notice) = switching.deprecations.notice_for(&reference) {
-        notices.push(notice);
-    }
+    // After the last step that can fail: a rejected switch uses up no notice.
+    notices.extend(switching.deprecations.notice_for(&reference));
+    notices.extend(switching.guesses.notice_for(&reference, resolved.model));
     Ok(r#loop::Prepared {
         provider,
         model: r#loop::Model::from_resolved(
@@ -885,8 +895,7 @@ pub(crate) fn prepare(
         observe,
         reviewer_observe,
         web_search,
-        // At most one notice: a configured level the model lacks.
-        notice: notices.into_iter().next(),
+        notices,
         applied: Some(applied),
         credential_files,
     })
