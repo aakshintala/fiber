@@ -1006,8 +1006,12 @@ publish_release() {
   fi
   draft_begin ${prerelease_flag:+"$prerelease_flag"} "$VERSION" "$RELEASE_COMMIT" "$notes"
   if [ -n "$handoff" ]; then
-    gh release view "v$VERSION" --json databaseId,isDraft > "$temp/own.json" &&
-      jq -e 'type == "object" and .isDraft == true and (.databaseId | type == "number")' "$temp/own.json" > /dev/null || fail "could not identify this invocation's draft."
+    if ! gh release view "v$VERSION" --json databaseId,isDraft > "$temp/own.json"; then
+      fail "could not identify this invocation's draft."
+    fi
+    if ! jq -e 'type == "object" and .isDraft == true and (.databaseId | type == "number")' "$temp/own.json" > /dev/null; then
+      fail "could not identify this invocation's draft."
+    fi
     owned=$(jq -r .databaseId "$temp/own.json")
     # shellcheck disable=SC2064 # Capture the identified draft and cleanup paths before these locals leave scope.
     trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
