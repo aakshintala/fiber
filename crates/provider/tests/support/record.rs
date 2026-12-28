@@ -1,6 +1,6 @@
 //! What the `record` jig shares with its binary test: the trailing
 //! arguments as headers and at most one `@FILE` body object. The jig
-//! includes this file with `#[path]`, and `tests/record_jig.rs` does the
+//! includes this file with `#[path]`, and `tests/integration/record_jig.rs` does the
 //! same, so the tests below run inside that binary.
 
 /// The trailing arguments: headers to send, and at most one `@FILE` path
