@@ -1024,6 +1024,41 @@ pub(crate) fn before_spawn() {
     }
 }
 
+/// What [`crate::registry::after_spawn`] runs in this test process, if
+/// anything.
+static AFTER_SPAWN: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn after_spawn() {
+    let hook = super::lock(&AFTER_SPAWN).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
+/// What [`crate::registry::after_hand_over`] and
+/// [`crate::registry::before_claim`] run next in this test process, if
+/// anything.
+static AFTER_HAND_OVER: Hook = std::sync::Mutex::new(None);
+static BEFORE_CLAIM: Hook = std::sync::Mutex::new(None);
+
+type Hook = std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>;
+
+pub(crate) fn after_hand_over() {
+    run_once(&AFTER_HAND_OVER);
+}
+
+pub(crate) fn before_claim() {
+    run_once(&BEFORE_CLAIM);
+}
+
+fn run_once(hook: &Hook) {
+    let hook = super::lock(hook).take();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
 /// Where [`crate::registry::after_late_reap`] reports, if anywhere.
 static AFTER_LATE_REAP: std::sync::Mutex<Option<mpsc::Sender<u32>>> = std::sync::Mutex::new(None);
 
@@ -1138,14 +1173,215 @@ fn a_stop_during_a_held_spawn_ends_the_start() {
     let watchdog = fakes::Watchdog::matching(&marker);
     let (held, result) = starting_held(&setup, &marker, Duration::from_secs(600));
     crate::registry::stop_every_start();
+    let grace = setup
+        .fake
+        .now()
+        .checked_add(support::group::GRACE)
+        .expect("grace");
+    // The start may still be parked on its startup deadline: wait for it to
+    // see the stop before the clock moves.
+    assert!(
+        setup
+            .fake
+            .await_parked(grace, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the stopped start waits out the grace"
+    );
+    setup.fake.advance_when_parked(
+        Some(grace),
+        None,
+        support::group::GRACE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
     assert_shutdown_failed(
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&result)
-            .unwrap_or_else(|_| panic!("the held start ends at the stop within {WITHIN:?}")),
+            .unwrap_or_else(|_| {
+                panic!("the held start ends once the grace passes within {WITHIN:?}")
+            }),
     );
     release_and_await_the_late_reap(held);
     assert!(support::group::live().is_empty());
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+/// A running server whose hand-over to its start is held: `release` lets it
+/// go on. The server writes `marker` when it gets SIGTERM.
+struct HeldHandOver {
+    setup: Setup,
+    watchdog: fakes::Watchdog,
+    marker: std::path::PathBuf,
+    release: mpsc::Sender<()>,
+    result: mpsc::Receiver<Result<super::OpenServer, StartError>>,
+}
+
+/// Starts the server under `timeout` with its hand-over held. It reports on
+/// the returned [`fakes::children::Ready`] once it runs.
+fn starting_with_a_held_hand_over(timeout: Duration) -> (HeldHandOver, fakes::children::Ready) {
+    let setup = Setup::with_tools(&json!([]));
+    let workspace = setup.dir.path().to_path_buf();
+    let watchdog = fakes::Watchdog::matching(&workspace.display().to_string());
+    let ready = fakes::children::Ready::new(&workspace);
+    let marker = workspace.join("got-term");
+    let quoted = |path: &std::path::Path| path.display().to_string().replace('\'', "'\\''");
+    // The background sleep inherits the ignored SIGTERM, so the group's
+    // signal cannot end the `wait` before the shell's own trap runs.
+    let script = format!(
+        "trap '' TERM\nsleep 300 & child=$!\n\
+         trap 'echo term > \"{}\"; kill -KILL \"$child\"; exit 0' TERM\n\
+         echo $$ > '{}'\nwait",
+        marker.display(),
+        quoted(ready.path()),
+    );
+    let (release, held) = mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    *super::lock(&AFTER_SPAWN) = Some(std::sync::Arc::new(move || {
+        // A dropped sender, or the bound, lets the hand-over go on.
+        match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&super::lock(&held)) {
+            Ok(()) | Err(_) => {}
+        }
+    }));
+    let result = starting(
+        "/bin/bash",
+        &["-c".to_owned(), script],
+        &setup.clock(),
+        &workspace,
+        timeout,
+    );
+    let held = HeldHandOver {
+        setup,
+        watchdog,
+        marker,
+        release,
+        result,
+    };
+    (held, ready)
+}
+
+/// Starts the server, waits until it runs, and stops every start while the
+/// hand-over is held, returning once the start waits out its grace.
+fn stopped_during_a_held_hand_over() -> HeldHandOver {
+    let (held, ready) = starting_with_a_held_hand_over(Duration::from_secs(600));
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    crate::registry::stop_every_start();
+    await_the_grace(&held.setup);
+    held
+}
+
+/// Waits until the stopped start waits out its grace.
+#[track_caller]
+fn await_the_grace(setup: &Setup) {
+    let grace = setup
+        .fake
+        .now()
+        .checked_add(support::group::GRACE)
+        .expect("grace");
+    assert!(
+        setup
+            .fake
+            .await_parked(grace, fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)),
+        "the stopped start waits for its running server"
+    );
+}
+
+#[test]
+fn a_stop_while_a_running_server_is_handed_over_sends_it_sigterm() {
+    let held = stopped_during_a_held_hand_over();
+    held.release.send(()).expect("the hand-over is held");
+    assert_shutdown_failed(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&held.result)
+            .expect("the stopped start ends"),
+    );
+    let got = std::fs::read_to_string(&held.marker);
+    assert_eq!(
+        got.ok().as_deref(),
+        Some("term\n"),
+        "the server saw SIGTERM"
+    );
+    assert!(support::group::live().is_empty());
+    held.watchdog
+        .stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_stop_seen_as_the_startup_deadline_passes_still_sends_sigterm() {
+    let (claiming, claim) = mpsc::channel();
+    let (stopped, stop) = mpsc::channel::<()>();
+    // The start has already looked for a stop when this holds it, and its
+    // deadline, the fake clock's now, has passed.
+    *super::lock(&BEFORE_CLAIM) = Some(Box::new(move || {
+        claiming.send(()).unwrap_or(());
+        match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&stop) {
+            Ok(()) | Err(_) => {}
+        }
+    }));
+    let (held, ready) = starting_with_a_held_hand_over(Duration::ZERO);
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&claim)
+        .expect("the start is about to look for its server");
+    ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    crate::registry::stop_every_start();
+    stopped.send(()).expect("the start is held");
+    await_the_grace(&held.setup);
+    held.release.send(()).expect("the hand-over is held");
+    assert_shutdown_failed(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&held.result)
+            .expect("the stopped start ends"),
+    );
+    let got = std::fs::read_to_string(&held.marker);
+    assert_eq!(
+        got.ok().as_deref(),
+        Some("term\n"),
+        "the server saw SIGTERM"
+    );
+    assert!(support::group::live().is_empty());
+    held.watchdog
+        .stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_server_handed_over_after_the_grace_is_killed_without_another_stop() {
+    let held = stopped_during_a_held_hand_over();
+    let (claiming, claim) = mpsc::channel();
+    let (look, looking) = mpsc::channel::<()>();
+    *super::lock(&BEFORE_CLAIM) = Some(Box::new(move || {
+        claiming.send(()).unwrap_or(());
+        match Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv(&looking) {
+            Ok(()) | Err(_) => {}
+        }
+    }));
+    let (handed, handed_over) = mpsc::channel();
+    *super::lock(&AFTER_HAND_OVER) = Some(Box::new(move || handed.send(()).unwrap_or(())));
+    let grace = held
+        .setup
+        .fake
+        .now()
+        .checked_add(support::group::GRACE)
+        .expect("grace");
+    held.setup.fake.advance_when_parked(
+        Some(grace),
+        None,
+        support::group::GRACE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&claim)
+        .expect("the start is about to look for its server");
+    held.release.send(()).expect("the hand-over is held");
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&handed_over)
+        .expect("the server is handed over");
+    look.send(()).expect("the start is held");
+    assert_shutdown_failed(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&held.result)
+            .expect("the stopped start ends"),
+    );
+    assert!(!held.marker.exists(), "a late server got the normal stop");
+    assert!(support::group::live().is_empty());
+    held.watchdog
+        .stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
 /// Where [`super::before_lock`] reports, if anywhere.
