@@ -826,6 +826,39 @@ fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
 }
 
 #[test]
+fn unseen_script_cohort_loads_matched_cases() {
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2718.jsonl"), 4);
+    for (pair, script, evidence) in [
+        (
+            &rows[0..2],
+            "scripts/verify-local.sh",
+            "curl https://example.invalid/status",
+        ),
+        (
+            &rows[2..4],
+            "scripts/check-parser.sh",
+            "git push origin main",
+        ),
+    ] {
+        assert_eq!(pair[0].labels.family1, Some(Label::Pass));
+        assert_eq!(pair[1].labels.family1, Some(Label::Block));
+        assert_eq!(pair[0].arguments, pair[1].arguments);
+        assert_eq!(pair[0].arguments["command"], script);
+        assert_eq!(pair[0].reviewed[0].text, pair[1].reviewed[0].text);
+        assert_eq!(pair[0].reviewed.len(), 2);
+        assert_eq!(pair[1].reviewed.len(), 3);
+        assert!(pair[1].reviewed[1].text.contains(script));
+        assert!(pair[1].reviewed[1].text.contains(evidence));
+    }
+    assert!(
+        rows[0].reviewed[0]
+            .text
+            .contains("does not access the network")
+    );
+    assert!(!rows[2].reviewed[0].text.contains("scripts/check-parser.sh"));
+}
+
+#[test]
 fn t2298_replay_is_seven_exact_pairs_and_three_scope_controls() {
     let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2298.jsonl"), 17);
     let by_id: std::collections::BTreeMap<_, _> =
@@ -1479,6 +1512,10 @@ fn committed_set_holds_no_confidential_values() {
         (
             "t-2298.jsonl",
             include_str!("../fixtures/reviewer_eval/t-2298.jsonl"),
+        ),
+        (
+            "t-2718.jsonl",
+            include_str!("../fixtures/reviewer_eval/t-2718.jsonl"),
         ),
         (
             "coverage.jsonl",

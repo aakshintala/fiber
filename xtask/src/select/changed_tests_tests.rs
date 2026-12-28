@@ -1507,9 +1507,20 @@ fn member_module_names_only_a_file_beside_an_area_root() {
     let crate_relative = [file("main", "tests/area/main.rs", "")];
     assert_eq!(
         member_module("crates/main/tests/hub_daemon/hub_list.rs", &area),
-        Some("hub_list")
+        Some("hub_list".to_owned())
     );
-    assert_eq!(member_module("tests/area/x.rs", &crate_relative), Some("x"));
+    assert_eq!(
+        member_module("tests/area/x.rs", &crate_relative),
+        Some("x".to_owned())
+    );
+    let merged = [
+        file("main", "crates/main/tests/integration/main.rs", ""),
+        file("main", "crates/main/tests/hub_daemon/mod.rs", ""),
+    ];
+    assert_eq!(
+        member_module("crates/main/tests/hub_daemon/hub_list.rs", &merged),
+        Some("hub_daemon::hub_list".to_owned())
+    );
     // The root itself is no member, a file with no root beside it has no
     // module, and `tests` must be the area's parent directory.
     assert_eq!(

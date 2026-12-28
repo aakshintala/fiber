@@ -453,12 +453,7 @@ fn targets(providers: &Providers) -> Vec<LoginName> {
 
 /// The installed providers in `home`.
 pub fn providers_in(home: &Path) -> Result<Providers, CliError> {
-    Ok(providers_with_notices(home)?.0)
-}
-
-/// The installed providers in `home`, and the notices loading them gave.
-fn providers_with_notices(home: &Path) -> Result<(Providers, Vec<Notice>), CliError> {
-    Ok(Providers::load(home)?)
+    Ok(Providers::load(home)?.0)
 }
 
 /// Stores `key` for provider or secret `name`, under `label` for a
@@ -973,31 +968,74 @@ pub(crate) fn logout(
     Ok(())
 }
 
-fn home_and_providers() -> Result<(std::path::PathBuf, Providers, Vec<Notice>), CliError> {
-    let home = config::fiber_home_from_env()?;
-    let (providers, notices) = providers_with_notices(&home)?;
-    Ok((home, providers, notices))
+/// What `fiber logout` reads: the configuration of `workspace`, and the
+/// installed providers, loaded with its credentials. The notices are the
+/// configuration's, then the providers'.
+fn logout_inventory(
+    home: &Path,
+    workspace: std::path::PathBuf,
+) -> Result<(Providers, Config, Vec<Notice>), CliError> {
+    let (_, project) = project_of(home, &workspace)?;
+    let config = Config::load(Sources {
+        home: home.to_path_buf(),
+        workspace,
+        project,
+        overrides: Vec::new(),
+    })?;
+    let (providers, loading) = Providers::load_all_repository(
+        home,
+        &RepositorySet::default(),
+        Some(config.credentials().clone()),
+    )?;
+    let notices = config.notices().iter().cloned().chain(loading).collect();
+    Ok((providers, config, notices))
 }
 
-/// The home, the installed providers merged with the current workspace's
-/// approved repository set, the retained set, and the notices loading
-/// them gave: what `fiber login` reads. Every personal install loads, as
-/// [`home_and_providers`] reads, with approved repository entries merged
-/// in. Outside a project the set is empty and the providers are the
-/// installed ones.
+/// The installed providers merged with `workspace`'s approved repository
+/// set, the retained set, and the notices loading them gave: what
+/// `fiber login` reads. Every personal install loads, with approved
+/// repository entries merged in. Outside a project the set is empty and
+/// the providers are the installed ones.
+fn login_inventory(
+    home: &Path,
+    workspace: &Path,
+    clock: Arc<dyn Clock>,
+) -> Result<(Providers, RepositorySet, Vec<Notice>), CliError> {
+    // A workspace with no project reads as home-only, as at Base: only a
+    // resolved project holds a repository set.
+    let project = project_of(home, workspace).ok().map(|(_, project)| project);
+    let set = project
+        .as_ref()
+        .map(|project| {
+            RepositorySet::load_pinned(home, project, workspace, Arc::clone(&clock), None)
+        })
+        .unwrap_or_default();
+    // The credentials keep a logged-out provider's omissions quiet. A
+    // configuration that fails to load fails no login.
+    let credentials = project.and_then(|project| {
+        Config::load(Sources {
+            home: home.to_path_buf(),
+            workspace: workspace.to_path_buf(),
+            project,
+            overrides: Vec::new(),
+        })
+        .ok()
+        .map(|config| config.credentials().clone())
+    });
+    let known = credentials.is_some();
+    let (providers, mut notices) = Providers::load_all_repository(home, &set, credentials)?;
+    if !known {
+        crate::config::drop_unchecked_omissions(&mut notices);
+    }
+    Ok((providers, set, notices))
+}
+
 fn home_providers_and_set(
     clock: Arc<dyn Clock>,
 ) -> Result<(std::path::PathBuf, Providers, RepositorySet, Vec<Notice>), CliError> {
     let home = config::fiber_home_from_env()?;
     let workspace = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
-    // A workspace with no project reads as home-only, as at Base: only a
-    // resolved project holds a repository set.
-    let set = project_of(&home, &workspace)
-        .map(|(_, project)| {
-            RepositorySet::load_pinned(&home, &project, &workspace, Arc::clone(&clock), None)
-        })
-        .unwrap_or_default();
-    let (providers, notices) = Providers::load_all_repository(&home, &set)?;
+    let (providers, set, notices) = login_inventory(&home, &workspace, clock)?;
     Ok((home, providers, set, notices))
 }
 
@@ -1067,20 +1105,15 @@ pub fn run_logout(provider: Option<&str>, target: LogoutTarget<'_>) -> i32 {
     if provider.is_none() {
         return finish(Err(CliError::LogoutNeedsProvider));
     }
-    let ran = home_and_providers().and_then(|(home, providers, loading)| {
-        let workspace = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
-        let (_, project) = project_of(&home, &workspace)?;
-        let config = Config::load(Sources {
-            home: home.clone(),
-            workspace,
-            project,
-            overrides: Vec::new(),
-        })?;
-        let mut err = io::stderr();
-        let notices: Vec<Notice> = config.notices().iter().cloned().chain(loading).collect();
-        crate::config::print_notices(&mut err, &notices);
-        logout(provider, target, &home, &providers, &config, &mut err)
-    });
+    let ran = config::fiber_home_from_env()
+        .map_err(CliError::from)
+        .and_then(|home| {
+            let workspace = std::env::current_dir().map_err(CliError::CurrentDirectory)?;
+            let (providers, config, notices) = logout_inventory(&home, workspace)?;
+            let mut err = io::stderr();
+            crate::config::print_notices(&mut err, &notices);
+            logout(provider, target, &home, &providers, &config, &mut err)
+        });
     finish(ran)
 }
 
