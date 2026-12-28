@@ -518,8 +518,7 @@ impl App {
             self.settle_fork(&id);
             self.notice_unanswered();
         }
-        self.outbox.forget(&Waiting::RewindHistory);
-        self.rewind.fold.abort_wait();
+        self.rewind_reopened();
     }
 
     /// The stream reopened: a `history` wait ends at once, and its late
@@ -589,7 +588,7 @@ impl App {
             None => return Some(Effect::None),
         };
         if after != before {
-            self.rewind.follow_selection(after);
+            self.rewind.select_at(after);
         }
         Some(Effect::None)
     }
@@ -611,7 +610,7 @@ impl App {
             None => return Effect::None,
         };
         if after != before {
-            self.rewind.follow_selection(after);
+            self.rewind.select_at(after);
         }
         Effect::None
     }

@@ -2,7 +2,7 @@
 # The gate (`docs/workflow.md`, "The gate"). Runs the checks `docs/ci.md`,
 # "Selection", chooses for the diff.
 #
-# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
+# Usage: scripts/check [--base REV] [--platform-only | --platform-checks-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
 #        scripts/check --release-publish-reachability [WORKFLOW]
 #        scripts/check --archive FILE [--base REV]
 #        scripts/check --partition N/M --archive-file FILE --results DIR
@@ -14,6 +14,9 @@
 #   --rules-by-path  only the "Rules by path" checks (`docs/workflow.md`)
 #   --platform-only  only clippy, nextest and doc-tests: what CI runs on
 #                    every platform
+#   --platform-checks-only
+#                    platform checks without nextest or the leak probe; CI's
+#                    archive and partition jobs cover those separately
 #   --shared-only    only the platform-independent checks: what CI runs on
 #                    Linux x86_64 alone. The unsafe table and dependency list
 #                    are not among them: CI's selection job runs those.
@@ -111,6 +114,7 @@ cd "$repo_root"
 
 base=origin/main
 scope=all
+platform_checks_only=0
 rules=0
 scans_only=0
 requested_scans=()
@@ -121,7 +125,7 @@ partition=
 archive_in=
 results=
 merge=
-usage() { sed -n '5,30p' "$script_dir/check" >&2; exit 2; }
+usage() { sed -n '5,33p' "$script_dir/check" >&2; exit 2; }
 caller_dir=$OLDPWD
 # The absolute form of path $1, which the caller gave relative to its own
 # directory.
@@ -130,6 +134,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --base) base=$2; shift 2 ;;
     --platform-only) scope=platform; shift ;;
+    --platform-checks-only) scope=platform; platform_checks_only=1; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
     --archive) [ -n "${2-}" ] || usage; archive_out=$(from_caller "$2"); shift 2 ;;
@@ -324,8 +329,6 @@ crates/extensions/src/host.rs 2
 crates/extensions/src/host/failure.rs 1
 crates/extensions/src/host/script.rs 1
 crates/extensions/src/oauth/mod.rs 2
-crates/extensions/src/process/context.rs 1
-crates/extensions/src/process/context/native/oauth.rs 1
 crates/extensions/src/repository/store.rs 1
 crates/fakes/src/oauth_server.rs 1
 crates/hub/src/attention.rs 1
@@ -442,6 +445,57 @@ count() {
   grep -oE '[0-9]+' <<<"$matches" | awk '{ s += $1 } END { print s + 0 }'
 }
 
+# The Fiber commit the cross-version and update tests run as the older build.
+# The workflows name it too; `scripts/test-older-bin` holds them to this one.
+older_commit=ec56eb52a40b15a6cb190ec74dc8be28819505ba
+# The tests that run it, by name; `scripts/test-older-bin` finds each in the
+# sources.
+older_tests='(^|::)(current_stop_stops_a_part_one_session_and_keeper|a_session_made_before_an_update_reopens_after_it)$'
+
+# For a run of `main`'s tests with FIBER_OLDER_BIN unset, points it at the
+# older Fiber, building that once per target directory (each build slot has
+# its own) and pinned commit (`docs/testing/running.md`). Call it before
+# start_leak_scan, so a compiler server the build starts is not the run's.
+ensure_older_bin() {
+  [ -z "${FIBER_OLDER_BIN+set}" ] || return 0
+  grep -rqs FIBER_OLDER_BIN crates/main/tests || return 0
+  local target=${CARGO_TARGET_DIR:-target} bin work
+  case $target in /*) ;; *) target=$repo_root/$target ;; esac
+  bin=$target/older/$older_commit/fiber
+  if [ ! -x "$bin" ]; then
+    phase "older binary"
+    echo "== build the older Fiber at $older_commit"
+    work=$target/older/work
+    rm -rf "$work"
+    mkdir -p "${bin%/*}"
+    # The build script needs a git checkout. A shared clone, not a worktree,
+    # leaves nothing in this repository's git directory.
+    git clone --quiet --shared --no-checkout "$repo_root" "$work/source"
+    git -C "$work/source" checkout --quiet --detach "$older_commit"
+    build_step env FIBER_COMMIT="$older_commit" cargo build --manifest-path "$work/source/Cargo.toml" \
+      --target-dir "$work/target" -p main --bin fiber
+    # Renamed into place, so an interrupted copy is never reused.
+    cp "$work/target${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber" "$bin.partial"
+    mv "$bin.partial" "$bin"
+    rm -rf "$work"
+  fi
+  export FIBER_OLDER_BIN=$bin
+}
+
+# ensure_older_bin, for a run of only the tests `cargo nextest list "$@"`
+# selects: it does nothing unless one of older_tests is among them.
+ensure_older_bin_if_selected() {
+  [ -z "${FIBER_OLDER_BIN+set}" ] || return 0
+  grep -rqs FIBER_OLDER_BIN crates/main/tests || return 0
+  local list found
+  list=$(mktemp)
+  if cargo nextest list "$@" --message-format json >"$list" 2>"$log"; then :; else step_rc=$?; cat "$log" >&2; step_failed "$step_rc"; fi
+  : >"$log"
+  found=$(scripts/partition-results selected "$list" "$older_tests")
+  rm -f "$list"
+  [ "$found" = 0 ] || ensure_older_bin
+}
+
 # Names this run's processes and has the EXIT trap scan for leaked ones.
 start_leak_scan() {
   # A per-run nonce in the environment: every descendant inherits it, so
@@ -487,8 +541,9 @@ set_nextest_args() {
   if [ -n "$threads" ]; then nextest_args+=(--test-threads "$threads"); fi
 }
 
-# Runs one part of an archived test build and records it for --merge. It
-# compiles nothing: the archive holds every binary the tests start.
+# Runs one part of an archived test build and records it for --merge. The
+# archive holds every binary the tests start, except the older Fiber, which is
+# built here if this part needs it and FIBER_OLDER_BIN is unset.
 run_partition() {
   local dir=$results/partition-$partition_index
   local junit=$repo_root/target/nextest/${NEXTEST_PROFILE:-default}/junit.xml
@@ -496,16 +551,23 @@ run_partition() {
   mkdir -p "$dir"
   echo "partition=$partition" >"$dir/result.txt"
   result_file=$dir/result.txt
-  start_leak_scan
   # The archive's paths start with target/, and a test finds its crate's
   # `fiber` by the path it was built at, so it unpacks over this checkout.
   echo "== unpack and list $archive_in"
   if cargo nextest list --archive-file "$archive_in" --extract-to "$repo_root" --extract-overwrite \
     --workspace-remap "$repo_root" --message-format json >"$dir/list.json" 2>"$log"; then :; else step_rc=$?; cat "$log" >&2; step_failed "$step_rc"; fi
+  # Cargo creates this directory for CARGO_TARGET_TMPDIR, but the archive
+  # carries files, not empty directories. Tests put hard links here.
+  mkdir -p "$repo_root/target/tmp"
   : >"$log"
   selected=$(scripts/partition-results selected "$dir/list.json")
   rm -f "$dir/list.json"
   echo "selected=$selected" >>"$result_file"
+  local run_args=(--partition "slice:$partition"
+    --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json
+    --workspace-remap "$repo_root" --target-dir-remap "$repo_root/target")
+  ensure_older_bin_if_selected "${run_args[@]}"
+  start_leak_scan
   # A JUnit file from an earlier run must not pass for this one's.
   rm -f "$junit"
   count_threads
@@ -513,9 +575,7 @@ run_partition() {
   echo "== cargo nextest run, partition $partition"
   # A small selection can leave a partition with no tests; --merge fails a
   # selection that has none at all.
-  if cargo nextest run "${nextest_args[@]}" --no-tests pass --partition "slice:$partition" \
-    --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json \
-    --workspace-remap "$repo_root" --target-dir-remap "$repo_root/target" 2>&1 | tee "$log"; then step_rc=0; else step_rc=$?; fi
+  if cargo nextest run "${nextest_args[@]}" --no-tests pass "${run_args[@]}" 2>&1 | tee "$log"; then step_rc=0; else step_rc=$?; fi
   if [ -f "$junit" ]; then cp "$junit" "$dir/junit.xml"; fi
   if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
   echo "tests run: $(count '[0-9]+ tests? run') of $selected selected, partition $partition"
@@ -638,22 +698,15 @@ if [ "$rules" = 1 ]; then
     if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
     : >"$log"
 
-    process_fixture_tests=0
     main_tests=0
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
       case "$spec" in
-        main|main@*) process_fixture_tests=1; main_tests=1 ;;
-        extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
+        main|main@*) main_tests=1 ;;
       esac
     done <<<"$test_selection"
     phase "example build"
-    if [ "$process_fixture_tests" = 1 ]; then
-      # ProcessFixture tests require the process-extension example.
-      echo "== build fakes process-extension example"
-      build_step cargo build -p fakes --example process-extension
-    fi
     if [ "$main_tests" = 1 ]; then
       # `main`'s tests run jigs, whose examples must be newer than their sources.
       echo "== build main examples"
@@ -705,6 +758,7 @@ if [ "$rules" = 1 ]; then
         if [[ -n "$chunk" ]]; then chunks+=("$chunk"); fi
       fi
       for chunk in "${chunks[@]}"; do
+        case "$spec" in main|main@*) ensure_older_bin_if_selected -p "$spec" -E "$chunk" ;; esac
         build_step cargo nextest run -p "$spec" -E "$chunk"
       done
     done <<<"$test_selection"
@@ -730,7 +784,6 @@ if [ -n "$archive_out" ]; then
     exit 0
   fi
   echo "== build the tests and examples"
-  build_step cargo build -q -p fakes --example process-extension
   build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
   # nextest archives test binaries and the programs they start by
   # CARGO_BIN_EXE_*, but no example, so the jigs are named to it: each built
@@ -830,39 +883,43 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
+  case " $packages " in *" main "*) ensure_older_bin ;; esac
   start_leak_scan
-  # nextest builds the fakes library as a dev dependency but not its
-  # example; ProcessFixture::example_path starts that example, so build
-  # it for every selection, since any crate's tests may use ProcessFixture.
-  phase "example build"
-  echo "== build the process-extension example"
-  build_step cargo build -q -p fakes --example process-extension
-  set_nextest_args
-  phase "test build"
-  echo "== cargo nextest run --no-run"
-  build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
-  phase "test run"
-  echo "== cargo nextest run"
-  if cargo nextest run "${nextest_args[@]}" --cargo-quiet "${package_spec_args[@]}" 2>&1 | tee "$log"; then :; else step_rc=$?; step_failed "$step_rc"; fi
-  nextest=$(count '[0-9]+ tests? run')
-  : > "$log"
-  case " $packages " in
-    *" main "*)
-      phase "leak probe"
-      echo "== leak probe"
-      scripts/test-leak-probe "${package_spec_args[@]}"
-      ;;
-  esac
+  nextest=0
+  if [ "$platform_checks_only" = 0 ]; then
+    set_nextest_args
+    phase "test build"
+    echo "== cargo nextest run --no-run"
+    build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
+    phase "test run"
+    echo "== cargo nextest run"
+    if cargo nextest run "${nextest_args[@]}" --cargo-quiet "${package_spec_args[@]}" 2>&1 | tee "$log"; then :; else step_rc=$?; step_failed "$step_rc"; fi
+    nextest=$(count '[0-9]+ tests? run')
+    : > "$log"
+    case " $packages " in
+      *" main "*)
+        phase "leak probe"
+        echo "== leak probe"
+        scripts/test-leak-probe "${package_spec_args[@]}"
+        ;;
+    esac
+  fi
   if [ -n "$extension_packages" ]; then
     phase "extension build and tests"
-    # A selection with main has built the binary with its tests, and a
+    # A session case starts no session unless `fiber-keeper` is beside
+    # `fiber`, so a build here names both.
+    # A selection with main has built the binaries with its tests, and a
     # `--bin` build would compile it again without their features. Otherwise
     # it builds here, wrapped so a killed link fails 75.
     case " $packages " in
-      *" main "*) ;;
+      *" main "*)
+        if [ "$platform_checks_only" = 1 ]; then
+          build_step cargo build -q -p main --bin fiber --bin fiber-keeper
+        fi
+        ;;
       *)
         echo "== fiber extension build"
-        build_step cargo build -q -p main --bin fiber
+        build_step cargo build -q -p main --bin fiber --bin fiber-keeper
         ;;
     esac
     target_dir=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')

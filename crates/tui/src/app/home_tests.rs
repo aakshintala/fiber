@@ -4036,7 +4036,7 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
 }
 
 #[test]
-fn delete_on_an_archived_row_asks() {
+fn delete_on_an_archived_row_deletes_it() {
     let mut app = home_with_archived_row();
     drawn(&mut app);
     let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
@@ -4045,6 +4045,18 @@ fn delete_on_an_archived_row_asks() {
         question(&app),
         "Delete filed work (s_bbbbbbbbbbbbbbbb)? It cannot be undone · Enter delete · Esc keep"
     );
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    let lines = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "delete");
+    assert_eq!(lines[0]["args"]["session"], "s_bbbbbbbbbbbbbbbb");
+    app.on_line(forgot("session_deleted", "s_bbbbbbbbbbbbbbbb", "-w"));
+    let id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(!app.home.sessions.is_archived(&id));
+    assert!(app.home.sessions.by_key(key).is_none());
 }
 
 #[test]

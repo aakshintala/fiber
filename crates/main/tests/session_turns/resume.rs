@@ -595,6 +595,7 @@ fn resume_flag_beats_the_logs_last_model() {
             (
                 Event::PreambleBuilt(contract::events::PreambleBuilt {
                     built_in_off: false,
+                    script_only: Vec::new(),
                     reason: contract::events::PreambleReason::Start,
                     model: "fake/m2".into(),
                     context_window: 100000,
@@ -2044,6 +2045,7 @@ fn fiber_start() -> Event {
     Event::FiberStarted(contract::events::FiberStarted {
         version: "0.0.0".into(),
         resumed: false,
+        gone: Vec::new(),
     })
 }
 

@@ -1337,6 +1337,7 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     a.append(
         &contract::events::Event::PreambleBuilt(PreambleBuilt {
             built_in_off: false,
+            script_only: Vec::new(),
             reason: PreambleReason::Start,
             model: "fake/model-9".into(),
             context_window: fakes::CONTEXT_WINDOW,
@@ -1598,7 +1599,7 @@ fn resume_b(
         None,
     )
     .unwrap();
-    r#loop::fiber_started(&log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&log, "0.0.1", true, Vec::new()).unwrap();
     let folded = r#loop::resumed(&dir).unwrap();
     let (tx, rx) = mpsc::channel();
     let clock: Arc<dyn contract::clock::Clock> = clock;
@@ -1648,7 +1649,7 @@ fn resume_existing(
         Arc::new(Log::open(&home, support::fixture_id(id), session.clock.clone()).unwrap())
     };
     let dir = log.dir().to_path_buf();
-    r#loop::fiber_started(&log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&log, "0.0.1", true, Vec::new()).unwrap();
     let provider = Arc::new(ScriptedProvider::new(script));
     let (tx, rx) = mpsc::channel();
     let mut prompt = PromptInputs::new(
@@ -1695,7 +1696,7 @@ fn resume_existing_with_recorded_settings(
     let home = session.dir.parent().unwrap().to_path_buf();
     let log = Arc::new(Log::open(&home, support::fixture_id(id), session.clock.clone()).unwrap());
     let dir = log.dir().to_path_buf();
-    r#loop::fiber_started(&log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&log, "0.0.1", true, Vec::new()).unwrap();
     let folded = r#loop::resumed(&dir).unwrap();
     let model = folded.model.clone().unwrap_or_else(|| MODEL.to_owned());
     let mut prompt = PromptInputs::new(
@@ -2373,6 +2374,7 @@ fn a_crashed_summary_window_closes_for_the_reviewer_and_conversation() {
         contract::events::Event::FiberStarted(contract::events::FiberStarted {
             version: "0.0.1".into(),
             resumed: true,
+            gone: Vec::new(),
         }),
     ];
     for event in events {

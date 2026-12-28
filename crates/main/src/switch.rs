@@ -919,8 +919,9 @@ fn hosted(
         return Ok((r#loop::Hosted::Keep, None));
     }
     let declare = Arc::clone(&door.declare);
+    let modes = crate::settings::tool_modes(&now.config);
     let Some((tool, info)) =
-        crate::builtin::web_search(kind, door.backend.as_ref()).map_err(rejection)?
+        crate::builtin::web_search(&modes, kind, door.backend.as_ref()).map_err(rejection)?
     else {
         let applied = Box::new(move || declare("web_search", None));
         return Ok((
@@ -933,7 +934,7 @@ fn hosted(
         .map_or(tool, |(_, capped)| capped);
     // An idle switch publishes this row before the next preamble build, so a
     // switched-off tool is not listed here either (`docs/tui.md`, `/tools`).
-    let listed = crate::settings::tool_modes(&now.config).on("web_search");
+    let listed = modes.on("web_search");
     let applied = Box::new(move || {
         let name = info.name.clone();
         declare(&name, listed.then_some(info));

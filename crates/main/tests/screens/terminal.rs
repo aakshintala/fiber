@@ -387,6 +387,55 @@ fn calls_echo_hi() -> Response {
 }
 
 #[test]
+fn a_refused_shell_command_does_not_create_its_marker() {
+    let setup = support::Setup::new();
+    let marker = setup.workspace().join("refused-marker");
+    let command = format!("touch '{}'", marker.display());
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_refused", "call_id": "refused", "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_refused", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    let server = ProviderServer::start([Response::stream(body), hello()]).unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "ask", "tool": "shell", "prefix": command})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    let prompt = run.write(b"run it\r");
+    run.wait_screen(prompt, "the approval choices", |grid| {
+        grid.contents.contains("Deny")
+    });
+    run.wait_bytes(prompt, WAITING_TITLE, "the waiting turn");
+    let denied = run.write(b"\x1b[B\r");
+    run.wait_screen(denied, "the finished turn", |grid| {
+        grid.contents.contains("completed")
+    });
+    assert!(!marker.exists(), "the refused command created its marker");
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+#[test]
 fn a_standing_ask_opens_the_approval_panel_and_allow_once_runs_the_call() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([calls_echo_hi(), hello()]).unwrap();
@@ -1047,7 +1096,7 @@ fn resume_with_an_unknown_prefix_fails_before_any_frame() {
     let setup = support::Setup::new();
     let mut run = terminal(&setup, 120, 32, &["resume", "s_zzz"], &[]);
     run.wait_screen_any("the usage error", |grid| {
-        grid.contents.contains("no session at")
+        grid.contents.contains("no session matching s_zzz")
     });
     let output = run.wait();
     assert_eq!(output.status.code(), Some(1));

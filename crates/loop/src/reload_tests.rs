@@ -689,6 +689,9 @@ impl contract::tool::Tool for NamedTool {
             hosted: None,
         }
     }
+    fn runs_scripts(&self) -> bool {
+        self.0 == "codemode"
+    }
     fn effects(
         &self,
         _: &serde_json::Map<String, serde_json::Value>,
@@ -703,6 +706,55 @@ impl contract::tool::Tool for NamedTool {
     ) -> contract::tool::Output {
         panic!("never called")
     }
+}
+
+#[test]
+fn reload_keeps_script_only_skill_listing_and_reports_actual_changes() {
+    let mut w = world();
+    let place = w._home.path().join(".agents/skills/a");
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(
+        place.join("SKILL.md"),
+        "---\nname: a\ndescription: A skill.\n---\nBody.\n",
+    )
+    .unwrap();
+    let collected = crate::opening::collect(&w.looped.prompt, w._home.path());
+    assert_eq!(collected.message.skills.len(), 1);
+    w.looped.skills.opened(
+        collected.found,
+        Vec::new(),
+        &collected.message.skills,
+        &collected.notices,
+    );
+    w.looped.opened = true;
+    let added = w._home.path().join(".agents/skills/b");
+    std::fs::create_dir_all(&added).unwrap();
+    std::fs::write(
+        added.join("SKILL.md"),
+        "---\nname: b\ndescription: Another skill.\n---\nBody.\n",
+    )
+    .unwrap();
+    let mut reload = prepared();
+    reload
+        .prompt
+        .modes
+        .tools
+        .insert("skill".into(), crate::ToolMode::ScriptOnly);
+    reload.tools = vec![
+        ("builtin".into(), Arc::new(NamedTool("skill"))),
+        ("extension".into(), Arc::new(NamedTool("codemode"))),
+    ];
+    let (ack, _rx) = ack();
+    w.looped.apply_reload(reload, ack).unwrap();
+    assert!(w.looped.skills.check().changed.is_none());
+    let changes: Vec<_> = log::read(w.looped.log.dir())
+        .unwrap()
+        .into_iter()
+        .filter(|line| line.kind() == EventKind::SkillsChanged)
+        .collect();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].payload["added"][0]["name"], "b");
+    assert_eq!(changes[0].payload["added"].as_array().unwrap().len(), 1);
 }
 
 #[test]

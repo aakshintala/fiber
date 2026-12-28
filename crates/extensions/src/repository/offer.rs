@@ -96,13 +96,6 @@ fn summary(item: &RepoItem) -> Result<(Vec<String>, Option<String>), Error> {
                         .join(", ")
                 ));
             }
-            if let Some(process) = &manifest.process {
-                let program = std::iter::once(process.program.as_str())
-                    .chain(process.args.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                lines.push(format!("runs the program: {program}"));
-            }
             if let Some(step) = &manifest.install {
                 lines.push(format!(
                     "install step: {}, which runs its dependencies' own install scripts too",

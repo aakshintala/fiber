@@ -14,6 +14,10 @@ pub struct FiberStarted {
     pub version: String,
     /// `false` for a new session, `true` for a resumed one.
     pub resumed: bool,
+    /// On a resume that rebuilt the session's worktree, the files earlier
+    /// calls changed that the rebuilt worktree lacks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
 }
 
 /// `fiber_exited`: the last line a process writes for a session.

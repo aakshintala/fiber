@@ -19,14 +19,6 @@ const SECONDARY: Style = Style::new().fg(Role::Secondary.color());
 /// The question, typed words: bold.
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 
-/// A chosen label under the cursor: bold and underlined.
-const BOLD_UNDERLINED: Style = Style::new()
-    .add_modifier(Modifier::BOLD)
-    .add_modifier(Modifier::UNDERLINED);
-
-/// A label under the cursor: underlined.
-const UNDERLINED: Style = Style::new().add_modifier(Modifier::UNDERLINED);
-
 /// " Submit ": reversed.
 const REVERSED: Style = Style::new().add_modifier(Modifier::REVERSED);
 
@@ -281,30 +273,7 @@ impl OneQuestion {
                         (Kind::MultiSelect, false) => "[ ]",
                         (Kind::Confirm | Kind::Select | Kind::TextInput, _) => "( )",
                     };
-                    let number = format!("{} ", option.saturating_add(1));
-                    let label = match (chosen, here) {
-                        (true, true) => BOLD_UNDERLINED,
-                        (true, false) => BOLD,
-                        (false, true) => UNDERLINED,
-                        (false, false) => Style::default(),
-                    };
-                    let description = choice
-                        .description
-                        .as_ref()
-                        .map(|description| format!("  {description}"));
-                    let mut segments: Vec<(&str, Style)> = vec![
-                        (slot.0, slot.1),
-                        (number.as_str(), DIM),
-                        (tick, if chosen { SECONDARY } else { DIM }),
-                        (" ", Style::default()),
-                        (choice.label.as_str(), label),
-                    ];
-                    if let Some(description) = description.as_ref() {
-                        segments.push((description.as_str(), DIM));
-                    }
-                    let line = built.row(&segments);
-                    built.spot(line, Spot::Option(option));
-                    line
+                    built.option(option, choice, tick, chosen, here)
                 }
                 Row::Words => self.words_line(here, width, &mut built),
                 Row::Submit => {

@@ -85,17 +85,6 @@ for path in scripts/new-script .github/workflows/ci.yml .gitattributes \
   reset
 done
 
-for path in crates/new/tests/a.rs crates/new/src/a_tests.rs crates/new/src/tests.rs; do
-  change "$path" 'fn nothing() {}'
-  expect_skip "$path without the process fixture" drift
-  change "$path" 'use fakes::ProcessFixture;'
-  expect_all "$path, untracked" --base main
-  git add .
-  git commit -qm fixture-use
-  expect_all "$path, committed" --base main
-  reset
-done
-
 # Moving a file away from an input still counts.
 git checkout -q main
 change xtask/src/old.rs

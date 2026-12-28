@@ -46,6 +46,18 @@ pub(crate) struct Row {
     pub(crate) barred: bool,
 }
 
+impl Row {
+    /// A plain content row with no right end, targets or selection bar.
+    pub(crate) fn of(spans: Vec<Span<'static>>) -> Self {
+        Self {
+            spans,
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }
+    }
+}
+
 /// What the frame draws: a title, a body and a footer with one blank row
 /// between each two present sections.
 pub(crate) struct Overlay {
@@ -113,12 +125,7 @@ pub(crate) fn footer_width_row(footer: &Row, inner_width: u16) -> Row {
                 .saturating_add(spans_width(&row.right))
                 .saturating_add(usize::from(!row.right.is_empty()))
         })
-        .unwrap_or_else(|| Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        });
+        .unwrap_or_else(|| Row::of(Vec::new()));
     let spans = cut_spans(&widest.spans, max);
     let right = cut_spans(&widest.right, max.saturating_sub(spans_width(&spans)));
     Row {
@@ -152,8 +159,16 @@ pub(crate) fn question_inner(area_w: u16) -> usize {
 /// The question-class frame's body rows in `height` rows: two edges,
 /// two pad rows, the title and its gap, and the footer and its gap,
 /// leaving the rest, at least one row.
-pub(crate) fn question_capacity(height: u16) -> usize {
+fn question_capacity(height: u16) -> usize {
     usize::from(height.saturating_sub(8)).max(1)
+}
+
+/// The question-class frame's body rows in `area` after reserving the
+/// wrapped rows of `footer`.
+pub(crate) fn question_body_capacity(footer: &Row, area: Rect) -> usize {
+    question_capacity(area.height).saturating_sub(usize::from(
+        footer::height(footer, area.width).saturating_sub(1),
+    ))
 }
 
 /// The overlay's full height in rows: two edges, two pad rows, the title
@@ -200,12 +215,7 @@ pub(crate) fn wrapped_text_rows(
                 ""
             };
             let suffix = if at + 1 == count { last_suffix } else { "" };
-            Row {
-                spans: vec![Span::raw(format!("{prefix}{line}{suffix}"))],
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            }
+            Row::of(vec![Span::raw(format!("{prefix}{line}{suffix}"))])
         })
         .collect()
 }
@@ -283,18 +293,11 @@ pub(crate) fn choice_question(
         .map(|(key, label, _)| (*key, *label))
         .collect();
     let mut rows = vec![
-        Row {
-            spans: vec![Span::styled(body, Style::new().add_modifier(Modifier::DIM))],
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        },
-        Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        },
+        Row::of(vec![Span::styled(
+            body,
+            Style::new().add_modifier(Modifier::DIM),
+        )]),
+        Row::of(Vec::new()),
     ];
     rows.extend(choices(&labels, 0, 67));
     for (row, (_, _, target)) in rows.iter_mut().skip(2).zip(options) {
@@ -451,15 +454,10 @@ pub(crate) fn head_tail_rows(
 
 /// One dim footer row.
 pub(crate) fn hint(text: &str) -> Row {
-    Row {
-        spans: vec![Span::styled(
-            text.to_owned(),
-            Style::new().add_modifier(Modifier::DIM),
-        )],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text.to_owned(),
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The width of `spans` in columns.

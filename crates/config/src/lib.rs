@@ -58,9 +58,9 @@ pub use editable::is_editable_config_path;
 pub use error::ConfigError;
 pub use extension::{
     Binary, CredentialFrom, CredentialLabelSources, CredentialPath, DeclaredSettings, Guessed,
-    Login, Manifest, ModelData, Opening, Placeholder, Process, Protocol, ProviderData,
-    declared_settings_in, has_manifest, host_shape, installed_dir, provider_files, read_manifest,
-    read_package_text, read_providers,
+    Login, Manifest, ModelData, Opening, Placeholder, Protocol, ProviderData, declared_settings_in,
+    has_manifest, host_shape, installed_dir, provider_files, read_manifest, read_package_text,
+    read_providers,
 };
 pub use extension::{ManifestCommand, SessionVersions, TuiManifest};
 pub use extension_settings::{ExtensionSettings, settings_key};

@@ -1376,6 +1376,7 @@ fn resumed_returns_no_model_for_a_log_with_none() {
 fn preamble(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -4303,7 +4304,7 @@ fn a_shutdown_before_the_finishing_turn_writes_nothing_and_keeps_the_request() {
     let looped = history
         .resume_headless(Vec::new())
         .cancelled_by(Arc::clone(&cancel));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     cancel.shutdown(143);
     let (looped, outcome) = history.step(looped);
 
@@ -4350,7 +4351,7 @@ fn crashed_history() -> History {
 fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     r#loop::fiber_exited(&history.log, looped.summary(), Ok(()), false, None).unwrap();
 
     fakes::event_kinds::assert_kinds_multiset(
@@ -4376,7 +4377,7 @@ fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
 fn a_signalled_resumed_exit_names_the_approval_an_earlier_process_left() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let exited = exited_on_signal(&history, looped.summary());
     assert_eq!(exited.payload["suspended_on"], "r_9");
     fakes::event_kinds::assert_kinds_multiset(
@@ -5143,7 +5144,7 @@ fn the_idle_delay_while_waiting_leaves_the_request_pending_again() {
     let looped = history
         .resume(tools_of(&[&act]))
         .idle_exit(Some(std::time::Duration::from_secs(60)));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let clock = Arc::clone(&history.clock);
     let deadline = contract::clock::Clock::now(clock.as_ref()) + std::time::Duration::from_secs(60);
     let inbox = history.inbox_tx.clone();
@@ -5592,6 +5593,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
 fn preamble_with(credential: Option<&str>, lifetime: contract::events::CacheLifetime) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -7931,7 +7933,10 @@ fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
         history.inbox_rx = Some(rx);
         let mut prompt = history.prompt();
         if !on {
-            prompt.modes.tools.insert("web_search".to_owned(), false);
+            prompt
+                .modes
+                .tools
+                .insert("web_search".to_owned(), r#loop::ToolMode::Off);
         }
         let looped = history.resume_session(tools(), History::model(), prompt);
         history.run(looped, "two");
