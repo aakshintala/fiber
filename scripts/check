@@ -507,6 +507,9 @@ run_partition() {
   echo "== unpack and list $archive_in"
   if cargo nextest list --archive-file "$archive_in" --extract-to "$repo_root" --extract-overwrite \
     --workspace-remap "$repo_root" --message-format json >"$dir/list.json" 2>"$log"; then :; else step_rc=$?; cat "$log" >&2; step_failed "$step_rc"; fi
+  # Cargo creates this directory for CARGO_TARGET_TMPDIR, but the archive
+  # carries files, not empty directories. Tests put hard links here.
+  mkdir -p "$repo_root/target/tmp"
   : >"$log"
   selected=$(scripts/partition-results selected "$dir/list.json")
   rm -f "$dir/list.json"

@@ -93,7 +93,12 @@ cat >"$repo/main/tests/area.rs" <<'EOT'
 #[test]
 fn starts_the_binary() {
     let bin = env!("CARGO_BIN_EXE_main");
-    assert!(std::process::Command::new(bin).status().unwrap().success());
+    let directory = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("linked-binary");
+    std::fs::create_dir(&directory).unwrap();
+    let linked = directory.join("main");
+    std::fs::hard_link(bin, &linked).unwrap();
+    assert!(std::process::Command::new(&linked).status().unwrap().success());
+    std::fs::remove_dir_all(directory).unwrap();
 }
 #[test]
 fn starts_the_example() {
