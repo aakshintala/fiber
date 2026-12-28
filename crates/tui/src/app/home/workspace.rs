@@ -560,7 +560,7 @@ impl App {
     /// Whether the layer's last `model=` carries a `:<level>` suffix,
     /// which outranks every configured level (`docs/model-routing.md`,
     /// "Thinking").
-    fn override_suffixes_model(overrides: &[String]) -> bool {
+    pub(in crate::app) fn override_suffixes_model(overrides: &[String]) -> bool {
         overrides
             .iter()
             .rev()

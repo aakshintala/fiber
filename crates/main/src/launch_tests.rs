@@ -840,3 +840,40 @@ fn a_thinking_suffix_on_the_model_flag_names_the_chips() {
     let hub = remote(local, "box");
     assert_eq!(hub.thinking.as_deref(), Some("high"));
 }
+
+/// An exact reference outranks its reading as a `:<level>` suffix
+/// (`docs/model-routing.md`, "Naming a model").
+#[test]
+fn a_model_id_ending_in_a_level_word_stays_whole_on_the_chip() {
+    let dir = fakes::TempDir::new("fiber-launch-colon-id");
+    let workspace = dir.path().to_path_buf();
+    let identity = workspace
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("canonical: {err}"));
+    crate::test_support::install_extension(
+        dir.path(),
+        "extensions/acme-ext",
+        serde_json::json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": extensions::API,
+        }),
+        &[(
+            "acme",
+            serde_json::json!({"name": "acme", "models": [{
+                "id": "m:high",
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1",
+                "context_window": 1000,
+            }]}),
+        )],
+    );
+    let overrides = vec!["model=acme/m:high".to_owned()];
+    let config = config(dir.path(), &workspace, overrides.clone());
+    let local = fresh_launch(&dir, &workspace, &identity, &config, None, overrides);
+    assert_eq!(local.model.as_deref(), Some("acme/m:high"));
+    assert_eq!(local.thinking, None);
+    let hub = remote(local, "box");
+    assert_eq!(hub.thinking, None);
+}
