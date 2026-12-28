@@ -762,8 +762,11 @@ file first. The client hub list uses `locks/hub-list/<name>.lock` for add,
 remove and default changes. The lock sits outside `credentials/hubs/`, and
 Fiber never unlinks it because another process may still hold that inode.
 A stored credential's lock is `locks/credentials/<name>/<label>.lock`, outside
-`credentials/` for the same reason. Where an older Fiber left
-`credentials/<name>/<label>.lock`, both are held.
+`credentials/` for the same reason. An older Fiber locks
+`credentials/<name>/<label>.lock`, so Fiber holds that file too where it is
+there, and creates it for a stored credential before reading or writing it
+under the lock. A name with no credential gets none. One left by a logout
+stays, because an older Fiber may hold it.
 Appends (`history.jsonl`, `events.jsonl`) are one line per single
 write. Readers never lock.
 

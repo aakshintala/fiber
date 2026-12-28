@@ -7,6 +7,7 @@
 
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::Value;
 
@@ -24,6 +25,9 @@ const LOCK_MODE: u32 = 0o600;
 pub struct CredentialFile {
     path: PathBuf,
     lock_path: PathBuf,
+    /// Whether an older Fiber locked this file beside it, which a client's
+    /// hub entry never is under `credentials/`.
+    older_locks_beside: bool,
 }
 
 impl CredentialFile {
@@ -43,7 +47,11 @@ impl CredentialFile {
                 .join(provider)
                 .join(label)
         };
-        Ok(Self { path, lock_path })
+        Ok(Self {
+            path,
+            lock_path,
+            older_locks_beside: provider != "hubs",
+        })
     }
 
     /// Reads a whole file without locking or creating directories. Symbolic
@@ -72,9 +80,11 @@ impl CredentialFile {
     /// the lock's parent is created mode 0700 when absent. Locks persist
     /// under `locks/`, outside `credentials/`, and are never unlinked.
     ///
-    /// An older Fiber locked `credentials/<provider>/<label>.lock`. Where
-    /// that file is already there it is held too, so a session still running
-    /// that version is excluded; it is never created.
+    /// An older Fiber locked `credentials/<provider>/<label>.lock`, creating
+    /// it when it first locked. That file is held too, so a session still
+    /// running that version is excluded. It is created only for a stored
+    /// credential: here when one is stored, otherwise by the first
+    /// [`CredentialLock::write`]. A name with no credential gets none.
     pub fn try_lock(&self) -> Result<Option<CredentialLock>, ConfigError> {
         check_directories(&self.path)?;
         check_directories(&self.lock_path)?;
@@ -86,21 +96,13 @@ impl CredentialFile {
         let Some(file) = held(&self.lock_path)? else {
             return Ok(None);
         };
-        let mut beside = self.path.as_os_str().to_owned();
-        beside.push(".lock");
-        let older = if plain(Path::new(&beside), false)? {
-            let Some(older) = held(&self.path)? else {
-                return Ok(None);
-            };
-            Some(older)
-        } else {
-            None
-        };
-        Ok(Some(CredentialLock {
+        let lock = CredentialLock {
             _lock: file,
-            _older: older,
+            older: OnceLock::new(),
             path: self.path.clone(),
-        }))
+            older_locks_beside: self.older_locks_beside,
+        };
+        Ok(lock.hold_older(false)?.then_some(lock))
     }
 }
 
@@ -156,11 +158,48 @@ fn check_directories(file: &Path) -> Result<(), ConfigError> {
 #[derive(Debug)]
 pub struct CredentialLock {
     _lock: File,
-    _older: Option<File>,
+    /// The older Fiber's lock, once this holder needs it.
+    older: OnceLock<File>,
     path: PathBuf,
+    older_locks_beside: bool,
 }
 
 impl CredentialLock {
+    /// Holds the lock an older Fiber takes, when it is there or a credential
+    /// is stored or about to be. `false` when another holder has it.
+    fn hold_older(&self, writing: bool) -> Result<bool, ConfigError> {
+        if self.older.get().is_some() {
+            return Ok(true);
+        }
+        let mut beside = self.path.as_os_str().to_owned();
+        beside.push(".lock");
+        let needed = plain(Path::new(&beside), false)?
+            || (self.older_locks_beside
+                && (writing || std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file())));
+        if !needed {
+            return Ok(true);
+        }
+        let Some(file) = held(&self.path)? else {
+            return Ok(false);
+        };
+        self.older.get_or_init(|| file);
+        Ok(true)
+    }
+
+    /// [`Self::hold_older`], with another holder as an error.
+    fn require_older(&self, writing: bool) -> Result<(), ConfigError> {
+        if self.hold_older(writing)? {
+            return Ok(());
+        }
+        Err(ConfigError::Io {
+            file: self.path.clone(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "another login or logout holds its lock",
+            ),
+        })
+    }
+
     /// The stored object, or `None` when nothing is stored. A file that is a
     /// symbolic link is refused.
     pub fn read(&self) -> Result<Option<Value>, ConfigError> {
@@ -168,6 +207,9 @@ impl CredentialLock {
         if !plain(&self.path, false)? {
             return Ok(None);
         }
+        // Stored since the lock was taken: exclude an older Fiber before
+        // the value is used.
+        self.require_older(false)?;
         read(&self.path)
     }
 
@@ -177,6 +219,7 @@ impl CredentialLock {
     /// the old file.
     pub fn write(&self, value: &Value) -> Result<(), ConfigError> {
         check_directories(&self.path)?;
+        self.require_older(true)?;
         write_atomic(&self.path, value.to_string().as_bytes(), 0o600)
     }
 }
