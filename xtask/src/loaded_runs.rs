@@ -171,11 +171,12 @@ fn workspace_spec(host: &mut impl Host, name: &str) -> Result<String, String> {
     let out = host.stdout("cargo", &["metadata", "--format-version", "1", "--no-deps"])?;
     let metadata: serde_json::Value =
         serde_json::from_str(&out).map_err(|e| format!("cargo metadata: {e}"))?;
-    metadata["packages"]
-        .as_array()
+    metadata
+        .get("packages")
+        .and_then(serde_json::Value::as_array)
         .into_iter()
         .flatten()
-        .find(|package| package["name"] == name)
+        .find(|package| package.get("name").and_then(serde_json::Value::as_str) == Some(name))
         .and_then(|package| package["version"].as_str())
         .map(|version| format!("{name}@{version}"))
         .ok_or_else(|| format!("--package: {name:?} is not a package of this workspace"))
