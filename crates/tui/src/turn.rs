@@ -1016,8 +1016,6 @@ pub(crate) fn fold_line(
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::DelegateStarted
         | EventKind::JobDelta
         | EventKind::JobLine
@@ -1163,8 +1161,6 @@ fn fold_action(
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
@@ -1257,8 +1253,6 @@ fn fold_action(
                 | EventKind::ExtensionMessage
                 | EventKind::ExtensionLog
                 | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
                 | EventKind::JobStarted
                 | EventKind::DelegateStarted
                 | EventKind::JobDelta

@@ -304,10 +304,11 @@ fn run() -> i32 {
             cli::ExtensionCommands::Install {
                 name_or_path,
                 project,
-            } => ::cli::extension_install(
+            } => ::cli::extension_install_with_commit(
                 &name_or_path,
                 project,
                 env!("CARGO_PKG_VERSION"),
+                option_env!("FIBER_COMMIT"),
                 clock.as_ref(),
             ),
             cli::ExtensionCommands::Update {
@@ -1149,20 +1150,6 @@ fn run_turn(
             // "When a session ends").
             let (failures, stopped) = current.get().drain_watchers(log.count(), dir);
             for failure in failures {
-                writeln!(
-                    io::stderr(),
-                    "fiber: {} {} failed at session end: {}",
-                    failure.extension,
-                    failure.callback,
-                    failure.message
-                )
-                .unwrap_or(());
-            }
-            // Process extensions shut down after the watcher drain: their
-            // pending watcher replies wait out each manifest's finish
-            // allowance, and a failure prints under `fiber_exited` with
-            // the watcher failures, never as a notice.
-            for failure in current.get().finish_processes(&*cancel) {
                 writeln!(
                     io::stderr(),
                     "fiber: {} {} failed at session end: {}",

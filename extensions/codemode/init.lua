@@ -1,7 +1,7 @@
 -- The first-party `codemode` extension (`docs/extensions.md`, "Running a
 -- tool"): one tool that runs a Lua script. The script reaches session tools
--- only through `host.tool`, whose outcomes it sees as the model would see
--- them (`status`, `content`, `artifact`, and `reason` or `error` when the
+-- through `host.tool`, whose outcomes it sees as the model would see
+-- them, and `host.tool_info`, which looks a tool up. An outcome is (`status`, `content`, `artifact`, and `reason` or `error` when the
 -- call did not complete). Printed output comes only from `print()`; a chunk
 -- return value is ignored. The result is the printed lines, then one status
 -- line, then one ledger row per inner call that finished. A printed outcome
@@ -30,6 +30,7 @@ fiber.tool("codemode", {
   effects = { effects = { "executes" }, reversible = false },
   timeout = 60000,
   keep = { head = 8192, tail = 8192 },
+  runs_scripts = true,
   run = function(args)
     local source = args.source
     if type(source) ~= "string" then
@@ -110,7 +111,7 @@ fiber.tool("codemode", {
       ledger[#ledger + 1] = row
       return outcome
     end
-    local script_host = { tool = observing_tool }
+    local script_host = { tool = observing_tool, tool_info = host.tool_info }
     local env = {}
     for name, value in pairs(_G) do
       if name ~= "_G" and name ~= "host" and name ~= "fiber" and name ~= "load" then

@@ -112,9 +112,13 @@ impl Reader {
     /// `Err` when the reader cannot start, naming the step that failed:
     /// nothing reads the keys then, and the caller reports the failure.
     pub(crate) fn spawn(tty: &File, tx: Sender<Input>) -> Result<Self, SpawnError> {
-        Self::spawn_with(tty, tx, File::try_clone, io::pipe, |builder, body| {
-            builder.spawn(body)
-        })
+        Self::spawn_with(
+            tty,
+            tx,
+            File::try_clone,
+            support::spawn::pipe,
+            |builder, body| builder.spawn(body),
+        )
     }
 
     /// Starts reading `tty` as [`Reader::spawn`] does, with one closure

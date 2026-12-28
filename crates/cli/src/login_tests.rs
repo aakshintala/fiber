@@ -35,8 +35,8 @@ use doors::failure;
 
 use super::{
     ClaimProbe, KeyReader, LoginIo, LoginName, LoginStored, LogoutTarget, Plain, ReviewerModels,
-    credential_key, login, login_store, login_targets, login_with_notices, logout, reviewer_stage,
-    run_login, run_logout, store, targets, write_prompt,
+    credential_key, login, login_inventory, login_store, login_targets, login_with_notices, logout,
+    reviewer_stage, run_login, run_logout, store, targets, write_prompt,
 };
 use crate::{CliError, Refusal, finish};
 
@@ -365,6 +365,7 @@ fn a_key_is_trimmed_and_an_empty_one_stores_nothing() {
         assert_eq!(err, "");
     }
     assert!(!setup.home().join("credentials/acme/default").exists());
+    assert!(!setup.home().join("credentials/acme/default.lock").exists());
     assert!(!setup.home().join("config.json").exists());
     let (result, _) = setup.login(Some("acme"), false, "", &mut Fake::new("  sk-a \n"));
     result.unwrap();
@@ -984,7 +985,7 @@ fn run_login_with_uses_the_callers_reader_while_stdin_is_locked() {
 
 #[test]
 fn login_of_an_unknown_provider_names_the_home_installed_providers() {
-    // Pins `home_and_providers`: the message must name the providers the
+    // Pins `home_providers_and_set`: the message must name the providers the
     // child's FIBER_HOME installs. An empty home and empty providers keep
     // the exit code but say none is installed.
     if std::env::var_os(CHILD).is_some() {
@@ -1315,6 +1316,7 @@ fn choices(models: &[&str]) -> ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
         recommended: Vec::new(),
         selected: None,
+        saved: false,
         notices: Vec::new(),
     }
 }
@@ -2192,7 +2194,8 @@ impl Setup {
         let (_, project) = crate::project_of(&self.home(), workspace).unwrap();
         let set =
             extensions::RepositorySet::load_pinned(&self.home(), &project, workspace, clock, None);
-        let (providers, notices) = Providers::load_all_repository(&self.home(), &set).unwrap();
+        let (providers, notices) =
+            Providers::load_all_repository(&self.home(), &set, None).unwrap();
         assert!(notices.is_empty(), "{notices:?}");
         providers
     }
@@ -2446,4 +2449,35 @@ fn unapproved_and_never_repository_names_never_log_in() {
         };
         assert!(matches!(error, CliError::StoreRefused { .. }), "{error:?}");
     }
+}
+
+/// Installs `acme` with a cached list holding one omitted model.
+fn install_cached_omission(setup: &Setup) {
+    setup.install("acme", Some("acme"), None);
+    let omitted = json!({"id": "gone", "protocol": "openai-responses", "base_url": "http://x/v1",
+        "context_window": 1000, "omit_reason": "no callable surface"});
+    config::write_model_cache(&setup.home(), "acme", &json!([omitted])).unwrap();
+}
+
+fn names_omission(notices: &[contract::events::Notice]) -> bool {
+    notices.iter().any(|n| n.message.contains("acme/gone"))
+}
+
+#[test]
+fn login_names_no_omission_when_the_configuration_does_not_load() {
+    let setup = Setup::new();
+    install_cached_omission(&setup);
+    store_credential(&setup.home(), "acme", "default", &Secret::new(KEY.into())).unwrap();
+    let workspace = setup.root.path().join("workspace");
+    let loading = || {
+        login_inventory(&setup.home(), &workspace, fakes::clock::FakeClock::new())
+            .unwrap()
+            .2
+    };
+    assert!(names_omission(&loading()));
+    let (_, project) = crate::project_of(&setup.home(), &workspace).unwrap();
+    let dir = setup.home().join("projects").join(project.as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("config.json"), "{").unwrap();
+    assert!(!names_omission(&loading()));
 }

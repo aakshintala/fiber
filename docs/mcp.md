@@ -210,7 +210,9 @@ the server's declaration: its command, arguments, environment, or URL. The
 first call waits for the server to start and list its tools, up to its startup
 deadline. The deadline runs from before the process is started, so it also
 ends a start the system has not returned from. A process that appears after
-its server's start has failed is killed and reaped. The handshake lists tools only when the server advertises the
+its server's start has failed is killed and reaped. A shutdown does not fail a
+start at once: it waits at most 800 ms for the process, and one that appears
+in that time is stopped as `docs/invocation.md`, "Shutdown", says. The handshake lists tools only when the server advertises the
 tools capability, and prompts only when it advertises prompts. It records whether the server advertises resources, and the cache keeps that with the lists; a cached file without that record counts as offering none. A server
 advertising only prompts starts with no tools. The deadline is 5 seconds by default, and configuration can change
 it per server.
@@ -463,7 +465,9 @@ An import from another harness (`docs/configuration.md`, "Importing") lands
 here too: each imported entry becomes a user-scope server in the global
 layer, with the source field map `command` to `command`, `args` to `args`,
 string `env` values to `env`, `url` to `url`, and `required` only when the
-source declares it. A secret value, auth block or token is refused to the
+source declares it. A Claude Code `type` is accepted when it agrees with the
+entry (`http` with `url`, `stdio` with `command`) and is not written; any
+other leaves the server behind. A secret value, auth block or token is refused to the
 left-behind list, never stored. An imported server starts unapproved, as any
 server the person declares does; approving what a repository ships is
 unchanged ("A repository's servers").

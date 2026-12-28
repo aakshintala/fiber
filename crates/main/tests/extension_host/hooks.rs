@@ -312,7 +312,14 @@ fn assert_hook_kinds(lines: &[Value], expected: &[&str]) {
     }
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn install(&self, source: PathBuf);
+    fn hooks_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn hooks_run(&self, args: &[&str]) -> Run;
+    fn read_note(&self, text: &str, config: &Value) -> (Run, ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Installs the extension in `source`.
     fn install(&self, source: PathBuf) {
         let request = extensions::Request::Path(source);
@@ -418,7 +425,12 @@ fn write(file: &Path, text: &str) {
     fs::write(file, text).unwrap();
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn completed(&self) -> &Value;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+}
+
+impl RunExt for Run {
     fn completed(&self) -> &Value {
         &self.first("tool_call_completed")["payload"]
     }
@@ -2471,6 +2483,11 @@ fn a_non_blocking_before_compaction_hook_with_a_bad_return_leaves_the_note_to_th
 #[test]
 fn a_blocking_before_compaction_failure_fails_the_compaction_hook_failed() {
     let setup = Setup::new();
+    fs::write(
+        setup.workspace().join("AGENTS.md"),
+        "Always retain the violet instruction.\n",
+    )
+    .unwrap();
     let (run, server) = compaction_run(
         &setup,
         &noting_hook("blocking", r#"error("boom")"#),
@@ -2480,6 +2497,7 @@ fn a_blocking_before_compaction_failure_fails_the_compaction_hook_failed() {
                 "read",
                 &json!({"path": "note.txt"}),
             )]),
+            hello(),
             hello(),
         ],
         &json!({"compaction": {"tokens": 1000}}),
@@ -2493,6 +2511,21 @@ fn a_blocking_before_compaction_failure_fails_the_compaction_hook_failed() {
     // No note request: the turn completes from the old context.
     assert_eq!(server.requests().len(), 2);
     assert_eq!(run.kinds().last(), Some(&"fiber_exited"));
+
+    let resumed = setup.hooks_run(&["ask", "--resume", run.session_id(), "continue"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 3);
+    let request: Value = serde_json::from_slice(&requests[2].body).unwrap();
+    let body = request.to_string();
+    for expected in [
+        "Always retain the violet instruction",
+        "read the note",
+        "alpha line",
+        "continue",
+    ] {
+        assert!(body.contains(expected), "missing {expected}: {body}");
+    }
 }
 
 #[test]

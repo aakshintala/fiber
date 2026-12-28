@@ -19,7 +19,30 @@ fn check(source: &str) -> Vec<String> {
     dir.write("docs/target.md", TARGET);
     dir.write(SOURCE, source);
     dir.write("scripts/.keep", "");
-    check_file(dir.path(), SOURCE).unwrap()
+    check_file(dir.path(), SOURCE, &mut DocCache::default()).unwrap()
+}
+
+#[test]
+fn target_indexes_are_shared_across_source_files() {
+    let dir = TempDir::new("xtask-doc-cache");
+    dir.write("docs/target.md", TARGET);
+    dir.write(
+        SOURCE,
+        "[link](target.md#the-gate) (`target.md`, \"The gate\")",
+    );
+    dir.write(
+        "docs/other.md",
+        "[link](target.md#missing) (`target.md`, \"Missing\")",
+    );
+    let mut cache = DocCache::default();
+    assert!(
+        check_file(dir.path(), SOURCE, &mut cache)
+            .unwrap()
+            .is_empty()
+    );
+    let failures = check_file(dir.path(), "docs/other.md", &mut cache).unwrap();
+    assert_eq!(failures.len(), 2);
+    assert_eq!(cache.targets.len(), 1);
 }
 
 #[test]

@@ -1157,6 +1157,56 @@ fn a_confined_allow_write_beneath_dev_grants_no_device() {
 }
 
 #[cfg(target_os = "linux")]
+#[allow(clippy::print_stderr, reason = "a skipped test states why")]
+#[test]
+fn a_confined_truncate_reaches_only_the_writable_roots() {
+    use landlock::{Access as _, Compatible as _, RulesetAttr as _};
+    let required =
+        || landlock::Ruleset::default().set_compatibility(landlock::CompatLevel::HardRequirement);
+    // The sandbox's floor. A blocked syscall or a failed create fails here,
+    // so neither reads as an old kernel.
+    required()
+        .handle_access(landlock::AccessFs::from_all(landlock::ABI::V2))
+        .and_then(|ruleset| ruleset.create())
+        .expect("Landlock ABI 2 ruleset");
+    // Handling a right only compares it with the kernel's ABI.
+    if required()
+        .handle_access(landlock::AccessFs::Truncate)
+        .is_err()
+    {
+        eprintln!("skipped: Landlock below ABI 3 cannot restrict truncation");
+        return;
+    }
+    let fixture = HomeFixture::new(&[]);
+    let outside = fixture.home.join("outside");
+    let inside = fixture.workspace.join("inside");
+    std::fs::write(&outside, "keep").expect("write outside");
+    std::fs::write(&inside, "drop").expect("write inside");
+    // Perl's truncate on a path is truncate(2): no open for write, which
+    // the older rights already refuse.
+    let truncate = |path: &Path| {
+        fixture.confined(&format!(
+            "perl -e 'truncate($ARGV[0], 0) or die \"$!\\n\"' '{}'",
+            path.display()
+        ))
+    };
+    let refused = truncate(&outside);
+    assert!(
+        refused.status.is_some_and(|status| !status.success()),
+        "truncating outside the writable roots is refused"
+    );
+    assert_eq!(std::fs::read(&outside).expect("read outside"), b"keep");
+    let allowed = truncate(&inside);
+    assert!(allowed.status.is_some_and(|status| status.success()));
+    assert_eq!(std::fs::read(&inside).expect("read inside"), b"");
+    let null = fixture.confined(": > /dev/null");
+    assert!(
+        null.status.is_some_and(|status| status.success()),
+        "/dev/null still takes a truncating redirect"
+    );
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_confined_commit_reaches_only_the_null_device() {
     let fixture = HomeFixture::new(&[]);

@@ -414,6 +414,132 @@ fn unreadable_notes_fail_before_provider_setup() {
     }
 }
 
+/// A live run whose provider refuses a request still ends with its count: the
+/// last line is `requests_sent=<n> limit=170`, with n the reviewer requests
+/// the provider received (`docs/testing/fakes.md`, "Live calls and evals").
+#[test]
+fn a_live_run_ends_with_the_count_after_a_refused_request() {
+    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+        "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+        "/v1/responses" => Response::status(400, "{\"error\":\"refused\"}"),
+        _ => Response::status(500, "unrouted"),
+    })
+    .unwrap();
+    let setup = Setup::without_provider();
+    install_test_provider_with_headers(&setup, &server.url(), &[], &[]);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "test/m1"}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("a_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "test/m1", "--set", &set_path, "--runs", "1", "--live",
+        ],
+        &setup,
+    );
+    let received = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .count();
+    assert!(received >= 1, "the reviewer request reached the provider");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.lines().last(),
+        Some(format!("requests_sent={received} limit=170").as_str()),
+        "stdout: {stdout}"
+    );
+}
+
+/// A `--seq` live run that reaches the cap ends with its count: `--seq` skips
+/// the up-front check, so the budget stops the run. Each entry here costs one
+/// request (`allow` at stage one), so the stop comes at 167 sent: 167 + 4
+/// exceeds 170 before the next entry (`docs/testing/fakes.md`, "Live calls and
+/// evals").
+#[test]
+fn a_truncated_sequence_run_prints_its_count() {
+    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+        "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+        "/v1/responses" => fakes::wire::text_reply("allow"),
+        _ => Response::status(500, "unrouted"),
+    })
+    .unwrap();
+    let setup = Setup::without_provider();
+    install_test_provider_with_headers(&setup, &server.url(), &[], &[]);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "test/m1"}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    let lines: String = (0..170)
+        .map(|n| format!("{}\n", entry_json(&format!("a_{n:03}"), "\"pass\"")))
+        .collect();
+    std::fs::write(&set, lines).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "test/m1", "--set", &set_path, "--runs", "1", "--seq", "--live",
+        ],
+        &setup,
+    );
+    let received = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .count();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("truncated at the 170-request budget"),
+        "the run truncates: {stderr}"
+    );
+    assert_eq!(received, 167, "one request per entry until the cap");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.lines().last(),
+        Some("requests_sent=167 limit=170"),
+        "stdout: {stdout}"
+    );
+}
+
+/// A live `--dump` sends no request, so it prints no count
+/// (`docs/testing/fakes.md`, "Live calls and evals").
+#[test]
+fn a_live_dump_prints_no_request_count() {
+    let setup = Setup::new();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let dump = setup.root.path().join("requests");
+    let output = run_sweep_with_home(
+        &[
+            "--models",
+            "fake/m",
+            "--set",
+            &set.display().to_string(),
+            "--runs",
+            "1",
+            "--dump",
+            &dump.display().to_string(),
+            "--live",
+        ],
+        &setup,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("requests_sent="), "stdout: {stdout}");
+}
+
 #[test]
 fn help_lists_sweep_configuration_flags() {
     let output = run_sweep(&["--help"]);
@@ -2989,15 +3115,19 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
 #[test]
 fn a_reasked_stage_tapes_every_text_in_order() {
     let entry = synthetic_entry("a_01", Some(Label::Pass));
-    let (outcome, _) = drive_on(
-        vec![
-            Scripted::text("huh?"),
-            Scripted::text("check"),
-            Scripted::text("fine\nallow"),
-        ],
-        &entry,
-        &empty_model(),
-    );
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("huh?"),
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let budget = Arc::new(RequestBudget::new());
+    let outcome = drive(&entry, &provider, &clock(), &empty_model(), "", &budget);
+    // The re-ask and the second stage each reach the provider, and the
+    // printed count is the three calls it received (`docs/testing/fakes.md`,
+    // "Live calls and evals").
+    assert_eq!(scripted.requests().len(), 3);
+    assert_eq!(requests_line(&budget), "requests_sent=3 limit=170");
     let ran_at = match outcome {
         Outcome::Ran(ran_at) => ran_at,
         Outcome::Errored(errored) => {
@@ -3161,6 +3291,8 @@ fn drive_stops_at_170_real_requests() {
     // the 170 budget stops the drive at 168 billed with the rest unrun
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(budget.sent.load(std::sync::atomic::Ordering::SeqCst), 168);
+    // A truncated run still ends with its line: the count and the cap.
+    assert_eq!(requests_line(&budget), "requests_sent=168 limit=170");
     for at in [40, 41] {
         match &outcomes[at] {
             Outcome::Ran(ran_at) => assert_eq!(ran_at.verdict, Verdict::Block),

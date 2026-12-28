@@ -512,13 +512,14 @@ pub(crate) fn reversed_cells(grid: &Grid) -> Vec<(u16, u16)> {
 
 /// The walk's step for a notice row's reversed cells, left to right:
 /// done when the box itself has focus (its run starts the row past the
-/// grip), Up from the dismiss cross's focused cell, Down otherwise. The
-/// cross sits at the conversation column's right edge, not the screen's,
-/// so any focused cell past the box's start means the cross.
-pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
+/// grip), Up from the dismiss cross's focused cell or from a stop `below`
+/// the row, Down otherwise. The cross sits at the conversation column's
+/// right edge, not the screen's, so any focused cell past the box's start
+/// means the cross.
+pub(crate) fn notice_step(row: &[bool], below: bool) -> Option<&'static [u8]> {
     if row.get(1).is_some_and(|cell| *cell) {
         None
-    } else if row.iter().any(|cell| *cell) {
+    } else if below || row.iter().any(|cell| *cell) {
         Some(b"\x1b[A")
     } else {
         Some(b"\x1b[B")
@@ -527,15 +528,33 @@ pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
 
 /// Walks keyboard focus to the notice row carrying `code`
 /// (conversation door): Shift+Tab enters navigate mode, then each step
-/// writes Up from the notice's own dismiss cross and Down otherwise,
-/// waiting for the focus look to move each time. Returns only when the
-/// row carrying `code` has its second cell reversed, so the box spans
-/// the row past the grip and Enter opens it; never writes Enter, so it
-/// never dismisses. Returns the Mark for the last focus input so callers
-/// can wait on its resulting screen. Every wait goes through
-/// `wait_screen` under the run's one deadline.
+/// writes Up from the notice's own dismiss cross or from a stop under the
+/// row, such as the footer's context gauge, and Down otherwise, waiting
+/// for the focus look to change each time. Returns only when the row
+/// carrying `code` has its second cell reversed, so the box spans the row
+/// past the grip and Enter opens it; never writes Enter, so it never
+/// dismisses. Returns the Mark for the last focus input so callers can
+/// wait on its resulting screen. Every wait goes through `wait_screen`
+/// under the run's one deadline.
+///
+/// The stops must hold still during the walk: any change of the reversed
+/// cells counts as the last key's effect, so a turn row that lands, or a
+/// footer chip that resizes, makes the walk send its next key early. Call
+/// once the turn has finished, or while its reply is held.
 #[track_caller]
 pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
+    focus_notice_sending(run, code, |run, _, key| run.write(key))
+}
+
+/// [`focus_notice`] with its key writes handed to `send`, with the screen
+/// each key was chosen from, so a test can order a key against the rows
+/// that land around it.
+#[track_caller]
+pub(crate) fn focus_notice_sending(
+    run: &mut Run,
+    code: &str,
+    mut send: impl FnMut(&mut Run, &Grid, &[u8]) -> Mark,
+) -> Mark {
     assert!(
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
@@ -544,7 +563,7 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
     let before = reversed_cells(&grid);
     // The input cursor is reversed too; wait for Tab to move the focus,
     // not for that existing cursor to satisfy the focus predicate.
-    let mut mark = run.write(b"\x1b[Z");
+    let mut mark = send(run, &grid, b"\x1b[Z");
     grid = run.wait_screen(mark, "a focused row", |next| reversed_cells(next) != before);
     let (_, rows) = grid.size();
     for _ in 0..=rows {
@@ -558,10 +577,11 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
         // Done only on the box, so Enter never dismisses.
         let (cols, _) = grid.size();
         let row: Vec<bool> = (0..cols).map(|x| grid.cell(x, y).inverse).collect();
-        let Some(key) = notice_step(&row) else {
+        let below = reversed_cells(&grid).iter().any(|&(_, row)| row > y);
+        let Some(key) = notice_step(&row, below) else {
             return mark;
         };
-        mark = run.write(key);
+        mark = send(run, &grid, key);
         let before = reversed_cells(&grid);
         grid = run.wait_screen(mark, "the focus moved", |next| {
             reversed_cells(next) != before
@@ -1175,7 +1195,15 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, None, args, env, false)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            false,
+        )
     }
 
     /// Spawns with seeding import receipts: every other test's
@@ -1188,7 +1216,35 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, None, args, env, true)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            true,
+        )
+    }
+
+    /// Uses the debug build for tests that drive its clock.
+    #[track_caller]
+    pub(crate) fn spawn_debug_build(
+        setup: &Setup,
+        cols: u16,
+        rows: u16,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Self {
+        Self::spawn_inner(
+            &super::fiber_debug_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            true,
+        )
     }
 
     /// Spawns with seeding import receipts on a terminal reporting
@@ -1205,7 +1261,15 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, Some((xpixel, ypixel)), args, env, true)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            Some((xpixel, ypixel)),
+            args,
+            env,
+            true,
+        )
     }
 
     /// Spawns the binary at `bin` with `args` on a `cols` by `rows` pty:
@@ -1283,14 +1347,15 @@ impl Run {
     /// graphics probe; `None` keeps the ordinary pty capability set.
     #[track_caller]
     fn spawn_inner(
+        binary: &std::path::Path,
         setup: &Setup,
-        cols: u16,
-        rows: u16,
+        size: (u16, u16),
         pixel_size: Option<(u16, u16)>,
         args: &[&str],
         env: &[(&str, &str)],
         seed_receipts: bool,
     ) -> Self {
+        let (cols, rows) = size;
         // A seeded pty run starts with the import already done: the
         // first-run offer would cover the pinned frames these tests
         // assert. The files are empty, so a run that really imports
@@ -1307,7 +1372,7 @@ impl Run {
         let pixels = pixel_size.unwrap_or((0, 0));
         let terminal = open_with_pixels(cols, rows, pixels.0, pixels.1);
         let sessions = Watchdog::matching(setup.workspace().to_str().unwrap());
-        let mut command = Command::new(fiber_release_binary());
+        let mut command = Command::new(binary);
         command
             .current_dir(setup.workspace())
             .env_clear()
@@ -2037,7 +2102,9 @@ impl Drop for Run {
     /// Stops the reader without waiting past the deadline, then kills the
     /// child's group and reaps the child on a detached thread, so a
     /// panic mid-test leaves nothing behind. A run with no child reaps
-    /// nothing; the watchdogs kill the hub and its sessions as ever.
+    /// nothing. The sessions watchdog's kill is over on return: it matches
+    /// by workspace, so a late one would kill the sessions of a run the
+    /// test starts next.
     fn drop(&mut self) {
         if let Some(reader) = self.reader.take() {
             reader.stop();
@@ -2050,6 +2117,9 @@ impl Drop for Run {
             match reaped {
                 Ok(_) | Err(_) => {}
             }
+        }
+        if let Some((sessions, _)) = self.sessions.take() {
+            sessions.fire(self.deadline.cleanup_phase());
         }
     }
 }

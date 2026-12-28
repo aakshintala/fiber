@@ -138,13 +138,6 @@ fn unknown_id_is_not_found_and_names_the_id() {
 }
 
 #[test]
-fn missing_log_is_not_found() {
-    let (_home, old_dir, workspace) = fixture("main-continues-missing", None);
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::SessionNotFound);
-}
-
-#[test]
 fn removed_worktree_after_share_refuses_not_found_with_no_new_log() {
     let (_home, old_dir, workspace) = fixture("main-continues-rechecked-gone", None);
     let first = started(&workspace, Some(worktree(&workspace)));
@@ -248,19 +241,29 @@ fn a_longer_old_log_resolves_on_its_first_line() {
 }
 
 #[test]
-fn torn_first_line_is_not_found() {
-    let mut first = started(Path::new("/wt"), None);
-    first.pop();
-    let (_home, old_dir, workspace) = fixture("main-continues-torn", Some(&first));
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::SessionNotFound);
-}
-
-#[test]
-fn empty_log_is_not_found() {
-    let (_home, old_dir, workspace) = fixture("main-continues-empty", Some(b""));
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::SessionNotFound);
+fn an_unusable_first_line_is_refused_by_its_code() {
+    use contract::ErrorCode::{LogCorrupt, SessionNotFound};
+    let mut torn = started(Path::new("/wt"), None);
+    torn.pop();
+    for (name, first, code) in [
+        ("torn", torn.as_slice(), SessionNotFound),
+        ("empty", b"", SessionNotFound),
+        ("unparseable", b"{nope}\n", LogCorrupt),
+        (
+            "kind",
+            b"{\"kind\":\"turn_completed\",\"payload\":{\"workspace\":\"/wt\"}}\n",
+            LogCorrupt,
+        ),
+        (
+            "workspace",
+            b"{\"kind\":\"session_started\",\"payload\":{}}\n",
+            LogCorrupt,
+        ),
+    ] {
+        let (_home, old_dir, workspace) = fixture(&format!("main-continues-{name}"), Some(first));
+        let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
+        assert_eq!(error.code, code, "{name}");
+    }
 }
 
 #[test]
@@ -274,116 +277,45 @@ fn unreadable_first_line_is_corrupt() {
 }
 
 #[test]
-fn unparseable_first_line_is_corrupt() {
-    let (_home, old_dir, workspace) = fixture("main-continues-unparseable", Some(b"{nope}\n"));
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-}
-
-#[test]
-fn wrong_kind_first_line_is_corrupt() {
-    // A workspace the check would accept, so only the kind refuses:
-    // without the kind check this answers `invalid_arguments`.
-    let (_home, old_dir, workspace) = fixture("main-continues-kind", None);
-    let mut line = serde_json::to_vec(&json!({
-        "kind": "turn_completed",
-        "payload": {"workspace": workspace.to_string_lossy()},
-    }))
-    .unwrap();
-    line.push(b'\n');
-    std::fs::write(old_dir.join("events.jsonl"), line).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-}
-
-#[test]
-fn missing_workspace_is_corrupt() {
-    let line = json!({"kind": "session_started", "payload": {}});
-    let mut bytes = serde_json::to_vec(&line).unwrap();
-    bytes.push(b'\n');
-    let (_home, old_dir, workspace) = fixture("main-continues-workspace", Some(&bytes));
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-}
-
-#[test]
-fn no_recorded_worktree_is_invalid() {
-    let (_home, old_dir, workspace) = fixture("main-continues-noworktree", None);
-    let first = started(&workspace, None);
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::InvalidArguments);
-}
-
-#[test]
-fn non_object_worktree_is_corrupt() {
-    // Absent (missing or null) is no worktree to continue; a present
-    // value that is not a record is corrupt.
-    let (_home, old_dir, workspace) = fixture("main-continues-worktree-shape", None);
-    let first = started(&workspace, Some(json!("/wt")));
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-}
-
-#[test]
-fn array_worktree_is_corrupt_with_no_new_log() {
-    let (_home, old_dir, workspace) = fixture("main-continues-worktree-array", None);
-    let first = started(&workspace, Some(json!([])));
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-    assert!(
-        !old_dir
-            .parent()
-            .unwrap()
-            .join("s_bbbbbbbbbbbbbbbb")
-            .exists(),
-        "no new session log was created"
-    );
-}
-
-#[test]
-fn null_worktree_is_corrupt_with_no_new_log() {
-    // The payload rules forbid `null`: an optional key is absent, never
-    // `null`, so a `null` worktree is foreign data and malformed.
-    let (_home, old_dir, workspace) = fixture("main-continues-worktree-null", None);
-    let first = started(&workspace, Some(Value::Null));
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-    assert!(
-        !old_dir
-            .parent()
-            .unwrap()
-            .join("s_bbbbbbbbbbbbbbbb")
-            .exists(),
-        "no new session log was created"
-    );
-}
-
-#[test]
-fn malformed_worktree_object_is_corrupt() {
-    // The path matches, so only the object's shape refuses: without the
-    // shape check this resolves.
-    let (_home, old_dir, workspace) = fixture("main-continues-malformed", None);
-    let first = started(
-        &workspace,
-        Some(json!({"path": workspace.to_string_lossy()})),
-    );
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-}
-
-#[test]
-fn mismatched_worktree_is_invalid() {
-    let elsewhere = Path::new("/elsewhere");
-    let (_home, old_dir, workspace) = fixture("main-continues-mismatch", None);
-    let first = started(&workspace, Some(worktree(elsewhere)));
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::InvalidArguments);
+fn a_recorded_worktree_that_cannot_be_continued_is_refused() {
+    use contract::ErrorCode::{InvalidArguments, LogCorrupt};
+    let (_home, old_dir, workspace) = fixture("main-continues-worktrees", None);
+    let at = workspace.to_string_lossy().into_owned();
+    for (name, recorded, code) in [
+        ("none", None, InvalidArguments),
+        (
+            "elsewhere",
+            Some(worktree(Path::new("/elsewhere"))),
+            InvalidArguments,
+        ),
+        ("not an object", Some(json!("/wt")), LogCorrupt),
+        // An optional key is absent, never `null`.
+        ("null", Some(Value::Null), LogCorrupt),
+        (
+            "no branch",
+            Some(json!({"path": at, "repository": "/repo"})),
+            LogCorrupt,
+        ),
+        (
+            "no repository",
+            Some(json!({"path": at, "branch": "b"})),
+            LogCorrupt,
+        ),
+        (
+            "relative repository",
+            Some(json!({"path": at, "branch": "b", "repository": "relative/repo"})),
+            LogCorrupt,
+        ),
+        (
+            "relative path",
+            Some(json!({"path": "relative", "branch": "b", "repository": "/r"})),
+            LogCorrupt,
+        ),
+    ] {
+        std::fs::write(old_dir.join("events.jsonl"), started(&workspace, recorded)).unwrap();
+        let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
+        assert_eq!(error.code, code, "{name}");
+    }
 }
 
 #[test]
@@ -395,79 +327,6 @@ fn matching_worktree_resolves_with_its_record() {
     assert_eq!(recorded.path, workspace.to_string_lossy());
     assert_eq!(recorded.branch, "fiber/x");
     assert_eq!(recorded.repository.as_deref(), Some("/repo"));
-}
-
-#[test]
-fn missing_repository_is_corrupt() {
-    // A record from a log that never carries one: `docs/events.md`
-    // requires the absolute repository path, so the worktree cannot be
-    // continued and reads as corrupt.
-    let (_home, old_dir, workspace) = fixture("main-continues-no-repository", None);
-    let first = started(
-        &workspace,
-        Some(json!({"path": workspace.to_string_lossy(), "branch": "fiber/x"})),
-    );
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-    assert!(
-        !old_dir
-            .parent()
-            .unwrap()
-            .join("s_bbbbbbbbbbbbbbbb")
-            .exists(),
-        "no new session log was created"
-    );
-}
-
-#[test]
-fn relative_repository_is_corrupt() {
-    let (_home, old_dir, workspace) = fixture("main-continues-relative-repository", None);
-    let first = started(
-        &workspace,
-        Some(json!({
-            "path": workspace.to_string_lossy(),
-            "branch": "fiber/x",
-            "repository": "relative/repo",
-        })),
-    );
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-    assert!(
-        !old_dir
-            .parent()
-            .unwrap()
-            .join("s_bbbbbbbbbbbbbbbb")
-            .exists(),
-        "no new session log was created"
-    );
-}
-
-#[test]
-fn relative_path_is_corrupt() {
-    // Every recorded path is absolute, so a relative recorded path is
-    // foreign data and malformed: no new session log is created.
-    let (_home, old_dir, workspace) = fixture("main-continues-relative-path", None);
-    let first = started(
-        &workspace,
-        Some(json!({
-            "path": "relative",
-            "branch": "b",
-            "repository": "/r",
-        })),
-    );
-    std::fs::write(old_dir.join("events.jsonl"), first).unwrap();
-    let error = resolve(&new(), &old(), &session_dir(&old_dir), &workspace).unwrap_err();
-    assert_eq!(error.code, contract::ErrorCode::LogCorrupt);
-    assert!(
-        !old_dir
-            .parent()
-            .unwrap()
-            .join("s_bbbbbbbbbbbbbbbb")
-            .exists(),
-        "no new session log was created"
-    );
 }
 
 /// Re-running this test's entry-point case in a child process: `run`

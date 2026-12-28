@@ -387,6 +387,11 @@ pub(crate) fn canonical_url(url: &str) -> Result<String, TokenError> {
         let end = authority.find(']').ok_or(TokenError::Url)? + 1;
         let host = authority.get(..end).ok_or(TokenError::Url)?;
         let rest = authority.get(end..).ok_or(TokenError::Url)?;
+        // Only an IPv6 address goes in brackets.
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| TokenError::Url)?;
         let port = match rest {
             "" => None,
             rest => Some(rest.strip_prefix(':').ok_or(TokenError::Url)?),

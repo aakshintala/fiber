@@ -974,6 +974,88 @@ fn a_startup_notice_is_not_written_twice_by_the_late_load() {
     assert_eq!(ignored.len(), 1, "{ignored:?}");
 }
 
+/// A failure after MCP startup began joins the pending start, then stops
+/// its servers: the server is held in startup while the required package
+/// fails, and released only then, so the start the failure joins returns a
+/// running server for it to stop (`docs/mcp.md`, "Starting servers").
+#[test]
+fn a_required_package_failure_joins_then_stops_a_held_mcp_start() {
+    let setup = Setup::new_with_mcp_fixture();
+    let _guard = Watchdog::matching(&setup.root.path().display().to_string());
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let dir = setup.workspace().join("fx");
+    fs::create_dir_all(&dir).unwrap();
+    let release = dir.join("release");
+    fakes::fifo(&release);
+    // The wrapper's read-only open waits for the test's writer, and the
+    // test's write-only open waits for that reader, so the release taken
+    // proves the start was held.
+    let wrapper = dir.join("fx-wrapper.sh");
+    fs::write(
+        &wrapper,
+        "dir=\"$1\"\nprintf '%s\\n' \"$$\" > \"$dir/pid.tmp\"\nmv \"$dir/pid.tmp\" \"$dir/mcp-pid\"\nread _ < \"$dir/release\"\nexec /bin/bash \"$2\" \"$dir\"\n",
+    )
+    .unwrap();
+    write_global(
+        &setup,
+        &json!({
+            "model": "fake/m",
+            "mcp": {"servers": {"fx": {
+                "command": "/bin/bash",
+                "args": [wrapper, dir, fakes::mcp_fixture()],
+            }}}
+        }),
+    );
+    let pkgs = [(
+        "pkg",
+        manifest("fiber.test/pkg", "v1.0.0", None),
+        "error(\"boom\")\n",
+        true,
+    )];
+    declare(&setup.workspace(), &pkgs);
+    approve(&setup, &setup.workspace(), &[]);
+    let mut command = setup.fiber(&["ask", "hi"]);
+    command.current_dir(setup.workspace());
+    let child = command.spawn().unwrap();
+    let group = child.id();
+    let watchdog = Watchdog::group(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let pid_file = dir.join("mcp-pid");
+    let pid_seen = pid_file.clone();
+    fakes::wait_until("the MCP server to start", setup.deadline, move || {
+        pid_seen.is_file()
+    });
+    let (wrote, released) = mpsc::channel();
+    thread::spawn(move || {
+        fs::write(&release, "go\n").unwrap();
+        wrote.send(()).unwrap();
+    });
+    if setup.deadline.recv(&released).is_err() {
+        support::expired(setup.deadline, group, &finished, "the release to be taken");
+    }
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "`fiber ask` to exit"),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber` left a process in its group behind"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    let run = support::StdoutRun::from(output);
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert!(run.stderr.contains("fiber.test/pkg"), "{}", run.stderr);
+    let pid: u32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(!fakes::pid_alive(pid), "the held MCP server was stopped");
+    assert!(server.requests().is_empty(), "the run makes no request");
+}
+
 #[test]
 fn a_required_package_that_fails_to_start_rejects_the_run() {
     let setup = Setup::new();

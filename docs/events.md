@@ -115,8 +115,6 @@ is about the hub or names its session in the payload:
 The hub's `command_accepted` and `command_rejected` for a hub command carry
 no `session_id` in the envelope either.
 
-A process extension started outside a session, whose `extension_hello` has reason `call`, exchanges lines with no `session_id` in the envelope. They pass only between Fiber and that process, and no log, hub connection or session reader sees them.
-
 ## Durable and ephemeral
 
 **A line is durable if and only if it carries `seq`.** There is no separate
@@ -303,6 +301,7 @@ The schema version is the envelope's `schema_version`.
 |---|---|---|---|
 | `version` | string | yes | the Fiber version, such as `0.0.1` |
 | `resumed` | boolean | yes | `false` for a new session, `true` for a resumed one |
+| `gone` | array of strings | no | when this resume rebuilt the session's worktree: the files earlier calls changed that the rebuilt worktree lacks. The terminal drops them from "Changed files" |
 
 #### `fiber_exited`
 
@@ -1100,6 +1099,7 @@ Durable.
 | `tools` | array | yes | each tool as sent: `name` (string), `registered_by` (string: `builtin` for Fiber's own tools, otherwise the name of the extension or MCP server that registered it), `deferred` (boolean) and `definition` (object, the definition in the protocol's own shape) |
 | `replaced` | array | no | each tool registered under a name already taken: `name` (string), `from` (string, the `registered_by` of the tool replaced) and `to` (string, the `registered_by` of the tool that replaced it); absent when no tool was replaced |
 | `built_in_off` | boolean | no | `true` when a built-in tool was off at the build (`docs/tools.md`, "Which tools the model sees"); a fork and a rewind list `/tools` by it; absent otherwise |
+| `script_only` | array of strings | no | the registered tools that are script-only, sorted by name; a fork and a rewind adopt them with the rest of the preamble; absent when none is |
 
 #### `model_changed`
 
@@ -1416,37 +1416,6 @@ Durable. A program an extension ran outside a tool call.
 | `cwd` | string | yes | its working directory |
 | `process` | `process` | yes | how it ended |
 
-#### `extension_hello`
-
-Ephemeral. The first line Fiber sends a process extension, with the session's
-identity, why it started, its workspace, the extension's data directories and
-its folded state. Sent again after a restart, with the state as it stands in
-the session. Behaviour is `docs/extensions.md` ("Process extensions").
-
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `session_id` | string | unless `reason` is `call` | the session's id |
-| `reason` | string | yes | why the session started: `new`, `resume`, `fork`, `rewind`, `compaction`, or `call` for a provider call outside a session; a closed set |
-| `workspace` | string | yes | the workspace root |
-| `data_dirs` | object | yes | the paths `host.data_dir` returns: `machine` and `project` path strings |
-| `state` | object | yes | the extension's folded state, as `state.get` reads it |
-
-#### `extension_request`
-
-Ephemeral. One callback Fiber asks a process extension to run, answered with a
-driver `reply` naming its `request_id`. Stream items, meaning hooks, watcher
-deliveries and commands, are sent one at a time, each after the reply to the
-last one; tool calls are sent as they arrive, so several can be outstanding. A
-reply to a request that is no longer pending is rejected `stale_request` and
-changes nothing. Behaviour is `docs/extensions.md` ("Process extensions").
-
-| Key | Type | Required | Meaning |
-|---|---|---|---|
-| `request_id` | string | yes | the request the extension answers |
-| `registration` | string | yes | the registering `call` command's id |
-| `key` | string | yes | the function's key, or its 1-based position as a string for a positional argument |
-| `args` | array | yes | the arguments the Lua function receives, as a JSON array |
-
 Extension state is a fold: the latest `extension_state_set` or
 `extension_state_unset` for each extension and key, up to the point being
 read. A write made inside a hook is written just before the line that hook
@@ -1657,7 +1626,6 @@ Every driver command is answered with exactly one of these, echoing its id
 | `stop` | `sessions_stopped` (integer, the sessions that confirmed closed) and `keepers_stopped` (integer, the keepers that confirmed stopped; absent on old hubs and read as zero), with `sessions` true; `result` is absent without `sessions`, over the hub (`docs/invocation.md`, "The hub") |
 | `stop_keepers` | `keepers_stopped` (integer, the keepers that confirmed stopped), over the hub (`docs/invocation.md`, "What the hub speaks") |
 | `placeholder_env` | `values` (object, the hub's captured value by requested placeholder name, absent names omitted, never logged), over the hub (`docs/invocation.md`, "What the hub speaks") |
-| `call` | `value` (any JSON value, absent when the call returns nothing), what the Lua call returns (`docs/extensions.md`, "Process extensions") |
 
 #### `command_rejected`
 

@@ -31,7 +31,39 @@ use support::{
     text_reply, wait_for_effect_after_accept, write_json,
 };
 
-impl Setup {
+trait SetupExt: Sized {
+    fn session_command_new_with_fm_root() -> Self;
+    fn provider_with_images(&self, server: &ProviderServer);
+    fn provider_with(&self, model_extra: &Value, server: &ProviderServer);
+    fn no_idle(&self);
+    fn session_dir(&self, id: &str) -> PathBuf;
+    fn session_command_socket(&self, id: &str) -> PathBuf;
+    fn session_command_start_session(&self, id: &str, extra: &[&str]) -> Running;
+    fn start_session_in(&self, id: &str, workspace: &Path, extra: &[&str]) -> Running;
+    fn spawn_session(
+        &self,
+        args: &[&str],
+        stdin: Stdio,
+    ) -> (Running, Option<std::process::ChildStdin>);
+    fn start_delegate(
+        &self,
+        id: &str,
+        parent: &str,
+        delegate: &str,
+        extra: &[&str],
+    ) -> (Running, std::process::ChildStdin);
+    fn slow_idle(&self);
+    fn run(&self, args: &[&str]) -> (Option<i32>, Vec<Value>, String);
+    fn start_resume(
+        &self,
+        id: &str,
+        parent: &str,
+        delegate: &str,
+        message: &str,
+    ) -> (Running, std::process::ChildStdin);
+}
+
+impl SetupExt for Setup {
     fn session_command_new_with_fm_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fm");
@@ -264,6 +296,37 @@ impl Setup {
             parsed,
             String::from_utf8(output.stderr).unwrap(),
         )
+    }
+
+    /// Starts `fiber session --resume` as a delegate's later run: the same
+    /// id, workspace, parent and job, the message as its prompt, stdin
+    /// piped as its lifeline. The caller holds the returned stdin open
+    /// for the run, or drops it to take the lifeline path.
+    #[track_caller]
+    fn start_resume(
+        &self,
+        id: &str,
+        parent: &str,
+        delegate: &str,
+        message: &str,
+    ) -> (Running, std::process::ChildStdin) {
+        let workspace = self.workspace();
+        let args = vec![
+            "session",
+            "--id",
+            id,
+            "--workspace",
+            workspace.to_str().unwrap(),
+            "--resume",
+            "--prompt",
+            message,
+            "--parent",
+            parent,
+            "--delegate-id",
+            delegate,
+        ];
+        let (running, stdin) = self.spawn_session(&args, Stdio::piped());
+        (running, stdin.unwrap())
     }
 }
 
@@ -4037,39 +4100,6 @@ fn again() -> Response {
     ])
 }
 
-impl Setup {
-    /// Starts `fiber session --resume` as a delegate's later run: the same
-    /// id, workspace, parent and job, the message as its prompt, stdin
-    /// piped as its lifeline. The caller holds the returned stdin open
-    /// for the run, or drops it to take the lifeline path.
-    #[track_caller]
-    fn start_resume(
-        &self,
-        id: &str,
-        parent: &str,
-        delegate: &str,
-        message: &str,
-    ) -> (Running, std::process::ChildStdin) {
-        let workspace = self.workspace();
-        let args = vec![
-            "session",
-            "--id",
-            id,
-            "--workspace",
-            workspace.to_str().unwrap(),
-            "--resume",
-            "--prompt",
-            message,
-            "--parent",
-            parent,
-            "--delegate-id",
-            delegate,
-        ];
-        let (running, stdin) = self.spawn_session(&args, Stdio::piped());
-        (running, stdin.unwrap())
-    }
-}
-
 #[test]
 fn a_resumed_delegate_runs_its_prompt_as_one_turn_and_exits() {
     let setup = Setup::session_command_new_with_fm_root();
@@ -4513,7 +4543,7 @@ fn session_spawn_refuses_fiber_session_ancestor_before_prompt() {
     fs::write(
         root.path().join("session"),
         format!(
-            "echo $BASHPID > '{}'\n'{}' --exact session_command::session_spawn_refuses_fiber_session_ancestor_before_prompt --nocapture\n",
+            "echo $BASHPID > '{}'\n'{}' --exact session_turns::session_command::session_spawn_refuses_fiber_session_ancestor_before_prompt --nocapture\n",
             pid_path.display(),
             std::env::current_exe().unwrap().display(),
         ),

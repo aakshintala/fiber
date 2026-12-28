@@ -565,6 +565,7 @@ fn a_device_login_shows_its_code_and_stores_the_email_label() {
     let providers = setup.providers();
     let browser = Arc::new(ShowBrowser {
         shown: Mutex::new(Vec::new()),
+        waits: Mutex::new(None),
     });
     let (tx, rx) = mpsc::channel();
     let (home, owned) = (setup.home(), providers.clone());
@@ -602,15 +603,24 @@ fn a_device_login_shows_its_code_and_stores_the_email_label() {
         )]
     );
     assert_eq!(setup.stored(EMAIL).unwrap()["account_id"], json!(ACCOUNT));
+    assert_eq!(
+        *browser.waits.lock().unwrap(),
+        Some(Duration::from_secs(900))
+    );
 }
 
 /// A browser that records what `show` shows and opens nothing.
 struct ShowBrowser {
     shown: Mutex<Vec<(String, String)>>,
+    waits: Mutex<Option<Duration>>,
 }
 
 impl Browser for ShowBrowser {
     fn open(&self, _url: &str) {}
+
+    fn login_waits(&self, within: Duration) {
+        *self.waits.lock().unwrap() = Some(within);
+    }
 
     fn show(&self, url: &str, code: &str) {
         self.shown
@@ -682,18 +692,46 @@ impl Browser for RecordingBrowser {
     }
 }
 
+#[derive(Clone, Default)]
+struct Written(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn attended_browser_delegates_open_and_show_to_its_inner_browser() {
     let inner = Arc::new(RecordingBrowser::default());
-    let attended = Attended(Arc::clone(&inner) as Arc<dyn Browser>);
+    let written = Written::default();
+    let attended = Attended::new(
+        Arc::clone(&inner) as Arc<dyn Browser>,
+        Box::new(written.clone()),
+    );
 
     attended.open("https://auth.example/authorize");
+    attended.login_waits(Duration::from_secs(900));
     attended.show("https://auth.example/device", "ABCD-1234");
+    attended.login_waits(Duration::from_millis(500));
+    attended.show("https://auth.example/device", "ABCD-1234");
+
+    assert_eq!(
+        String::from_utf8(written.0.lock().unwrap().clone()).unwrap(),
+        "Waiting up to 15 minutes for the code; press Ctrl+C to cancel.\n\
+         Waiting up to 1 minute for the code; press Ctrl+C to cancel.\n"
+    );
 
     assert_eq!(
         inner.calls.lock().unwrap().as_slice(),
         [
             "open:https://auth.example/authorize",
+            "show:https://auth.example/device:ABCD-1234",
             "show:https://auth.example/device:ABCD-1234"
         ]
     );

@@ -41,6 +41,17 @@ function host.tool(name, args)
   end
   return result
 end
+function host.tool_info(name)
+  if in_entry() then
+    error(failure("not_available", "host.tool_info: not available while init.lua runs"), 0)
+  end
+  if type(name) ~= "string" then error("host.tool_info: `name` must be a string", 2) end
+  local result, code, message = coroutine.yield(tag, "tool_info", { name = name })
+  if result == nil then
+    if message ~= nil then error(failure(code, message), 0) else error(code, 0) end
+  end
+  return result
+end
 "#;
 
 /// Sets `host.tool` on `host`. `entry` is true while the entry script runs.
@@ -113,6 +124,11 @@ pub(crate) struct ToolRequest {
     pub(crate) name: String,
     /// Its arguments.
     pub(crate) arguments: Value,
+}
+
+/// Reads a `host.tool_info` yield: the tool's name.
+pub(crate) fn info_request(spec: &Table) -> mlua::Result<String> {
+    spec.get("name")
 }
 
 /// Reads a `host.tool` yield: the tool's name and the JSON text `check`
