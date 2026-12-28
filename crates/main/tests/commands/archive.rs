@@ -448,11 +448,11 @@ fn archive_refuses_a_running_session_without_appending() {
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.write(b"run it\r");
     let __pty_mark_4 = run.ready();
-    crate::wait_started(&setup, started);
+    super::wait_started(&setup, started);
     let running = only_session(&setup);
     let client = Socket::connect(setup.deadline, &setup.hub_socket());
     subscribe(&client, &running);
-    crate::move_to_job(&client, &running);
+    super::move_to_job(&client, &running);
     run.wait_screen_leading(
         __pty_mark_4,
         "the running shell job",
@@ -857,12 +857,12 @@ fn sessions_all_lists_every_project_through_the_wrapper() {
 #[test]
 fn slash_archive_before_the_first_scan_sees_the_session_finishes() {
     let setup = Setup::new();
-    let (mut run, guard, id, feed_watch, held) = crate::delete::launch_unscanned(&setup);
+    let (mut run, guard, id, feed_watch, held) = crate::commands::delete::launch_unscanned(&setup);
     let entered = run.write(b"/archive\r");
-    crate::delete::left_then(&feed_watch, &id, "session_archived");
+    crate::commands::delete::left_then(&feed_watch, &id, "session_archived");
     run.wait_screen(entered, "home after archive", |grid| {
         grid.contents.contains("no live sessions") && grid.contents.contains("archived · 1")
     });
     drop(held);
-    crate::delete::quit_pty(run, guard);
+    crate::commands::delete::quit_pty(run, guard);
 }

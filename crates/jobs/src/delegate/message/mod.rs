@@ -579,6 +579,7 @@ impl DelegateMessage {
             | ErrorCode::McpToolRemoved
             | ErrorCode::ModelAmbiguous
             | ErrorCode::ModelDeprecated
+            | ErrorCode::ModelGuessed
             | ErrorCode::ModelInvalid
             | ErrorCode::ModelOmitted
             | ErrorCode::ModelNotFound

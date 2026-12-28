@@ -965,6 +965,139 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     drop(held);
 }
 
+/// A model reply that calls the shell with `command`.
+fn calls_shell(command: &str) -> Response {
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_1", "call_id": command, "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    Response::stream(body)
+}
+
+/// A paired client on its way to a session in the hub's workspace, whose
+/// model removes `first` and then `second`: two commands that are reviewed
+/// even when confined (`docs/permissions.md`, "The destructive-command guard").
+fn remote_removals() -> (World, Run, SessionGuard) {
+    let world = world_replying(
+        true,
+        &mut free_port,
+        vec![
+            calls_shell("rm -r first"),
+            calls_shell("rm -r second"),
+            support::hello(),
+        ],
+    );
+    for dir in ["first", "second"] {
+        fs::create_dir(world.a.workspace().join(dir)).unwrap();
+    }
+    let mut run = client(&world, &["--hub", "box"]);
+    run.ready();
+    let mark = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(mark, "the hub home picker", |screen| {
+        shows(screen, "Workspaces") && shows(screen, "› ~/") && recents_row(screen)
+    });
+    run.write(&[0x7f; 64]);
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the chosen hub workspace", |screen| {
+        shows(screen, "[w]") && shows(screen, "[reviewer: auto]") && !shows(screen, "Workspaces")
+    });
+    let ws = world.a.workspace().display().to_string();
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
+    (world, run, guard)
+}
+
+/// Leaves the live session running, stops the client and reaps the world.
+fn leave(world: World, mut run: Run, guard: SessionGuard) {
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+    let ws = world.a.workspace().display().to_string();
+    reap(world, &ws, guard);
+}
+
+#[test]
+fn a_remote_allow_once_runs_only_the_chosen_command_in_auto_mode() {
+    let (world, mut run, guard) = remote_removals();
+    let first = world.a.workspace().join("first");
+    let second = world.a.workspace().join("second");
+    let mark = run.write(b"remove them\r");
+    run.wait_screen(mark, "the first approval, in auto mode", |screen| {
+        shows(screen, "shell rm -r first")
+            && shows(screen, "▸ 1 Allow once")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("auto"))
+    });
+    assert!(first.exists(), "nothing runs before the answer");
+    // The one allow answers the one request: the next command asks again.
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the second approval", |screen| {
+        shows(screen, "shell rm -r second") && shows(screen, "▸ 1 Allow once")
+    });
+    assert!(!first.exists(), "the allowed command ran");
+    assert!(
+        second.exists(),
+        "the other command waits for its own answer"
+    );
+    // Deny is the last choice, however many the request offers.
+    let mark = run.write(b"\x1b[B\x1b[B\x1b[B");
+    run.wait_screen(mark, "the focus on deny", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.contains('▸') && row.contains("Deny"))
+    });
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the finished turn", |screen| shows(screen, "Hello."));
+    run.turn_finished(mark);
+    assert!(second.exists(), "the denied command never ran");
+    leave(world, run, guard);
+}
+
+#[test]
+fn a_remote_yolo_choice_is_the_mode_shown_and_in_force() {
+    let (world, mut run, guard) = remote_removals();
+    // Down to the chips, right to the last one, the reviewer switch.
+    let mut keys = b"\x1b[B".to_vec();
+    keys.extend_from_slice(&b"\x1b[C".repeat(6));
+    keys.push(b'\r');
+    let mark = run.write(&keys);
+    run.wait_screen(mark, "the yolo switch", |screen| {
+        shows(screen, "[reviewer: yolo]")
+    });
+    run.write(b"\x1b[A");
+    let mark = run.write(b"remove them\r");
+    // No request reaches a person: the turn finishes on its own.
+    run.wait_screen(mark, "the finished turn, in yolo mode", |screen| {
+        shows(screen, "Hello.")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("yolo"))
+    });
+    run.turn_finished(mark);
+    for dir in ["first", "second"] {
+        assert!(
+            !world.a.workspace().join(dir).exists(),
+            "{dir}: yolo runs the command without a review"
+        );
+    }
+    leave(world, run, guard);
+}
+
 /// A shell command that records its process group in `file`, then stays.
 fn stays(file: &str) -> String {
     format!("sh -c 'echo $$ > {file}; sleep 600'")

@@ -192,7 +192,25 @@ fn assert_expected_kinds(lines: &[Value], segments: &[&[&str]]) {
     assert_flat_kinds(lines, &segments.concat());
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fa_root() -> Self;
+    fn provider_models(&self, server: &ProviderServer, models: &[&str], default: &str);
+    fn resume_sessions(&self) -> PathBuf;
+    fn resume_run_in_workspace(&self, args: &[&str]) -> RawRun;
+    fn resume_run_in_workspace_with_env(
+        &self,
+        args: &[&str],
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun;
+    fn resume_run_from_with_env(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun;
+}
+
+impl SetupExt for Setup {
     fn new_with_fa_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fa");
@@ -1885,7 +1903,7 @@ fn a_second_ask_while_the_first_turn_runs_attaches_and_is_rejected() {
     // `ask` session is rejected `closing` (`loop::inbox`, `admit_running`;
     // `closing` is a listed driver rejection in `docs/invocation.md`, "What each command does"). `busy` applies to a session that was not sent
     // `close`, and takes the same attach path, covered at crate level in
-    // `doors/tests/attach.rs`.
+    // `doors/tests/integration/attach.rs`.
     server.release();
     let second = finish_output(second);
     assert_eq!(second.code, Some(1), "stderr: {}", second.stderr);
