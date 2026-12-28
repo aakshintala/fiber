@@ -3167,7 +3167,7 @@ fn cut_text_under(
 ) -> String {
     let mut modes = crate::prompt::ToolModes::default();
     if read_off {
-        modes.tools.insert("read".to_owned(), false);
+        modes.tools.insert("read".to_owned(), crate::ToolMode::Off);
     }
     let ran = run_under(
         modes,
