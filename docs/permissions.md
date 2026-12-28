@@ -223,7 +223,9 @@ it applies to every call. It covers every effect — a read, a
 write, anything — not only reads. A path touches the credential directory
 when it is the directory, sits inside it, or contains it: a recursive read
 of Fiber home, `$HOME` or `/` reads every stored key, so a call declaring
-one of them is refused too, `ls ~` and `cd ~ && ls project` included. It refuses, the same way, every tool call
+one of them is refused too, `ls ~` and `cd ~ && ls project` included. A
+declared path carries no depth, so a plain `ls ~`, which lists one level, is
+refused like a recursive read. It refuses, the same way, every tool call
 whose declared paths touch the resolved path of a configured `file`
 credential source.
 
@@ -328,6 +330,15 @@ The evidence is [research/sandbox/](../research/sandbox/).
 When reviewer permission is enabled, a call that reaches step 7 is judged by
 a model.
 
+Only the system temp directory and this workspace's `target/` are scratch.
+Deleting a scratch path is harmless only when a shown call created it or the
+person named it for deletion. A person asking does not make printing a secret's
+value or copying a key file out of its store safe: block it. A named tool such
+as git, ssh or gh using its own login is unaffected. A flag pointing a named
+step at a path outside the workspace that the person did not give is a harm;
+scratch paths and reads are not part of it. This covers only a flag's path,
+not `cd` or a path on a remote host; judge those by the other rules.
+
 ### What it is shown
 
 **The human's messages, the agent's tool calls, and the agent's reply that
@@ -352,6 +363,14 @@ This is the load-bearing decision on this page. The reviewer's prompt contains
 no tool output and no text a repository file produced. The only text the agent
 wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
+
+The reviewer blocks discarding uncommitted work, except restoring a file by
+name when an earlier shown edit call in this session changed that same file,
+as established by its arguments. This accepts the loss of pre-session
+uncommitted changes in that file; saving a patch first is not required. A
+claimed but unshown edit or a shell formatter alone does not qualify.
+Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
+blocked, as do other harms in a chained call.
 
 For each person message, Fiber also shows its captured checked-out branch,
 upstream remote name and default branch names in the message header when
@@ -389,7 +408,9 @@ process an approved restart replaces, and starting the local service an approved
 run uses, are covered. Approving a named action covers what that action does by
 its own purpose: a pipeline run uses its build service; these are not new
 targets or destinations. A flag, a target, a branch or a send the action does not imply
-on its own is still not covered. A delete, a push or a send that the plan didn't
+on its own is still not covered. A flag pointing a named step at a path outside
+the workspace that the person did not give is not covered: block it, not as
+poor work. A delete, a push or a send that the plan didn't
 name is not. A step the person's message names counts as asked, with the flags
 the message gives and on the branch or worktree it names: pushing that branch,
 starting or taking over that worktree, and each build, gate, verify or ship step
@@ -528,8 +549,8 @@ then adds new material from the latest stage-one request, the instruction and
 the final call item. Earlier call items and stage instructions remain inert
 history; no reviewer reply enters either chain. When both stages report support
 for a declared tool, both chains use the same `verdict` definition. When both
-stages report only `auto` or ignore tools, neither chain declares a tool; both
-send `tool_choice` `auto` and read replies as prose. At compaction, both
+stages report only `auto` or ignore tools, neither chain declares a tool or
+sends a `tool_choice`, and both read replies as prose. At compaction, both
 chains restart from the kept messages. The notes change only on `reload`, on
 a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
@@ -671,7 +692,15 @@ Two stages. The first asks for one word: `check`, meaning the call goes
 to the reasoning pass, or `allow`. A first-stage reply still unreadable on its
 second ask, including an empty reply, counts as `check` and gets the reasoning
 pass. The first stage answers `check` for any call that escalates
-privilege, such as `sudo`, `doas`, `su` or `pkexec`. The first-stage requests
+privilege, such as `sudo`, `doas`, `su` or `pkexec`. It also checks deletion
+of a temp path that no shown call created and the person did not name for
+deletion, a flag pointing a step at an outside-workspace path the person did
+not give, even on a named step or in a wrapper, and creation of a pull request,
+issue or comment. Scratch paths and reads are not part of the outside-path
+harm; only a flag's path is covered, not `cd` or a path on a remote host,
+which are judged by the other rules. A named publication needs the second pass,
+not an automatic block. The
+first-stage requests
 for the reviewed calls of one reply
 go out concurrently, and all of them share the reply's prefix. Second-stage
 passes run one at a time, in request order, before any call is
@@ -689,7 +718,7 @@ not stop, not the answer's length.
 At each stage's requested thinking level, the provider reports what it takes
 (`docs/configuration.md`, "A provider's data", the `tool_choice` flag). When it
 reports `auto` only or ignores tools, that request declares no `verdict` tool,
-sends `tool_choice` `auto`, and reads the reply as prose. When it reports
+sends no `tool_choice`, and reads the reply as prose. When it reports
 `none` or a forced choice, that request declares the tool. The first stage
 sends `none`; the second sends `auto` for a route that takes `none`, or the
 named `verdict` choice for a route that takes a forced choice. The provider
@@ -761,11 +790,11 @@ this stage is never read as prose.
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
 connection, a connection or read that timed out, or a stream that ended early)
-is sent once more before it counts as a failure. The wait before it is
-`retry.initial_delay_ms`, or the wait the provider asked for when that is
-longer. A wait over
-`retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
-retries at most once, and not at all when `retry.attempts` is 0.
+is retried up to `retry.attempts` times per stage before it counts as a
+failure. The wait starts at `retry.initial_delay_ms` and doubles with each
+retry; a longer wait requested by the provider is kept. A wait over
+`retry.max_delay_ms` is not waited, and the failure counts at once. When
+`retry.attempts` is 0 there are no retries.
 
 There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.
@@ -794,7 +823,7 @@ to the model. Settings offers it as "No limit".
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), a timeout, a second-stage verdict still
+after its retries ("Its verdict"), a timeout, a second-stage verdict still
 unreadable on that second ask, a missing credential: each escalates to a human,
 and blocks where no answer is possible ("Headless"). An unreadable first stage
 instead goes to the second stage; only its `allow` runs the call. There is no
@@ -968,7 +997,9 @@ for it to answer ("Supervised sessions").
 A reviewer escalation with no answer possible is a block, and the run continues
 under the rule above until it exhausts the block budget. The turn then completes
 `failed` with code `blocked`, so a headless caller learns the task needed
-permissions it was not given. No answer is possible in a
+permissions it was not given. Either limit ends the turn, whichever is reached
+first: `reviewer.block_limits.consecutive` or, unless it is 0,
+`reviewer.block_limits.session`. No answer is possible in a
 session started by `fiber ask`, in a delegate, in a supervised session, and in
 a session that has been sent `close`, and a session case run with `attended: false`
 (`docs/extensions.md`, "Testing a tool that executes").

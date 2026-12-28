@@ -63,22 +63,11 @@ mod lua_provider;
 mod manage;
 pub mod models_dev;
 mod oauth;
-mod package;
-#[cfg(test)]
-mod package_tests;
 mod prepare;
-mod process;
-#[cfg(test)]
-#[path = "process_tests.rs"]
-mod process_tests;
 mod providers;
 mod release;
 mod repository;
 mod resolve;
-mod runtime;
-#[cfg(test)]
-#[path = "runtime_tests.rs"]
-mod runtime_tests;
 mod search;
 #[cfg(test)]
 mod stall;
@@ -102,9 +91,7 @@ pub use contract::hook::StateSeed;
 pub use extension_tools::LuaTool;
 pub use first_party::{not_installed_providers, serving_package};
 pub use git::{Origin, SHORT_NAMES, full_name, is_path};
-pub use hooks::{
-    DataDirBases, HooksState, SessionExtensions, StartContext, WatcherError, dep_dirs, hooks_state,
-};
+pub use hooks::{HooksState, SessionExtensions, WatcherError, dep_dirs, hooks_state};
 pub use host::Session;
 pub use host::script::{ExecEnd, ExecEntry, ExecReply, HostScript, HttpEntry, json_matches};
 pub use install::Provenance;
@@ -118,9 +105,8 @@ pub use lua_provider::{
     CredentialPair, LoggedIn, LoginMethod, LuaProvider, ModelsArg, Quota, QuotaEntry,
     REFRESH_BEFORE, StoredLogin, Window, WindowUse,
 };
-pub use manage::{Item, Plan, Request, plan};
+pub use manage::{Item, MovedTag, Plan, Request, plan, plan_with_release_commit};
 pub use oauth::{Browser, SystemBrowser};
-pub use package::{Package, PackageOptions};
 pub use prepare::{Observe, platform};
 pub use providers::{
     Model, ProviderDiscoveryNotice, Providers, START_ONLY, StartedRefresh, Unconfigured,
@@ -148,8 +134,7 @@ pub use tui_vm::{
 pub use update::release_triple;
 pub use update::{
     BinaryDestinations, StagedExtensionsUpdate, StagedUpdate, Target,
-    stage_extensions_update_observed, stage_extensions_update_observed_with_commit, stage_update,
-    stage_update_observed, stage_update_observed_with_commit,
+    stage_extensions_update_observed_with_commit, stage_update_observed_with_commit,
 };
 
 /// The extension API's major version this Fiber speaks
@@ -353,6 +338,18 @@ pub enum Error {
     NoTag {
         /// The name.
         name: String,
+    },
+    /// A first-party release tag does not name the running release's code.
+    #[error(
+        "Tag `{tag}` names commit {actual}, but this Fiber release was built from {expected}. Nothing was installed."
+    )]
+    ReleaseCommitMismatch {
+        /// The selected release tag.
+        tag: String,
+        /// The running release's commit.
+        expected: String,
+        /// The cloned commit.
+        actual: String,
     },
     /// The repository holds no release tag asked for.
     #[error("`{repo}` does not have the tag `{tag}`.")]
@@ -710,6 +707,7 @@ impl Error {
             Self::Busy
             | Self::BadRecord { .. }
             | Self::InstallStep { .. }
+            | Self::ReleaseCommitMismatch { .. }
             | Self::BinaryChecksum { .. }
             | Self::ArchiveChecksum { .. }
             | Self::BadArchive { .. }

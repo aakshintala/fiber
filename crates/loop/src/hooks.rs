@@ -12,7 +12,7 @@ use contract::hook::{AfterToolAnswer, AfterToolCall, AfterToolOutcome, Hooks, St
 use contract::shapes::{ContentPart, Process};
 use contract::tool::{Bound, SpillFile, Spilled};
 use contract::{ActionId, TurnId};
-use log::{Log, cut_joined, cut_notice};
+use log::{Log, cut_joined};
 use serde_json::{Map, Value};
 
 use crate::{Error, Loop};
@@ -319,7 +319,7 @@ impl Loop {
         };
         let SpillFile { path, size } = persisted;
         let artifact = spill_artifact(&self.log, &path);
-        let notice = cut_notice(spilled.removed, Ok(&path));
+        let notice = self.log.cut_notice(spilled.removed, Ok(&path));
         let cut = if spilled.removed == 0 {
             format!("{}{}", spilled.head, spilled.tail)
         } else {
@@ -428,7 +428,7 @@ impl Loop {
                 let (content, kept) = if full.is_empty() {
                     (Vec::new(), None)
                 } else if replaces && full.len() > cap {
-                    let (text, ranges) = cut_hook_content(&full, bound, &path);
+                    let (text, ranges) = cut_hook_content(&full, bound, &path, self.log.read_off());
                     let kept = if separates { None } else { Some(ranges) };
                     (vec![ContentPart::Text { text }], kept)
                 } else {
@@ -487,7 +487,7 @@ impl Loop {
         if let Some(left) = left {
             remove_spilled_at(&self.log, &left)?;
         }
-        let notice = cut_notice(removed, Err(&message));
+        let notice = self.log.cut_notice(removed, Err(&message));
         let shown = lined(&cut_joined(&head, &notice, &tail));
         let mut state = Vec::new();
         let answer = match self.hooks.clone() {
@@ -660,12 +660,13 @@ fn cut_hook_content(
     content: &str,
     bound: Bound,
     path: &std::path::Path,
+    read_off: bool,
 ) -> (String, Vec<[u64; 2]>) {
     let (head, tail) = Log::cut_points(content, bound);
     let removed = u64::try_from(tail.saturating_sub(head)).unwrap_or(u64::MAX);
     let text = cut_joined(
         content.get(..head).unwrap_or_default(),
-        &cut_notice(removed, Ok(path)),
+        &log::cut_notice(removed, Ok(path), read_off),
         content.get(tail..).unwrap_or_default(),
     );
     (

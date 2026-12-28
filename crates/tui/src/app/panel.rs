@@ -14,8 +14,8 @@ use contract::JobId;
 use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FileChange,
-    JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
+    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FiberStarted,
+    FileChange, JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
     PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
     UsageRecorded,
 };
@@ -425,38 +425,38 @@ pub(crate) struct PanelState {
 impl PanelState {
     /// Folds one envelope of the attached session into the panel's data.
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
+        fold_session_figures(&mut self.figures, envelope);
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {
-                fold_session_figures(&mut self.figures, envelope);
+            contract::events::Section::ProcessBoundary(kind) => {
+                // A rebuilt worktree lacks these: they leave Changed files.
+                if kind == contract::events::ProcessBoundaryKind::FiberStarted
+                    && let Some(started) = super::read!(envelope, FiberStarted)
+                {
+                    for path in &started.gone {
+                        self.changes.remove(path);
+                    }
+                }
             }
             contract::events::Section::SessionAndTurn(kind) => match kind {
                 contract::events::SessionAndTurnKind::SessionStatus => {
-                    if let Some(status) = super::read!(envelope, SessionStatus) {
-                        // The fold keeps the status with whose it is, so a
-                        // previous session's status never supplies the new
-                        // attachment's context (`docs/tui.md`, "Swapped
-                        // views"); the delegate path shares the same store
-                        // through the shared fold below.
-                        self.figures.status = Some(status);
+                    // The status is kept with whose it is, so a previous
+                    // session's status never supplies the new attachment's
+                    // context (`docs/tui.md`, "Swapped views").
+                    if super::read!(envelope, SessionStatus).is_some() {
                         self.status_session = Some(envelope.session_id.clone());
                     }
                 }
-                contract::events::SessionAndTurnKind::TurnStarted
-                | contract::events::SessionAndTurnKind::TurnCompleted => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
                 contract::events::SessionAndTurnKind::SessionStarted => {
-                    fold_session_figures(&mut self.figures, envelope);
                     if let Some(started) = super::read!(envelope, SessionStarted) {
                         self.worktree = started.worktree.is_some();
                         self.workspace = Some(started.workspace.clone());
                     }
                 }
-                contract::events::SessionAndTurnKind::WorkspaceIdentified => {}
-                contract::events::SessionAndTurnKind::ReviewerDisabled => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
-                contract::events::SessionAndTurnKind::Rewound
+                contract::events::SessionAndTurnKind::TurnStarted
+                | contract::events::SessionAndTurnKind::TurnCompleted
+                | contract::events::SessionAndTurnKind::ReviewerDisabled
+                | contract::events::SessionAndTurnKind::WorkspaceIdentified
+                | contract::events::SessionAndTurnKind::Rewound
                 | contract::events::SessionAndTurnKind::Moved
                 | contract::events::SessionAndTurnKind::StepStarted
                 | contract::events::SessionAndTurnKind::SteeringApplied
@@ -471,13 +471,6 @@ impl PanelState {
                 | contract::events::SessionAndTurnKind::ContextAdded => {}
             },
             contract::events::Section::Actions(kind) => match kind {
-                contract::events::ActionKind::AssistantMessageStarted
-                | contract::events::ActionKind::ReasoningDelta
-                | contract::events::ActionKind::AssistantMessageDelta
-                | contract::events::ActionKind::ToolCallArgumentsDelta
-                | contract::events::ActionKind::AssistantMessageCompleted => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
                 contract::events::ActionKind::ToolCallCompleted => {
                     if let Some(done) = super::read!(envelope, ToolCallCompleted) {
                         for change in done.changes.unwrap_or_default() {
@@ -492,7 +485,12 @@ impl PanelState {
                         }
                     }
                 }
-                contract::events::ActionKind::TextCompleted
+                contract::events::ActionKind::AssistantMessageStarted
+                | contract::events::ActionKind::ReasoningDelta
+                | contract::events::ActionKind::AssistantMessageDelta
+                | contract::events::ActionKind::ToolCallArgumentsDelta
+                | contract::events::ActionKind::AssistantMessageCompleted
+                | contract::events::ActionKind::TextCompleted
                 | contract::events::ActionKind::ReasoningStarted
                 | contract::events::ActionKind::ReasoningCompleted
                 | contract::events::ActionKind::ToolCallRequested
@@ -503,28 +501,22 @@ impl PanelState {
             contract::events::Section::Interactions(_) => {}
             contract::events::Section::RepositoryCode(_) => {}
             contract::events::Section::UsageAndNotices(kind) => match kind {
-                contract::events::UsageAndNoticeKind::UsageRecorded => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
-                contract::events::UsageAndNoticeKind::QuotaNoticed
+                contract::events::UsageAndNoticeKind::UsageRecorded
+                | contract::events::UsageAndNoticeKind::QuotaNoticed
                 | contract::events::UsageAndNoticeKind::QuotaRearmed
                 | contract::events::UsageAndNoticeKind::RetryScheduled
                 | contract::events::UsageAndNoticeKind::Notice => {}
             },
             contract::events::Section::Preamble(kind) => match kind {
                 contract::events::PreambleKind::PreambleBuilt
-                | contract::events::PreambleKind::ModelChanged => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
+                | contract::events::PreambleKind::ModelChanged => {}
             },
             contract::events::Section::OpeningMessage(_) => {}
             contract::events::Section::Compaction(_) => {}
             contract::events::Section::McpServers(kind) => match kind {
                 contract::events::McpServerKind::McpServerFailed
-                | contract::events::McpServerKind::McpServerReady => {
-                    fold_session_figures(&mut self.figures, envelope);
-                }
-                contract::events::McpServerKind::Reloaded => {}
+                | contract::events::McpServerKind::McpServerReady
+                | contract::events::McpServerKind::Reloaded => {}
             },
             contract::events::Section::Extensions(kind) => match kind {
                 contract::events::ExtensionKind::ExtensionUi => self.fold_widget(envelope),
@@ -533,9 +525,7 @@ impl PanelState {
                 | contract::events::ExtensionKind::ExtensionStateUnset
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
-                | contract::events::ExtensionKind::ExtensionExec
-                | contract::events::ExtensionKind::ExtensionHello
-                | contract::events::ExtensionKind::ExtensionRequest => {}
+                | contract::events::ExtensionKind::ExtensionExec => {}
             },
             contract::events::Section::Jobs(kind) => match kind {
                 contract::events::section_kinds::JobKind::JobStarted => {
@@ -630,89 +620,7 @@ impl PanelState {
             self.clear_delegate();
         }
         self.delegate.session = Some(envelope.session_id.clone());
-        match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {
-                fold_session_figures(&mut self.delegate.figures, envelope);
-            }
-            contract::events::Section::SessionAndTurn(kind) => match kind {
-                contract::events::SessionAndTurnKind::SessionStarted
-                | contract::events::SessionAndTurnKind::SessionStatus
-                | contract::events::SessionAndTurnKind::TurnStarted
-                | contract::events::SessionAndTurnKind::TurnCompleted
-                | contract::events::SessionAndTurnKind::ReviewerDisabled => {
-                    fold_session_figures(&mut self.delegate.figures, envelope);
-                }
-                contract::events::SessionAndTurnKind::WorkspaceIdentified
-                | contract::events::SessionAndTurnKind::Rewound
-                | contract::events::SessionAndTurnKind::Moved
-                | contract::events::SessionAndTurnKind::StepStarted
-                | contract::events::SessionAndTurnKind::SteeringApplied
-                | contract::events::SessionAndTurnKind::SteeringQueue
-                | contract::events::SessionAndTurnKind::ShellCommand
-                | contract::events::SessionAndTurnKind::ShellCommandStarted
-                | contract::events::SessionAndTurnKind::ShellCommandDelta
-                | contract::events::SessionAndTurnKind::DirectoryAdded
-                | contract::events::SessionAndTurnKind::SessionNamed
-                | contract::events::SessionAndTurnKind::Archived
-                | contract::events::SessionAndTurnKind::Clients
-                | contract::events::SessionAndTurnKind::ContextAdded => {}
-            },
-            contract::events::Section::Actions(kind) => match kind {
-                contract::events::ActionKind::AssistantMessageStarted
-                | contract::events::ActionKind::ReasoningDelta
-                | contract::events::ActionKind::AssistantMessageDelta
-                | contract::events::ActionKind::ToolCallArgumentsDelta
-                | contract::events::ActionKind::AssistantMessageCompleted => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
-                    fold_session_figures(&mut self.delegate.figures, envelope);
-                }
-                contract::events::ActionKind::TextCompleted
-                | contract::events::ActionKind::ReasoningStarted
-                | contract::events::ActionKind::ReasoningCompleted
-                | contract::events::ActionKind::ToolCallRequested
-                | contract::events::ActionKind::ToolCallStarted
-                | contract::events::ActionKind::ToolCallDelta
-                | contract::events::ActionKind::ToolCallCompleted => {}
-            },
-            contract::events::Section::Approval(_) => {}
-            contract::events::Section::Interactions(_) => {}
-            contract::events::Section::RepositoryCode(_) => {}
-            contract::events::Section::UsageAndNotices(kind) => match kind {
-                contract::events::UsageAndNoticeKind::UsageRecorded => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
-                    fold_session_figures(&mut self.delegate.figures, envelope);
-                }
-                contract::events::UsageAndNoticeKind::QuotaNoticed
-                | contract::events::UsageAndNoticeKind::QuotaRearmed
-                | contract::events::UsageAndNoticeKind::RetryScheduled
-                | contract::events::UsageAndNoticeKind::Notice => {}
-            },
-            contract::events::Section::Preamble(kind) => match kind {
-                contract::events::PreambleKind::PreambleBuilt
-                | contract::events::PreambleKind::ModelChanged => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
-                    fold_session_figures(&mut self.delegate.figures, envelope);
-                }
-            },
-            contract::events::Section::OpeningMessage(_) => {}
-            contract::events::Section::Compaction(_) => {}
-            contract::events::Section::McpServers(kind) => match kind {
-                contract::events::McpServerKind::McpServerFailed
-                | contract::events::McpServerKind::McpServerReady => {
-                    // The attached fold shares this fold, fed its own
-                    // session; any other envelope leaves the figures alone.
-                    fold_session_figures(&mut self.delegate.figures, envelope);
-                }
-                contract::events::McpServerKind::Reloaded => {}
-            },
-            contract::events::Section::Extensions(_) => {}
-            contract::events::Section::Jobs(_) => {}
-            contract::events::Section::CommandAcknowledgements(_) => {}
-            contract::events::Section::Unknown => {}
-        }
+        fold_session_figures(&mut self.delegate.figures, envelope);
     }
 
     /// Drops the delegate-scoped figures: a resume of the open job

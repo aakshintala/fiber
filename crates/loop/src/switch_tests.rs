@@ -134,7 +134,7 @@ fn a_model_switch_invalidates_a_background_note_and_keeps_its_original_pricing()
             provider: None,
         }),
         web_search: crate::Hosted::Keep,
-        notice: None,
+        notices: Vec::new(),
         applied: None,
         credential_files: Vec::new(),
     });

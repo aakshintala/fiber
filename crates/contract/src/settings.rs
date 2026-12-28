@@ -129,3 +129,50 @@ impl From<SettingsMetadata> for SettingPresentation {
 #[cfg(test)]
 #[path = "settings_tests.rs"]
 mod tests;
+
+/// The id of every terminal action, as `keys."<id>"` names one, in the
+/// order of `docs/tui.md`, "Bindings". The terminal's binding table is
+/// tested against this list.
+pub const KEY_ACTIONS: &[&str] = &[
+    "send",
+    "line_break",
+    "close_or_interrupt",
+    "clear_then_quit",
+    "go_home",
+    "new_session",
+    "rail_row_n",
+    "delete_session",
+    "interrupt_turn",
+    "archive_session",
+    "recall_prompt",
+    "focus_rail",
+    "search_prompts",
+    "move_word",
+    "delete_word",
+    "delete_to_line_start",
+    "line_start_end",
+    "open_in_editor",
+    "paste_image",
+    "toggle_ledgers",
+    "navigate",
+    "focus_next_prev",
+    "focus_project",
+    "open_focused",
+    "copy_focused",
+    "focus_area",
+    "toggle_panel",
+    "toggle_rail",
+    "search",
+    "search_results",
+    "search_next_prev",
+    "jump_to_end",
+    "select_steering",
+    "amend_steering",
+    "drop_steering",
+    "next_request",
+    "model_picker",
+    "session_only",
+    "show_all",
+    "refresh_lists",
+    "key_map",
+];

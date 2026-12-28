@@ -16,6 +16,10 @@ use super::*;
 use crate::clock::FakeClock;
 use crate::deadline::Deadline;
 
+/// The shutdown bound while the accept thread is held, so shutdown is meant
+/// to run it out.
+const STUCK: Duration = Duration::from_millis(200);
+
 /// How long one test operation may take on the wall clock.
 const OP: Duration = Duration::from_secs(10);
 
@@ -467,10 +471,13 @@ fn shutdown_reports_an_accept_thread_held_past_its_bound() {
         let deadline = Deadline::after(OP);
         let ack = next_acknowledgment(&deadline, &acks, "the accept's clock wait");
         assert_eq!(ack.phase, "to accept the connection");
+        server.test_shutdown_within(STUCK);
         assert!(
             !server.shutdown(),
             "shutdown reports the held accept instead of hanging"
         );
+        // The released accept is joined under the real bound.
+        server.test_shutdown_within(SHUTDOWN_WITHIN);
         gate.release();
         assert!(server.shutdown(), "shutdown reaps the released accept");
     });

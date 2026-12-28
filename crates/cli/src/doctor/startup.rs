@@ -255,12 +255,19 @@ pub(crate) fn startup(
         checked.model.reviewer_model_missing = missing;
     }
     if config::models_dev_enabled(&config) {
-        checked.lines.extend(
-            extensions::models_dev::match_counts(home, &providers)
-                .iter()
-                .filter_map(extensions::models_dev::MatchCount::warning_line)
-                .map(|line| clean(&line)),
-        );
+        for count in extensions::models_dev::match_counts(home, &providers) {
+            if let Some(line) = count.warning_line() {
+                let line = clean(&line);
+                checked.lines.push(line.clone());
+                if let Some(provider) = checked
+                    .providers
+                    .iter_mut()
+                    .find(|provider| provider.name == clean(&count.provider))
+                {
+                    provider.models_dev_warning = Some(line);
+                }
+            }
+        }
     }
     let extensions = secrets(home, &config, display);
     Startup {
@@ -486,6 +493,7 @@ impl Checked<'_> {
                     readiness: DoctorReadiness::NotChecked,
                     credentials: vec![credential],
                     is_default: chosen,
+                    models_dev_warning: None,
                 });
                 continue;
             }
@@ -531,6 +539,7 @@ impl Checked<'_> {
                 readiness,
                 credentials,
                 is_default: chosen,
+                models_dev_warning: None,
             });
         }
         if let Some(selected) = self.selected_label.as_deref() {
@@ -788,6 +797,7 @@ fn key_error_line(provider: &str, label: &str, error: &ConfigError) -> String {
         | ConfigError::FiberHome(_)
         | ConfigError::Override { .. }
         | ConfigError::Refused { .. }
+        | ConfigError::UnknownAction { .. }
         | ConfigError::ProjectKey { .. }
         | ConfigError::Shape { .. }
         | ConfigError::CredentialMissing { .. }

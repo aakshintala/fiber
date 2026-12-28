@@ -38,6 +38,22 @@ fn an_unlocked_read_sees_whole_files_and_refuses_links() {
 }
 
 #[test]
+fn logout_lock_reports_contention_and_succeeds_after_release() {
+    let home = TempDir::new("logout-lock");
+    let file = open(home.path());
+    let held = file.lock_for_logout().unwrap();
+    let error = file.lock_for_logout().unwrap_err();
+    let ConfigError::Io { file: path, source } = error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert_eq!(path, home.path().join("credentials/acme/default"));
+    assert_eq!(source.kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(source.to_string(), "another login or logout holds its lock");
+    drop(held);
+    assert!(file.lock_for_logout().is_ok());
+}
+
+#[test]
 fn a_stored_object_reads_back() {
     let home = TempDir::new("cred-file");
     let lock = open(home.path()).try_lock().unwrap().unwrap();
@@ -60,6 +76,71 @@ fn the_file_is_0600_in_0700_directories() {
     assert_eq!(mode(&dir.join("acme")), 0o700);
     assert_eq!(mode(&dir.join("acme/default")), 0o600);
     assert_eq!(mode(&dir.join("acme/default.lock")), 0o600);
+    let locks = home.path().join("locks/credentials/acme");
+    assert_eq!(mode(&locks.join("default.lock")), 0o600);
+}
+
+#[test]
+fn a_lock_an_older_fiber_left_is_held_too() {
+    let home = TempDir::new("cred-file-older");
+    let older = home.path().join("credentials/acme/default.lock");
+    fs::create_dir_all(older.parent().unwrap()).unwrap();
+    let held = fs::File::create(&older).unwrap();
+    held.lock().unwrap();
+
+    assert!(open(home.path()).try_lock().unwrap().is_none());
+
+    held.unlock().unwrap();
+    let guard = open(home.path()).try_lock().unwrap().unwrap();
+    assert!(held.try_lock().is_err(), "the older lock is held");
+    drop(guard);
+}
+
+#[test]
+fn an_older_fiber_is_excluded_from_a_stored_credential_it_never_locked() {
+    let home = TempDir::new("cred-file-older");
+    let file = open(home.path());
+    let beside = home.path().join("credentials/acme/default.lock");
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    fs::write(home.path().join("credentials/acme/default"), "{}").unwrap();
+
+    let guard = file.try_lock().unwrap().unwrap();
+
+    let older = fs::File::open(&beside).unwrap();
+    assert!(older.try_lock().is_err(), "the older lock is held");
+    drop(guard);
+    assert!(older.try_lock().is_ok());
+}
+
+#[test]
+fn a_name_with_no_credential_gets_no_older_lock_until_one_is_written() {
+    let home = TempDir::new("cred-file-older");
+    let beside = home.path().join("credentials/acme/default.lock");
+    let guard = open(home.path()).try_lock().unwrap().unwrap();
+    assert!(!beside.exists());
+
+    // An older Fiber locks between this lock and the write.
+    fs::create_dir_all(beside.parent().unwrap()).unwrap();
+    let older = fs::File::create(&beside).unwrap();
+    older.lock().unwrap();
+    let error = guard.write(&json!({ "token": "t" })).unwrap_err();
+    assert!(matches!(error, ConfigError::Io { .. }), "{error:?}");
+    assert_eq!(guard.read().unwrap(), None);
+
+    older.unlock().unwrap();
+    guard.write(&json!({ "token": "t" })).unwrap();
+    assert!(older.try_lock().is_err(), "the older lock is held");
+}
+
+#[test]
+fn a_hub_entry_gets_no_lock_beside_it() {
+    let home = TempDir::new("cred-file-hubs");
+    let file = CredentialFile::new(home.path(), "hubs", "desk").unwrap();
+    let guard = file.try_lock().unwrap().unwrap();
+    guard.write(&json!({ "token": "t" })).unwrap();
+    drop(guard);
+    drop(file.try_lock().unwrap().unwrap());
+    assert!(!home.path().join("credentials/hubs/desk.lock").exists());
 }
 
 #[test]
@@ -293,4 +374,16 @@ fn a_hub_list_lock_refuses_a_symbolic_link_directory() {
 
     assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_lock_file_that_is_a_symbolic_link_is_refused() {
+    let home = TempDir::new("credential-lock-link");
+    let file = open(home.path());
+    drop(file.try_lock().unwrap());
+    let lock_file = home.path().join("locks/credentials/acme/default.lock");
+    fs::remove_file(&lock_file).unwrap();
+    fs::write(home.path().join("target"), "").unwrap();
+    std::os::unix::fs::symlink(home.path().join("target"), &lock_file).unwrap();
+    assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
 }

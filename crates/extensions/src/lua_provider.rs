@@ -79,10 +79,7 @@ impl CredentialPair {
 
 /// One provider a Lua extension registered with `fiber.provider`.
 pub struct LuaProvider {
-    // For a process provider this supplies home, directory and clock only:
-    // no Lua provider file is loaded or called.
     extension: Arc<LuaExtension>,
-    pub(crate) process: Option<ProcessProvider>,
     name: String,
     models: Mutex<Option<Vec<ModelData>>>,
     /// One entry per stored credential and label, so a label switch gets
@@ -105,25 +102,6 @@ pub struct LuaProvider {
     /// A test's hold on a caller after it wakes and before it looks again.
     #[cfg(test)]
     woke: Mutex<Option<WokeHook>>,
-}
-
-/// The admitted process registration and the owner keeping its callbacks alive.
-pub(crate) struct ProcessProvider {
-    pub(crate) runtime: crate::runtime::Runtime,
-    /// The provider's handler references, refreshed from the owner
-    /// before every call, so a restart's re-registrations replace stale
-    /// generations instead of failing them.
-    pub(crate) runs: Mutex<BTreeMap<String, crate::runtime::FunctionRef>>,
-    pub(crate) owner: Arc<crate::process::ProcessExtension>,
-}
-
-impl ProcessProvider {
-    /// Refreshes the handler references from the owner's current
-    /// registrations: after a restart the fresh generation replaces the
-    /// stale one, and a dropped registration resolves no longer.
-    fn rebind_runs(&self, provider_name: &str) {
-        *lock(&self.runs) = self.owner.provider_runs(provider_name);
-    }
 }
 
 /// A test's hold on a woken caller: `arrived` fires after the wake, and the
@@ -262,7 +240,6 @@ impl LuaProvider {
         let quotas = quota::Quotas::new(extension.clock());
         Arc::new(Self {
             extension,
-            process: None,
             name: name.into(),
             models: Mutex::default(),
             token: Mutex::default(),
@@ -306,10 +283,7 @@ impl LuaProvider {
 
     /// The functions `fiber.provider` registered for this provider, sorted.
     pub fn functions(&self) -> Result<Vec<String>, Error> {
-        match &self.process {
-            Some(process) => Ok(lock(&process.runs).keys().cloned().collect()),
-            None => self.extension.provider_functions(&self.name),
-        }
+        self.extension.provider_functions(&self.name)
     }
 
     /// Whether `fiber.provider` registered `function` for this provider.
@@ -318,8 +292,7 @@ impl LuaProvider {
     }
 
     /// Signs this provider's requests: `None` when it registered neither
-    /// `credential` nor `sign`. A process provider signs through its own
-    /// dispatch, which carries the pair's scope to the refresh.
+    /// `credential` nor `sign`.
     pub fn signer(
         self: &Arc<Self>,
         pair: CredentialPair,
@@ -524,12 +497,9 @@ impl LuaProvider {
     /// callback fails. Parsing a successful callback's return never carries
     /// its HTTP status into login classification.
     fn list_models_with_http_status(&self, arg: &ModelsArg) -> ListModelsWithStatus {
-        let (returned, status) = if self.process.is_some() {
-            (self.call("models", arg.to_value(), None), None)
-        } else {
+        let (returned, status) =
             self.extension
-                .provider_call_with_http_status(&self.name, "models", arg.to_value())
-        };
+                .provider_call_with_http_status(&self.name, "models", arg.to_value());
         let secrets: Vec<Secret> = arg
             .key
             .iter()
@@ -768,13 +738,6 @@ impl LuaProvider {
         self.current(pair).map_err(|e| signing_error(&e))
     }
 
-    /// The token `credential()` last returned, without fetching or
-    /// refreshing when there is none. What `LuaSigner::credentials`
-    /// redacts after `sign()` replaced the `authorization` header.
-    pub fn cached_token(&self, pair: &CredentialPair) -> Option<Secret> {
-        self.cached(pair).map(|token| token.secret)
-    }
-
     /// The token and headers the cache holds now, without fetching or
     /// refreshing when there is none.
     fn cached(&self, pair: &CredentialPair) -> Option<Token> {
@@ -832,24 +795,6 @@ impl LuaProvider {
     /// empty table, and an empty table encoded as `[]`, mean no headers, as
     /// for `sign()`.
     fn fetch_token(&self, pair: &CredentialPair, mode: RefreshMode) -> Result<Token, Error> {
-        if self.process.is_some() {
-            // A process provider's `credential()` runs behind the
-            // session's runtime, carrying the pair as its scope: the
-            // refresh under it resolves this pair's file, never an
-            // identity inferred from the wire arguments.
-            let scope = match mode {
-                RefreshMode::Standard => crate::lua::CredentialFor::Stored(pair.clone()),
-                RefreshMode::ModelDiscovery => {
-                    crate::lua::CredentialFor::StoredNoLogin(pair.clone())
-                }
-            };
-            let returned = self.call(
-                "credential",
-                json!({"label": pair.label, "credential": pair.credential}),
-                Some(scope),
-            )?;
-            return self.check_token(&returned).map_err(Self::refresh_error);
-        }
         self.extension.ensure_provider(&self.name)?;
         let inner: Result<Token, Error> = (|| {
             let returned = match mode {
@@ -921,38 +866,7 @@ impl LuaProvider {
         }
     }
 
-    pub(crate) fn call(
-        &self,
-        function: &'static str,
-        arg: Value,
-        scope: Option<crate::lua::CredentialFor>,
-    ) -> Result<Value, Error> {
-        if let Some(process) = &self.process {
-            // A `credential()` call without the pair's scope fails
-            // closed: the registry never invents a pair from the wire
-            // arguments.
-            if function == "credential" && scope.is_none() {
-                return Err(self.bad_return(
-                    "credential",
-                    "process credential scope is unavailable".into(),
-                ));
-            }
-            let caller = support::cancel::Token::new();
-            // The child restarts before the old registration can be
-            // reused: ensure it runs, then rebind and re-resolve against
-            // the new registry before invoking.
-            process
-                .owner
-                .ensure_provider_running(&self.name, function, &caller)?;
-            process.rebind_runs(&self.name);
-            let Some(run) = lock(&process.runs).get(function).cloned() else {
-                return Err(self.bad_return(function, "function is not registered".into()));
-            };
-            return process
-                .runtime
-                .tool_run(&run, arg, scope, &caller)
-                .map(|value| value.unwrap_or(Value::Null));
-        }
+    pub(crate) fn call(&self, function: &'static str, arg: Value) -> Result<Value, Error> {
         self.extension.provider_call(&self.name, function, arg)
     }
 
@@ -991,7 +905,7 @@ impl Signer for LuaProvider {
             "time": time,
         });
         let returned = self
-            .call("sign", arg, None)
+            .call("sign", arg)
             .map_err(|e| signing::Error::Failed(detail(&e)))?;
         let not_headers = || {
             signing::Error::NotHeaders(

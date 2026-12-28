@@ -7,7 +7,7 @@
 use contract::events::{ToolInfo, ToolSource, ToolState};
 
 use crate::configure::{SwitchScope, ToolGroup, ToolLists, ToolSwitches};
-use crate::format::tokens;
+use crate::format::tokens_figure;
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
 use crate::settings_view::{Act, Ctx};
@@ -65,15 +65,11 @@ fn size_text(info: &ToolInfo) -> String {
 /// A token count as the rows say it: the figure of [`tokens`] without
 /// its unit and without a zero decimal, so whole thousands read "12k".
 fn token_figure(count: u64) -> String {
-    let text = tokens(count);
-    let text = text
-        .strip_suffix(" tokens")
-        .or_else(|| text.strip_suffix(" token"))
-        .unwrap_or(&text);
+    let text = tokens_figure(count);
     text.strip_suffix(".0k")
         .map(|kept| format!("{kept}k"))
         .or_else(|| text.strip_suffix(".0M").map(|kept| format!("{kept}M")))
-        .unwrap_or_else(|| text.to_owned())
+        .unwrap_or(text)
 }
 
 /// A group heading's name.
@@ -116,6 +112,8 @@ pub(crate) struct Tools {
     awaiting: Option<String>,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
+    /// The answer says a built-in tool is switched off.
+    built_in_off: bool,
     /// Every group's lists, re-read after each switch.
     switches: Vec<ToolSwitches>,
     /// Off rows shown so far: kept until the view closes, so switching one
@@ -141,6 +139,7 @@ impl Tools {
         let mut tools = Self {
             awaiting: Some(id),
             infos: Vec::new(),
+            built_in_off: false,
             switches,
             unlisted: Vec::new(),
             rows: Vec::new(),
@@ -280,11 +279,18 @@ impl Tools {
 
     /// The answer to the sent command: any other answer, and an answer to
     /// an older id, is ignored.
-    pub(crate) fn answered(&mut self, id: &str, tools: &[ToolInfo], ctx: &Ctx<'_>) {
+    pub(crate) fn answered(
+        &mut self,
+        id: &str,
+        tools: &[ToolInfo],
+        built_in_off: bool,
+        ctx: &Ctx<'_>,
+    ) {
         if self.awaiting.as_deref() != Some(id) {
             return;
         }
         self.infos = tools.to_vec();
+        self.built_in_off = built_in_off;
         self.awaiting = None;
         self.rebuild(ctx);
     }
@@ -397,8 +403,12 @@ impl Tools {
                 None => "a change rebuilds the cache on reload".to_owned(),
             }
         } else {
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-                .to_owned()
+            let rest = "Tools from MCP servers and extensions get switches here.";
+            if self.built_in_off {
+                rest.to_owned()
+            } else {
+                format!("Built-in tools are always on. {rest}")
+            }
         };
         below.push(advice);
         // With no row that takes a switch there is nothing to focus.

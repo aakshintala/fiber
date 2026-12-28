@@ -88,6 +88,129 @@ fn function_credential_login_is_refused_with_authentication_guidance() {
 }
 
 #[test]
+fn login_after_selected_label_logout_saves_the_new_label() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    let first = setup.login_run_with_input(&["login", "acme", "--as", "qa-a"], "fake-a\n");
+    assert_eq!(first.code, Some(0), "{}", first.stderr);
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-a"
+    );
+    let logout = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    let after_logout = global_config(&setup);
+    let second = setup.login_run_with_input(&["login", "acme", "--as", "qa-b"], "fake-b\n");
+    assert_eq!(second.code, Some(0), "{}", second.stderr);
+    assert!(setup.home().join("credentials/acme/qa-b").exists());
+    assert!(!setup.home().join("credentials/acme/qa-a").exists());
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-b",
+        "global configuration immediately after logout: {after_logout}"
+    );
+}
+
+#[test]
+fn login_and_logout_print_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    let omitted = json!([{"id":"gone","protocol":"openai-responses","base_url":"http://127.0.0.1:9/v1",
+        "context_window":1000,"omit_reason":"no callable surface"}]);
+    config::write_model_cache(&setup.home(), "acme", &omitted).unwrap();
+    // Each command loads before it changes the credential: the first login
+    // and the last logout run logged out.
+    for (args, input, named) in [
+        (["login", "acme"], "fake-a\n", false),
+        (["login", "acme"], "fake-b\n", true),
+        (["logout", "acme"], "", true),
+        (["logout", "acme"], "", false),
+    ] {
+        let run = setup.login_run_with_input(&args, input);
+        assert_eq!(
+            run.stderr.contains("acme/gone"),
+            named,
+            "{args:?}: {}",
+            run.stderr
+        );
+    }
+}
+
+#[test]
+fn logout_only_clears_the_selected_label_and_explains_how_to_choose() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b", "qa-c"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let other = setup.login_run_with_input(&["logout", "acme", "--as", "qa-b"], "");
+    assert_eq!(other.code, Some(0), "{}", other.stderr);
+    assert_eq!(
+        global_config(&setup)["providers"]["acme"]["credential"],
+        "qa-a"
+    );
+    let selected = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(selected.code, Some(0), "{}", selected.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert!(
+        selected.stderr.contains("no credential is selected"),
+        "{}",
+        selected.stderr
+    );
+    assert!(
+        selected.stderr.contains("/credential"),
+        "{}",
+        selected.stderr
+    );
+}
+
+#[test]
+fn logout_preserves_the_project_selection() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let (_, project) = cli::project_of(&setup.home(), &setup.workspace()).unwrap();
+    let path = setup
+        .home()
+        .join("projects")
+        .join(project.as_str())
+        .join("config.json");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let project_config = json!({"providers": {"acme": {"credential": "qa-b"}}});
+    fs::write(&path, project_config.to_string()).unwrap();
+    let logout = setup.login_run_with_input(&["logout", "acme", "--as", "qa-a"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        project_config
+    );
+    assert!(
+        !logout.stderr.contains("no credential is selected"),
+        "{}",
+        logout.stderr
+    );
+}
+
+#[test]
+fn logout_all_clears_the_selected_label() {
+    let setup = Setup::new_with_fl_root();
+    setup.install_provider("acme", None, None);
+    for label in ["qa-a", "qa-b"] {
+        let login = setup.login_run_with_input(&["login", "acme", "--as", label], "fake-key\n");
+        assert_eq!(login.code, Some(0), "{}", login.stderr);
+    }
+    let logout = setup.login_run_with_input(&["logout", "acme", "--all"], "");
+    assert_eq!(logout.code, Some(0), "{}", logout.stderr);
+    assert!(global_config(&setup)["providers"]["acme"]["credential"].is_null());
+    assert!(!logout.stderr.contains("no credential is selected"));
+}
+
+#[test]
 fn login_and_last_label_logout_switch_only_that_providers_models() {
     let setup = Setup::new_with_fl_root();
     setup.install_provider("acme", None, None);
@@ -126,7 +249,21 @@ fn login_and_last_label_logout_switch_only_that_providers_models() {
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fl_root() -> Self;
+    fn install_provider(&self, name: &str, credential_name: Option<&str>, source: Option<Value>);
+    fn declare(&self, extension: &str, secrets: &[&str]);
+    fn login_command(&self, args: &[&str]) -> Command;
+    fn login_run_with_input(&self, args: &[&str], input: &str) -> Output;
+    fn run_with_terminal_stdin(&self, args: &[&str], input: &str) -> Output;
+    fn run_piped(&self, command: &mut Command, args: &[&str], input: &str) -> Output;
+    fn on_terminal(&self, args: &[&str]) -> OnTerminal;
+    fn on_terminal_all_output(&self, args: &[&str]) -> OnTerminal;
+    fn stderr_on_terminal(&self, args: &[&str], input: &str) -> OnTerminal;
+    fn files_holding(&self, needle: &str) -> Vec<PathBuf>;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_fl_root() -> Self {
         let deadline = Deadline::start();
@@ -902,7 +1039,10 @@ fn labels_are_stored_and_deleted_through_argv() {
     assert!(file.exists());
     let one = setup.login_run_with_input(&["logout", "acme", "--as", "work"], "");
     assert_eq!(one.code, Some(0), "{}", one.stderr);
-    assert_eq!(one.stderr, "fiber: removed credentials/acme/work\n");
+    assert_eq!(
+        one.stderr,
+        "fiber: removed credentials/acme/work\nfiber: no credential is selected for acme; use /credential to choose one.\n"
+    );
     assert!(!file.exists());
     let all = setup.login_run_with_input(&["logout", "acme", "--all"], "");
     assert_eq!(all.code, Some(0), "{}", all.stderr);
@@ -1183,7 +1323,7 @@ fn a_device_login_stores_the_email_label_then_logs_out() {
     assert_eq!(
         login.stderr,
         format!(
-            "Go to {}/codex/device and enter the code ABCD-1234\nfiber: stored credentials/codex/alice@example.com\n",
+            "Go to {}/codex/device and enter the code ABCD-1234\nWaiting up to 15 minutes for the code; press Ctrl+C to cancel.\nfiber: stored credentials/codex/alice@example.com\n",
             oauth.url()
         )
     );
@@ -1440,7 +1580,7 @@ fn anthropic_login_preselects_its_vendor_default_for_enter() {
         "the stored credential precedes the question: {shown:?}"
     );
     assert!(
-        shown.contains("claude-sonnet-5-5 (saved)"),
+        shown.contains("claude-sonnet-5-5 (default)") && !shown.contains("(saved)"),
         "the vendor default is preselected: {shown:?}"
     );
     run.screen.type_text("\n");
@@ -1601,7 +1741,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
             .contains("fiber: stored credentials/opencode/work"),
         "the stored credential precedes the question: {shown:?}"
     );
-    assert!(shown.contains("(saved)"), "{shown:?}");
+    assert!(shown.contains("(default)"), "{shown:?}");
     zen.screen.type_text("\n");
     zen.screen.wait_for("fiber: reviewer opencode-zen");
     assert_eq!(zen.finish().code(), Some(0));

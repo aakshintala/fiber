@@ -303,6 +303,17 @@ pub(crate) fn share_for(width: u16, screen: u16) -> f64 {
     (f64::from(width) * 1000.0 / f64::from(screen)).round() / 10.0
 }
 
+/// The share a drag to `width` columns saves as `tui.rail.width`, kept in
+/// the range that key takes (`docs/tui.md`, the slider table).
+pub(crate) fn rail_share_for(width: u16, screen: u16) -> f64 {
+    share_for(width, screen).clamp(10.0, 40.0)
+}
+
+/// [`rail_share_for`] for the panel and `tui.panel.width`.
+pub(crate) fn panel_share_for(width: u16, screen: u16) -> f64 {
+    share_for(width, screen).clamp(15.0, 45.0)
+}
+
 /// A region's width: `share` percent of `width`, rounded, kept from `floor`
 /// to `ceiling`. `round` takes a half away from zero, which for a
 /// width is half up.

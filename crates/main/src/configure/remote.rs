@@ -564,16 +564,23 @@ impl hub::Machine for Seam {
                 }).collect::<Vec<_>>()})
             }
             "delete_stored" => {
-                a.shape(&["name"], &["label"])?;
+                a.shape(&["name"], &["label", "workspace"])?;
                 let label = if args.contains_key("label") {
                     Some(a.string("label")?.to_owned())
                 } else {
                     None
                 };
-                let path = self
-                    .delete_stored(a.string("name")?, label)
-                    .map_err(from_view)?;
-                json!({"path":path})
+                if args.contains_key("workspace") {
+                    let (path, selection_note) = self
+                        .delete_stored_with_selection(a.workspace()?, a.string("name")?, label)
+                        .map_err(from_view)?;
+                    json!({"path":path,"selection_note":selection_note})
+                } else {
+                    let path = self
+                        .delete_stored(a.string("name")?, label)
+                        .map_err(from_view)?;
+                    json!({"path":path})
+                }
             }
             "store_key" => {
                 a.shape(&["name", "key"], &["label"])?;
@@ -735,10 +742,11 @@ impl hub::Machine for Seam {
             // Whether the first-run offer shows on a remote terminal:
             // neither source has a completed receipt under the hub
             // machine's own Fiber home, as the hub's `import` writes
-            // them there, never under the terminal's home.
+            // them there, never under the terminal's home, and a source
+            // directory exists under the hub machine's `HOME`.
             "import_pending" => {
                 a.shape(&[], &[])?;
-                json!({"pending":config::import_pending(&self.home)})
+                json!({"pending":config::import_pending(&self.home, self.person_home.as_deref())})
             }
             _ => return Err(invalid()),
         };

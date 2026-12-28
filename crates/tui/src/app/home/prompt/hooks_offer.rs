@@ -119,6 +119,14 @@ impl App {
         matches!(self.home.questions.prompt(), Some(Prompt::HooksOffer(_)))
     }
 
+    /// Whether the hooks refusal's notice stays undrawn: under the open
+    /// offer, and on a home that already writes the message above the
+    /// box, so it shows once.
+    pub(crate) fn hides_hooks_notice(&self) -> bool {
+        self.hooks_offer_open()
+            || (self.on_home() && self.home.blockers.iter().any(|line| line == MISSING_HOOKS))
+    }
+
     /// Whether the open offer committed its install: further keys,
     /// paste, close and outside clicks cannot start, cancel or alter
     /// it, and a duplicate or stale result cannot retry it.

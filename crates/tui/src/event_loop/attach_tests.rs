@@ -652,7 +652,10 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
         let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
         let retry = Retry::new(&clock);
         let hub = Connection::new(Arc::clone(&retry));
-        let router = crate::remote::Router::new();
+        // The router's own clock: moving it wakes a waiter the disconnect
+        // did not, so no case sleeps out the loop's ten-second bound.
+        let router_clock = fakes::clock::FakeClock::new();
+        let router = crate::remote::Router::with_clock(router_clock.clone());
         let (tx, rx) = mpsc::channel();
         let feed = Feed::new(tx, hub.credits()).routed(Arc::clone(&router));
         let (ours, theirs) = pair();
@@ -708,7 +711,6 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             ))
             .unwrap();
         });
-        let answer = d.recv_or_fail(&result, "routed call past full queue");
         let lent = d.start_wait();
         for index in 0..64 {
             let input = lent.recv_or_fail(&rx, "extra bounded queue");
@@ -719,6 +721,7 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             held.push(input);
         }
         if extra == 64 {
+            let answer = d.recv_or_fail(&result, "routed call past full queue");
             assert_eq!(
                 answer.unwrap().payload.get("result"),
                 Some(&json!({"ok":true}))
@@ -732,8 +735,27 @@ fn routed_loop_wait_lends_one_queue_then_parks_or_reconnects_at_the_bound() {
             recv_line(&rx, &d, "after-lend");
             recv_disconnect(&rx, &d);
         } else {
-            assert_eq!(answer.unwrap_err(), crate::remote::AskError::Lost);
+            // The disconnect has dropped the pending answer by now.
             recv_disconnect(&rx, &d);
+            // A waiter woken just before its channel closed is parked
+            // again: move the router's clock past it, if it is.
+            let bound = Duration::from_secs(10);
+            let until = router_clock.origin().checked_add(bound);
+            let pause = Duration::from_millis(50);
+            let answer = (0..200)
+                .find_map(|_| {
+                    let answer = Deadline::after(Duration::from_millis(50))
+                        .recv(&result)
+                        .ok();
+                    if answer.is_none()
+                        && let Err(_not_parked) =
+                            router_clock.try_advance_when_parked(until, None, bound, pause)
+                    {
+                    }
+                    answer
+                })
+                .expect("routed call lost with its connection");
+            assert_eq!(answer.unwrap_err(), crate::remote::AskError::Lost);
             release.send(()).unwrap();
             for input in &held {
                 hub.credits().received(input);
@@ -2476,6 +2498,19 @@ fn reopened_history(older_ending: bool) {
     // (`docs/tui.md`, "History and paging": the late answer is discarded by
     // its id, and the page loads in a frame after the pass ends).
     assert!(seen > 1, "pages load after the pass ends");
+}
+
+#[test]
+fn page_zero_is_observed_when_page_down_follows_page_up_in_a_batch() {
+    let (mut lp, _theirs, tx, rx) = opened();
+    let (page_zero_tx, page_zero) = mpsc::channel();
+    tx.send(Input::Bytes(b"\x1b[5~".to_vec())).unwrap();
+    tx.send(Input::Bytes(b"\x1b[6~".to_vec())).unwrap();
+    tx.send(quit_leaving_work()).unwrap();
+    pause::install_page_zero(b"\x1b[6~", page_zero_tx);
+    lp.run(&rx)
+        .expect("loop completes without terminal failure");
+    Deadline::after(DEADLINE).recv_or_fail(&page_zero, "page 0 before the keys");
 }
 
 #[test]

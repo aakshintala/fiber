@@ -10,7 +10,7 @@ use contract::events::EventKind;
 use contract::events::{
     Event, NamedBy, Parent, Rewind, SessionNamed, SessionStarted, ToolCallRequested,
 };
-use contract::provider::{Input, ToolDefinition};
+use contract::provider::Input;
 use contract::shapes::{Effect, Point, Worktree};
 use contract::{ActionId, Envelope, Seq, SessionId};
 use serde_json::Value;
@@ -242,15 +242,11 @@ impl Loop {
         // preamble it adopted was built for.
         rewound.lifecycle.reason = reason;
         if let Some(built) = logged {
-            let tools = rewound
-                .tools
-                .values()
-                .map(|(_, _, definition)| definition.clone())
-                .collect();
             rewound
                 .log
                 .append(&Event::PreambleBuilt(built.clone()), None, None)?;
-            rewound.preamble = Some(Preamble::logged(&built, tools));
+            rewound.preamble = Some(Preamble::logged(&built, &rewound.tools));
+            rewound.sync_read();
             // Without a factory, or on a model without deferral, no
             // request defers: the logged D is dropped and the first
             // request renders logged searches as text. With one and a
@@ -309,6 +305,7 @@ pub fn fork_task(
     depth: u32,
     prompt: &str,
     fork_workspace: &str,
+    ask_user: bool,
 ) -> String {
     let notice = if fork_workspace.is_empty() {
         String::new()
@@ -322,7 +319,7 @@ pub fn fork_task(
             ("depth", &depth.to_string()),
             ("workspace", ""),
             ("fork_workspace", &notice),
-            ("unattended", message("unattended")),
+            ("unattended", crate::prompt::unattended_line(ask_user)),
             ("prompt", prompt),
         ],
     )
@@ -444,23 +441,53 @@ impl Preamble {
     /// The fold's latest `preamble_built` as the preamble: the system
     /// prompt, the tool choice, the cache lifetime and the thinking level
     /// as logged, and the logged definitions as what the first request
-    /// sends. `tools` is the session's own registry definitions, for
-    /// executing calls only.
+    /// sends. `tools` is the session's own registry, for executing calls
+    /// only. Every registered tool and built-in name the logged build
+    /// neither declares nor lists as script-only is off, so a fork has its
+    /// parent's tools, whatever its own configuration says
+    /// (`docs/tools.md`, "Which tools the model sees").
     pub(crate) fn logged(
         built: &contract::events::PreambleBuilt,
-        tools: Vec<ToolDefinition>,
+        tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
     ) -> Self {
+        let declared: std::collections::BTreeSet<&str> =
+            built.tools.iter().map(|tool| tool.name.as_str()).collect();
+        let script_only: std::collections::BTreeSet<String> =
+            built.script_only.iter().cloned().collect();
+        let script_runner = tools
+            .iter()
+            .any(|(name, (_, tool, _))| declared.contains(name.as_str()) && tool.runs_scripts());
+        let (tools, left_out): (Vec<_>, Vec<_>) = tools
+            .values()
+            .map(|(_, _, definition)| definition.clone())
+            .partition(|tool| declared.contains(tool.name.as_str()));
+        let deferred: std::collections::BTreeSet<String> = built
+            .tools
+            .iter()
+            .filter(|tool| tool.deferred)
+            .map(|tool| tool.name.clone())
+            .collect();
+        // A build that deferred nothing and declared no search had no
+        // deferral, as under `tool_search` off: past searches render as
+        // text, never as matching nothing.
+        let deferring = !deferred.is_empty() || declared.contains(contract::provider::TOOL_SEARCH);
         Self {
+            built_in_off: built.built_in_off,
             system_prompt: built.system_prompt.clone(),
             tools,
-            deferred: Some(
-                built
-                    .tools
-                    .iter()
-                    .filter(|tool| tool.deferred)
-                    .map(|tool| tool.name.clone())
-                    .collect(),
-            ),
+            off: left_out
+                .into_iter()
+                .map(|tool| tool.name)
+                .chain(
+                    contract::tool::built_in_names()
+                        .filter(|name| !declared.contains(name))
+                        .map(str::to_owned),
+                )
+                .filter(|name| !script_only.contains(name))
+                .collect(),
+            script_only,
+            script_runner,
+            deferred: deferring.then_some(deferred),
             // The logged preamble carries no insert of its own: the rewind
             // path records the search it builds on the loop when due.
             sent_tools: Some(

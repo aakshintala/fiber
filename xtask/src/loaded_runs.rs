@@ -212,11 +212,7 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
         ignored,
     ]
     .concat();
-    let builds: [&[&str]; 3] = [
-        &["build", "-p", "fakes", "--example", "process-extension"],
-        &["build", "-p", package, "--examples"],
-        &list,
-    ];
+    let builds: [&[&str]; 2] = [&["build", "-p", package, "--examples"], &list];
     for args in builds {
         if host.status("cargo", args)? != Some(0) {
             return Err(format!("cargo {} failed", args.join(" ")));

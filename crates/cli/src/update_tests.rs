@@ -37,6 +37,53 @@ fn resolve_channel_rejects_any_other_value_naming_it() {
 }
 
 #[test]
+fn full_update_reports_a_moved_git_tag_once_and_updates_archive_members() {
+    fakes::within(
+        "full update moved tag",
+        fakes::Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+            world.install_widget();
+            let repo = world.root.path().join("widget");
+            let original = fakes::git::git(&repo, &["rev-parse", "HEAD"]);
+            fs::write(repo.join("changed"), "moved").unwrap();
+            fakes::git::git(&repo, &["add", "."]);
+            fakes::git::git(&repo, &["commit", "-qm", "moved"]);
+            fakes::git::git(&repo, &["tag", "-f", "v1.0.0"]);
+            let candidate = fakes::git::git(&repo, &["rev-parse", "HEAD"]);
+            let fiber = world.fiber.clone();
+            let origin = extensions::Origin::new("git", move |name| match name {
+                "github.com/aakshintala/fiber" => format!("file://{}", fiber.display()),
+                "github.com/acme/widget" => format!("file://{}", repo.display()),
+                _ => panic!("unexpected repository {name}"),
+            });
+            let (result, text) = world.run_with_origin("0.1.0", Channel::Stable, &origin);
+            assert_eq!(result.unwrap(), 0);
+            assert_eq!(text.matches("tag moved").count(), 1);
+            for expected in [
+                "github.com/acme/widget",
+                &original,
+                &candidate,
+                "keeping the installed commit",
+            ] {
+                assert!(text.contains(expected), "{text}");
+            }
+            assert!(
+                !text.contains("fiber: installed github.com/acme/widget"),
+                "{text}"
+            );
+            assert_eq!(member_version(&world.home), "0.2.0");
+            assert!(
+                !world
+                    .home
+                    .join("extensions/github.com-acme-widget/changed")
+                    .exists()
+            );
+        },
+    );
+}
+
+#[test]
 fn production_bases_point_at_the_release_roots() {
     let bases = ReleaseBases::production();
     assert_eq!(bases.web, "https://github.com/aakshintala/fiber");
@@ -869,6 +916,7 @@ fn neither_channel_selects_a_candidate() {
     };
     let list = serde_json::json!([
         {"tag_name": "v9.0.0-rc.1", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
         {"tag_name": "v0.2.0-nightly.20240102", "prerelease": true, "draft": false},
     ]);
     for (channel, want) in [
@@ -948,6 +996,7 @@ fn nightly_skips_non_matching_entries_and_takes_the_maximum_unsorted() {
         {"tag_name": "v0.3.0-nightly.20240101", "prerelease": true, "draft": true},
         {"tag_name": "v0.3.0-nightly.20240201", "prerelease": true, "draft": false},
         {"tag_name": "v0.9.0-rc.1", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
     ]);
     let world = World::new(
         "0.1.0",
@@ -1306,16 +1355,10 @@ fn a_debug_update_logs_one_extension_release_line_per_request() {
 
 #[test]
 fn a_candidate_and_its_first_party_extensions_update_to_the_stable_release() {
-    let world = World::new("0.2.0-rc.1", "0.2.0", "v0.2.0", None, OLD_BINARY);
-    assert_eq!(member_version(&world.home), "0.2.0-rc.1");
-    let (result, err) = world.run(
-        "0.2.0-rc.1",
-        Channel::Stable,
-        false,
-        b"",
-        &World::no_restart,
-    );
+    let world = World::new("1.2.0", "1.2.1", "v1.2.1", None, OLD_BINARY);
+    assert_eq!(member_version(&world.home), "1.2.0");
+    let (result, err) = world.run("1.2.0", Channel::Stable, false, b"", &World::no_restart);
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), MARKER);
-    assert_eq!(member_version(&world.home), "0.2.0");
+    assert_eq!(member_version(&world.home), "1.2.1");
 }

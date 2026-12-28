@@ -90,55 +90,29 @@ fn a_session_host_reports_fiber_home_as_its_added_env() {
 }
 
 #[test]
-fn the_start_probe_names_a_missing_keeper() {
-    let root = fakes::TempDir::new("fiber-keeper-probe-missing");
-    let fiber = root.path().join("fiber");
-    let keeper = fiber.with_file_name("fiber-keeper");
-    assert!(!keeper.exists());
+fn the_start_probe_names_a_keeper_it_cannot_run() {
+    for case in ["missing", "not executable", "a directory"] {
+        let root = fakes::TempDir::new("fiber-keeper-probe");
+        let fiber = root.path().join("fiber");
+        let keeper = fiber.with_file_name("fiber-keeper");
+        match case {
+            "not executable" => {
+                std::fs::write(&keeper, "not an executable").unwrap();
+                std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            "a directory" => std::fs::create_dir(&keeper).unwrap(),
+            _ => {}
+        }
 
-    let failure = check_keeper_once(&fiber).expect_err("missing keeper refuses session start");
-    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
-    assert!(
-        failure.message.contains(&keeper.display().to_string()),
-        "{failure:?}"
-    );
-    assert!(failure.message.contains("fiber update"), "{failure:?}");
-    assert!(failure.message.contains("install.sh"), "{failure:?}");
-}
-
-#[test]
-fn the_start_probe_rejects_a_non_executable_keeper() {
-    let root = fakes::TempDir::new("fiber-keeper-probe-non-executable");
-    let fiber = root.path().join("fiber");
-    let keeper = fiber.with_file_name("fiber-keeper");
-    std::fs::write(&keeper, "not an executable").unwrap();
-    std::fs::set_permissions(&keeper, std::fs::Permissions::from_mode(0o600)).unwrap();
-
-    let failure =
-        check_keeper_once(&fiber).expect_err("non-executable keeper refuses session start");
-    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
-    assert!(
-        failure.message.contains(&keeper.display().to_string()),
-        "{failure:?}"
-    );
-    assert!(failure.message.contains("fiber update"), "{failure:?}");
-    assert!(failure.message.contains("install.sh"), "{failure:?}");
-}
-
-#[test]
-fn the_start_probe_rejects_a_keeper_directory() {
-    let root = fakes::TempDir::new("fiber-keeper-probe-directory");
-    let fiber = root.path().join("fiber");
-    let keeper = fiber.with_file_name("fiber-keeper");
-    std::fs::create_dir(&keeper).unwrap();
-
-    let failure = check_keeper_once(&fiber).expect_err("keeper path must name a file");
-    assert_eq!(failure.code, contract::ErrorCode::KeeperMissing);
-    assert!(
-        failure.message.contains(&keeper.display().to_string()),
-        "{failure:?}"
-    );
-    assert!(failure.message.contains("fiber update"), "{failure:?}");
+        let failure = check_keeper_once(&fiber).expect_err(case);
+        assert_eq!(failure.code, contract::ErrorCode::KeeperMissing, "{case}");
+        assert!(
+            failure.message.contains(&keeper.display().to_string()),
+            "{case}: {failure:?}"
+        );
+        assert!(failure.message.contains("fiber update"), "{failure:?}");
+        assert!(failure.message.contains("install.sh"), "{failure:?}");
+    }
 }
 
 #[test]
@@ -233,6 +207,21 @@ fn line(peer: &UnixStream) -> serde_json::Value {
 /// What `peer` receives until the session closes the connection, read on a
 /// worker so the wait has a deadline.
 fn rest_of(peer: &UnixStream) -> String {
+    rest_of_with_host(peer, None, deadline())
+}
+
+#[allow(
+    clippy::print_stderr,
+    reason = "timeout diagnostics must appear in the test failure output"
+)]
+fn rest_of_with_host(
+    peer: &UnixStream,
+    host: Option<&std::sync::Weak<Host>>,
+    wait: fakes::Deadline,
+) -> String {
+    use std::os::fd::AsRawFd;
+
+    let fd = peer.as_raw_fd();
     let mut peer = peer.try_clone().unwrap();
     let (send, rest) = mpsc::channel();
     thread::spawn(move || {
@@ -242,9 +231,29 @@ fn rest_of(peer: &UnixStream) -> String {
             Ok(()) | Err(_) => {}
         }
     });
-    deadline()
-        .recv_or_fail(&rest, "the end of the connection")
-        .unwrap()
+    match wait.recv(&rest) {
+        Ok(result) => result.unwrap(),
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("connection reader disconnected"),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            eprintln!(
+                "connection peer fd {fd}, process {}; host strong references: {:?}",
+                std::process::id(),
+                host.map(std::sync::Weak::strong_count)
+            );
+            match std::process::Command::new("lsof").arg("-U").output() {
+                Ok(output) => eprintln!(
+                    "lsof -U (socket addresses and peers):\n{}\n{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+                Err(error) => eprintln!("lsof -U unavailable: {error}"),
+            }
+            // Reuse the expired deadline for its opt-in thread backtrace and panic.
+            let (_held, empty) = mpsc::channel::<io::Result<String>>();
+            wait.recv_or_fail(&empty, "the end of the connection")
+                .unwrap()
+        }
+    }
 }
 fn reply(peer: &mut UnixStream, value: serde_json::Value) {
     serde_json::to_writer(&mut *peer, &value).unwrap();
@@ -1011,10 +1020,22 @@ fn dropping_the_host_sends_no_shutdown_to_a_retained_keeper() {
         attached_host(vec![kept("call_0", "j_old")], b"");
     drop(attached.take_jobs());
     attached.keep();
+    let weak_host = Arc::downgrade(&host);
     drop(host);
     peer.shutdown(std::net::Shutdown::Write).unwrap();
-    let rest = rest_of(&peer);
+    let rest = rest_of_with_host(&peer, Some(&weak_host), deadline());
     assert!(rest.is_empty(), "Drop must not write a shutdown");
+}
+
+#[test]
+fn a_still_open_connection_reports_the_timeout() {
+    let (peer, _holder) = UnixStream::pair().unwrap();
+    let panic = std::panic::catch_unwind(|| {
+        rest_of_with_host(&peer, None, fakes::Deadline::after(Duration::ZERO));
+    })
+    .expect_err("an open connection must time out");
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("the end of the connection"), "{message}");
 }
 
 // ---- the bounded handover queue (see #4054) ----

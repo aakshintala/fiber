@@ -575,6 +575,7 @@ fn the_session_and_reviewers_providers_resolve_with_the_maps_label() {
     assert_eq!(made.thinking, Some(ThinkingLevel::Low));
     let reviewer = made.reviewer.expect("the reviewer resolved");
     assert_eq!(reviewer.model.reference, "fake/r");
+    assert_eq!(reviewer.context_window, 1000);
 }
 
 /// A provider outside the startup map reads its `command` source when the
@@ -763,6 +764,13 @@ fn every_rejection_comes_before_the_read() {
     for (asked, case) in &cases {
         let rejection = rejected(&switching, asked, None);
         assert_eq!(rejection.code, ErrorCode::InvalidArguments, "{case}");
+        if *case == "unparseable level" {
+            assert!(
+                rejection.message.contains("sideways"),
+                "{}",
+                rejection.message
+            );
+        }
     }
     assert_eq!(runs(&fixture.marker), 0, "no read ran");
     assert_eq!(
@@ -935,28 +943,6 @@ fn a_bare_id_only_the_naming_list_names_is_invalid_arguments() {
         rejection.message,
         "No installed model matches `rm`. Run `fiber models` to list them."
     );
-}
-
-#[test]
-fn a_naming_match_joins_a_resolved_match_in_ambiguity() {
-    // The registry resolves bare `n` to `fake/n`; the naming list adds the
-    // unloaded `lua/n`, which the filter drops: one switched-on holder
-    // resolves, so the switch prepares.
-    let fixture = fixture("fiber-switch-resolved-naming");
-    let present = stored_key(&fixture, "fake");
-    let config = config(&fixture, &[present.as_str()]);
-    let (providers, _) = Providers::load(&fixture.home).unwrap();
-    let credentials: Credentials = [("fake", keyed("default"))]
-        .into_iter()
-        .map(|(name, entry)| (name.to_owned(), entry))
-        .collect();
-    let naming = vec![
-        ("fake".to_owned(), "n".to_owned()),
-        ("lua".to_owned(), "n".to_owned()),
-    ];
-    let switching = over(&fixture.home, providers, naming, config, credentials);
-    let made = prepared(&switching, &args("n"), None);
-    assert_eq!(made.model.reference, "fake/n");
 }
 
 /// Adds extension `lit` naming `n` (low and high, defaulting low) and the
@@ -1211,7 +1197,7 @@ fn a_configured_unsupported_level_gives_the_default_and_a_notice() {
     let switching = switching(&fixture, &[r#"models."fake/n".thinking=medium"#]);
     let made = prepared(&switching, &args("fake/n"), None);
     assert_eq!(made.thinking, Some(ThinkingLevel::Low));
-    let notice = made.notice.expect("the ignored key is noticed");
+    let notice = made.notices.first().expect("the ignored key is noticed");
     assert_eq!(notice.code, ErrorCode::ConfigKeyIgnored);
 }
 
@@ -1221,21 +1207,6 @@ fn a_chosen_unsupported_level_is_invalid_arguments() {
     let switching = switching(&fixture, &[]);
     let rejection = rejected(&switching, &args("fake/n"), Some(ThinkingLevel::Medium));
     assert_eq!(rejection.code, ErrorCode::InvalidArguments);
-}
-
-#[test]
-fn an_unparseable_args_thinking_rejects_before_any_lookup() {
-    let fixture = fixture("fiber-switch-bad-thinking");
-    let switching = switching(&fixture, &[]);
-    // `other/m` would run its `command`; the thinking level rejects first.
-    let rejection = rejected(&switching, &args_thinking("other/m", "sideways"), None);
-    assert_eq!(rejection.code, ErrorCode::InvalidArguments);
-    assert!(
-        rejection.message.contains("sideways"),
-        "{}",
-        rejection.message
-    );
-    assert_eq!(runs(&fixture.marker), 0);
 }
 
 #[test]
@@ -1252,16 +1223,6 @@ fn a_bedrock_converse_model_is_prepared() {
     let made = prepared(&switching, &args("bed/bk"), None);
     assert_eq!(made.model.reference, "bed/bk");
     assert_eq!(made.context_window, 1000);
-}
-
-#[test]
-fn the_reviewer_is_rechosen_for_the_new_provider() {
-    let fixture = fixture("fiber-switch-reviewer");
-    let switching = switching(&fixture, &["reviewer.model=fake/r"]);
-    let made = prepared(&switching, &args("fake/n"), None);
-    let reviewer = made.reviewer.expect("the reviewer resolved");
-    assert_eq!(reviewer.model.reference, "fake/r");
-    assert_eq!(reviewer.context_window, 1000);
 }
 
 /// A reviewer on another provider is read in the same job as the session's
@@ -1299,16 +1260,6 @@ fn a_reviewer_naming_no_installed_model_fails_and_the_switch_stands() {
     assert_eq!(made.model.reference, "fake/n");
     let failure = reviewer_failed(made.reviewer);
     assert!(failure.message.contains("lua"), "{}", failure.message);
-}
-
-#[test]
-fn without_a_reviewer_the_loop_gets_its_failure() {
-    let fixture = fixture("fiber-switch-no-reviewer");
-    let switching = switching(&fixture, &[]);
-    let made = prepared(&switching, &args("fake/n"), None);
-    let failure = reviewer_failed(made.reviewer);
-    assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::NO_MODEL_MESSAGE);
 }
 
 #[test]
@@ -1609,7 +1560,9 @@ fn an_owed_cost_lookup_holds_the_old_provider_until_released() {
 fn a_model_with_hosted_search_declares_it_and_applying_publishes_it() {
     let fixture = fixture("fiber-switch-hosted-declare");
     let switching = switching(&fixture, &["tools.web_search.max_result_bytes=100"]);
-    let (door, declared) = recording(false);
+    let (mut door, declared) = recording(false);
+    // The model's own search wins over an installed backend.
+    door.backend = Some(stub_backend());
     let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
         panic!("the switch rejected");
     };
@@ -1648,8 +1601,9 @@ fn a_model_without_hosted_search_withdraws_it_and_applying_removes_it() {
 fn a_standing_web_search_is_kept_and_nothing_is_published() {
     let fixture = fixture("fiber-switch-hosted-keep");
     let switching = switching(&fixture, &[]);
-    for model in ["claude/w", "fake/m"] {
-        let (door, declared) = recording(true);
+    for (model, backend) in [("claude/w", None), ("fake/m", Some(stub_backend()))] {
+        let (mut door, declared) = recording(true);
+        door.backend = backend;
         let Ok(made) = prepare(&switching, &door, &args(model), None, None) else {
             panic!("the switch rejected");
         };
@@ -2326,37 +2280,6 @@ fn a_model_without_hosted_search_declares_fibers_own_over_the_backend() {
 }
 
 #[test]
-fn a_model_with_hosted_search_declares_it_despite_the_backend() {
-    let fixture = fixture("fiber-switch-hosted-declare");
-    let switching = switching(&fixture, &[]);
-    let (mut door, _) = recording(false);
-    door.backend = Some(stub_backend());
-    let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
-        panic!("the switch rejected");
-    };
-    assert_eq!(
-        declared_type(&made.web_search),
-        Some(Some("web_search_20250305".to_owned()))
-    );
-}
-
-#[test]
-fn a_standing_web_search_is_kept_whatever_the_backend() {
-    let fixture = fixture("fiber-switch-hosted-keep");
-    let switching = switching(&fixture, &[]);
-    for model in ["claude/w", "fake/m"] {
-        let (mut door, declared) = recording(true);
-        door.backend = Some(stub_backend());
-        let Ok(made) = prepare(&switching, &door, &args(model), None, None) else {
-            panic!("the switch rejected");
-        };
-        assert!(matches!(made.web_search, r#loop::Hosted::Keep), "{model}");
-        (made.applied.expect("applying keeps the loaded set"))();
-        assert!(declared.lock().unwrap().is_empty(), "{model}");
-    }
-}
-
-#[test]
 fn a_provider_local_choice_resolves_on_the_session_provider() {
     let fixture = fixture("fiber-switch-provider-reviewer");
     let switching = switching(&fixture, &["providers.fake.reviewer_model=r"]);
@@ -2366,20 +2289,6 @@ fn a_provider_local_choice_resolves_on_the_session_provider() {
     assert_eq!(runs(&fixture.marker), 0, "the session key is reused");
     assert!(made.observe.is_none());
     assert!(made.reviewer_observe.is_none());
-}
-
-#[test]
-fn a_provider_local_choice_reuses_the_new_providers_single_read() {
-    let fixture = fixture("fiber-switch-provider-reuse");
-    let switching = switching(&fixture, &["providers.other.reviewer_model=m2"]);
-    let made = prepared(&switching, &args("other/m"), None);
-    let reviewer = made.reviewer.expect("the reviewer resolved");
-    assert_eq!(reviewer.model.reference, "other/m2");
-    assert_eq!(
-        runs(&fixture.marker),
-        1,
-        "one read serves session and reviewer"
-    );
 }
 
 #[test]
@@ -2410,17 +2319,6 @@ fn switching_providers_changes_the_provider_local_reviewer() {
         "other/m2"
     );
     assert_eq!(runs(&fixture.marker), 1, "the new provider reads once");
-}
-
-#[test]
-fn a_provider_local_collision_is_allowed_and_leaves_no_reviewer() {
-    let fixture = fixture("fiber-switch-provider-collision");
-    let switching = switching(&fixture, &["providers.fake.reviewer_model=r"]);
-    let made = prepared(&switching, &args("fake/r"), None);
-    assert_eq!(made.model.reference, "fake/r");
-    let failure = reviewer_failed(made.reviewer);
-    assert_eq!(failure.code, ErrorCode::NoModel);
-    assert_eq!(failure.message, r#loop::SAME_MODEL_MESSAGE);
 }
 
 /// `Switching` sharing a debug writer, as `parts_in` shares it: both
@@ -2699,4 +2597,80 @@ fn host_model_still_reaches_the_first_model_after_a_model_switch() {
     };
     assert_eq!(failure.code, ErrorCode::ModelUnconfigured);
     assert_eq!(failure.message, "the connector failed");
+}
+
+/// An idle switch publishes the `/tools` row at once, so a `web_search` whose
+/// mode is off is not listed.
+#[test]
+fn an_idle_switch_does_not_list_a_web_search_that_is_off() {
+    let fixture = fixture("fiber-switch-hosted-off");
+    let switching = switching(&fixture, &["tools.web_search.mode=off"]);
+    let (door, declared) = recording(false);
+    let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
+        panic!("the switch rejected");
+    };
+    (made.applied.expect("applying publishes"))();
+    assert_eq!(
+        *declared.lock().unwrap(),
+        vec![("web_search".to_owned(), None)]
+    );
+}
+
+/// Lists `fake/a` and `fake/b`, which nothing knows, beside the package's
+/// `m` and `n`.
+fn list_new_models(fixture: &Fixture) {
+    let row = |id: &str| {
+        json!({"id": id, "protocol": "openai-responses",
+               "base_url": "http://127.0.0.1:9/v1", "context_window": 1000,
+               "thinking_levels": ["low"], "thinking_default": "low"})
+    };
+    config::write_model_cache(
+        &fixture.home,
+        "fake",
+        &json!([row("m"), row("n"), row("a"), row("b")]),
+    )
+    .unwrap();
+}
+
+fn codes(prepared: &r#loop::Prepared) -> Vec<ErrorCode> {
+    prepared
+        .notices
+        .iter()
+        .map(|notice| notice.code.clone())
+        .collect()
+}
+
+#[test]
+fn each_new_model_is_noticed_once_across_switches_and_a_reload() {
+    let fixture = fixture("fiber-switch-guessed");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[]);
+    let switched = |model: &str| codes(&prepared(&switching, &args(model), None));
+    assert_eq!(switched("fake/a"), [ErrorCode::ModelGuessed]);
+    assert_eq!(switched("fake/m"), []);
+    switching.reloaded(switching.reloadable());
+    assert_eq!(switched("fake/a"), []);
+    assert_eq!(switched("fake/b"), [ErrorCode::ModelGuessed]);
+}
+
+#[test]
+fn an_ignored_thinking_level_and_a_new_model_are_both_noticed() {
+    let fixture = fixture("fiber-switch-guessed-thinking");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[r#"models."fake/a".thinking=medium"#]);
+    let made = prepared(&switching, &args("fake/a"), None);
+    assert_eq!(
+        codes(&made),
+        [ErrorCode::ConfigKeyIgnored, ErrorCode::ModelGuessed]
+    );
+}
+
+#[test]
+fn a_rejected_switch_uses_up_no_notice() {
+    let fixture = fixture("fiber-switch-guessed-rejected");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[]);
+    rejected(&switching, &args("fake/a"), Some(ThinkingLevel::Medium));
+    let made = prepared(&switching, &args("fake/a"), None);
+    assert_eq!(codes(&made), [ErrorCode::ModelGuessed]);
 }

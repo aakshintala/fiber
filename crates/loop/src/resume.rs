@@ -188,6 +188,22 @@ impl Resumed {
         self.exit.clone()
     }
 
+    /// The latest build's `/tools` answer: whether a built-in was off, and
+    /// the names it declared. `None` before any build.
+    pub fn listed_tools(&self) -> Option<(bool, std::collections::BTreeSet<String>)> {
+        self.preamble.as_ref().map(|built| {
+            let names = built.tools.iter().map(|tool| tool.name.clone()).collect();
+            (built.built_in_off, names)
+        })
+    }
+
+    /// Whether the latest build declared a tool named `name`.
+    pub fn declares(&self, name: &str) -> bool {
+        self.preamble
+            .as_ref()
+            .is_some_and(|built| built.tools.iter().any(|tool| tool.name == name))
+    }
+
     /// Every folded `directory_added` path, in log order: what a delegate
     /// launch inherits from the parent's full history fold, and what a
     /// fresh spawn child seeds its loop from (`docs/events.md`,
@@ -458,13 +474,7 @@ impl Loop {
         let (tools, replaced) = calls::register(std::mem::take(&mut session.tools));
         let preamble_baseline = preamble
             .filter(|built| built.model == session.model.reference)
-            .map(|built| {
-                let registry_definitions = tools
-                    .values()
-                    .map(|(_, _, definition)| definition.clone())
-                    .collect();
-                Preamble::logged(&built, registry_definitions)
-            });
+            .map(|built| Preamble::logged(&built, &tools));
         let workspace = PathBuf::from(&session.permissions.workspace);
         let workspace = workspace.canonicalize().unwrap_or(workspace);
         let credentials = crate::permission::resolved(session.permissions.credentials.clone());

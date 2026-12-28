@@ -1,7 +1,7 @@
 //! `/logout` through the delete path `fiber logout` takes
 //! (`docs/invocation.md`, "Commands and flags"): the rows list every stored
-//! provider label and declared secret, and the delete removes the file only,
-//! leaving `providers."<name>".credential` as is. No key or secret reaches
+//! provider label and declared secret. Deleting a selected label clears the
+//! matching global selection. No key or secret reaches
 //! stdout, stderr, `Debug` or a log.
 
 use std::path::Path;
@@ -24,10 +24,18 @@ fn describe(origin: &Origin) -> String {
     }
 }
 
+/// Reads an environment variable; tests answer for it.
+type Env<'a> = &'a dyn Fn(&str) -> Option<std::ffi::OsString>;
+
 /// One provider's rows: one per label it has, stored or configured, the
 /// selected label first and the rest sorted. A label whose file vanished
 /// between the listing and the check lists nothing.
-fn provider_rows(config: &Config, providers: &extensions::Providers, name: &str) -> Vec<LogoutRow> {
+fn provider_rows(
+    config: &Config,
+    providers: &extensions::Providers,
+    name: &str,
+    env: Env<'_>,
+) -> Vec<LogoutRow> {
     let Some(data) = providers.get(name) else {
         return Vec::new();
     };
@@ -59,6 +67,11 @@ fn provider_rows(config: &Config, providers: &extensions::Providers, name: &str)
     });
     labels
         .into_iter()
+        // A variable that is unset or empty is no credential
+        // (`docs/invocation.md`), so it lists nothing to log out of.
+        .filter(|(_, origin)| {
+            !matches!(origin, Ok(Origin::Env(var)) if env(var).is_none_or(|v| v.is_empty()))
+        })
         .filter_map(|(label, origin)| match origin {
             Ok(Origin::Stored) => Some(LogoutRow::Provider {
                 name: name.to_owned(),
@@ -99,10 +112,15 @@ fn secret_row(home: &Path, name: &str) -> Result<LogoutRow, ConfigureError> {
 /// writes the selected label to the global layer, so the default mark
 /// reads it there, with Fiber home standing in for the workspace.
 pub(super) fn rows(home: &Path, config: &Config) -> Result<Vec<LogoutRow>, ConfigureError> {
+    rows_in(home, config, &|var| std::env::var_os(var))
+}
+
+/// [`rows`] with the environment given.
+fn rows_in(home: &Path, config: &Config, env: Env<'_>) -> Result<Vec<LogoutRow>, ConfigureError> {
     let providers = ::cli::providers_in(home).map_err(|e| from_failure(Failure::from(e)))?;
     let mut rows = Vec::new();
     for name in providers.names() {
-        rows.extend(provider_rows(config, &providers, name));
+        rows.extend(provider_rows(config, &providers, name, env));
     }
     for name in providers
         .secrets()
@@ -114,7 +132,7 @@ pub(super) fn rows(home: &Path, config: &Config) -> Result<Vec<LogoutRow>, Confi
 }
 
 /// Deletes the stored credential `name` holds under `label` (`None` for a
-/// secret): the file only, leaving `providers."<name>".credential` as is.
+/// secret), clearing a matching global selection.
 /// Answers the file under Fiber home, such as `credentials/acme/work`. A
 /// label that vanished between the listing and the delete is the
 /// no-stored-label message, as `fiber logout` says it.
@@ -122,7 +140,8 @@ pub(super) fn delete(
     home: &Path,
     name: &str,
     label: Option<String>,
-) -> Result<String, ConfigureError> {
+    config: &Config,
+) -> Result<(String, bool), ConfigureError> {
     match label {
         Some(label) => {
             let providers =
@@ -140,8 +159,23 @@ pub(super) fn delete(
                 .as_deref()
                 .unwrap_or(&data.name)
                 .to_owned();
-            if config::delete_credential(home, &stored, &label).map_err(from_config)? {
-                Ok(format!("credentials/{stored}/{label}"))
+            let (deleted, cleared) = ::cli::logout_label(home, name, &stored, &label)
+                .map_err(|e| from_failure(Failure::from(e)))?;
+            if deleted {
+                let selected_elsewhere = config
+                    .get_segments(
+                        &["providers".into(), name.into(), "credential".into()],
+                        None,
+                    )
+                    .is_some_and(|(_, source)| {
+                        matches!(source, config::Source::Project(_) | config::Source::Run)
+                    });
+                let note = cleared
+                    && !selected_elsewhere
+                    && !config::credential_labels(home, &stored)
+                        .map_err(from_config)?
+                        .is_empty();
+                Ok((format!("credentials/{stored}/{label}"), note))
             } else {
                 Err(from_failure(Failure::from(
                     ::cli::CliError::NoStoredLabel {
@@ -153,7 +187,7 @@ pub(super) fn delete(
         }
         None => {
             if config::delete_secret(home, name).map_err(from_config)? {
-                Ok(format!("credentials/{name}"))
+                Ok((format!("credentials/{name}"), false))
             } else {
                 Err(from_failure(Failure::from(
                     ::cli::CliError::NoStoredCredential {
@@ -292,7 +326,48 @@ mod tests {
     }
 
     #[test]
-    fn delete_removes_the_file_and_leaves_the_stale_pointer() {
+    fn deleting_selected_label_with_another_stored_explains_selection() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        let seam = setup.seam();
+        store(&seam, "acme", "work", "a");
+        store(&seam, "acme", "home", "b");
+        let (path, note) = seam
+            .delete_stored_with_selection(&setup.home(), "acme", Some("work".to_owned()))
+            .unwrap();
+        assert_eq!(path, "credentials/acme/work");
+        assert!(note);
+        assert_eq!(setup.global(), json!({}));
+    }
+
+    #[test]
+    fn deleting_global_selection_keeps_project_selection_without_a_note() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        let seam = setup.seam();
+        store(&seam, "acme", "work", "a");
+        store(&seam, "acme", "home", "b");
+        let workspace = setup.root.path().join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        let project = seam.project_key(&workspace).unwrap();
+        let file = config::project_config_file(&setup.home(), &project);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let project_config = json!({"providers": {"acme": {"credential": "home"}}});
+        fs::write(&file, project_config.to_string()).unwrap();
+        let (path, note) = seam
+            .delete_stored_with_selection(&workspace, "acme", Some("work".to_owned()))
+            .unwrap();
+        assert_eq!(path, "credentials/acme/work");
+        assert!(!note);
+        assert_eq!(setup.global(), json!({}));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(file).unwrap()).unwrap(),
+            project_config
+        );
+    }
+
+    #[test]
+    fn delete_removes_the_file_and_selected_pointer() {
         let setup = Setup::new();
         setup.install("acme", None);
         let seam = setup.seam();
@@ -305,12 +380,7 @@ mod tests {
             !setup.home().join("credentials/acme/default").exists(),
             "the file is gone"
         );
-        // The delete removes the file only: the default pointer stays,
-        // as `fiber logout` leaves it.
-        assert_eq!(
-            setup.global(),
-            json!({"providers": {"acme": {"credential": "default"}}})
-        );
+        assert_eq!(setup.global(), json!({}));
         assert!(seam.logout_rows().unwrap().is_empty());
     }
 
@@ -372,7 +442,12 @@ mod tests {
             setup.write_config(&json!({"providers": {"acme": {"credentials": {
                 "work": source,
             }}}}));
-            let rows = setup.seam().logout_rows().unwrap();
+            let seam = setup.seam();
+            let config = seam.load(&setup.home()).unwrap();
+            let rows = super::rows_in(&setup.home(), &config, &|var| {
+                (var == "ACME_KEY").then(|| "sk".into())
+            })
+            .unwrap();
             assert_eq!(
                 rows.iter()
                     .map(|row| match row {
@@ -395,6 +470,21 @@ mod tests {
                 }),
                 "{rows:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_unset_or_empty_environment_variable_lists_no_row() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        setup.write_config(&json!({"providers": {"acme": {"credentials": {
+            "work": {"env": "ACME_KEY"},
+        }}}}));
+        let seam = setup.seam();
+        let config = seam.load(&setup.home()).unwrap();
+        for value in [None, Some("")] {
+            let rows = super::rows_in(&setup.home(), &config, &|_| value.map(Into::into)).unwrap();
+            assert!(rows.is_empty(), "{value:?}: {rows:?}");
         }
     }
 

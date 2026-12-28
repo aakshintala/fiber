@@ -1,8 +1,9 @@
 """Fiber under each tool setup, through Fiber's own settings.
 
 All tools is a fresh install: every first-party extension of this tree
-(``docs/extensions.md``, "A fresh install"). The restricted setups are
-unsupported, because Fiber has no setting that turns off a built-in tool.
+(``docs/extensions.md``, "A fresh install"). The restricted setups add only
+tool modes to the global config (``docs/tools.md``, "Which tools the model
+sees").
 """
 
 from __future__ import annotations
@@ -41,10 +42,16 @@ from fiber_agent import (
 
 REPO = HERE.parents[1]
 KEY_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-NO_SWITCH = (
-    "Fiber has no setting that turns off a built-in tool: docs/tui.md, the "
-    "/tools entry, 'Built-in tools have no switch: they are always declared'"
-)
+# The global config keys each setup adds. `tools_default` covers built-ins
+# only, so bash only switches the code mode extension's tool off by name.
+TOOL_SETTINGS: dict[str, dict] = {
+    "all-tools": {},
+    "bash-only": {
+        "tools_default": "off",
+        "tools": {"shell": {"mode": "on"}, "codemode": {"mode": "off"}},
+    },
+    "code-mode-only": {"tools_default": "script_only"},
+}
 _LUA_TOKEN = (
     r"""(?P<quoted>(["'])(?:\\.|(?!\2)[^\\\n])*\2)"""
     r"""|--\[(?P<c>=*)\[.*?\](?P=c)\]"""
@@ -87,14 +94,16 @@ def package_reviewer(provider: str) -> str:
     return f"{provider}/{model}"
 
 
-def config_text(provider: str, label: str | None) -> str:
+def config_text(provider: str, label: str | None, setup: str) -> str:
     """The container's global ``config.json`` for one Fiber cell.
 
     The codex credential label goes in only for codex, through the shared
-    ``container_config_text``; the reviewer model is set for every provider.
+    ``container_config_text``; the reviewer model is set for every provider,
+    and the setup's tool modes for a restricted one.
     """
     config = json.loads(container_config_text(label)) if label else {}
     config["reviewer"] = {"model": package_reviewer(provider)}
+    config.update(TOOL_SETTINGS[setup])
     return json.dumps(config)
 
 
@@ -128,11 +137,10 @@ class FiberSession:
         setup: str,
         env: Mapping[str, str],
     ) -> None:
-        if setup != "all-tools":
-            raise ValueError(f"Fiber cannot express {setup}: {NO_SWITCH}")
         self.container = container
         self.provider = provider
         self.model = model
+        self.setup = setup
         self.env = env
         self.turns = 0
         self.session_id = ""
@@ -172,7 +180,7 @@ class FiberSession:
             box.secrets += (label, *tokens)
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "config.json").write_text(
-                config_text(self.provider, label), encoding="utf-8"
+                config_text(self.provider, label, self.setup), encoding="utf-8"
             )
             if label is not None:
                 staged = Path(temp) / "credentials" / "codex"
@@ -332,7 +340,7 @@ def measures(events: list[dict]) -> dict:
 
 class FiberHarness(HarborHarness):
     agent_class = "FiberEvalAgent"
-    unsupported = {"bash-only": NO_SWITCH, "code-mode-only": NO_SWITCH}
+    only_tool = {"bash-only": "shell", "code-mode-only": "codemode"}
 
     def login_missing(self, models: list[str], env: Mapping[str, str]) -> str | None:
         try:

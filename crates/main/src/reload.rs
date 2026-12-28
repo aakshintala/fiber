@@ -186,6 +186,7 @@ pub(crate) struct State {
     /// offer skipped.
     pub(crate) repository: Arc<std::sync::Mutex<crate::session_extensions::RepositoryScope>>,
     pub(crate) declare: doors::Declare,
+    pub(crate) built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
     pub(crate) replace: Arc<dyn Fn(doors::Replacement) + Send + Sync>,
     /// Syncs the skill set's runnable-set baseline to the installed
     /// command rows: the next turn-start check measures against what the
@@ -292,6 +293,7 @@ fn config_error_file(error: &extensions::Error) -> Option<std::path::PathBuf> {
         }
         config::ConfigError::FiberHome(_)
         | config::ConfigError::Override { .. }
+        | config::ConfigError::UnknownAction { .. }
         | config::ConfigError::ProjectKey { .. }
         | config::ConfigError::CredentialMissing { .. }
         | config::ConfigError::CredentialFailed { .. }
@@ -396,6 +398,7 @@ impl State {
             late,
             repository,
             declare: session.declarer(),
+            built_in_off: session.built_in_off_setter(),
             replace: session.reloader(),
             commands_sync,
             drive: session.driver(),
@@ -773,6 +776,7 @@ impl State {
         inputs.extension_sections = patch.extension_sections.clone();
         inputs.skills_disabled = patch.skills_disabled.clone();
         inputs.deferrals = patch.deferrals.clone();
+        inputs.modes = patch.modes.clone();
         inputs.cache_lifetime = patch.cache_lifetime;
         let skills = r#loop::skills(&inputs, &self.sources.workspace);
         #[cfg(test)]
@@ -948,7 +952,13 @@ impl State {
                 support::lock(&self.kept_infos).clone(),
             ),
         };
+        tools.retain(|(owner, tool)| owner != "builtin" || tool.definition().name != "web_search");
+        infos.retain(|info| {
+            info.name != "web_search" || !matches!(info.source, ToolSource::Builtin)
+        });
+        let modes = crate::settings::tool_modes(&config);
         if let Some((tool, info)) = crate::builtin::web_search(
+            &modes,
             model.model.web_search.as_deref(),
             extensions.search_backend().as_ref(),
         )
@@ -1001,6 +1011,11 @@ impl State {
         tools.sort_by_key(|(owner, _)| owner != "builtin");
         crate::mcp_servers::add_extension_tools(&mut tools, &mut infos, extensions.tools())
             .map_err(failure)?;
+        notices.extend(crate::builtin::script_search_notice(
+            &modes,
+            extensions.search_backend().is_some(),
+            crate::switch::hosted_stands(&tools),
+        ));
         let caps = crate::settings::result_caps(&config);
         let mut tools = r#loop::capped(tools, &caps);
         {
@@ -1172,9 +1187,11 @@ impl State {
                     (shared.declare)(&name, None);
                 }
             }
+            let modes = crate::settings::tool_modes(&next.config);
+            (shared.built_in_off)(modes.any_built_in_off());
             for info in infos {
                 let name = info.name.clone();
-                (shared.declare)(&name, Some(info));
+                (shared.declare)(&name, modes.on(&name).then_some(info));
             }
             shared.servers.set_resources_declared(declares_resources);
             publish();

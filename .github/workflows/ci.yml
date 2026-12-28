@@ -38,8 +38,9 @@ jobs:
     name: Selection
     runs-on: ubuntu-24.04
     # Median 44 s; the slowest passing run of the last 25 took 65 s, so the 5-minute
-    # floor covers twice it (docs/ci.md, "Job time limits").
-    timeout-minutes: 5
+    # floor covers twice it. Two 2-minute checkout attempts are added to it, rounded
+    # up (docs/ci.md, "Job time limits").
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: read
@@ -56,9 +57,22 @@ jobs:
       shard_timeout: ${{ steps.plan.outputs.shard_timeout }}
       ten_turns: ${{ steps.plan.outputs.ten_turns }}
       base_skip: ${{ steps.plan.outputs.base_skip }}
+      test_parts: ${{ steps.test_parts.outputs.parts }}
+      test_part_total: ${{ steps.test_parts.outputs.total }}
     steps:
-      - &checkout-full
+      # A stalled fetch is cut off and tried once more; a second failure fails
+      # the job.
+      - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -98,7 +112,7 @@ jobs:
       - &cache-restore
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ci-line-tables
+          shared-key: ci-opt-deps
           save-if: false
 
       - name: Select
@@ -145,6 +159,14 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
 
+      - name: Set the Linux test partition count
+        id: test_parts
+        run: |
+          total=2
+          echo "total=$total" >> "$GITHUB_OUTPUT"
+          parts=$(python3 -c 'import json,sys; print(json.dumps(list(range(1, int(sys.argv[1]) + 1))))' "$total")
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
       - name: Plan
         id: plan
         env:
@@ -166,9 +188,13 @@ jobs:
           count=0
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$MODE" != docs ]; then
             git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
-            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
+            # Only the listed files' edits (docs/ci.md, "The listed files");
+            # the mutants job passes the same arguments.
+            files=$(scripts/mutants-file-args)
+            mapfile -t file_args <<<"$files"
+            cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --list --colors=never >"$RUNNER_TEMP/mutants.txt"
             {
-              echo "### Mutants in the diff: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
+              echo "### Mutants in the diff's listed files: $(wc -l <"$RUNNER_TEMP/mutants.txt")"
               echo '```'
               cat "$RUNNER_TEMP/mutants.txt"
               echo '```'
@@ -176,7 +202,7 @@ jobs:
             cat "$RUNNER_TEMP/mutants.txt"
             count=$(wc -l <"$RUNNER_TEMP/mutants.txt")
           fi
-          echo "mutants in the diff: $count"
+          echo "mutants in the diff's listed files: $count"
 
           lookup_ok=true
           args=(--base "$BASE" --mode "$MODE" --packages "$PACKAGES" --event "$GITHUB_EVENT_NAME"
@@ -234,6 +260,18 @@ jobs:
           [[ "$(add_part1_timeout 360)" == 360 ]]
           [[ "$(adjust_plan $'mode=docs\nshard_timeout=40')" == $'mode=docs\nshard_timeout=43' ]]
           plan=$(cargo xtask plan "${args[@]}")
+          # Check the actual cargo-mutants partition, including duplicates, against
+          # the unsharded list before starting any shard.
+          shard_total=$(printf '%s\n' "$plan" | sed -n 's/^shard_total=//p')
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$MODE" != docs ] && [ "${shard_total:-0}" -gt 0 ]; then
+            : >"$RUNNER_TEMP/mutants-union.txt"
+            for ((shard=0; shard<shard_total; shard++)); do
+              cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --shard "$shard/$shard_total" --sharding round-robin --list --colors=never >>"$RUNNER_TEMP/mutants-union.txt"
+            done
+            LC_ALL=C sort "$RUNNER_TEMP/mutants.txt" >"$RUNNER_TEMP/mutants-full-sorted.txt"
+            LC_ALL=C sort "$RUNNER_TEMP/mutants-union.txt" >"$RUNNER_TEMP/mutants-union-sorted.txt"
+            diff -u "$RUNNER_TEMP/mutants-full-sorted.txt" "$RUNNER_TEMP/mutants-union-sorted.txt"
+          fi
           adjust_plan "$plan" | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -247,7 +285,11 @@ jobs:
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps:
-      - *checkout-full
+      - &checkout-full
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - *toolchain
       - *cache-restore
       # The notices parity step in scripts/check never skips here.
@@ -311,111 +353,16 @@ jobs:
             echo "Cargo.lock is unchanged"
           fi
 
-  # Linux x86_64 is its own job so `mutants` can wait for it alone (a job
-  # cannot wait for one leg of a matrix). `test` below runs the other
-  # platforms with the same steps.
-  test_linux:
-    name: Tests (${{ matrix.runner }})
+  test_archive:
+    name: Build Linux test archive
     needs: select
-    if: fromJSON(needs.select.outputs.jobs).test_linux
-    strategy:
-      matrix:
-        runner: [ubuntu-24.04]
-    runs-on: ${{ matrix.runner }}
-    # Cold 16m27s with the 1.99.1 toolchain (run 39564649711 on this PR,
-    # which missed every cache). The pull-request rerun builds the base
-    # commit cold in a scratch worktree, about the same again, plus the
-    # list and the rerun; the bound is twice that cold total, rounded up
-    # (docs/ci.md, "Job time limits"). Interim until the new steps have
-    # twenty runs of history behind them.
-    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
-    # twice that duration, rounded up (RULING-4481-7).
-    # debt: 83-minute ceiling; trigger: twenty runs with the added setup, then
-    # retune to twice its measured cold total, rounded up.
-    timeout-minutes: 83
-    env:
-      BASE: ${{ needs.select.outputs.base }}
-    # Whether the leg's final list is non-empty; flake_decide downloads
-    # this leg's artifact only when it is true (docs/testing.md,
-    # "Flaky tests").
-    outputs:
-      has_flakes: ${{ steps.has_flakes.outputs.has_flakes }}
-      collection_complete: ${{ steps.collection.outputs.complete }}
-      touched_failed: ${{ steps.touched_retries.outcome == 'failure' }}
-      mutants_eligible: ${{ steps.mutants_input.outputs.eligible }}
-    steps: &test-steps
+    if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.jobs).test_linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
       - *checkout-full
       - *toolchain
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          shared-key: ci-line-tables
-          save-if: ${{ github.event_name == 'push' }}
-      # The cache can hold target/nextest/ci/junit.xml from an earlier run.
-      # Remove it before any step can fail, so the if: always() upload below
-      # only ever sees XML this run wrote.
-      - name: Remove any cached JUnit XML
-        run: rm -f target/nextest/ci/junit.xml
-      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
-        with:
-          tool: cargo-nextest
-      # The completion tests load `fiber completion`'s scripts in bash, zsh
-      # and fish (crates/main/tests/commands/completion.rs).
-      # The archives are cached per runner image and architecture. The key
-      # names the package list: change it here, in mutants-scheduled.yml and
-      # in scripts/install-shells together. ImageOS and ImageVersion are not in
-      # the `env` context, so a step builds the key.
-      - &shell-debs-key
-        name: Key the zsh and fish archive cache
-        id: shell-debs-key
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        run: echo "key=shell-debs-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}-zsh-fish" >> "$GITHUB_OUTPUT"
-      - &shell-debs-restore
-        name: Restore the zsh and fish archives
-        id: shell-debs
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/shell-debs
-          key: ${{ steps.shell-debs-key.outputs.key }}
-      - &install-shells
-        name: Install zsh and fish
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        env:
-          SHELL_DEBS_CACHE_HIT: ${{ steps.shell-debs.outputs.cache-hit }}
-        run: |
-          # A restore that fails part way can leave files behind and report no hit.
-          if [ "$SHELL_DEBS_CACHE_HIT" != true ]; then
-            rm -rf "$RUNNER_TEMP/shell-debs"
-          fi
-          scripts/install-shells "$RUNNER_TEMP/shell-debs"
-      - &shell-debs-save
-        name: Save the zsh and fish archives
-        if: runner.os == 'Linux' && steps.shell-debs.outputs.cache-hit != 'true'
-        timeout-minutes: 5
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/shell-debs
-          key: ${{ steps.shell-debs-key.outputs.key }}
-      - name: Install fish
-        if: runner.os == 'macOS'
-        run: brew install fish
-      # A test whose Deadline::recv_or_fail times out appends the stuck
-      # process's stack to its panic (docs/testing/running.md, "Timeout
-      # stack traces"). Linux samples with gdb, installed here if the image
-      # lacks it; macOS uses /usr/bin/sample, which ships with the OS.
-      - name: Turn on timeout stack traces
-        timeout-minutes: 5
-        run: |
-          if [ "$RUNNER_OS" = Linux ] && ! command -v gdb > /dev/null; then
-            read -r -a apt_opts <<< "$APT_OPTS"
-            sudo apt-get "${apt_opts[@]}" update
-            sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends gdb
-          fi
-          if [ "$RUNNER_OS" = Linux ]; then gdb --version | head -1; fi
-          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
+      - *cache-restore
       - &older-key
         name: Key the Part 1 binary cache
         id: older-key
@@ -451,6 +398,232 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      - name: Build the selected test archive
+        env:
+          BASE: ${{ needs.select.outputs.base }}
+          PACKAGES: ${{ needs.select.outputs.packages }}
+          PACKAGE_SPECS: ${{ needs.select.outputs.package_specs }}
+        run: |
+          scripts/check --base "$BASE" --archive "$RUNNER_TEMP/tests.tar.zst"
+          case " $PACKAGES " in
+            *" main "*)
+              args=()
+              for package in $PACKAGE_SPECS; do args+=(-p "$package"); done
+              scripts/test-leak-probe "${args[@]}"
+              ;;
+            *)
+              # The ignored service test runs on every Linux selection,
+              # even when main is not in the selected crates. Build it here,
+              # not on the collector, without enlarging the selected suite.
+              cargo nextest archive -p main --test integration --archive-file "$RUNNER_TEMP/hub-tests.tar.zst"
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-test-archive
+          path: |
+            ${{ runner.temp }}/tests.tar.zst
+            ${{ runner.temp }}/hub-tests.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-older-fiber
+          path: ${{ runner.temp }}/older-bin/fiber
+          if-no-files-found: error
+          retention-days: 1
+
+  test_parts:
+    name: Linux test part ${{ matrix.part }}
+    needs: [select, test_archive]
+    if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.jobs).test_linux
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.select.outputs.test_parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *checkout-full
+      - *toolchain
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-test-archive
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-older-fiber
+          path: ${{ runner.temp }}/older-bin
+      - name: Export the older binary
+        run: |
+          chmod +x "$RUNNER_TEMP/older-bin/fiber"
+          echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
+      - &shell-debs-key
+        name: Key the zsh and fish archive cache
+        id: shell-debs-key
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: echo "key=shell-debs-${ImageOS:?}-${ImageVersion:?}-${RUNNER_ARCH:?}-zsh-fish" >> "$GITHUB_OUTPUT"
+      - &shell-debs-restore
+        name: Restore the zsh and fish archives
+        id: shell-debs
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shell-debs
+          key: ${{ steps.shell-debs-key.outputs.key }}
+      - &install-shells
+        name: Install zsh and fish
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        env:
+          SHELL_DEBS_CACHE_HIT: ${{ steps.shell-debs.outputs.cache-hit }}
+        run: |
+          # A restore that fails part way can leave files behind and report no hit.
+          if [ "$SHELL_DEBS_CACHE_HIT" != true ]; then
+            rm -rf "$RUNNER_TEMP/shell-debs"
+          fi
+          scripts/install-shells "$RUNNER_TEMP/shell-debs"
+      - &shell-debs-save
+        name: Save the zsh and fish archives
+        if: runner.os == 'Linux' && steps.shell-debs.outputs.cache-hit != 'true'
+        timeout-minutes: 5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/shell-debs
+          key: ${{ steps.shell-debs-key.outputs.key }}
+      - name: Enable timeout stack traces
+        timeout-minutes: 5
+        run: |
+          if ! command -v gdb >/dev/null; then
+            read -r -a apt_opts <<< "$APT_OPTS"
+            sudo apt-get "${apt_opts[@]}" update
+            sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends gdb
+          fi
+          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
+      - name: Run this partition and record its result
+        env:
+          NEXTEST_PROFILE: ci
+          PART: ${{ matrix.part }}
+          TOTAL: ${{ needs.select.outputs.test_part_total }}
+        run: |
+          # Test failures travel in result.txt to the collector, which applies
+          # the head-vs-base rule. Infrastructure and leak failures fail there too.
+          code=0
+          scripts/check --partition "$PART/$TOTAL" --archive-file "$RUNNER_TEMP/tests.tar.zst" --results "$RUNNER_TEMP/parts" || code=$?
+          test -f "$RUNNER_TEMP/parts/partition-$PART/result.txt" || exit "$code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: linux-test-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/parts
+          if-no-files-found: error
+          retention-days: 7
+
+  platform_checks:
+    name: Linux lint, script self-tests and doc tests
+    needs: select
+    if: github.event_name == 'pull_request' && fromJSON(needs.select.outputs.jobs).test_linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - *checkout-full
+      - *toolchain
+      - *cache-restore
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      - name: Run checks beside the test build and partitions
+        env:
+          BASE: ${{ needs.select.outputs.base }}
+        run: scripts/check --base "$BASE" --platform-checks-only
+
+  # Keep the Linux collector's public outputs and artifacts stable for the
+  # flake, mutation and verdict jobs. Backstops retain the single-machine run.
+  test_linux:
+    name: Tests (${{ matrix.runner }})
+    needs: [select, test_archive, test_parts]
+    if: ${{ !cancelled() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_linux && (github.event_name != 'pull_request' || needs.test_archive.result == 'success') }}
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    # Cold 16m27s with the 1.99.1 toolchain (run 39564649711 on this PR,
+    # which missed every cache). The pull-request rerun builds the base
+    # commit cold in a scratch worktree, about the same again, plus the
+    # list and the rerun; the bound is twice that cold total, rounded up
+    # (docs/ci.md, "Job time limits"). Interim until the new steps have
+    # twenty runs of history behind them.
+    # The Linux cache-miss build of Part 1 took 81 s (run 47045235513); add
+    # twice that duration, rounded up (RULING-4481-7).
+    # debt: 83-minute ceiling; trigger: twenty runs with the added setup, then
+    # retune to twice its measured cold total, rounded up.
+    timeout-minutes: 83
+    env:
+      BASE: ${{ needs.select.outputs.base }}
+    # Whether the leg's final list is non-empty; flake_decide downloads
+    # this leg's artifact only when it is true (docs/testing.md,
+    # "Flaky tests").
+    outputs:
+      has_flakes: ${{ steps.has_flakes.outputs.has_flakes }}
+      collection_complete: ${{ steps.collection.outputs.complete }}
+      touched_failed: ${{ steps.touched_retries.outcome == 'failure' }}
+      mutants_eligible: ${{ steps.mutants_input.outputs.eligible }}
+    steps: &test-steps
+      - *checkout-full
+      - *toolchain
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-opt-deps
+          save-if: ${{ github.event_name == 'push' }}
+      # The cache can hold target/nextest/ci/junit.xml from an earlier run.
+      # Remove it before any step can fail, so the if: always() upload below
+      # only ever sees XML this run wrote.
+      - name: Remove any cached JUnit XML
+        run: rm -f target/nextest/ci/junit.xml
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      # The completion tests load `fiber completion`'s scripts in bash, zsh
+      # and fish (crates/main/tests/commands/completion.rs).
+      # The archives are cached per runner image and architecture. The key
+      # names the package list: change it here, in mutants-scheduled.yml and
+      # in scripts/install-shells together. ImageOS and ImageVersion are not in
+      # the `env` context, so a step builds the key.
+      - *shell-debs-key
+      - *shell-debs-restore
+      - *install-shells
+      - *shell-debs-save
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
+      # A test whose Deadline::recv_or_fail times out appends the stuck
+      # process's stack to its panic (docs/testing/running.md, "Timeout
+      # stack traces"). Linux samples with gdb, installed here if the image
+      # lacks it; macOS uses /usr/bin/sample, which ships with the OS.
+      - name: Turn on timeout stack traces
+        timeout-minutes: 5
+        run: |
+          if [ "$RUNNER_OS" = Linux ] && ! command -v gdb > /dev/null; then
+            read -r -a apt_opts <<< "$APT_OPTS"
+            sudo apt-get "${apt_opts[@]}" update
+            sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends gdb
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then gdb --version | head -1; fi
+          echo FIBER_DEADLINE_BACKTRACE=1 >> "$GITHUB_ENV"
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
       - name: Build the whole workspace
         id: build
         if: github.event_name == 'push'
@@ -462,6 +635,19 @@ jobs:
       - name: Save the cache even if a later step fails
         if: steps.build.outcome == 'success'
         run: echo CACHE_ON_FAILURE=true >> "$GITHUB_ENV"
+      - name: Download the Linux test archive for ignored tests
+        if: github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-test-archive
+          path: ${{ runner.temp }}
+      - name: Download the partition results
+        if: github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-test-part-*
+          path: ${{ runner.temp }}/parts
+          merge-multiple: true
       - name: scripts/check, the per-platform checks
         # The ci profile retries a failed binary-level test once
         # (docs/ci.md, "On every pull request that changes code"). This step
@@ -470,7 +656,26 @@ jobs:
         # after the run that produced it.
         env:
           NEXTEST_PROFILE: ci
-        run: scripts/check --base "$BASE" --platform-only
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ matrix.runner }}" = ubuntu-24.04 ]; then
+            mkdir -p "$RUNNER_TEMP/parts" target/nextest/ci
+            code=0
+            scripts/check --merge "$RUNNER_TEMP/parts" || code=$?
+            for ((part=1; part<=${{ needs.select.outputs.test_part_total || '0' }}; part++)); do
+              if ! grep -qx "partition=$part/${{ needs.select.outputs.test_part_total }}" "$RUNNER_TEMP/parts/partition-$part/result.txt"; then
+                rm -f "$RUNNER_TEMP/parts/head-failures.txt"
+                echo false > "$RUNNER_TEMP/parts/collection-complete.txt"
+                code=1
+              fi
+            done
+            cp "$RUNNER_TEMP/parts/junit.xml" target/nextest/ci/junit.xml
+            # No incomplete arithmetic or unexplained failure may be excused
+            # by head-vs-base classification later in the job.
+            test "$(cat "$RUNNER_TEMP/parts/collection-complete.txt")" = true
+            test -f "$RUNNER_TEMP/parts/head-failures.txt"
+            exit "$code"
+          fi
+          scripts/check --base "$BASE" --platform-only
       # The tests that passed after a retry, one per line, for the
       # flake_report job (docs/testing.md, "Flaky tests"). This records the
       # scripts/check run above; the hub_service run below overwrites the
@@ -486,6 +691,13 @@ jobs:
           LIST: ${{ runner.temp }}/flaky/flaky-tests-${{ matrix.runner }}.txt
         run: |
           mkdir -p "$(dirname "$LIST")"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ matrix.runner }}" = ubuntu-24.04 ]; then
+            if [ ! -f "$RUNNER_TEMP/parts/head-failures.txt" ]; then
+              echo "complete=false" >> "$GITHUB_OUTPUT"
+              : > "$LIST"
+              exit 0
+            fi
+          fi
           if scripts/flaky-tests target/nextest/ci/junit.xml > "$LIST" 2>"$RUNNER_TEMP/flaky-error.txt"; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           else
@@ -509,7 +721,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # The hub's login service against systemd's user instance
-      # (crates/main/tests/hub_service.rs). The runner has no user instance
+      # (crates/main/tests/integration/hub_service.rs). The runner has no user instance
       # until lingering is enabled for its user.
       - name: The hub's login service under systemd
         if: matrix.runner == 'ubuntu-24.04'
@@ -520,6 +732,18 @@ jobs:
         env:
           NEXTEST_PROFILE: ci
         run: |
+          check_start=$(date +%s)
+          export FIBER_CHECK_START=$check_start
+          export FIBER_CHECK_RUN="hub-service-$$-$check_start-$RANDOM"
+          scan_hub_leaks() {
+            local code=$?
+            if ! scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then
+              rm -f "$RUNNER_TEMP/parts/head-failures.txt"
+              code=1
+            fi
+            exit "$code"
+          }
+          trap scan_hub_leaks EXIT
           sudo loginctl enable-linger "$USER"
           XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export XDG_RUNTIME_DIR
@@ -535,7 +759,13 @@ jobs:
             echo "systemd's user instance is not running after 30 s: '$state'"
             exit 1
           fi
-          cargo nextest run -p main --test hub_service --run-ignored only
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            archive="$RUNNER_TEMP/tests.tar.zst"
+            if [ -f "$RUNNER_TEMP/hub-tests.tar.zst" ]; then archive="$RUNNER_TEMP/hub-tests.tar.zst"; fi
+            cargo nextest run --archive-file "$archive" --extract-to "$GITHUB_WORKSPACE" --extract-overwrite -E 'binary(=integration) & test(/^hub_service::/)' --run-ignored only
+          else
+            cargo nextest run -p main --test integration -E 'test(/^hub_service::/)' --run-ignored only
+          fi
       # The hub_service run's tests that passed on retry, appended to
       # the same list for the flake_report job. Linux x86_64 only, like the
       # step above.
@@ -564,7 +794,7 @@ jobs:
       - name: The alloc-stats unit tests
         if: github.event_name == 'push'
         run: cargo nextest run -p diag --lib --features alloc-stats
-      # One ticket test inside the `timings` binary, not the whole feature
+      # One ticket test inside the `integration` binary, not the whole feature
       # suite: the two profiling features cannot be combined, because each
       # sets the global allocator (docs/performance.md, "Measuring"), so
       # the two runs stay separate. Each run writes
@@ -578,7 +808,7 @@ jobs:
           NEXTEST_PROFILE: ci
         run: |
           rm -f target/nextest/ci/junit.xml
-          cargo nextest run -p main --test timings --features alloc-stats -E 'test(=alloc_stats::a_debug_tool_run_line_carries_alloc_fields)'
+          cargo nextest run -p main --test integration --features alloc-stats -E 'test(=timings::alloc_stats::a_debug_tool_run_line_carries_alloc_fields)'
       # The alloc-stats run's tests that passed on retry, appended to the
       # same list. Runs only when its execution ran: a skipped run must
       # not parse stale XML from an earlier invocation.
@@ -605,7 +835,7 @@ jobs:
           NEXTEST_PROFILE: ci
         run: |
           rm -f target/nextest/ci/junit.xml
-          cargo nextest run -p main --test timings --features dhat-heap -E 'test(=dhat_heap::ask_writes_dhat_heap_json_at_exit)'
+          cargo nextest run -p main --test integration --features dhat-heap -E 'test(=timings::dhat_heap::ask_writes_dhat_heap_json_at_exit)'
       # The dhat-heap run's tests that passed on retry, appended to the
       # same list, under the same skipped-run rule as the alloc-stats one.
       - name: Record dhat-heap tests that passed on retry
@@ -641,6 +871,9 @@ jobs:
         run: |
           mkdir -p "$(dirname "$MARKER")"
           complete="${{ steps.flaky.outputs.complete }}"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ matrix.runner }}" = ubuntu-24.04 ] && [ ! -f "$RUNNER_TEMP/parts/head-failures.txt" ]; then
+            complete=false
+          fi
           if [ "${{ matrix.runner }}" = ubuntu-24.04 ] && [ "${{ steps.flaky_hub.outputs.complete }}" = false ]; then
             complete=false
           fi
@@ -750,7 +983,13 @@ jobs:
               for i in sorted(ids):
                   handle.write(i + '\n')
           PYEOF
-          python3 "${{ runner.temp }}/new-breaks/extract.py" "$JUNIT" "$OUT"
+          if [ "${{ matrix.runner }}" = ubuntu-24.04 ]; then
+            # Only a complete merge without leaks can justify base-red.
+            test -f "$RUNNER_TEMP/parts/head-failures.txt"
+            cp "$RUNNER_TEMP/parts/head-failures.txt" "$OUT"
+          else
+            python3 "${{ runner.temp }}/new-breaks/extract.py" "$JUNIT" "$OUT"
+          fi
       # The hub_service run overwrites the JUnit file the check run wrote, so
       # its failures append here; the merged list is deduplicated.
       - name: Extract the hub run's failed tests
@@ -759,6 +998,9 @@ jobs:
           JUNIT: target/nextest/ci/junit.xml
           OUT: ${{ runner.temp }}/new-breaks/head-failures.txt
         run: |
+          if [ "${{ matrix.runner }}" = ubuntu-24.04 ]; then
+            test -f "$RUNNER_TEMP/parts/head-failures.txt"
+          fi
           touch "$OUT"
           python3 "${{ runner.temp }}/new-breaks/extract.py" "$JUNIT" "$OUT"
           sort -u -o "$OUT" "$OUT"
@@ -862,7 +1104,7 @@ jobs:
         if: always()
         run: df -h
 
-  # A target_os pull request runs only the macOS test leg (`docs/ci.md`, "Runners").
+  # A pull request that changes a target_os line or worktree code runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
     name: Tests (${{ matrix.runner }})
     needs: select
@@ -1097,7 +1339,7 @@ jobs:
               fi
             done <<<"$packages"
             # Fail a missing filter config or stress output whose iteration/test counts differ from the plan.
-            if { cargo build -q -p fakes --example process-extension && cargo nextest run --profile stress "${package_args[@]}" --tool-config-file "fiber-stress:$filter_file" --stress-count "$count" --no-tests=fail; } 2>&1 | tee "$run_log"; then
+            if cargo nextest run --profile stress "${package_args[@]}" --tool-config-file "fiber-stress:$filter_file" --stress-count "$count" --no-tests=fail 2>&1 | tee "$run_log"; then
               :
             else
               status=$?
@@ -1440,6 +1682,7 @@ jobs:
       (needs.test_linux.result == 'success' || needs.test_linux.outputs.mutants_eligible == 'true')
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         # A skipped job still needs a non-empty matrix.
         shard: ${{ fromJSON(needs.select.outputs.shard_total) > 0 && fromJSON(needs.select.outputs.shards) || fromJSON('[0]') }}
@@ -1483,18 +1726,21 @@ jobs:
           name: new-breaks
           path: ${{ runner.temp }}/new-breaks
       - name: cargo mutants --in-diff
+        # Use the same profile for setup builds and mutant rebuilds.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
           mutant_list="$RUNNER_TEMP/mutants-$SHARD.txt"
-          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
+          files=$(scripts/mutants-file-args)
+          mapfile -t file_args <<<"$files"
+          cargo mutants --in-diff "$RUNNER_TEMP/diff.patch" "${file_args[@]}" --shard "$SHARD/$SHARD_TOTAL" --sharding round-robin --list >"$mutant_list"
           # A shard with no mutants of its own stops here.
           if [ ! -s "$mutant_list" ]; then
             echo "no mutants in shard $SHARD"
             exit 0
           fi
           cat "$mutant_list"
-          cargo build -q -p fakes --example process-extension
-          cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
           # The Linux x86_64 tests passed on this head before the shard
           # started, so the baseline run adds nothing (docs/ci.md).
           sudo loginctl enable-linger "$USER"
@@ -1514,6 +1760,7 @@ jobs:
           fi
           mutant_args=(
             --in-diff "$RUNNER_TEMP/diff.patch"
+            "${file_args[@]}"
             --in-place
             --test-tool nextest
             --baseline=skip
@@ -1545,8 +1792,9 @@ jobs:
             echo
             if grep -sFq 'No space left on device' "$run_log" || grep -rqsF 'No space left on device' mutants.out/log; then
               echo "::error title=Runner out of disk::Mutants shard $SHARD did not complete: the runner ran out of disk; no mutant result"
+              exit "$status"
             fi
-            exit "$status"
+            bash scripts/mutants-pr-finish "$status"
           fi
       - name: Upload mutants.out
         if: always()
@@ -1596,7 +1844,7 @@ jobs:
   bug_red_macos:
     name: Bug red (macOS arm64)
     needs: select
-    if: fromJSON(needs.select.outputs.jobs).bug_red
+    if: fromJSON(needs.select.outputs.jobs).bug_red_macos
     runs-on: macos-26
     # Slowest macOS leg in the 7 days after #4376 (214 runs, to
     # 2026-11-14): 20m43s in run 42907824464 (median 6.7 min); about twice
@@ -1636,6 +1884,7 @@ jobs:
       MACOS_STATUS: ${{ needs.bug_red_macos.outputs.status }}
       LINUX_RESULT: ${{ needs.bug_red_linux.result }}
       MACOS_RESULT: ${{ needs.bug_red_macos.result }}
+      MACOS_SELECTED: ${{ fromJSON(needs.select.outputs.jobs).bug_red_macos }}
     steps:
       - *checkout-full
       - run: scripts/bug-red --collect "$LINUX_STATUS" "$MACOS_STATUS"
@@ -1942,7 +2191,8 @@ jobs:
     name: Journey suite on the release binary
     needs: [select, lint, test_linux, test, release]
     if: >-
-      github.event_name == 'push'
+      !cancelled()
+      && github.event_name == 'push'
       && needs.lint.result == 'success'
       && needs.test_linux.result == 'success'
       && needs.test.result == 'success'
@@ -2499,7 +2749,7 @@ jobs:
   ci:
     # On a draft the required `CI` check stays pending, so a draft's partial run never satisfies it.
     name: ${{ github.event.pull_request.draft && 'CI (draft)' || 'CI' }}
-    needs: [select, lint, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
+    needs: [select, lint, test_archive, test_parts, platform_checks, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
     if: always()
     runs-on: ubuntu-24.04
     # Median 46 s; floor.
@@ -2521,6 +2771,16 @@ jobs:
         with:
           name: new-breaks
           path: ${{ runner.temp }}/new-breaks
+      - name: Every archive, partition and parallel check job finished
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          SELECTED: ${{ github.event_name == 'pull_request' && fromJSON(needs.select.outputs.jobs).test_linux }}
+        run: |
+          expected=skipped
+          if [ "$SELECTED" = true ]; then expected=success; fi
+          for job in test_archive test_parts platform_checks; do
+            test "$(jq -r --arg job "$job" '.[$job].result' <<< "$RESULTS")" = "$expected"
+          done
       - name: Every selected job passed and every other job was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -2530,4 +2790,9 @@ jobs:
           BASE_FAILED: ${{ runner.temp }}/new-breaks/base-failed.txt
           BASE_EXECUTED: ${{ runner.temp }}/new-breaks/base-executed.txt
           TOUCHED_FAILED: ${{ needs.test_linux.outputs.touched_failed }}
-        run: cargo xtask verdict
+        run: |
+          # These jobs are checked above; the selection contract remains the
+          # collector's test_linux entry for both pull requests and backstops.
+          export NEEDS
+          NEEDS=$(jq 'del(.test_archive, .test_parts, .platform_checks)' <<< "$NEEDS")
+          cargo xtask verdict

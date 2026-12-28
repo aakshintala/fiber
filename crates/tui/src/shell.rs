@@ -62,7 +62,6 @@ pub(crate) fn answered(text: &str, result: Option<CommandResult>) -> Option<Stri
         | CommandResult::Subscribe { .. }
         | CommandResult::Import { .. }
         | CommandResult::PlaceholderEnv { .. }
-        | CommandResult::Call(_)
         | CommandResult::Hooks { .. }
         | CommandResult::Stop { .. } => None,
         CommandResult::StopKeepers { .. } => None,

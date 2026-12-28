@@ -79,7 +79,12 @@ impl Starter for SpawnStarter {
             supervised,
             login_shell(&environment),
         );
-        apply(&mut command, &environment);
+        apply(
+            &mut command,
+            &environment,
+            #[cfg(debug_assertions)]
+            std::env::var_os("FIBER_TEST_CLOCK").as_deref(),
+        );
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
@@ -109,7 +114,12 @@ impl Starter for SpawnStarter {
             ..SessionArgv::default()
         };
         let mut command = session_command_from(&self.exe, args);
-        apply(&mut command, &environment);
+        apply(
+            &mut command,
+            &environment,
+            #[cfg(debug_assertions)]
+            std::env::var_os("FIBER_TEST_CLOCK").as_deref(),
+        );
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
@@ -132,7 +142,12 @@ impl Starter for SpawnStarter {
             None,
             login_shell(&environment),
         );
-        apply(&mut command, &environment);
+        apply(
+            &mut command,
+            &environment,
+            #[cfg(debug_assertions)]
+            std::env::var_os("FIBER_TEST_CLOCK").as_deref(),
+        );
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
@@ -156,7 +171,12 @@ impl Starter for SpawnStarter {
         );
         command.arg(format!("--forked-from={}", from.0));
         command.arg(format!("--forked-seq={seq}"));
-        apply(&mut command, &environment);
+        apply(
+            &mut command,
+            &environment,
+            #[cfg(debug_assertions)]
+            std::env::var_os("FIBER_TEST_CLOCK").as_deref(),
+        );
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
@@ -180,10 +200,18 @@ fn apply_session_id(command: &mut Command, id: &SessionId) {
 /// The hub's current environment onto the session command: exactly its
 /// variables (`docs/invocation.md`, "A session's environment"), with the
 /// session marker riding beside the snapshot it marks.
-fn apply(command: &mut Command, environment: &Environment) {
+fn apply(
+    command: &mut Command,
+    environment: &Environment,
+    #[cfg(debug_assertions)] test_clock: Option<&std::ffi::OsStr>,
+) {
     command.env_clear();
     command.envs(environment.vars.iter().map(|(name, value)| (name, value)));
     command.env(HUB_SESSION_MARKER, "1");
+    #[cfg(debug_assertions)]
+    if let Some(directory) = test_clock {
+        command.env("FIBER_TEST_CLOCK", directory);
+    }
 }
 
 /// Whether the session command carries `--login-shell`: only when the

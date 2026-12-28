@@ -22,17 +22,17 @@ use std::thread;
 use support::*;
 
 #[derive(Debug)]
-enum Frame {
+pub(crate) enum Frame {
     Text(Value),
     Close(u16),
     Eof,
 }
-struct Ws {
+pub(crate) struct Ws {
     stream: TcpStream,
     rx: mpsc::Receiver<Frame>,
 }
 impl Ws {
-    fn connect(setup: &Setup, port: u16) -> Self {
+    pub(crate) fn connect(setup: &Setup, port: u16) -> Self {
         let deadline = setup.deadline;
         let mut stream = bounded(deadline, "the hub TCP port", move || {
             TcpStream::connect(("127.0.0.1", port))
@@ -64,7 +64,7 @@ impl Ws {
         });
         Self { stream, rx }
     }
-    fn send(&mut self, setup: &Setup, value: Value) {
+    pub(crate) fn send(&mut self, setup: &Setup, value: Value) {
         let bytes = value.to_string().into_bytes();
         let mut frame = vec![0x81];
         if bytes.len() < 126 {
@@ -93,7 +93,7 @@ impl Ws {
             .deadline
             .recv_or_fail(&self.rx, "the next websocket frame")
     }
-    fn text(&self, setup: &Setup) -> Value {
+    pub(crate) fn text(&self, setup: &Setup) -> Value {
         match self.next(setup) {
             Frame::Text(value) => value,
             frame @ (Frame::Close(_) | Frame::Eof) => panic!("expected a JSON line, got {frame:?}"),
@@ -178,7 +178,7 @@ fn configure(client: &mut Ws, setup: &Setup, args: Value) -> Value {
     answer
 }
 
-fn accepted(answer: Value) -> Value {
+pub(crate) fn accepted(answer: Value) -> Value {
     assert_eq!(answer["kind"], "command_accepted", "{answer}");
     answer["payload"]["result"].clone()
 }

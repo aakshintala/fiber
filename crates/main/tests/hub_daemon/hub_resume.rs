@@ -33,7 +33,19 @@ use support::{
     write_json,
 };
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fr_root() -> Self;
+    fn workspace_text(&self) -> String;
+    fn idle(&self, ms: Option<u64>);
+    fn standing_ask(&self);
+    fn fiber_in_workspace(&self, args: &[&str]) -> Command;
+    fn run(&self, args: &[&str]) -> (Option<i32>, Vec<Value>);
+    fn log(&self, id: &str) -> Vec<Value>;
+    fn sessions(&self) -> PathBuf;
+    fn project_key(&self) -> String;
+}
+
+impl SetupExt for Setup {
     fn new_with_fr_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fr");

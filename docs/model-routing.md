@@ -498,9 +498,9 @@ signed reasoning block (`research/bedrock-converse-probe`).
   for `auto`, Converse's default, and for `none`, which Converse lacks; `any`
   sends `{any: {}}`, and a tool's name `{tool: {name}}`.
 - A request whose messages hold a `toolUse` or `toolResult` block and that
-  has no `toolConfig` answered 400. Fiber's requests without tools hold
-  neither: the reviewer, a note request and an extension's `host.model` call
-  send text.
+  has no `toolConfig` answered 400. When no tools are declared, Fiber sends
+  past calls and results as text naming the tool, arguments and result. The
+  reviewer, a note request and an extension's `host.model` call also send text.
 - A Mistral model reads the last nine characters of a replayed `toolUseId`,
   and refuses them unless they are letters and digits. An id Bedrock issued
   passes, and so does an action id; another provider's id, such as
@@ -1020,18 +1020,19 @@ matching serving endpoint alone does not make a service uncallable; a
 Gateway-only chat service can still be called through its advertised route
 ("Protocols and providers"). Fiber drains each marked entry into one
 `model_omitted` notice naming the model and the reason, the way `model_invalid`
-names a defective declaration. At session start and in `fiber models`, only a
-provider with a credential raises this notice; a logged-out provider's marked
-models are still left out, and a later admission after login reports them.
+names a defective declaration. Only a provider with a credential raises this
+notice; a logged-out provider's marked models are still left out, and a later
+admission after login reports them. When the configuration cannot be loaded,
+which providers have a credential is unknown, and none raises this notice.
 Each reported omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
 The load reports at most one counted `model_invalid` notice per discovery pass
-and each `model_omitted` once per marked entry of a provider with a credential
-at session start and in `fiber models`; a later admission on the same registry
-reports only what the registry has not already reported.
+and each `model_omitted` once per marked entry of a provider with a credential;
+a later admission on the same registry reports only what the registry has not
+already reported.
 
 #### Which models exist, and what Fiber knows about them
 
@@ -1084,8 +1085,15 @@ marked new (`docs/tui.md`, "The model picker"). It keeps the thinking levels
 and default the provider declared; when the provider declared no levels, it has
 no thinking levels or default. It takes cautious values for the fields Fiber
 guessed: text input only, a context window of 128000 tokens, an output limit
-of 8192, and no price, so its cost reads as unknown. The mark and the cautious
-values go once any of the three names the model.
+of 8192, and no price, so its cost reads as unknown. Only a field the vendor
+left out, or gave as a limit of 0, is guessed. The mark and the cautious values
+go once any of the three names the model.
+
+A session that starts on a model marked new, or switches to one, shows a
+`model_guessed` notice naming it and the values Fiber guessed. It adds that no
+thinking levels are available when the model has none. Each session process
+raises it once per model, so a resumed session raises it again while the model
+is still new.
 
 When the catalog is fresh, a model models.dev marks `status = "deprecated"`
 is left out of every list. Fiber also checks the undated base row for IDs ending
@@ -1421,8 +1429,14 @@ Without `--as`, the label is the account's email when the login reveals one,
 as `credential()`'s `email` does, and `default` otherwise. A login whose label is
 already stored is refused, and the message names `--as`. The first label a
 provider stores is written to `providers."<name>".credential` in the global
-file, unless that key is already set. A provider that logs in by browser
-also takes `--device`, which logs in with a device code instead.
+file, unless that key is already set. Logging out the selected label clears
+that global key, including with `--all`; a project selection is left alone.
+If other stored labels remain, none is selected automatically: use
+`/credential` to choose one. The next login saves its label when the global
+key is unset. A provider that logs in by browser
+also takes `--device`, which logs in with a device code instead. With the code,
+`fiber login` says how long it waits (the `credential()` timeout) and that
+Ctrl+C cancels.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose
 credentials Fiber can store or whose data declares a browser login. They omit
@@ -1439,7 +1453,8 @@ At a terminal the login asks, once the credential is stored, which model
 reviews that provider's calls: the provider's models with the saved
 `providers."<name>".reviewer_model` preselected, else the package default,
 and nothing preselected when neither exists. The pick is saved to that
-global key, one per provider; `reviewer.model` stays the override that
+global key, one per provider. The prompt marks the preselection "(saved)" when
+it is saved and "(default)" when it is the package's; `reviewer.model` stays the override that
 applies to every provider. The prompt lists the provider's recommended
 models, then `Other… (type to filter)` ("Recommended models"). Without a
 terminal the credential is stored and nothing is asked.

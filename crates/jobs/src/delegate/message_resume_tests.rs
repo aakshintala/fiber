@@ -440,6 +440,16 @@ fn a_resume_at_the_concurrency_cap_starts_nothing() {
         content(&output),
         "This session already runs 10 delegates, the most it can run at once, so nothing was started; wait for one with `jobs wait` or stop one with `jobs stop`, then try again.\n"
     );
+    let off = rig.tool.run_asking(
+        &resume_args(&id.0, "again"),
+        &CancelToken::new(),
+        &Recorder::default(),
+        &crate::delegate::tests::Off(&["jobs"]),
+    );
+    assert_eq!(
+        content(&off),
+        "This session already runs 10 delegates, the most it can run at once, so nothing was started.\n"
+    );
     assert!(rig.launched.lock().unwrap().is_empty());
     assert!(rig.last_seq_calls.lock().unwrap().is_empty());
 }

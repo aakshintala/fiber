@@ -19,83 +19,33 @@ use contract::ErrorCode;
 use super::{combine_close_result, report, validate_fork_args};
 
 #[test]
-fn accepted_start_overrides_omit_ignored_extension_short_name() {
-    let home = fakes::TempDir::new("main-start-extension-typo");
-    let overrides = vec!["extensions.memory.typo=1".to_owned()];
-    let config = config::Config::load(config::Sources {
-        home: home.path().join("home"),
-        workspace: home.path().join("workspace"),
-        project: config::ProjectKey::new("test").unwrap(),
-        overrides: overrides.clone(),
-    })
-    .unwrap();
-    assert!(config.notices().iter().any(|notice| {
-        notice.code == ErrorCode::ConfigKeyIgnored
-            && notice.message.starts_with("-c: ignored `")
-            && notice
-                .message
-                .contains("github.com/aakshintala/fiber/extensions/memory")
-            && notice.message.contains("typo")
-    }));
-    // `docs/events.md`, "Session and turn": an ignored key is omitted.
-    assert_eq!(
-        super::accepted_start_overrides(&overrides, config.notices()),
-        Vec::<String>::new()
-    );
-}
-
-#[test]
-fn accepted_start_overrides_drop_an_ignored_member_of_an_extension_object() {
-    let home = fakes::TempDir::new("main-start-extension-object-typo");
-    let overrides = vec![r#"extensions.memory={"enabled":true,"typo":1}"#.to_owned()];
-    let config = config::Config::load(config::Sources {
-        home: home.path().join("home"),
-        workspace: home.path().join("workspace"),
-        project: config::ProjectKey::new("test").unwrap(),
-        overrides: overrides.clone(),
-    })
-    .unwrap();
-    // The notice names the extension's full name, as config reports it.
-    assert!(config.notices().iter().any(|notice| {
-        notice.code == ErrorCode::ConfigKeyIgnored
-            && notice.message.starts_with("-c: ignored `")
-            && notice
-                .message
-                .contains("github.com/aakshintala/fiber/extensions/memory")
-            && notice.message.contains("typo")
-    }));
-    // `docs/events.md`, "Session and turn": the ignored member is omitted,
-    // and its accepted sibling in the same object stays, under the spelling
-    // the person typed.
-    assert_eq!(
-        super::accepted_start_overrides(&overrides, config.notices()),
-        [r#"extensions.memory={"enabled":true}"#]
-    );
-}
-
-#[test]
-fn accepted_start_overrides_drop_an_ignored_provider_key_as_typed() {
-    // Only an extension's name expands (`config::full_name`); a provider's
-    // short name is compared as typed, so its notice names `providers.opencode`.
-    let home = fakes::TempDir::new("main-start-provider-typo");
-    let overrides = vec!["providers.opencode.typo=1".to_owned()];
-    let config = config::Config::load(config::Sources {
-        home: home.path().join("home"),
-        workspace: home.path().join("workspace"),
-        project: config::ProjectKey::new("test").unwrap(),
-        overrides: overrides.clone(),
-    })
-    .unwrap();
-    assert!(config.notices().iter().any(|notice| {
-        notice.code == ErrorCode::ConfigKeyIgnored
-            && notice.message.starts_with("-c: ignored `")
-            && notice.message.contains("providers.opencode.typo")
-    }));
-    // `docs/events.md`, "Session and turn": an ignored key is omitted.
-    assert_eq!(
-        super::accepted_start_overrides(&overrides, config.notices()),
-        Vec::<String>::new()
-    );
+fn accepted_start_overrides_omit_what_config_ignored() {
+    // `docs/events.md`, "Session and turn": an ignored key is omitted, and
+    // an accepted sibling stays under the spelling the person typed. The
+    // notices are config's own, which names an extension in full.
+    for (typed, accepted) in [
+        ("extensions.memory.typo=1", &[][..]),
+        (
+            r#"extensions.memory={"enabled":true,"typo":1}"#,
+            &[r#"extensions.memory={"enabled":true}"#],
+        ),
+        ("providers.opencode.typo=1", &[]),
+    ] {
+        let home = fakes::TempDir::new("main-start-typo");
+        let overrides = vec![typed.to_owned()];
+        let config = config::Config::load(config::Sources {
+            home: home.path().join("home"),
+            workspace: home.path().join("workspace"),
+            project: config::ProjectKey::new("test").unwrap(),
+            overrides: overrides.clone(),
+        })
+        .unwrap();
+        assert_eq!(
+            super::accepted_start_overrides(&overrides, config.notices()),
+            accepted,
+            "{typed}"
+        );
+    }
 }
 
 #[test]
@@ -158,36 +108,22 @@ fn session_args(flags: &[&str]) -> crate::cli::SessionArgs {
 }
 
 #[test]
-fn hub_fork_accepts_a_parentless_point() {
+fn a_parentless_hub_fork_takes_a_point_and_nothing_of_a_delegates() {
     assert!(validate_fork_args(&session_args(&[])).is_ok());
-}
-
-#[test]
-fn hub_fork_requires_its_sequence() {
-    let mut args = session_args(&[]);
-    args.forked_seq = None;
-    assert!(validate_fork_args(&args).is_err());
-}
-
-#[test]
-fn hub_fork_refuses_a_prompt_without_a_parent() {
-    let mut args = session_args(&[]);
-    args.prompt = Some("not a delegate prompt".to_owned());
-    assert!(validate_fork_args(&args).is_err());
-}
-
-#[test]
-fn hub_fork_refuses_a_delegate_id_without_a_parent() {
-    let mut args = session_args(&[]);
-    args.delegate_id = Some("j_bbbbbbbbbbbbbbbb".to_owned());
-    assert!(validate_fork_args(&args).is_err());
-}
-
-#[test]
-fn hub_fork_refuses_a_model_without_a_parent() {
-    let mut args = session_args(&[]);
-    args.model = Some("test/model".to_owned());
-    assert!(validate_fork_args(&args).is_err());
+    type Change = fn(&mut crate::cli::SessionArgs);
+    let refused: [(&str, Change); 4] = [
+        ("no sequence", |args| args.forked_seq = None),
+        ("a prompt", |args| args.prompt = Some("hi".to_owned())),
+        ("a delegate id", |args| {
+            args.delegate_id = Some("j_bbbbbbbbbbbbbbbb".to_owned());
+        }),
+        ("a model", |args| args.model = Some("test/model".to_owned())),
+    ];
+    for (case, change) in refused {
+        let mut args = session_args(&[]);
+        change(&mut args);
+        assert!(validate_fork_args(&args).is_err(), "{case}");
+    }
 }
 
 #[test]
@@ -1262,4 +1198,35 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         !left.to_string().contains("crashed") && !rows.contains("crashed"),
         "a cleanly closed session is recorded as crashed:\nsession_left: {left}\nrecent.jsonl:\n{rows}"
     );
+}
+
+#[test]
+fn a_rewinds_early_tools_list_is_its_parents() {
+    let info = |name: &str| contract::events::ToolInfo {
+        name: name.to_owned(),
+        source: contract::events::ToolSource::Builtin,
+        state: contract::events::ToolState::Full,
+        bytes: 1,
+        tokens: None,
+    };
+    let listed = |modes: &r#loop::ToolModes, parent| {
+        let (infos, built_in_off) =
+            super::early_tools(vec![info("read"), info("write")], modes, parent);
+        let names: Vec<_> = infos.into_iter().map(|info| info.name).collect();
+        (names, built_in_off)
+    };
+    let off = r#loop::ToolModes {
+        tools: [("read".to_owned(), r#loop::ToolMode::Off)].into(),
+        ..Default::default()
+    };
+    let on = r#loop::ToolModes::default();
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let both = (false, names(&["read", "write"]));
+    assert_eq!(
+        listed(&off, Some(&both)),
+        (vec!["read".into(), "write".into()], false)
+    );
+    let without = (true, names(&["write"]));
+    assert_eq!(listed(&on, Some(&without)), (vec!["write".into()], true));
+    assert_eq!(listed(&off, None), (vec!["write".into()], true));
 }

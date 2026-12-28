@@ -4,7 +4,7 @@
 //! declarations name, never the rest of the tree.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use config::ProjectKey;
@@ -21,37 +21,12 @@ use crate::install::io as io_error;
 /// A hook whose current content is approved: how to run the copy.
 #[derive(Debug, Clone)]
 pub(crate) struct ApprovedHook {
-    /// The hook's name.
-    #[allow(
-        dead_code,
-        reason = "the repository snapshot is keyed by name, so this copy has no reader"
-    )]
-    pub name: String,
     /// The approved content's hash: the copy's directory name.
     pub hash: String,
-    /// Whether the repository marks it `required`: repository-owned
-    /// metadata, never a merged person boolean.
-    #[allow(
-        dead_code,
-        reason = "the approved hook's required flag is not read by the session snapshot"
-    )]
-    pub required: bool,
     /// The declared entry with its `command` and `args` mapped to the
     /// pinned copy: Inside to the pinned file, Outside and unmapped to
     /// the original string.
     pub entry: Value,
-    /// The copy's directory.
-    #[allow(
-        dead_code,
-        reason = "the session holds the approved copy through CopyHold instead"
-    )]
-    pub copy: PathBuf,
-    /// The frozen resolutions gathered with the declaration.
-    #[allow(
-        dead_code,
-        reason = "no production consumer reads the frozen path resolutions"
-    )]
-    pub named: BTreeMap<String, Named>,
 }
 
 /// A hook whose approved copy could not be made.
@@ -59,12 +34,6 @@ pub(crate) struct ApprovedHook {
 pub(crate) struct HookFailure {
     /// The hook's name.
     pub name: String,
-    /// The approved content's hash that could not be materialized.
-    #[allow(
-        dead_code,
-        reason = "repository hook tests assert the failed copy's hash"
-    )]
-    pub hash: String,
     /// Whether the repository marks it `required`.
     pub required: bool,
     /// What making the copy failed with.
@@ -76,20 +45,8 @@ pub(crate) struct HookFailure {
 pub(crate) enum HookState {
     /// Its current content is approved, its copy ready.
     Approved(ApprovedHook),
-    /// Its current content has no approval: its hash and the repository's
-    /// `required`.
-    Unapproved {
-        #[allow(
-            dead_code,
-            reason = "repository hook tests pin an unapproved entry's hash"
-        )]
-        hash: String,
-        #[allow(
-            dead_code,
-            reason = "repository hook tests pin an unapproved entry's required flag"
-        )]
-        required: bool,
-    },
+    /// Its current content has no approval.
+    Unapproved,
     /// This session skipped this content: never started in it, even when
     /// approved meanwhile.
     Skipped,
@@ -136,13 +93,7 @@ pub(crate) fn repository_hooks(
             Some(Decision::Approve)
         );
         if !approved {
-            out.insert(
-                item.name.clone(),
-                Ok(HookState::Unapproved {
-                    hash: current,
-                    required: item.required,
-                }),
-            );
+            out.insert(item.name.clone(), Ok(HookState::Unapproved));
             continue;
         }
         match store.ensure_copy(item, &current) {
@@ -153,12 +104,8 @@ pub(crate) fn repository_hooks(
                 out.insert(
                     item.name.clone(),
                     Ok(HookState::Approved(ApprovedHook {
-                        name: item.name.clone(),
                         hash: current,
-                        required: item.required,
                         entry,
-                        copy,
-                        named: item.named.clone(),
                     })),
                 );
             }
@@ -167,7 +114,6 @@ pub(crate) fn repository_hooks(
                     item.name.clone(),
                     Err(HookFailure {
                         name: item.name.clone(),
-                        hash: current,
                         required: item.required,
                         error,
                     }),

@@ -287,6 +287,27 @@ rc=0
 "$bug_red" --collect docs 0 >"$tmp/out-collect-docs-mixed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-docs-mixed.txt" >&2; fail "mixed docs-only and test result exited $rc, want 1"; }
 
+# Without the macOS leg the Linux leg alone decides, so a test that fails only
+# on macOS fails the proof. Only MACOS_SELECTED=false drops the leg.
+for case in 100:0 docs:0 journey:0 script-failed:0 main-only:0 0:1 4:1 101:1 script-passed:1; do
+  status=${case%:*}
+  want=${case#*:}
+  rc=0
+  MACOS_SELECTED=false LINUX_RESULT=success MACOS_RESULT=skipped "$bug_red" --collect "$status" "" >"$tmp/out-collect-unasked.txt" 2>&1 || rc=$?
+  [ "$rc" -eq "$want" ] || { cat "$tmp/out-collect-unasked.txt" >&2; fail "linux $status with no macOS leg exited $rc, want $want"; }
+  if [ "$want" -eq 1 ]; then
+    grep -Fq "add the label macos-proof" "$tmp/out-collect-unasked.txt" || { cat "$tmp/out-collect-unasked.txt" >&2; fail "linux $status with no macOS leg does not name the label"; }
+  fi
+done
+for selected in true ""; do
+  rc=0
+  MACOS_SELECTED=$selected LINUX_RESULT=success MACOS_RESULT=skipped "$bug_red" --collect 100 "" >"$tmp/out-collect-asked.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-asked.txt" >&2; fail "skipped macOS leg with MACOS_SELECTED='$selected' exited $rc, want 1"; }
+done
+rc=0
+MACOS_SELECTED=false LINUX_RESULT=cancelled MACOS_RESULT=skipped "$bug_red" --collect "" "" >"$tmp/out-collect-unasked.txt" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || { cat "$tmp/out-collect-unasked.txt" >&2; fail "cancelled linux leg with no macOS leg exited $rc, want 1"; }
+
 # A pull request that changes only docs passes at once, before the
 # one-commit check: the stub selects the branch with BUG_RED_DOCS_ONLY.
 repo_docs="$tmp/repo-docs"
@@ -929,6 +950,8 @@ for verdict in failing passing refused blocked install-fails hang first-hang mix
   git -C "$repo_case" commit -q -m red
   git -C "$repo_case" commit -q --allow-empty -m fix
   : >"$tmp/output-case"
+  : >"$tmp/build-case"
+  export BUG_RED_BUILD_RECORD="$tmp/build-case"
   cd "$repo_case"
   case "$verdict" in build|fiber-build-rust-fail) export BUG_RED_BUILD_STATUS=1 ;; esac
   case "$verdict" in mixed-case) export BUG_RED_NEXTEST_STATUS=0 ;; rust-build-case-fail) export BUG_RED_NEXTEST_STATUS=101 ;; esac
@@ -942,6 +965,8 @@ for verdict in failing passing refused blocked install-fails hang first-hang mix
   unset BUG_RED_BUILD_STATUS BUG_RED_NEXTEST_STATUS BUG_RED_LEG_FILTER BUG_RED_LEG_DROPPED
   cd "$top"
   case "$verdict" in failing|hang|first-hang|mixed|mixed-case|journey|dropped|narrowed) expected=100 ;; passing) expected=0 ;; refused|blocked|install-fails) expected=4 ;; build|fiber-build-rust-fail|rust-build-case-fail) expected=101 ;; esac
+  # A session case needs fiber-keeper beside fiber.
+  grep -Fxq 'build -p main --bin fiber --bin fiber-keeper' "$tmp/build-case" || { cat "$tmp/build-case" >&2; fail "$verdict case build misses a binary"; }
   grep -Fxq "status=$expected" "$tmp/output-case" || { cat "$tmp/log-case" "$tmp/output-case" >&2; fail "$verdict case reported wrong status"; }
   case "$verdict" in
     refused) grep -Fq 'refused case file' "$tmp/log-case" || fail 'refused case not explained' ;;

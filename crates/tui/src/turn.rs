@@ -902,8 +902,12 @@ pub(crate) fn fold_line(
             let known = turns
                 .iter()
                 .rposition(|turn| turn.spend.holds(&line.generation_id));
-            // A new call, not a correction, may size a compaction.
-            let sized = known.is_none() && compaction::sized(turns, &line);
+            // A new call, not a correction, may size a compaction. Only one
+            // under an action is a request: the reviewer's and an
+            // extension's calls belong to none (`docs/events.md`,
+            // `usage_recorded`).
+            let sized =
+                known.is_none() && envelope.action_id.is_some() && compaction::sized(turns, &line);
             let turn = match known {
                 Some(at) => turns.get_mut(at),
                 None => open(turns),
@@ -1012,8 +1016,6 @@ pub(crate) fn fold_line(
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::DelegateStarted
         | EventKind::JobDelta
         | EventKind::JobLine
@@ -1159,8 +1161,6 @@ fn fold_action(
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
@@ -1253,8 +1253,6 @@ fn fold_action(
                 | EventKind::ExtensionMessage
                 | EventKind::ExtensionLog
                 | EventKind::ExtensionExec
-                | EventKind::ExtensionHello
-                | EventKind::ExtensionRequest
                 | EventKind::JobStarted
                 | EventKind::DelegateStarted
                 | EventKind::JobDelta

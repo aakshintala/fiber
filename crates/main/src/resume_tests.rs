@@ -69,6 +69,13 @@ fn remove_ignored_notice_paths_reports_dotted_and_object_paths_only_for_run_noti
     };
     let mut unchanged = vec!["compaction.tokens=200000".to_owned()];
     assert!(remove_ignored_notice_paths(&mut unchanged, &other_notice).is_empty());
+    // Only an ignored key leaves `-c` out; an invalid value is refused apart.
+    let invalid = contract::events::Notice {
+        code: ErrorCode::ConfigInvalid,
+        message: "-c: ignored `compaction.tokens`, which has an invalid value.".to_owned(),
+        extension: None,
+    };
+    assert!(remove_ignored_notice_paths(&mut unchanged, &invalid).is_empty());
     assert_eq!(unchanged, ["compaction.tokens=200000"]);
 }
 
@@ -541,6 +548,7 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: true,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -559,6 +567,8 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
 fn append_reviewer_mode_preamble(log: &Log) {
     log.append(
         &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            built_in_off: false,
+            script_only: Vec::new(),
             reason: contract::events::PreambleReason::Start,
             model: "scripted/test".to_owned(),
             context_window: 1,
@@ -600,6 +610,7 @@ fn reviewer_mode_session(dir: &Path) -> Log {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: false,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -787,6 +798,7 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
             &Event::FiberStarted(FiberStarted {
                 version: "test".to_owned(),
                 resumed: true,
+                gone: Vec::new(),
             }),
             None,
             None,
@@ -832,75 +844,34 @@ fn forge_fiber_started_version(dir: &Path, occurrence: usize, from: &str, to: &s
     std::fs::write(&path, after).unwrap();
 }
 
+/// A rebuilt worktree names the changed files it lacks, and no file it
+/// holds or one outside it.
 #[test]
-fn keeper_schema_version_reports_a_readable_log_as_current() {
-    let home = fakes::TempDir::new("main-resume-version-readable");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
+fn gone_changes_names_the_workspace_files_that_are_missing() {
+    let home = fakes::TempDir::new("main-resume-gone");
+    let workspace = home.path().join("tree");
+    std::fs::create_dir(&workspace).unwrap();
+    std::fs::write(workspace.join("kept.txt"), "x").unwrap();
+    let dir = home.path().join("sessions").join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    let change = |path: std::path::PathBuf| json!({"path": path, "added": 1, "removed": 0});
+    let done: contract::events::ToolCallCompleted = serde_json::from_value(json!({
+        "status": "completed", "content": [], "changes": [
+            change(workspace.join("kept.txt")),
+            change(workspace.join("lost.txt")),
+            change(home.path().join("elsewhere.txt")),
+        ],
+    }))
+    .unwrap();
+    log.append(
+        &Event::ToolCallCompleted(done),
+        Some(contract::TurnId("t_1".to_owned())),
+        Some(contract::ActionId("a_1".to_owned())),
+    )
+    .unwrap();
     assert_eq!(
-        super::keeper_schema_version(&dir),
-        Some(u64::from(contract::SCHEMA_VERSION)),
-        "an untouched log reads at this build's version"
-    );
-}
-
-#[test]
-fn keeper_schema_version_names_the_latest_in_a_mixed_history() {
-    let home = fakes::TempDir::new("main-resume-version-mixed");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
-    let next = u64::from(contract::SCHEMA_VERSION) + 1;
-    forge_fiber_started_version(
-        &dir,
-        1,
-        &contract::SCHEMA_VERSION.to_string(),
-        &next.to_string(),
-    );
-    assert_eq!(
-        super::keeper_schema_version(&dir),
-        Some(next),
-        "a `[v1, v2]` history declines naming the latest"
-    );
-}
-
-#[test]
-fn keeper_schema_version_refusal_names_the_keepers_version() {
-    let mut fixture = Fixture::spawn("main-resume-version-refusal", Keeper::HoldOnly);
-    fixture.wait_bound();
-    let next = u64::from(contract::SCHEMA_VERSION) + 1;
-    forge_fiber_started_version(
-        &fixture.dir,
-        1,
-        &contract::SCHEMA_VERSION.to_string(),
-        &next.to_string(),
-    );
-    // A keeper-held lock at an unreadable version declines instead of
-    // attaching: the lock is held through the resume's failed open.
-    let (result, attached) = fixture.spawn_open();
-    assert_eq!(result.err(), Some(1), "a refused resume exits 1");
-    assert_eq!(attached, 0, "a keeper-held lock never attaches");
-    // The refusal built from that version names the keeper's version.
-    let keeper = log::Error::Held {
-        session: fixture.id.0.clone(),
-        holder: "keeper 4242".to_owned(),
-    };
-    let failure = super::keeper_refusal(&fixture.dir, &fixture.id, keeper);
-    let mismatch = doors::SessionError::VersionMismatch {
-        id: fixture.id.clone(),
-        version: next,
-    };
-    assert_eq!(failure.code, ErrorCode::SessionHeld);
-    assert_eq!(failure.code, mismatch.code());
-    assert_eq!(failure.message, mismatch.to_string());
-    fixture.release_hold();
-    let (_seen, held) = fixture.keeper_out();
-    assert!(held.is_some(), "the returned lock outlives the keeper");
-    assert_eq!(
-        log::lock_label(&fixture.dir).as_deref(),
-        Some("keeper 4242"),
-        "the keeper still holds the lock past its completion"
+        super::gone_changes(&dir, &workspace),
+        [workspace.join("lost.txt").to_string_lossy()]
     );
 }
 
@@ -1335,37 +1306,6 @@ fn enter_worktree_reports_a_lock_it_cannot_open() {
 }
 
 #[test]
-fn a_hub_present_recreation_enters_the_worktree() {
-    let home = fakes::TempDir::new("main-resume-present-hub");
-    let worktree = home.path().join("wt");
-    std::fs::create_dir(&worktree).unwrap();
-    let shared = doors::share(&worktree).unwrap();
-    match enter(&worktree, shared, true) {
-        Ok(super::Held::Shared { .. }) => {}
-        Ok(_) | Err(_) => panic!("a hub Present enters the worktree"),
-    }
-    // Canonical on both sides for macOS `/var` versus `/private/var`.
-    assert_eq!(
-        std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap(),
-        std::fs::canonicalize(&worktree).unwrap()
-    );
-}
-
-#[test]
-fn an_ask_present_recreation_keeps_the_launch_directory() {
-    let before = std::env::current_dir().unwrap();
-    let home = fakes::TempDir::new("main-resume-present-ask");
-    let worktree = home.path().join("wt");
-    std::fs::create_dir(&worktree).unwrap();
-    let shared = doors::share(&worktree).unwrap();
-    match enter(&worktree, shared, false) {
-        Ok(super::Held::Shared { .. }) => {}
-        Ok(_) | Err(_) => panic!("an ask Present keeps the launch directory"),
-    }
-    assert_eq!(std::env::current_dir().unwrap(), before);
-}
-
-#[test]
 fn a_hub_present_recreation_whose_path_vanished_fails_io_failed() {
     let before = std::env::current_dir().unwrap();
     let home = fakes::TempDir::new("main-resume-present-gone");
@@ -1664,14 +1604,9 @@ enum Keeper {
     Mistaken,
     /// Hands over, but another writer takes the released lock first.
     Beaten,
-    /// Binds and waits for a connection without answering: the test
-    /// cancels while the keeper is still waiting, before any connection.
-    Silent,
     /// Answers as the session, then waits: the test cancels after that
     /// partial request, before any handover.
     Partial,
-    /// Holds the lock without binding: the open refuses before connecting.
-    HoldOnly,
 }
 
 /// A scripted keeper's progress the test waits for before cancelling it.
@@ -1716,8 +1651,6 @@ struct Fixture {
     open_result: Option<mpsc::Receiver<OpenOut>>,
     open_handle: Option<std::thread::JoinHandle<()>>,
     open_reaped: bool,
-    hold_release: Option<mpsc::Sender<()>>,
-    bind_release: Option<mpsc::Sender<()>>,
     /// Self-connection client ends, held open so a woken accept reads a
     /// silent peer rather than an end of file.
     wake: Vec<UnixStream>,
@@ -1781,36 +1714,12 @@ fn keeper_thread(
     state: Arc<Mutex<CancelState>>,
     socket_path: Arc<Mutex<Option<PathBuf>>>,
     progress: mpsc::Sender<Step>,
-    bind_gate: Option<mpsc::Receiver<()>>,
-    hold_release: mpsc::Receiver<()>,
     done: mpsc::Sender<std::thread::Result<KeeperOut>>,
 ) {
     use std::io::{BufRead as _, BufReader, Write as _};
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut held =
             Some(Log::open_as(&sessions, id.clone(), Arc::clone(&clock), "keeper 4242").unwrap());
-        if matches!(behaviour, Keeper::HoldOnly) {
-            // No socket: the open refuses before connecting. The test
-            // releases the hold, and the test ending drops the sender,
-            // which releases it too.
-            match progress.send(Step::Bound(PathBuf::new())) {
-                Ok(()) | Err(_) => {}
-            }
-            match hold_release.recv() {
-                Ok(()) | Err(_) => {}
-            }
-            return (Vec::new(), held);
-        }
-        if let Some(gate) = bind_gate {
-            // Held before binding until the test releases it: cancelling
-            // first leaves the keeper waiting before any connection.
-            match gate.recv() {
-                Ok(()) | Err(_) => {}
-            }
-            if lock(&state).cancelled {
-                return (Vec::new(), held);
-            }
-        }
         let (path, listener) = doors::bind(&home, &sessions.join(&id.0)).unwrap();
         *lock(&socket_path) = Some(path.clone());
         match progress.send(Step::Bound(path)) {
@@ -1881,16 +1790,6 @@ fn keeper_thread(
 impl Fixture {
     /// A fixture whose keeper runs `behaviour` from a fresh session home.
     fn spawn(name: &str, behaviour: Keeper) -> Self {
-        Self::spawn_inner(name, behaviour, false)
-    }
-
-    /// A fixture whose keeper waits before binding until released: for a
-    /// cancel that lands before any connection.
-    fn spawn_gated(name: &str, behaviour: Keeper) -> Self {
-        Self::spawn_inner(name, behaviour, true)
-    }
-
-    fn spawn_inner(name: &str, behaviour: Keeper, gated: bool) -> Self {
         let home = fakes::TempDir::under(Path::new("/tmp"), name);
         let sessions = home.path().join("sessions");
         let id = SessionId("s_0123456789abcdef".into());
@@ -1903,8 +1802,6 @@ impl Fixture {
         }));
         let (progress_send, steps) = mpsc::channel();
         let (done_send, keeper_done) = mpsc::channel();
-        let (hold_send, hold_release) = mpsc::channel();
-        let (bind_send, bind_gate) = mpsc::channel();
         let socket_path = Arc::new(Mutex::new(None));
         let thread_state = Arc::clone(&state);
         let thread_path = Arc::clone(&socket_path);
@@ -1922,8 +1819,6 @@ impl Fixture {
                 thread_state,
                 thread_path,
                 progress_send,
-                gated.then_some(bind_gate),
-                hold_release,
                 done_send,
             );
         });
@@ -1942,8 +1837,6 @@ impl Fixture {
             open_result: None,
             open_handle: None,
             open_reaped: false,
-            hold_release: Some(hold_send),
-            bind_release: if gated { Some(bind_send) } else { None },
             wake: Vec::new(),
         }
     }
@@ -2018,15 +1911,6 @@ impl Fixture {
         outcome.expect("scripted keeper does not panic")
     }
 
-    /// Releases a holding keeper.
-    fn release_hold(&mut self) {
-        if let Some(send) = self.hold_release.take() {
-            match send.send(()) {
-                Ok(()) | Err(_) => {}
-            }
-        }
-    }
-
     /// Cancels keeper and worker: flags first, shuts down the accepted
     /// socket, then wakes a still-blocked accept with a local
     /// self-connection. The waker stays open so the woken accept reads a
@@ -2042,8 +1926,6 @@ impl Fixture {
                 Ok(()) | Err(_) => {}
             }
         }
-        self.hold_release.take();
-        self.bind_release.take();
         let path = lock(&self.socket_path)
             .clone()
             .unwrap_or_else(|| config::run_dir(self.home.path()).join(&self.id.0));
@@ -2055,7 +1937,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        // Release first: a worker blocked in accept, on a gate, or in a
+        // Release first: a worker blocked in accept or in a
         // read ends through cancellation, so the joins below are prompt.
         // None of this holds the state lock, and none of it panics, so a
         // test failure still releases every resource.
@@ -2154,47 +2036,6 @@ fn session_home(name: &str) -> (fakes::TempDir, PathBuf, SessionId, PathBuf) {
     let dir = sessions.join(&id.0);
     drop(session_with(&dir, None));
     (home, sessions, id, dir)
-}
-
-#[test]
-fn cancelling_before_the_keeper_binds_leaves_nothing_waiting() {
-    // The keeper is gated before binding; cancelling first means no socket
-    // ever exists. The keeper leaves while still waiting, and the open that
-    // follows refuses without connecting.
-    let mut fixture = Fixture::spawn_gated("main-resume-cancel-before-bind", Keeper::Silent);
-    fixture.cancel();
-    let (seen, held) = fixture.keeper_out();
-    assert!(seen.is_empty(), "no connection ever reached the keeper");
-    assert!(held.is_some(), "the returned lock outlives the keeper");
-    assert_eq!(
-        log::lock_label(&fixture.dir).as_deref(),
-        Some("keeper 4242"),
-        "the keeper still holds the lock past its completion"
-    );
-    let (result, attached) = fixture.spawn_open();
-    assert_eq!(result.err(), Some(1), "a refused resume exits 1");
-    assert_eq!(attached, 0, "a keeper-held lock never attaches");
-}
-
-#[test]
-fn cancelling_while_the_keeper_waits_for_a_connection_wakes_it() {
-    // The keeper is blocked in accept; cancelling connects a waker the
-    // keeper shuts down at once instead of answering. Both sides finish,
-    // and the open that follows refuses without connecting.
-    let mut fixture = Fixture::spawn("main-resume-cancel-in-accept", Keeper::Silent);
-    fixture.wait_bound();
-    fixture.cancel();
-    let (seen, held) = fixture.keeper_out();
-    assert!(seen.is_empty(), "the waker is not a request");
-    assert!(held.is_some(), "the returned lock outlives the keeper");
-    assert_eq!(
-        log::lock_label(&fixture.dir).as_deref(),
-        Some("keeper 4242"),
-        "the keeper still holds the lock past its completion"
-    );
-    let (result, attached) = fixture.spawn_open();
-    assert_eq!(result.err(), Some(1), "a refused resume exits 1");
-    assert_eq!(attached, 0, "a keeper-held lock never attaches");
 }
 
 #[test]

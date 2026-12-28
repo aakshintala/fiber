@@ -29,15 +29,10 @@ fn dim_lines() -> (String, String) {
 
 /// One dim body row.
 fn dim_row(text: &str) -> Row {
-    Row {
-        spans: vec![Span::styled(
-            text.to_owned(),
-            Style::new().add_modifier(Modifier::DIM),
-        )],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text.to_owned(),
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The tabs, greedily packed into rows with a two-column gap. Each tab's
@@ -49,12 +44,7 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
     keymap::tab_layout(inner)
         .into_iter()
         .map(|cells| {
-            let mut row = Row {
-                spans: Vec::new(),
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            };
+            let mut row = Row::of(Vec::new());
             let mut used = 0u16;
             for cell in cells {
                 if cell.start > used {
@@ -89,20 +79,15 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
 /// cursor after it.
 fn search_row(query: &str) -> Row {
     let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
-    Row {
-        spans: vec![
-            Span::styled(
-                "Type to search shortcuts".to_owned(),
-                Style::new().add_modifier(Modifier::DIM),
-            ),
-            Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
-            Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled(symbol, style),
-        ],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::styled(
+            "Type to search shortcuts".to_owned(),
+            Style::new().add_modifier(Modifier::DIM),
+        ),
+        Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
+        Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        Span::styled(symbol, style),
+    ])
 }
 
 /// One column's wrapped rows, each padded to the column's width.
@@ -149,8 +134,7 @@ fn action_rows(description: &str, condition: &str, wide: u16) -> Vec<(String, St
 /// One binding's display rows: the area dim, the action with any
 /// condition dim in parentheses after it, and the keys dim, each column
 /// wrapping inside its own width. The focused binding reads bold
-/// throughout on the bar; a dim ↓ takes the last shown row's gutter while
-/// bindings hide below and that row is not the barred one.
+/// throughout on the bar; `down` puts a dim ↓ in its last row's gutter.
 fn binding_rows(
     binding: &crate::bindings::Binding,
     shown: &str,
@@ -209,6 +193,16 @@ fn binding_rows(
     out
 }
 
+/// Puts a dim ↓ in the gutter of the last of the focused binding's shown
+/// `rows`. A single row keeps its "›" and takes no mark.
+fn mark_below(rows: &mut [Row]) {
+    if let [_, .., last] = rows
+        && let Some(gutter) = last.spans.first_mut()
+    {
+        *gutter = Span::styled("↓ ".to_owned(), Style::new().add_modifier(Modifier::DIM));
+    }
+}
+
 /// Draws the key map over `area`: the title, the dim lines, the tabs, the
 /// search line and the bindings, docked at the bottom full width. Returns
 /// the slab it drew, empty when the map is closed.
@@ -230,12 +224,13 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     // window until another key.
     let mut live = map.clone();
     {
-        let fits = |top: usize| keymap::fits_from(top, &grown, chrome.body);
+        let focus = live.focus().min(total.saturating_sub(1));
+        let fits = |top: usize| keymap::fits_marked(top, focus, &grown, chrome.body);
         live.settle(total, &fits);
     }
     let top = live.top();
     let focus = live.focus();
-    let shown = keymap::fits_from(top, &grown, chrome.body);
+    let shown = keymap::fits_marked(top, focus, &grown, chrome.body);
     let end = top.saturating_add(shown).min(total);
     let below = total.saturating_sub(end);
     let mut body = Vec::new();
@@ -245,12 +240,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
         body.push(dim_row(&counts));
     }
     if chrome.blank {
-        body.push(Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        });
+        body.push(Row::of(Vec::new()));
     }
     body.extend(tabs_rows(map.tab(), inner));
     body.push(search_row(map.query()));
@@ -259,24 +249,34 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let room = chrome.body.saturating_sub(usize::from(counts));
     if end == top {
         // The focused binding is taller than the body rows left: it
-        // shows its top rows only, cut at the body's last row, with no
-        // ↓ gutter marker. The window keeps it whole, so it is the
-        // focused one.
+        // shows its top rows only, cut at the body's last row. The
+        // window keeps it whole, so it is the focused one.
         if let Some(binding) = visible.get(top).copied() {
-            let cut = binding_rows(binding, &keys.shown(binding), &cols, top == focus, false);
-            body.extend(cut.into_iter().take(room));
+            let mut cut = binding_rows(binding, &keys.shown(binding), &cols, top == focus, false);
+            cut.truncate(room);
+            if !counts {
+                mark_below(&mut cut);
+            }
+            body.extend(cut);
         }
     } else {
         for (at, binding) in visible.iter().enumerate().skip(top).take(shown) {
-            let down = below > 0 && at == end.saturating_sub(1) && at != focus;
-            body.extend(binding_rows(
+            let last = below > 0 && at == end.saturating_sub(1);
+            let mut rows = binding_rows(
                 binding,
                 &keys.shown(binding),
                 &cols,
                 at == focus,
-                down,
-            ));
+                last && at != focus,
+            );
+            if last && at == focus && !counts {
+                mark_below(&mut rows);
+            }
+            body.extend(rows);
         }
+    }
+    if keymap::marks_below(top, focus, &grown, chrome.body, shown) {
+        body.push(dim_row(&format!("↓ {below} more")));
     }
     if counts {
         let mut parts = vec![format!("↑ {} more", top)];

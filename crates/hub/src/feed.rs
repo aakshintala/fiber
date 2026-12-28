@@ -62,7 +62,7 @@ pub(crate) fn recent_for_hub(
     args: &Map<String, Value>,
 ) -> Result<Option<Value>, Refused> {
     let (before, project, archived) = parse_recent_args(args)?;
-    let raw_snapshot = recent::read_all(&hub.home);
+    let raw_snapshot = hub.feed.index.rows();
     let newest_snapshot = recent::newest_first(raw_snapshot.clone());
     let running: BTreeSet<String> = lock(&hub.feed.state)
         .entries
@@ -186,6 +186,8 @@ pub(crate) struct Feed {
     /// left transition. Never held across rewind notification, connection
     /// shutdown or a thread join, and never into listing or answer writes.
     recent_mutation: Mutex<()>,
+    /// `recent.jsonl` as read so far, for every listing and archive.
+    pub(crate) index: recent::RecentIndex,
     tick: Arc<Tick>,
     /// `tick` as the clock's subscriber: kept alive so advances wake the
     /// scanner.
@@ -344,6 +346,7 @@ impl Feed {
             state: Mutex::new(State::default()),
             following: Mutex::new(()),
             recent_mutation: Mutex::new(()),
+            index: recent::RecentIndex::new(home),
             tick,
             _wake: wake,
             scanner: Mutex::new(None),
