@@ -83,8 +83,6 @@ impl Pages {
             | EventKind::ExtensionMessage
             | EventKind::ExtensionLog
             | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
             | EventKind::JobStarted
             | EventKind::DelegateStarted
             | EventKind::JobDelta

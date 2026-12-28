@@ -84,7 +84,7 @@ fn different_keys_under_the_two_spellings_merge() {
         &setup.global(),
         &json!({"extensions": {
             "memory": {"enabled": false, "commands": {"a": "x"}},
-            MEMORY: {"startup_timeout_ms": 9000, "commands": {"b": "y"}},
+            MEMORY: {"commands": {"b": "y"}},
         }})
         .to_string(),
     );
@@ -92,13 +92,6 @@ fn different_keys_under_the_two_spellings_merge() {
     assert_eq!(
         config.get("extensions.memory.enabled", None).unwrap().0,
         json!(false)
-    );
-    assert_eq!(
-        config
-            .get("extensions.memory.startup_timeout_ms", None)
-            .unwrap()
-            .0,
-        json!(9000)
     );
     assert_eq!(
         config.get("extensions.memory.commands", None).unwrap().0,
@@ -118,15 +111,15 @@ fn the_two_spellings_in_different_layers_merge_as_layers_do() {
         &json!({"extensions": {MEMORY: {"enabled": true}}}).to_string(),
     );
     let config = setup
-        .load(&["extensions.memory.startup_timeout_ms=7000"])
+        .load(&["extensions.memory.commands.a=renamed"])
         .unwrap();
     assert_eq!(
         config.get("extensions.memory.enabled", None),
         Some((json!(true), Source::Project(setup.project())))
     );
     assert_eq!(
-        config.get(&format!("extensions.\"{MEMORY}\".startup_timeout_ms"), None),
-        Some((json!(7000), Source::Run))
+        config.get(&format!("extensions.\"{MEMORY}\".commands.a"), None),
+        Some((json!("renamed"), Source::Run))
     );
 }
 

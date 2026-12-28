@@ -407,8 +407,6 @@ pub(crate) fn classify_output(kind: &EventKind) -> OutputKind {
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
