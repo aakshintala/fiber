@@ -133,9 +133,8 @@ fn an_extra_local_report_job_needs_no_builder_edit() {
     );
 }
 
-#[test]
-fn selection_runs_crate_edges_unconditionally() {
-    let workflow = real_workflow();
+/// The lines of the real workflow's Selection job.
+fn select_job(workflow: &str) -> Vec<&str> {
     let lines: Vec<&str> = workflow.lines().collect();
     let select = lines
         .iter()
@@ -149,7 +148,13 @@ fn selection_runs_crate_edges_unconditionally() {
             line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':')
         })
         .map_or(lines.len(), |(index, _)| index);
-    let job = &lines[select..end];
+    lines[select..end].to_vec()
+}
+
+#[test]
+fn selection_runs_crate_edges_unconditionally() {
+    let workflow = real_workflow();
+    let job = select_job(&workflow);
     let command = job
         .iter()
         .position(|line| line.trim() == "run: cargo xtask crate-edges")
@@ -164,6 +169,62 @@ fn selection_runs_crate_edges_unconditionally() {
             .any(|line| line.starts_with("        if:")),
         "crate-edges selection step must be unconditional"
     );
+}
+
+#[test]
+fn selection_retries_a_stalled_checkout_once_inside_the_job_limit() {
+    let workflow = real_workflow();
+    let job = select_job(&workflow);
+    let mut steps: Vec<Vec<&str>> = Vec::new();
+    for line in &job {
+        if line.starts_with("      - ") {
+            steps.push(Vec::new());
+        }
+        if let Some(step) = steps.last_mut() {
+            step.push(line.trim());
+        }
+    }
+    steps.retain(|step| {
+        step.iter()
+            .any(|line| line.contains("uses: actions/checkout@"))
+    });
+    let [first, retry] = steps.as_slice() else {
+        panic!("Selection checks out twice: {steps:?}");
+    };
+    let minutes = |line: &str| {
+        line.strip_prefix("timeout-minutes: ")
+            .and_then(|value| value.parse::<u32>().ok())
+    };
+    let bound = |step: &[&str]| step.iter().find_map(|line| minutes(line));
+    let (Some(first_bound), Some(retry_bound)) = (bound(first), bound(retry)) else {
+        panic!("both checkout attempts are bounded: {steps:?}");
+    };
+    for line in [
+        "- id: checkout",
+        "continue-on-error: true",
+        "fetch-depth: 0",
+    ] {
+        assert!(first.contains(&line), "first checkout lacks {line}");
+    }
+    for line in [
+        "- if: steps.checkout.outcome == 'failure'",
+        "fetch-depth: 0",
+    ] {
+        assert!(retry.contains(&line), "retried checkout lacks {line}");
+    }
+    assert!(
+        !retry
+            .iter()
+            .any(|line| line.starts_with("continue-on-error")),
+        "a checkout that fails twice fails the job"
+    );
+    let job_bound = job
+        .iter()
+        .filter_map(|line| line.strip_prefix("    "))
+        .find_map(minutes)
+        .expect("select has a job limit");
+    // The 5-minute floor stays for the rest of the job.
+    assert!(job_bound >= first_bound + retry_bound + 5, "{job_bound}");
 }
 
 #[test]
