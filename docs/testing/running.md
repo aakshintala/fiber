@@ -84,15 +84,14 @@ older Fiber's session reopens after `fiber update`, need `FIBER_OLDER_BIN`, an
 absolute path to an executable built from Part 1. An unset or unusable path,
 or one to the current build, fails the test rather than skipping it. Neither
 test builds or fetches another version. CI provides the pinned binary through
-a cache. To build it locally from the
-repository root:
+a cache.
 
-```sh
-git worktree add --detach target/older-source ec56eb52a40b15a6cb190ec74dc8be28819505ba
-FIBER_COMMIT=ec56eb52a40b15a6cb190ec74dc8be28819505ba cargo build --manifest-path target/older-source/Cargo.toml --target-dir "$PWD/target/older-build" -p main --bin fiber
-git worktree remove target/older-source
-export FIBER_OLDER_BIN="$PWD/target/older-build/debug/fiber"
-```
+When a run of `main`'s tests starts with `FIBER_OLDER_BIN` unset,
+`scripts/check` supplies it: it builds the commit its `older_commit` names into
+`older/<commit>/fiber` under the Cargo target directory, so once per build
+slot, and reuses that file until the commit changes. A value already set is
+used unchanged. To run either test without `scripts/check`, set
+`FIBER_OLDER_BIN` to that file.
 
 Run the suite from a shell outside any Fiber session. Inside one, such as
 through a session's shell tool, a test that starts `fiber session` through

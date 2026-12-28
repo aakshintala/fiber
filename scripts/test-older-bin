@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Self-test for the older Fiber binary `scripts/check` builds for the tests
+# that need FIBER_OLDER_BIN (`docs/testing/running.md`).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-older-bin: $1" >&2; cat "$work/run.out" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+repo=$work/fixture
+mkdir -p "$work/tmp" "$work/bin" "$repo/scripts" "$repo/crates/main/tests"
+export TMPDIR="$work/tmp"
+: >"$work/run.out"
+
+# The workflows build the same commit scripts/check does.
+pin=$(sed -n 's/^older_commit=//p' scripts/check)
+[[ "$pin" =~ ^[0-9a-f]{40}$ ]] || fail "scripts/check pins no commit: $pin"
+named=$(grep -rhE 'older-source|older-build|key=older-' .github/workflows | grep -oE '[0-9a-f]{40}' | sort -u)
+[ "$named" = "$pin" ] || fail "the workflows build $named, scripts/check builds $pin"
+
+cp scripts/check "$repo/scripts/check"
+cat >"$repo/scripts/check-resources" <<'SH'
+#!/bin/bash
+[ "${1-}" != preflight ] || echo 'scratch space adequate'
+SH
+for stub in check-docs test-script-selftests test-leak-probe leak-scan; do
+  printf '#!/bin/bash\nexit 0\n' >"$repo/scripts/$stub"
+done
+chmod +x "$repo/scripts/"*
+: >"$repo/.gitattributes"
+echo '// reads FIBER_OLDER_BIN' >"$repo/crates/main/tests/update.rs"
+git() { command git -C "$repo" -c user.email=test@example.invalid -c user.name=test "$@"; }
+git init -q -b main
+# Two commits to pin, told apart by the source each exports.
+commit() { # commit VERSION; prints its SHA
+  echo "$1" >"$repo/version"
+  git add -A
+  git commit -qm "$1"
+  git rev-parse HEAD
+}
+first=$(commit first)
+second=$(commit second)
+
+# The fake build makes a "binary" holding the source it was given; the fake
+# test run records the binary the tests would get.
+cat >"$work/bin/cargo" <<'SH'
+#!/bin/bash
+set -euo pipefail
+case "$*" in
+  'xtask select'*)
+    printf '%s\n' 'mode=crates' 'packages=main' 'package_specs=main@0.0.0' 'library_specs=' 'extension_packages='
+    ;;
+  'xtask rules-tests'*) printf 'main@0.0.0\ttest(=selected)\n' ;;
+  'xtask threads'*) echo 2 ;;
+  'build --manifest-path '*)
+    source=$(dirname "$3")
+    out=$5/debug
+    # Fiber's build script fails outside a checkout of the commit.
+    [ "$(git -C "$source" rev-parse --show-toplevel HEAD | tail -1)" = "$FIBER_COMMIT" ]
+    [ -e "$source/.git" ]
+    mkdir -p "$out"
+    printf '#!/bin/sh\n# %s %s\n' "$(cat "$source/version")" "$FIBER_COMMIT" >"$out/fiber"
+    chmod +x "$out/fiber"
+    echo build >>"$WORK/builds"
+    ;;
+  'nextest run --no-run'*) ;;
+  'nextest run'*)
+    echo "${FIBER_OLDER_BIN-unset}" >"$WORK/given"
+    echo '1 test run: 1 passed'
+    ;;
+esac
+SH
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" WORK="$work" CARGO_TARGET_DIR="$work/target"
+unset FIBER_OLDER_BIN CARGO_BUILD_TARGET FIBER_CHECK_RUN GITHUB_ACTIONS
+
+pin_to() {
+  sed "s/^older_commit=.*/older_commit=$1/" "$top/scripts/check" >"$repo/scripts/check"
+}
+# Runs the check in mode $1; the tests must get a binary built from $2 at $3,
+# after $4 builds in total.
+run() {
+  rm -f "$work/given"
+  (cd "$repo" && bash scripts/check "$1" --base HEAD) >"$work/run.out" 2>&1 || fail "$1 failed"
+  given=$(cat "$work/given")
+  [ "$(sed -n 2p "$given")" = "# $2 $3" ] || fail "$1: the tests got $given, not a build of $2"
+  [ "$(wc -l <"$work/builds")" -eq "$4" ] || fail "$1: not $4 builds in total"
+}
+
+pin_to "$first"
+run --platform-only first "$first" 1
+run --platform-only first "$first" 1
+run --rules-by-path first "$first" 1
+pin_to "$second"
+run --rules-by-path second "$second" 2
+
+# A value already set reaches the tests unchanged, usable or not.
+FIBER_OLDER_BIN=/nowhere/fiber bash -c 'cd "$1" && bash scripts/check --platform-only --base HEAD' _ "$repo" \
+  >"$work/run.out" 2>&1 || fail "a run with FIBER_OLDER_BIN set failed"
+[ "$(cat "$work/given")" = /nowhere/fiber ] || fail "a set FIBER_OLDER_BIN was replaced"
+[ "$(wc -l <"$work/builds")" -eq 2 ] || fail "a set FIBER_OLDER_BIN still built"
+echo "test-older-bin: ok"

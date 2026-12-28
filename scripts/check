@@ -442,6 +442,40 @@ count() {
   grep -oE '[0-9]+' <<<"$matches" | awk '{ s += $1 } END { print s + 0 }'
 }
 
+# The Fiber commit the cross-version and update tests run as the older build.
+# The workflows name it too; `scripts/test-older-bin` holds them to this one.
+older_commit=ec56eb52a40b15a6cb190ec74dc8be28819505ba
+
+# For a run of `main`'s tests with FIBER_OLDER_BIN unset, points it at the
+# older Fiber, building that once per target directory (each build slot has
+# its own) and pinned commit (`docs/testing/running.md`). Call it before
+# start_leak_scan, so a compiler server the build starts is not the run's.
+ensure_older_bin() {
+  [ -z "${FIBER_OLDER_BIN+set}" ] || return 0
+  grep -rqs FIBER_OLDER_BIN crates/main/tests || return 0
+  local target=${CARGO_TARGET_DIR:-target} bin work
+  case $target in /*) ;; *) target=$repo_root/$target ;; esac
+  bin=$target/older/$older_commit/fiber
+  if [ ! -x "$bin" ]; then
+    phase "older binary"
+    echo "== build the older Fiber at $older_commit"
+    work=$target/older/work
+    rm -rf "$work"
+    mkdir -p "${bin%/*}"
+    # The build script needs a git checkout. A shared clone, not a worktree,
+    # leaves nothing in this repository's git directory.
+    git clone --quiet --shared --no-checkout "$repo_root" "$work/source"
+    git -C "$work/source" checkout --quiet --detach "$older_commit"
+    build_step env FIBER_COMMIT="$older_commit" cargo build --manifest-path "$work/source/Cargo.toml" \
+      --target-dir "$work/target" -p main --bin fiber
+    # Renamed into place, so an interrupted copy is never reused.
+    cp "$work/target${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/fiber" "$bin.partial"
+    mv "$bin.partial" "$bin"
+    rm -rf "$work"
+  fi
+  export FIBER_OLDER_BIN=$bin
+}
+
 # Names this run's processes and has the EXIT trap scan for leaked ones.
 start_leak_scan() {
   # A per-run nonce in the environment: every descendant inherits it, so
@@ -666,6 +700,7 @@ if [ "$rules" = 1 ]; then
         *) echo "== build $spec examples"; build_step cargo build -p "$spec" --examples ;;
       esac
     done <<<"$test_selection"
+    if [ "$main_tests" = 1 ]; then ensure_older_bin; fi
     phase "test build"
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
@@ -830,6 +865,7 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   phase lint
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
+  case " $packages " in *" main "*) ensure_older_bin ;; esac
   start_leak_scan
   # nextest builds the fakes library as a dev dependency but not its
   # example; ProcessFixture::example_path starts that example, so build
