@@ -505,10 +505,11 @@ fn linux_sampler_captures_real_held_child_stack() {
 
     let stage = std::env::var("FIBER_STACK_TEST_STAGE").unwrap_or_default();
     if stage == "held" {
-        rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(
+        let granted = rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(
             rustix::process::getppid().unwrap(),
-        ))
-        .unwrap();
+        ));
+        // A kernel without Yama has no ptracer to name and needs no grant.
+        assert!(matches!(granted, Ok(()) | Err(rustix::io::Errno::INVAL)));
         writeln!(std::io::stdout(), "STACK_CHILD_READY").unwrap();
         std::io::stdout().flush().unwrap();
         let mut release = String::new();
@@ -588,6 +589,48 @@ fn recv_or_fail_macos_sampler_uses_the_target_and_duration() {
     let mut command = std::process::Command::new("/bin/sh");
     command.args(["-c", "printf '%s %s' \"$0\" \"$1\""]);
     assert_eq!(sample_macos(&state, command, 1234), Ok("1234 1".to_owned()));
+}
+
+/// gdb stops the process it samples, so nothing there can read a pipe while
+/// gdb writes. The sampler here does the same to its parent and writes far
+/// more than a pipe holds.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_long_report_from_a_sampler_that_stops_its_reader_arrives() {
+    use std::os::unix::process::CommandExt;
+
+    const NAME: &str =
+        "deadline::tests::a_long_report_from_a_sampler_that_stops_its_reader_arrives";
+    if std::env::var_os("FIBER_STOPPED_READER_TEST").is_some() {
+        let state = Arc::new(Mutex::new(SamplerState::default()));
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "kill -STOP \"$1\"; head -c 1000000 /dev/zero | tr '\\0' x; kill -CONT \"$1\"",
+            "sampler",
+            &std::process::id().to_string(),
+        ]);
+        let report = run_sampler_command(&state, &mut command, "gdb", |_, _| Ok(())).unwrap();
+        assert_eq!(report, "x".repeat(32_768));
+        return;
+    }
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture"])
+        .env("FIBER_STOPPED_READER_TEST", "1")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let watchdog = crate::test_support::Watchdog::group(child.id());
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = tx.send(child.wait());
+    });
+    let status = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&rx)
+        .expect("the stopped reader's report finished")
+        .unwrap();
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    assert!(status.success());
 }
 
 #[test]

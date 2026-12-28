@@ -615,8 +615,9 @@ impl Setup {
             // returns its error; it touches no shared state after fork.
             unsafe {
                 command.pre_exec(move || {
-                    rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(parent))
-                        .map_err(std::io::Error::from)
+                    ptracer_grant(rustix::process::set_ptracer(
+                        rustix::process::PTracer::ProcessID(parent),
+                    ))
                 });
             }
         }
@@ -633,6 +634,17 @@ impl Setup {
 
     pub(crate) fn hub_log(&self) -> String {
         fs::read_to_string(self.home().join("logs").join("hub.log")).unwrap_or_default()
+    }
+}
+
+/// What a child's `PR_SET_PTRACER` answer means for its start. A kernel
+/// without the Yama module answers `EINVAL`: there is no ptracer to name, and
+/// a debugger needs no grant there. Every other error stops the child.
+#[cfg(target_os = "linux")]
+pub(crate) fn ptracer_grant(result: rustix::io::Result<()>) -> std::io::Result<()> {
+    match result {
+        Ok(()) | Err(rustix::io::Errno::INVAL) => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
