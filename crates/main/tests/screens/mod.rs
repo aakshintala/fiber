@@ -28,6 +28,7 @@ mod rail_state_tints;
 mod reopen_closed;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
+mod retry_backoff;
 mod shell_exit_line;
 mod steer_drawn;
 mod stopped_terminal;
