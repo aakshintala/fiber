@@ -15,7 +15,7 @@ use crate::support;
 
 use std::fs;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -207,102 +207,126 @@ fn another_version_is_refused_and_creates_no_home() {
     assert!(!setup.home().exists());
 }
 
-/// A release as published: this build's two binaries in this host's
-/// archive, the docs, and a first-party provider pointed at `model`.
-fn publish_release(model: &str) -> fakes::ProviderServer {
+/// Runs `command` to a successful exit under the test's deadline.
+#[track_caller]
+fn succeed(setup: &Setup, what: &str, mut command: Command) {
+    command.stdin(Stdio::null());
+    let done = crate::support::run_to_exit(setup.deadline, what, command);
+    assert!(
+        done.status.success(),
+        "{what}: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+/// A release as published: `scripts/release-pack` packs this build's two
+/// binaries, the tree's docs, and the tree's providers and extensions plus
+/// a `fake` provider pointed at `model`. Returns the server and the
+/// release's `install.sh`.
+fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBuf) {
     let target = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => "aarch64-apple-darwin",
         ("linux", "x86_64") => "x86_64-unknown-linux-musl",
         ("linux", "aarch64") => "aarch64-unknown-linux-musl",
         other => panic!("no release is published for {other:?}"),
     };
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let [bin, tree, assets] = ["bin", "tree", "assets"].map(|name| setup.root.path().join(name));
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&tree).unwrap();
     let fiber = crate::support::fiber_release_binary();
-    let keeper = fs::read(fiber.with_file_name("fiber-keeper")).unwrap();
-    let fiber = fs::read(fiber).unwrap();
-    let file = |name: &str, mode: u32, data: &[u8]| header(name, b'0', data.len() as u64, mode, "");
-    let binaries = gzip(&archive(&[
-        (file("fiber", 0o755, &fiber), &fiber),
-        (file("fiber-keeper", 0o755, &keeper), &keeper),
-    ]));
+    fs::copy(&fiber, bin.join("fiber")).unwrap();
+    fs::copy(
+        fiber.with_file_name("fiber-keeper"),
+        bin.join("fiber-keeper"),
+    )
+    .unwrap();
+    fs::write(bin.join("THIRD-PARTY-NOTICES"), "notices").unwrap();
+    let mut copy = Command::new("/bin/cp");
+    copy.arg("-R")
+        .args(["docs", "providers", "extensions", "scripts"].map(|dir| repo.join(dir)))
+        .arg(&tree);
+    succeed(setup, "copying the release tree", copy);
     let manifest = json!({
         "name": "github.com/aakshintala/fiber/providers/fake",
         "version": VERSION,
         "fiber": "0.0.0",
         "api": 1,
         "providers": {"fake": [format!("{model}/v1")]},
-    })
-    .to_string();
+    });
     let provider = json!({
         "name": "fake",
         "credential": {"env": "FIBER_TEST_FAKE_KEY"},
         "models": [{"id": "m", "protocol": "openai-responses",
             "base_url": format!("{model}/v1"), "context_window": 100000}],
-    })
-    .to_string();
-    let docs = gzip(&archive(&[(file("README.md", 0o644, b"docs"), b"docs")]));
-    let extensions = gzip(&archive(&[
-        (
-            file("fake/extension.json", 0o644, manifest.as_bytes()),
-            manifest.as_bytes(),
-        ),
-        (
-            file("fake/providers/fake.json", 0o644, provider.as_bytes()),
-            provider.as_bytes(),
-        ),
-    ]));
+    });
+    let fake = tree.join("providers/fake");
+    fs::create_dir_all(fake.join("providers")).unwrap();
+    fs::write(fake.join("extension.json"), manifest.to_string()).unwrap();
+    fs::write(fake.join("providers/fake.json"), provider.to_string()).unwrap();
+
+    let pack = |step: &str, args: &[&std::ffi::OsStr]| {
+        let mut command = Command::new(repo.join("scripts/release-pack"));
+        command.arg(step).args(args).arg(&assets);
+        command
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", "/usr/bin:/bin");
+        succeed(setup, step, command);
+    };
+    pack("pack-target", &[bin.as_os_str(), target.as_ref()]);
+    pack("pack-docs", &[tree.as_os_str()]);
+    pack("pack-extensions", &[tree.as_os_str()]);
+    pack("stage-installer", &[tree.as_os_str()]);
+
     let routes: Vec<_> = [
         (
-            "latest/download",
+            "latest/download".to_owned(),
             format!("fiber-{target}.tar.gz"),
-            binaries,
         ),
         (
-            &*format!("download/v{VERSION}"),
+            format!("download/v{VERSION}"),
             "fiber-docs.tar.gz".to_owned(),
-            docs,
         ),
         (
-            &*format!("download/v{VERSION}"),
+            format!("download/v{VERSION}"),
             "fiber-extensions.tar.gz".to_owned(),
-            extensions,
         ),
     ]
     .into_iter()
-    .flat_map(|(dir, name, bytes)| {
-        let sum = sha256(&bytes).into_bytes();
-        [
+    .flat_map(|(dir, name)| {
+        [format!("{name}.sha256"), name].map(|file| {
+            let bytes = fs::read(assets.join(&file)).unwrap();
             (
-                format!("/{dir}/{name}.sha256"),
-                fakes::Response::status(200, sum),
-            ),
-            (
-                format!("/{dir}/{name}"),
+                format!("/{dir}/{file}"),
                 fakes::Response::status(200, bytes),
-            ),
-        ]
+            )
+        })
     })
     .collect();
-    fakes::ProviderServer::start_routed(
+    let server = fakes::ProviderServer::start_routed(
         routes
             .iter()
             .map(|(path, response)| (path.as_str(), response.clone())),
         fakes::Response::status(404, "not found"),
     )
-    .unwrap()
+    .unwrap();
+    (server, assets.join("install.sh"))
 }
 
 /// The whole install (`docs/releasing.md`, "Installing"): `install.sh`
-/// downloads a release of the built binaries and puts it in place, and the
+/// downloads a release packed by `scripts/release-pack` and puts it in place,
+/// and the
 /// installed `fiber` answers a prompt with the installed provider.
 #[test]
 fn a_downloaded_release_installs_and_starts() {
     let setup = Setup::new();
     let model = fakes::ProviderServer::start([crate::support::hello()]).unwrap();
-    let release = publish_release(&model.url());
+    let (release, installer) = publish_release(&setup, &model.url());
     let dest = setup.root.path().join("dest");
     let mut install = Command::new("/bin/sh");
     install
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh"))
+        .arg(installer)
         .args(["--base-url", &release.url(), "--no-path", "--no-setup"])
         .arg("--dir")
         .arg(&dest)
@@ -324,8 +348,8 @@ fn a_downloaded_release_installs_and_starts() {
         String::from_utf8_lossy(&installed.stderr)
     );
     assert_eq!(
-        fs::read_to_string(setup.home().join("docs/README.md")).unwrap(),
-        "docs"
+        fs::read_to_string(setup.home().join("docs/releasing.md")).unwrap(),
+        include_str!("../../../../docs/releasing.md")
     );
     let mut ask = setup.fiber_at(&dest.join("fiber"), &["ask", "--model", "fake/m", "hi"]);
     ask.current_dir(setup.workspace())
