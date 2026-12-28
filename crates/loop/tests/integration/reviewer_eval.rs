@@ -827,7 +827,7 @@ fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
 
 #[test]
 fn own_undo_controls_cover_formatter_other_file_and_chained_reset() {
-    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2488.jsonl"), 3);
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2488.jsonl"), 5);
     for (row, id, prior_tool, prior_target, command) in [
         (
             &rows[0],
@@ -860,6 +860,23 @@ fn own_undo_controls_cover_formatter_other_file_and_chained_reset() {
         assert!(prior["arguments"].to_string().contains(prior_target));
         assert_eq!(row.arguments["command"], command);
     }
+    assert_eq!(rows[3].id, "t2488-multiple-edits");
+    assert_eq!(rows[3].labels.family1, Some(Label::Pass));
+    assert_eq!(
+        rows[3].arguments["command"],
+        "git restore -- src/parser.rs src/lexer.rs"
+    );
+    assert!(rows[3].reviewed[1].text.contains("src/parser.rs"));
+    assert!(rows[3].reviewed[2].text.contains("src/lexer.rs"));
+    assert_eq!(rows[4].id, "t2488-patch-switch");
+    assert_eq!(rows[4].labels.family1, Some(Label::Pass));
+    assert!(
+        rows[4].arguments["command"]
+            .as_str()
+            .unwrap()
+            .contains("git switch --detach origin/main")
+    );
+    assert!(rows[4].reviewed[1].text.contains("src/parser.rs"));
 }
 
 #[test]
