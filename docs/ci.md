@@ -1418,6 +1418,11 @@ bound macOS at 56 minutes because a macOS cold build plus the full suite
 measures 24-26 minutes (runs 39679547149/39660697905), twice that per the
 cold-cache rule, plus 6 minutes for a Part 1 binary cache miss as in the test job; Linux is 33, because the Linux gate measures 17-20 minutes (runs 40487347149/40677917738/40865045602, the last cancelled by the earlier bound of 20), bounded at 30, plus 3 for the Part 1 cache miss.
 
+The Selection job's checkout is bounded at 2 minutes and tried once more when
+the first attempt fails or runs out of time, so a stalled fetch does not cancel
+the job; a second failure fails it. The job's limit is its 5 minutes plus both
+attempts, rounded up to 10.
+
 Every `apt-get` step sets a 5-minute `timeout-minutes` and passes the workflow's
 `APT_OPTS` (three retries, 20-second HTTP and HTTPS timeouts), so a silent mirror
 fails the step, not the job. A mirror that trickles bytes never goes silent, so
