@@ -3247,6 +3247,63 @@ impl Drop for KillGroup {
     }
 }
 
+/// A program that is not Fiber's: the same command line Fiber's own
+/// commands run, in a process group of its own.
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) struct Bystander {
+    child: Child,
+    watchdog: Option<Watchdog>,
+}
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+impl Bystander {
+    pub(crate) fn start() -> Self {
+        let mut command = Command::new("sleep");
+        command
+            .arg("600")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(fakes::child_env());
+        let (child, watchdog) = spawn_watched(&mut command);
+        Self {
+            child,
+            watchdog: Some(watchdog),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_running(&mut self, after: &str) {
+        let status = self.child.try_wait().unwrap();
+        assert!(status.is_none(), "{after} ended it: {status:?}");
+    }
+
+    /// Ends it, and checks that nothing had signalled it first: an
+    /// earlier signal still on its way would be the one it reports.
+    #[track_caller]
+    pub(crate) fn assert_untouched(mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        self.assert_running("the journey");
+        self.child.kill().unwrap();
+        assert_eq!(self.child.wait().unwrap().signal(), Some(9));
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        }
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
+    }
+}
+
 pub(crate) fn expected(kinds: &[&str]) -> Vec<Value> {
     kinds.iter().map(|kind| json!({"kind": kind})).collect()
 }

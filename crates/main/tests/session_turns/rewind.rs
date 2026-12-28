@@ -2424,3 +2424,51 @@ fn a_rewound_sessions_tools_list_is_the_one_its_parent_declared() {
     hubbed.close("c_close", &next, None);
     hubbed.finish();
 }
+
+#[test]
+fn a_rewinds_early_tools_list_and_closing_line_are_its_parents() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, _sub) = hubbed.start("c_start", "c_sub", "one");
+    let client = hubbed.client();
+    // A server that never answers holds the child before its loop, so the
+    // `tools` answer is the early one. The child reads `read` as off, which
+    // its parent did not.
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    config["tools"] = json!({"read": {"mode": "off"}});
+    config["mcp"] = json!({"servers": {"stuck": {
+        "command": "/bin/sh",
+        "args": ["-c", "while read -r line; do :; done"],
+    }}});
+    write_json(&path, &config);
+
+    client.send(&rewind("c_rw", &old, json!({})));
+    let ack = until_ack(client, "the rewind acknowledgement", "c_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    // The hub may have subscribed this connection already, which it answers
+    // with a rejection: either answer leaves it subscribed.
+    client.send(&subscribe_line("c_sub_next", &next));
+    until(client, "the child's subscription", |line| {
+        line["payload"].get("command_id").and_then(Value::as_str) == Some("c_sub_next")
+    });
+    client.send(&command("c_tools", Some(&next), "tools", json!({})));
+    let ack = until_ack(client, "the early tools answer", "c_tools");
+    let result = &ack.last().unwrap()["payload"]["result"];
+    let names: Vec<&str> = result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"read"), "{names:?}");
+    assert!(result.get("built_in_off").is_none(), "{result}");
+
+    hubbed.close("c_close", &next, None);
+    hubbed.finish();
+}

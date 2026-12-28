@@ -456,7 +456,7 @@ fn definitions_notice_names_the_largest_source_and_the_disabling_configuration()
         sent("c", "mid", false, 100),
         sent("d", "smaller", false, 20),
     ];
-    let notice = super::definitions_notice(&built(100, tools), true).unwrap();
+    let notice = super::definitions_notice(&built(100, tools), true, true).unwrap();
     let text = notice.message;
     assert!(text.contains("big (310 bytes)"), "{text}");
     assert!(text.contains("tools.disabled"), "{text}");
@@ -465,7 +465,7 @@ fn definitions_notice_names_the_largest_source_and_the_disabling_configuration()
 #[test]
 fn definitions_notice_ignores_deferred_tools() {
     let deferred = vec![sent("a", "mcp__s", true, 10_000)];
-    assert!(super::definitions_notice(&built(100, deferred), false).is_none());
+    assert!(super::definitions_notice(&built(100, deferred), false, true).is_none());
 }
 
 #[test]
@@ -474,10 +474,26 @@ fn definitions_notice_says_deferral_is_off_only_when_not_deferring() {
     // 300-byte pad): 77 tokens, over 10% of a 100-token window.
     let event = built(100, vec![sent("a", "big", false, 300)]);
     let on = "Tool definitions declared in full are about 77 tokens, over 10% of the 100-token context window. Largest: big (310 bytes). Leave tools out with `tools.disabled` in an MCP server's or extension's configuration, or defer one with `tools.\"<name>\".deferred`.";
-    assert_eq!(super::definitions_notice(&event, true).unwrap().message, on);
+    let message = |supported, search_on| {
+        super::definitions_notice(&event, supported, search_on)
+            .unwrap()
+            .message
+    };
+    assert_eq!(message(true, true), on);
     assert_eq!(
-        super::definitions_notice(&event, false).unwrap().message,
+        message(false, true),
         format!("{on} Deferral is off for this model, so every tool is declared in full.")
+    );
+    let no_advice = "Tool definitions declared in full are about 77 tokens, over 10% of the 100-token context window. Largest: big (310 bytes). Leave tools out with `tools.disabled` in an MCP server's or extension's configuration.";
+    assert_eq!(
+        message(true, false),
+        format!(
+            "{no_advice} Deferral is off because `tool_search` is off, so every tool is declared in full."
+        )
+    );
+    assert_eq!(
+        message(false, false),
+        format!("{no_advice} Deferral is off for this model, so every tool is declared in full.")
     );
 }
 

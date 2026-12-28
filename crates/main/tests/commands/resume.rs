@@ -285,3 +285,66 @@ fn resume_finds_session_in_deleted_external_worktree() {
     });
     assert_eq!(run.wait().status.code(), Some(0));
 }
+
+/// A session log that Fiber 1.1.1 wrote, with its paths replaced by
+/// `__PROJECT__` and `__WORKSPACE__`: a turn that read a file and answered.
+const SESSION_1_1_1: &str = include_str!("../fixtures/session_1.1.1/events.jsonl");
+
+/// An update must not leave old sessions unopenable
+/// (`docs/testing/journeys.md`, "Real harm if it breaks").
+#[test]
+fn a_session_from_an_earlier_release_opens_with_its_messages_and_answers() {
+    let setup = support::Setup::new();
+    let server =
+        fakes::ProviderServer::start([fakes::wire::text_reply("Still heliotrope.")]).unwrap();
+    setup.provider(&server);
+    support::write_json(
+        &setup.home().join("config.json"),
+        &serde_json::json!({"model": "fake/m", "hub": {"idle_exit_ms": 200}}),
+    );
+    std::fs::create_dir_all(setup.workspace()).unwrap();
+    let workspace = std::fs::canonicalize(setup.workspace()).unwrap();
+    let id = "s_52af89184d163c19";
+    let sessions = log::candidate_sessions_dirs(&setup.home(), &worktree::project(&workspace))
+        .into_iter()
+        .next()
+        .unwrap();
+    let events = log::SessionDir::new(&sessions, &contract::SessionId(id.to_owned())).events();
+    std::fs::create_dir_all(events.parent().unwrap()).unwrap();
+    let project = sessions.parent().unwrap();
+    std::fs::write(
+        &events,
+        SESSION_1_1_1
+            .replace("__PROJECT__", project.to_str().unwrap())
+            .replace("__WORKSPACE__", workspace.to_str().unwrap()),
+    )
+    .unwrap();
+
+    let mut run = support::pty::Run::spawn(&setup, 120, 40, &["resume", id], &[]);
+    run.wait_screen_any("the earlier messages", |grid| {
+        grid.contents.contains("What is the code word in notes.md?")
+            && grid
+                .contents
+                .contains("The code word in your notes is heliotrope.")
+    });
+    let mark = run.write(b"say it again\r");
+    run.wait_screen(mark, "the new answer", |grid| {
+        grid.contents.contains("Still heliotrope.")
+    });
+    let requests = server.requests();
+    let sent = String::from_utf8_lossy(&requests.first().unwrap().body);
+    for text in [
+        "What is the code word in notes.md?",
+        "the launch code word is heliotrope",
+        "The code word in your notes is heliotrope.",
+        "say it again",
+    ] {
+        assert!(sent.contains(text), "{text} is missing from {sent}");
+    }
+    run.turn_finished(mark);
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}

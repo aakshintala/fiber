@@ -1,6 +1,6 @@
 //! What the `check` jig shares with its binary test: a one-line summary
 //! of a sound session directory, or its first problem. The jig includes
-//! this file with `#[path]`, and `tests/check_jig.rs` does the same, so
+//! this file with `#[path]`, and `tests/integration/check_jig.rs` does the same, so
 //! the tests below run inside that binary.
 
 use std::path::Path;

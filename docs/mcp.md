@@ -255,7 +255,8 @@ The 5-second deadline:
 
 A stdio server starts in the session's workspace, in its own process session
 and process group, so a terminal's Ctrl+C never reaches it and a shutdown
-signals everything it started (`docs/invocation.md`, "Shutdown").
+signals everything it started (`docs/invocation.md`, "Shutdown"). Fiber
+discards a stdio server's stderr.
 
 Each server pipe takes one parked thread, and a remote server one, plus one for each request in flight, as `docs/architecture.md` ("The threads") already budgets.
 
