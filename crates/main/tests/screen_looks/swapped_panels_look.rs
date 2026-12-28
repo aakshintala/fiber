@@ -545,6 +545,35 @@ fn focus_row_with_down(run: &mut Run, mut grid: Grid, target: &str, step_cap: us
 }
 
 #[test]
+fn settings_rail_change_applies_and_survives_reopening() {
+    let setup = tools_setup(json!({}));
+    let (mut run, _) = turned(&setup);
+    let mark = run.write(b"/settings\r");
+    let grid = run.wait_screen(mark, "the appearance settings", |grid| {
+        focused_label(grid).is_some() && find_row(grid, "Rail").is_some()
+    });
+    let grid = focus_row_with_down(&mut run, grid, "Rail", 20);
+    assert_eq!(focused_label(&grid).as_deref(), Some("Rail"));
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "rail enabled", |grid| {
+        grid.rows
+            .iter()
+            .any(|row| row.contains("Rail") && row.contains("On"))
+    });
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "settings closed", |grid| {
+        !grid.contents.contains("Changes save automatically")
+    });
+    drop(run);
+
+    let (mut reopened, _) = turned(&setup);
+    let mark = reopened.write(b"\x1b[D");
+    reopened.wait_screen(mark, "the reopened rail accepts focus", |grid| {
+        grid.contents.contains("full screen") && grid.contents.contains("switch")
+    });
+}
+
+#[test]
 fn the_settings_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
     let (mut run, _turn_mark) = turned(&setup);

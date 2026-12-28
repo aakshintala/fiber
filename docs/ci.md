@@ -286,7 +286,12 @@ Each job:
 
 - first checks free space in the scratch directory and on the `target`
   filesystem (`scripts/check-resources preflight`), and exits 75 without
-  building when either is too low (`docs/workflow.md`)
+  building when either is too low (`docs/workflow.md`). On Linux,
+  `FIBER_CHECK_DISK_FLOORS=ci` picks CI's floors instead of the local ones,
+  for a machine that runs one check at a time; its only value is `ci`, and
+  yard sets it only for checks it sends to such a machine. Hosts that run
+  several checks at once keep the local floors. Any other value, or `ci` off
+  Linux, exits 2.
 - exits 75 when a compile or link step is killed for lack of resources
   (`scripts/check-resources classify`)
 - compiles the selected crates with the debug profile, every target,
@@ -407,16 +412,18 @@ installs `gdb` when the runner image lacks it.
 A failed binary-level test retries once. A pass on retry does not fail the
 run, except for a test the pull request touched (below): CI opens a flake
 issue for the test's file, or comments on the open one
-(`docs/testing.md`, "Flaky tests"). An area binary in `crates/main/tests/<area>/`
-is keyed by its first test-module segment, the file the test lives in, as in
-`Flaky tests: main::reviewer_setup` for
-`main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`.
-The `integration` binary of `config`, `extensions` and `provider` is keyed per
-module, so `extensions::integration lua::case` gives
-`Flaky tests: extensions::lua`. A unit-test
-binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
-single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
+(`docs/testing.md`, "Flaky tests"). The consolidated `main::integration`
+program retains area and file modules: for
+`main::integration extension_host::reviewer_setup::the_setup_saves`, the title
+stays `Flaky tests: main::reviewer_setup`. A root-level area test keeps
+`Flaky tests: main::<area>`, and a formerly single-file integration test keeps
+`Flaky tests: main::<file>`. Old area-binary ids are still recognized so
+existing reports find the same issues. Consolidated non-main binaries, including
+`config::integration`, `extensions::integration` and `provider::integration`,
+are keyed per file module: `extensions::integration lua::case` gives
+`Flaky tests: extensions::lua`. A unit-test binary is keyed per file,
+as in `Flaky tests: extensions::host::exec`, and other single-file integration
+binaries keep `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The
 read-only `flake_decide` job holds only `contents: read` and `issues: read`:
 it downloads each selected test leg's exact `flaky-tests-<runner>.txt`
@@ -754,10 +761,10 @@ On Linux x86_64 alone:
   on `main` runs the tests that exist only under those features, on Linux
   x86_64, Linux arm64 and macOS arm64: the `diag` unit tests
   (`cargo nextest run -p diag --lib --features alloc-stats`) and one exact
-  test each inside the `timings` binary
-  (`test(=alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
+  test each inside the `integration` binary
+  (`test(=timings::alloc_stats::a_debug_tool_run_line_carries_alloc_fields)` under
   `alloc-stats`,
-  `test(=dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
+  `test(=timings::dhat_heap::ask_writes_dhat_heap_json_at_exit)` under `dhat-heap`),
   never the whole suite under either feature.
 
 No pull request runs `release`. The backstop measures the release build on

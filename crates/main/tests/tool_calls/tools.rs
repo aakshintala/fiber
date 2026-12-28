@@ -38,7 +38,40 @@ fn timeout_message(args: &[&str], report: Option<&str>) -> String {
     }
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_started_deadline() -> Self;
+    fn within(deadline: Deadline) -> Self;
+    fn provider_with_defaults(&self, server: &ProviderServer);
+    fn provider_priced(&self, server: &ProviderServer, cost: Value);
+    fn tools_provider_on(&self, server: &ProviderServer, protocol: &str);
+    fn provider_on_input(&self, server: &ProviderServer, protocol: &str, input: Option<Vec<&str>>);
+    fn provider_on_cost(&self, server: &ProviderServer, protocol: &str, cost: Option<Value>);
+    fn provider_on_cost_input(
+        &self,
+        server: &ProviderServer,
+        protocol: &str,
+        cost: Option<Value>,
+        input: Option<Vec<&str>>,
+    );
+    fn provider_with_reviewer_thinking(&self, server: &ProviderServer);
+    fn tools_run(&self, args: &[&str]) -> StdoutRun;
+    fn tools_run_with_session_env(&self, args: &[&str], session_env: Option<&str>) -> StdoutRun;
+    fn tools_run_with_report(
+        &self,
+        args: &[&str],
+        session_env: Option<&str>,
+        report: Option<&dyn Fn() -> String>,
+    ) -> StdoutRun;
+    fn run_then(
+        &self,
+        args: &[&str],
+        when: impl Fn(&[Value]) -> bool + Send + 'static,
+        act: impl FnOnce(),
+        session_env: Option<&str>,
+    ) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
         Self::within(Deadline::start())
