@@ -10,10 +10,10 @@ below).
 
 ## Passes and coverage
 
-The pinned issue "Release QA coverage" has one row per user-visible feature:
-its doc, the build it was last tried on, the date and the result. Every pass
-starts from its gaps. Fiber's role updates the checklist from testers' reports
-when a pass ends, and adds a row when a feature ships.
+The checklist, `docs/agents/release-qa-coverage.md`, has one row per
+user-visible feature: its doc, the build it was last tried on, the date and the
+result. Every pass starts from its gaps. Fiber's role updates the checklist
+from testers' reports when a pass ends, and adds a row when a feature ships.
 
 A **release pass** runs rounds of testers until every checklist feature has
 been tried against its docs. A row tried on an earlier build still counts if no
