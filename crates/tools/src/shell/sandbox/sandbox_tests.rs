@@ -5278,6 +5278,374 @@ fn register_worktree_with_fiber_state(repo: &Path, name: &str) -> PathBuf {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn an_outside_worktree_added_during_a_linked_call_survives_finish() {
+    // A private boundary gives the outside git process a deterministic pause
+    // between begin and finish; losing another job's registration is real harm.
+    let repo = fakes::git::repo("fiber-outside-worktree");
+    let active = linked(repo.path(), "active");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, &active);
+    let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+    let added = register_worktree_with_fiber_state(repo.path(), "outside");
+    let before = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&added)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("outside worktree can be queried");
+    assert!(before.status.success(), "outside registration starts valid");
+
+    let report = begin.guard.finish();
+
+    let after = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&added)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("outside worktree can be queried after finish");
+    assert!(
+        after.status.success(),
+        "outside git status: {after:?}; {report:?}"
+    );
+    assert_eq!(
+        after.stdout, before.stdout,
+        "finish must leave the outside worktree registered; {report:?}"
+    );
+    assert!(
+        added.join(".fiber/state").is_file(),
+        "outside state survives; {report:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+/// Explicit grants avoid the fixture's temp parent granting the whole clone.
+fn linked_folders(workspace: &Path) -> Vec<PathBuf> {
+    let pointer = std::fs::read_to_string(workspace.join(".git")).expect("pointer reads");
+    vec![
+        workspace.canonicalize().expect("workspace resolves"),
+        super::pointer_gitdir(workspace, &pointer).expect("linked Git data resolves"),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+fn begin_with_folders(
+    handle: &ProtectedPaths,
+    workspace: &Path,
+    folders: &[PathBuf],
+) -> super::protected::Begin {
+    let clock = fakes::clock::FakeClock::new();
+    let begin = handle
+        .begin_tracked(workspace, "git", REGISTRY_IDENTITY_BOUND, clock.as_ref())
+        .expect("begin snapshots");
+    super::protected::provenance::record(&begin.guard.dir.baseline, folders)
+        .expect("grants recorded before the call");
+    begin
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outside_worktree_removal_during_and_between_calls_stays_removed() {
+    let repo = fakes::git::repo("fiber-outside-removal");
+    let active = linked(repo.path(), "active");
+    let during = register_worktree_with_fiber_state(repo.path(), "during");
+    let between = register_worktree_with_fiber_state(repo.path(), "between");
+    let home = protected_home(&repo);
+    let alias = home.join("clone-alias");
+    std::fs::create_dir_all(&home).expect("create home");
+    std::os::unix::fs::symlink(repo.path(), &alias).expect("alias the clone");
+    std::fs::write(
+        during.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            alias.join(".git/worktrees/during").display()
+        ),
+    )
+    .expect("use a valid aliased admin path");
+    let handle = open_on_fake_clock(&home, &active);
+    let mut folders = linked_folders(&active);
+    // Even granting the removed checkout cannot remove its admin directory.
+    folders.push(during.clone());
+    folders.push(between.clone());
+    let begin = begin_with_folders(&handle, &active, &folders);
+    fakes::git::git(repo.path(), &["worktree", "remove", "--force", "during"]);
+    let report = begin.guard.finish();
+    assert!(
+        report.is_empty(),
+        "outside removal is not restored: {report:?}"
+    );
+    assert!(
+        !during.exists(),
+        "finish must not resurrect the removed checkout"
+    );
+    fakes::git::git(repo.path(), &["worktree", "remove", "--force", "between"]);
+    let next = begin_with_folders(&handle, &active, &linked_folders(&active));
+    assert!(
+        !between.exists(),
+        "begin must not resurrect a removed checkout"
+    );
+    assert!(next.guard.finish().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn symlinked_workspace_restores_its_own_protected_paths() {
+    // Explicit grants isolate the workspace from the fixture's writable temp
+    // parent. Private begin/finish provides a deterministic mutation boundary.
+    let workspace = fakes::TempDir::new("fiber-aliased-protection");
+    let home = protected_home(&workspace);
+    let aliases = fakes::TempDir::new("fiber-workspace-alias");
+    let alias = aliases.path().join("workspace-alias");
+    std::os::unix::fs::symlink(workspace.path(), &alias).expect("alias the workspace");
+    let fiber = workspace.path().join(".fiber");
+    std::fs::create_dir(&fiber).expect("create state");
+    std::fs::write(fiber.join("state"), b"original").expect("write state");
+    let handle = open_on_fake_clock(&home, &alias);
+    let folders = [workspace.path().canonicalize().expect("workspace resolves")];
+    for remove in [false, true] {
+        let begin = begin_with_folders(&handle, &alias, &folders);
+        if remove {
+            std::fs::remove_dir_all(&fiber).expect("remove state");
+        } else {
+            std::fs::write(fiber.join("state"), b"changed and longer").expect("change state");
+            std::fs::write(fiber.join("new"), b"new state").expect("add state");
+            std::fs::write(alias.join(".git"), b"new invalid pointer").expect("add pointer");
+        }
+        let report = begin.guard.finish();
+        assert!(report.failed.is_empty(), "restore succeeds: {report:?}");
+        assert_eq!(
+            std::fs::read(fiber.join("state")).expect("state restores"),
+            b"original"
+        );
+        assert!(!fiber.join("new").exists(), "unrecorded state is removed");
+        assert!(
+            !alias.join(".git").exists(),
+            "unrecorded pointer is removed"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prepare_refuses_when_grants_cannot_be_persisted() {
+    // A readable baseline and lock allow prepare to reach the provenance
+    // write, but a read-only parent prevents its atomic replacement.
+    let workspace = fakes::TempDir::new("fiber-grant-write-failure");
+    let home = protected_home(&workspace);
+    let handle = open_on_fake_clock(&home, workspace.path());
+    let clock = fakes::clock::FakeClock::new();
+    let begin = handle
+        .begin_tracked(
+            workspace.path(),
+            "git",
+            REGISTRY_IDENTITY_BOUND,
+            clock.as_ref(),
+        )
+        .expect("tracked baseline starts");
+    let path = &begin.guard.dir.baseline;
+    let before = baseline::read_baseline(path).expect("baseline reads");
+    assert!(before.writable_folders.as_ref().is_some_and(Vec::is_empty));
+    let settings_home = fixture();
+    let settings = workspace_settings(settings_home.path());
+    let dir = path.parent().expect("baseline parent");
+    assert!(made_unwritable(dir), "test requires permission enforcement");
+    let result = super::prepare(&settings, workspace.path(), Some(path));
+    made_writable(dir);
+    let error = result
+        .err()
+        .expect("a call must not run with unrecorded grants");
+    assert!(matches!(error, super::SetupError::Open { path: failed, .. } if failed == *path));
+    let after = baseline::read_baseline(path).expect("baseline remains readable");
+    assert!(after.writable_folders.as_ref().is_some_and(Vec::is_empty));
+    assert!(begin.guard.finish().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outside_registration_survives_dead_session_recovery_without_quarantine() {
+    let repo = fakes::git::repo("fiber-outside-recovery");
+    let active = linked(repo.path(), "active");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, &active);
+    let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+    let added = register_worktree_with_fiber_state(repo.path(), "outside");
+    drop(begin.guard);
+    drop(handle);
+    let clock = fakes::clock::FakeClock::new();
+    let (reopened, report) = ProtectedPaths::open(
+        &home,
+        &active,
+        "git",
+        REGISTRY_IDENTITY_BOUND,
+        clock.as_ref(),
+    )
+    .expect("dead session recovers");
+    assert!(
+        report.is_none_or(|report| report.is_empty()),
+        "nothing is quarantined"
+    );
+    assert!(!repo.path().join(".git/fiber-quarantine").exists());
+    assert!(added.join(".git").is_file());
+    assert!(added.join(".fiber/state").is_file());
+    fakes::git::git(&added, &["status", "--porcelain"]);
+    let next = begin_with_folders(&reopened, &active, &linked_folders(&active));
+    assert!(next.guard.finish().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outside_config_edits_survive_but_truncate_and_chmod_restore() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let repo = fakes::git::repo("fiber-outside-config");
+    let active = linked(repo.path(), "active");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, &active);
+    let config = repo.path().join(".git/config");
+    let mode = std::fs::metadata(&config)
+        .expect("config metadata")
+        .permissions()
+        .mode();
+    let mut edited = std::fs::read(&config).expect("config reads");
+    edited.extend_from_slice(b"\n[ticket]\n\toutside = kept\n");
+    let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+    // An approved write advances the contents, not the provenance.
+    let mut approved = std::fs::read(&config).expect("config reads");
+    approved.extend_from_slice(b"\n[ticket]\n\tapproved = kept\n");
+    std::fs::write(&config, &approved).expect("approved config write");
+    handle
+        .note_approved_write(&active, &config)
+        .expect("approved write advances baseline");
+    std::fs::write(&config, &edited).expect("outside edits config");
+    assert!(begin.guard.finish().is_empty());
+    assert_eq!(std::fs::read(&config).expect("config reads"), edited);
+    for zeros in [false, true] {
+        let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+        let mut truncated = edited[..8].to_vec();
+        if zeros {
+            truncated.resize(edited.len() + 5, 0);
+        }
+        std::fs::write(&config, truncated).expect("truncate config");
+        let report = begin.guard.finish();
+        assert!(report.failed.is_empty(), "truncate restores: {report:?}");
+        assert_eq!(std::fs::read(&config).expect("config reads"), edited);
+    }
+    let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o0)).expect("chmod config");
+    let report = begin.guard.finish();
+    assert!(report.failed.is_empty(), "chmod restores: {report:?}");
+    assert_eq!(
+        std::fs::metadata(&config)
+            .expect("config metadata")
+            .permissions()
+            .mode(),
+        mode
+    );
+    assert_eq!(std::fs::read(&config).expect("config reads"), edited);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outside_protected_directories_are_compared_file_by_file() {
+    let repo = fakes::git::repo("fiber-outside-protected-trees");
+    let active = linked(repo.path(), "active");
+    let other = register_worktree_with_fiber_state(repo.path(), "other");
+    let hook = repo.path().join(".git/hooks/kept");
+    std::fs::write(&hook, b"old hook").expect("hook writes");
+    let state = other.join(".fiber/state");
+    std::fs::write(&state, b"old state").expect("state writes");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, &active);
+    let begin = begin_with_folders(&handle, &active, &linked_folders(&active));
+    std::fs::write(&hook, b"outside hook edit").expect("outside edits hook");
+    std::fs::write(hook.with_file_name("new"), b"new hook").expect("outside adds hook");
+    std::fs::write(&state, b"old").expect("truncate state");
+    std::fs::write(state.with_file_name("new"), b"new state").expect("outside adds state");
+    let report = begin.guard.finish();
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert_eq!(
+        std::fs::read(&hook).expect("hook reads"),
+        b"outside hook edit"
+    );
+    assert_eq!(
+        std::fs::read(hook.with_file_name("new")).expect("new hook reads"),
+        b"new hook"
+    );
+    assert_eq!(std::fs::read(&state).expect("state reads"), b"old state");
+    assert_eq!(
+        std::fs::read(state.with_file_name("new")).expect("new state reads"),
+        b"new state"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wide_and_legacy_calls_keep_full_registration_protection() {
+    for case in ["main", "clone-grant", "legacy", "overlap"] {
+        let repo = fakes::git::repo("fiber-wide-registration");
+        let active = linked(repo.path(), "active");
+        let workspace = if case == "main" { repo.path() } else { &active };
+        let home = protected_home(&repo);
+        let handle = open_on_fake_clock(&home, workspace);
+        let folders = if matches!(case, "main" | "clone-grant") {
+            vec![repo.path().canonicalize().expect("clone resolves")]
+        } else {
+            linked_folders(&active)
+        };
+        let begin = begin_with_folders(&handle, workspace, &folders);
+        if case == "legacy" {
+            let path = &begin.guard.dir.baseline;
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path).expect("baseline reads"))
+                    .expect("baseline JSON");
+            value
+                .as_object_mut()
+                .expect("baseline object")
+                .remove("writable_folders");
+            std::fs::write(path, serde_json::to_vec(&value).expect("baseline JSON"))
+                .expect("legacy baseline writes");
+        }
+        let overlap = (case == "overlap").then(|| {
+            begin_with_folders(
+                &handle,
+                workspace,
+                &[repo.path().canonicalize().expect("clone resolves")],
+            )
+        });
+        let added = register_worktree_with_fiber_state(repo.path(), "new");
+        let config = repo.path().join(".git/config");
+        let original = std::fs::read(&config).expect("config reads");
+        let mut changed = original.clone();
+        changed.extend_from_slice(b"\n[ticket]\n\toutside = undone\n");
+        std::fs::write(&config, changed).expect("config changes");
+        let report = begin.guard.finish();
+        assert!(report.failed.is_empty(), "{case}: {report:?}");
+        assert!(
+            !added.join(".git").exists(),
+            "{case} rolls back registration"
+        );
+        assert!(!added.join(".fiber").exists(), "{case} rolls back state");
+        assert_eq!(
+            std::fs::read(&config).expect("config reads"),
+            original,
+            "{case}"
+        );
+        if let Some(overlap) = overlap {
+            assert!(overlap.guard.finish().is_empty());
+            let later = begin_with_folders(&handle, &active, &linked_folders(&active));
+            let added = register_worktree_with_fiber_state(repo.path(), "later");
+            assert!(
+                later.guard.finish().is_empty(),
+                "an ended wide grant is forgotten"
+            );
+            assert!(
+                added.join(".git").is_file(),
+                "the fresh narrow snapshot leaves outside work alone"
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_worktree_registered_mid_call_has_its_fiber_state_removed_at_finish() {
     let repo = fakes::git::repo("fiber-registry-red-worktree");
     let home = protected_home(&repo);
@@ -5451,7 +5819,12 @@ fn end_of_call(home: &Path, workspace: &Path, entries: &[baseline::Entry]) -> Re
         clock.as_ref(),
     )
     .expect("state paths resolve");
-    registry::restore_entries(entries, &dir, workspace)
+    let held = baseline::Baseline {
+        version: 2,
+        entries: entries.to_vec(),
+        writable_folders: None,
+    };
+    registry::restore_entries(&held, &dir, workspace)
 }
 
 #[cfg(target_os = "linux")]
@@ -6283,40 +6656,65 @@ fn finish_registry_second_call_ending_after_the_first_finds_nothing_left() {
 fn finish_registry_runs_on_the_pending_baseline_arm() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    let repo = fakes::git::repo("fiber-finish-registry-pending");
-    let home = protected_home(&repo);
-    std::fs::create_dir_all(repo.path().join(".fiber")).expect("fiber dir created");
-    let kept = repo.path().join(".fiber/keep.txt");
-    std::fs::write(&kept, b"original").expect("file written");
-    let handle = open_on_fake_clock(&home, repo.path());
-    let begin = begin_on_fake_clock(&handle, repo.path());
-    std::fs::write(&kept, b"approved").expect("approved write lands");
-    let state_dir = baseline_file(&home)
-        .parent()
-        .expect("the baseline has a parent")
-        .to_path_buf();
-    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
-        .expect("state directory becomes read-only");
-    handle
-        .note_approved_write(repo.path(), &kept)
-        .expect_err("the baseline cannot be persisted, so the entries stay pending");
-    std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
-        .expect("state directory becomes writable again");
-    register_worktree_with_fiber_state(repo.path(), "new-wt");
+    for scoped in [false, true] {
+        let repo = fakes::git::repo("fiber-finish-registry-pending");
+        let active = linked(repo.path(), "active");
+        let workspace = if scoped {
+            active.as_path()
+        } else {
+            repo.path()
+        };
+        let home = protected_home(&repo);
+        std::fs::create_dir_all(workspace.join(".fiber")).expect("fiber dir created");
+        let kept = workspace.join(".fiber/keep.txt");
+        std::fs::write(&kept, b"original").expect("file written");
+        let handle = open_on_fake_clock(&home, workspace);
+        let begin = if scoped {
+            begin_with_folders(&handle, workspace, &linked_folders(workspace))
+        } else {
+            begin_on_fake_clock(&handle, workspace)
+        };
+        std::fs::write(&kept, b"approved").expect("approved write lands");
+        let state_dir = baseline_file(&home)
+            .parent()
+            .expect("the baseline has a parent")
+            .to_path_buf();
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o555))
+            .expect("state directory becomes read-only");
+        handle
+            .note_approved_write(workspace, &kept)
+            .expect_err("the baseline cannot be persisted, so the entries stay pending");
+        std::fs::set_permissions(&state_dir, std::fs::Permissions::from_mode(0o755))
+            .expect("state directory becomes writable again");
+        let added = register_worktree_with_fiber_state(repo.path(), "new-wt");
 
-    let report = begin.guard.finish();
+        let report = begin.guard.finish();
 
-    assert_eq!(
-        std::fs::read(&kept).expect("file reads"),
-        b"approved",
-        "the pending entries keep the approved write"
-    );
-    assert!(
-        rollback_labels("new-wt")
-            .iter()
-            .all(|label| report.restored.contains(label)),
-        "the pending arm rolls the registration back, got {report:?}"
-    );
+        assert_eq!(
+            std::fs::read(&kept).expect("file reads"),
+            b"approved",
+            "the pending entries keep the approved write"
+        );
+        assert!(report.failed.is_empty(), "{report:?}");
+        if scoped {
+            assert!(report.is_empty(), "outside registration stays: {report:?}");
+            assert!(added.join(".git").is_file());
+            assert!(added.join(".fiber/state").is_file());
+            let held = super::protected::baseline::read_baseline(&baseline_file(&home))
+                .expect("baseline reads");
+            assert!(
+                held.writable_folders.is_some(),
+                "persistence retains provenance"
+            );
+        } else {
+            assert!(
+                rollback_labels("new-wt")
+                    .iter()
+                    .all(|label| report.restored.contains(label)),
+                "the pending arm rolls the registration back, got {report:?}"
+            );
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -6646,7 +7044,12 @@ fn quarantine_end_of_call(
         clock.as_ref(),
     )
     .expect("state paths resolve");
-    registry::quarantine_entries(entries, &dir, workspace, ms)
+    let held = baseline::Baseline {
+        version: 2,
+        entries: entries.to_vec(),
+        writable_folders: None,
+    };
+    registry::quarantine_entries(&held, &dir, workspace, ms)
 }
 
 #[cfg(target_os = "linux")]

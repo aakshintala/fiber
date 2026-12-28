@@ -631,7 +631,7 @@ fn gateway_model() -> serde_json::Value {
 }
 
 #[test]
-fn an_unknown_zen_id_is_skipped_without_losing_the_other_models() {
+fn an_unknown_zen_id_is_listed_without_changing_the_other_models() {
     let baseline = TempDir::new("xtask-models-dev-baseline");
     let (code, out) = generate_catalog(&baseline, &opencode_snapshot());
     assert_eq!(code, 0, "{out}");
@@ -639,19 +639,22 @@ fn an_unknown_zen_id_is_skipped_without_losing_the_other_models() {
 
     let dir = TempDir::new("xtask-models-dev-unknown");
     let mut catalog = opencode_snapshot();
-    catalog["opencode"]["models"]["qwen3.8-omni-flash"] = gateway_model();
+    catalog["opencode"]["models"]["zz-unknown"] = gateway_model();
     let (code, out) = generate_catalog(&dir, &catalog);
     assert_eq!(code, 0, "{out}");
-    assert!(
-        out.contains("skipped opencode-zen: qwen3.8-omni-flash: no thinking row"),
-        "{out}"
-    );
-    let actual = generated_zen(&dir)["models"].clone();
+    assert!(!out.contains("skipped opencode-zen: zz-unknown"), "{out}");
+    let generated = generated_zen(&dir);
+    let model = generated_model(&generated, "zz-unknown").unwrap();
+    assert_eq!(model["thinking_levels"], serde_json::json!([]));
+    let mut actual = generated["models"].clone();
+    actual
+        .as_array_mut()
+        .unwrap()
+        .retain(|model| model["id"] != "zz-unknown");
     assert_eq!(
         actual, expected,
         "the unknown id must not change other rows"
     );
-    assert!(generated_model(&generated_zen(&dir), "qwen3.8-omni-flash").is_none());
 }
 
 #[test]

@@ -138,6 +138,35 @@
     {
       "base_url": "https://opencode.ai/zen/go/v1",
       "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.006,
+        "input": 0.3,
+        "output": 1.2
+      },
+      "id": "deepseek-v4.1-flash-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 384000,
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "off",
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1048576,
@@ -188,6 +217,33 @@
         "medium",
         "high",
         "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.52,
+        "input": 2.8,
+        "output": 8.8
+      },
+      "id": "glm-5.3-fast",
+      "input": [
+        "text"
+      ],
+      "max_output_tokens": 131072,
+      "name": "GLM-5.3 Fast",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
         "max"
       ]
     },
@@ -518,6 +574,64 @@
       },
       "context_window": 1048576,
       "cost": {
+        "cache_read": 0.4,
+        "cache_write": 4,
+        "input": 4,
+        "output": 20
+      },
+      "id": "kimi-k3.1-pro-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 1048576,
+      "name": "Kimi K3.1 Pro Fast",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.006,
+        "cache_write": 0.3,
+        "input": 0.3,
+        "output": 1.2
+      },
+      "id": "kimi-k3.2-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 1048576,
+      "name": "Kimi K3.2 Flash",
+      "protocol": "openai-completions",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true,
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
         "cache_read": 0.0028,
         "input": 0.14,
         "output": 0.28
@@ -671,6 +785,36 @@
     {
       "base_url": "https://opencode.ai/zen/go/v1",
       "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.002,
+        "input": 0.07,
+        "output": 0.35
+      },
+      "id": "muse-ember-1.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 270000,
+      "name": "Muse Ember 1.1",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1000000,
@@ -790,6 +934,60 @@
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": []
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0.01,
+        "input": 0.1,
+        "output": 0.5
+      },
+      "id": "subq-savant-1.4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.4",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0.01,
+        "input": 0.1,
+        "output": 0.5
+      },
+      "id": "subq-savant-1.5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.5",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -810,11 +1008,19 @@
         "compat",
         "subscription"
       ],
+      "deepseek-v4.1-flash-fast": [
+        "compat",
+        "subscription"
+      ],
       "gemini-4-argon": [
         "compat",
         "subscription"
       ],
       "glm-5.3": [
+        "compat",
+        "subscription"
+      ],
+      "glm-5.3-fast": [
         "compat",
         "subscription"
       ],
@@ -858,6 +1064,14 @@
         "compat",
         "subscription"
       ],
+      "kimi-k3.1-pro-fast": [
+        "compat",
+        "subscription"
+      ],
+      "kimi-k3.2-flash": [
+        "compat",
+        "subscription"
+      ],
       "mimo-v2.6-flash": [
         "compat",
         "subscription"
@@ -878,6 +1092,10 @@
         "compat",
         "subscription"
       ],
+      "muse-ember-1.1": [
+        "compat",
+        "subscription"
+      ],
       "qwen3.7-plus": [
         "compat",
         "subscription"
@@ -891,6 +1109,14 @@
         "subscription"
       ],
       "step-5": [
+        "compat",
+        "subscription"
+      ],
+      "subq-savant-1.4": [
+        "compat",
+        "subscription"
+      ],
+      "subq-savant-1.5": [
         "compat",
         "subscription"
       ]

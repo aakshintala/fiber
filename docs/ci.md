@@ -97,7 +97,7 @@ The owner can merge without a green `CI` only by a break-glass merge
 
 Every job in `.github/workflows/ci.yml` but the verdict job is in the
 verdict job's `needs`, except the jobs that report without gating it
-directly: `backstop_report`, `bench_comment`, `cache_prune`, `flake_decide`,
+directly: `bench_comment`, `cache_prune`, `flake_decide`,
 `flake_report`, `bug_red_linux`, `bug_red_macos`, `journey`, `journey_report`.
 A run can conclude `failure` while `CI` passes, when the job that failed is
 one of these: the merge verdict is the `CI` check, never the run's
@@ -217,8 +217,7 @@ A pull request runs only what its diff can affect. `scripts/check-reviewer-eval`
   binary-level tests, not the code the release job runs or the table it
   judges against (`crates/bench`, `xtask/src/bench*`, `scripts/release-size`,
   `scripts/stored-results`, `docs/performance.md`). A broken harness or judge
-  fails the backstop, which files an issue, instead of failing the pull
-  request.
+  fails the backstop run instead of failing the pull request.
 - `release` always runs the "Session, memory kept after 10 busy turns"
   workload (`docs/performance.md`): a push measures every workload. The loop
   holds the session's state, so a diff elsewhere rarely moves the row.
@@ -560,7 +559,7 @@ run 100 times is decided by the names: each test the linked flake issue names
 runs 100 times and every other selected test runs 30; when the issue names no
 test, every selected test runs 30 times. Nothing caps the test set: the job stresses
 every test the plan selects. The job is in `ci`'s `needs`; on the backstop
-a failure files an issue instead of stopping a merge. It writes its wall
+a failure fails the run instead of stopping a merge. It writes its wall
 time, runner minutes and selected tests to its job summary. A touched
 test still gets nextest's one retry but a pass on that retry fails the
 test job (`cargo xtask touched-retries`).
@@ -823,7 +822,7 @@ refuse a debug clock control in either artifact, before writing the cache.
 It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
-fails the backstop, which files an issue instead of stopping a merge. A
+fails the backstop run instead of stopping a merge. A
 commit that does not build fails the job the same way.
 
 The release profile sets `lto = "fat"` and `codegen-units = 1`, which
@@ -932,8 +931,7 @@ and stores that commit's stripped binary pair in the build cache and its
 benchmark results, the full suite at 5 runs, including the 10-busy-turns workload, as the `benchmarks-<sha>`
 artifact, both for a later pull request's base. A push runs every gating row, as does the release workflow: neither passes `--skip-rows`. The results file records the stripped `fiber` binary's size in bytes; the
 release-size log reports each executable's size. A size history is one
-artifact per commit. The `backstop_report` job also waits for `stress`, so a
-stress failure files an issue without becoming a merge verdict.
+artifact per commit.
 
 All pushes to `main` share a concurrency group (`ci-main`), which never
 cancels a running run, so a running backstop finishes and lets `main` record
@@ -950,8 +948,8 @@ The backstop runs no mutants. Each pull request already tests its own diff's
 listed files ("On every pull request that changes code"), and a second run on `main` would
 repeat that cost.
 
-When lint, the tests or the release job fail, the backstop opens an issue, or
-comments on the open one. It
+When a backstop job such as lint, a test job, `stress` or `release` fails, the
+run concludes `failure`, which is a red `main` bug (`docs/workflow.md`). It
 never blocks a merge.
 
 The backstop is the only run that saves the build cache. Pull requests
