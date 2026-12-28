@@ -340,7 +340,7 @@ impl Call {
     /// setting on builds one, so an unobserved or opted-out call carries
     /// none.
     #[must_use]
-    pub(crate) fn with_hashes(mut self, hashes: PrefixHashes) -> Self {
+    fn with_hashes(mut self, hashes: PrefixHashes) -> Self {
         self.hashes = Some(hashes);
         self
     }
