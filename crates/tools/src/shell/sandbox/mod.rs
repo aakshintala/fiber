@@ -516,6 +516,7 @@ pub fn prepare(
             .iter()
             .map(|root| ("worktree Git data", root.as_path())),
     );
+    let mut granted_folders = Vec::new();
     for (label, root) in roots {
         let resolved = std::fs::canonicalize(root).map_err(|source| SetupError::Resolve {
             label,
@@ -529,6 +530,15 @@ pub fn prepare(
         let rule_fd = open_nofollow(&resolved)?;
         let access = landlock::AccessFs::from_all(selected);
         rules.push(landlock::PathBeneath::new(rule_fd, access));
+        granted_folders.push(resolved);
+    }
+    if let Some(path) = baseline {
+        protected::provenance::record(path, &granted_folders).map_err(|source| {
+            SetupError::Open {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
     }
     // Git opens /dev/null read-write on the commit path. The device is a
     // sink, so grant exactly the device literal with read, write and truncate:
