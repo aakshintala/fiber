@@ -395,6 +395,27 @@ impl Setup {
         Self::new()
     }
 
+    /// A setup with no provider, rooted under the owner's home: the sandbox
+    /// grants the temp dir as writable, so a fixture beneath it would
+    /// overlap and report unavailable instead of confining
+    /// (`docs/sandbox.md`, "How read denies are built").
+    pub(crate) fn under_home() -> Self {
+        let home = std::env::var_os("HOME").expect("HOME names the owner's home");
+        let root = fakes::TempDir::under(Path::new(&home), "fiber-sandbox-binary");
+        std::fs::create_dir_all(root.path().join("h")).unwrap();
+        std::fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.path().join("w")).unwrap();
+        Self {
+            deadline: Deadline::start(),
+            root,
+            hub_slots: Mutex::new(Vec::new()),
+        }
+    }
+
     /// As [`Setup::new`], rooted under `parent` for a short socket path.
     pub(crate) fn new_under(parent: &Path) -> Self {
         let setup = Self::new_without_provider_under(parent);
@@ -594,8 +615,9 @@ impl Setup {
             // returns its error; it touches no shared state after fork.
             unsafe {
                 command.pre_exec(move || {
-                    rustix::process::set_ptracer(rustix::process::PTracer::ProcessID(parent))
-                        .map_err(std::io::Error::from)
+                    ptracer_grant(rustix::process::set_ptracer(
+                        rustix::process::PTracer::ProcessID(parent),
+                    ))
                 });
             }
         }
@@ -612,6 +634,17 @@ impl Setup {
 
     pub(crate) fn hub_log(&self) -> String {
         fs::read_to_string(self.home().join("logs").join("hub.log")).unwrap_or_default()
+    }
+}
+
+/// What a child's `PR_SET_PTRACER` answer means for its start. A kernel
+/// without the Yama module answers `EINVAL`: there is no ptracer to name, and
+/// a debugger needs no grant there. Every other error stops the child.
+#[cfg(target_os = "linux")]
+pub(crate) fn ptracer_grant(result: rustix::io::Result<()>) -> std::io::Result<()> {
+    match result {
+        Ok(()) | Err(rustix::io::Errno::INVAL) => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 

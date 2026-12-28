@@ -16,6 +16,7 @@ mod home_rail;
 mod image_png;
 mod inline_images;
 mod journeys;
+mod key_sources;
 mod killed_resume;
 mod line_start_end;
 mod overlay_scroll;
