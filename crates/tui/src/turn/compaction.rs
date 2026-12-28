@@ -610,8 +610,6 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta

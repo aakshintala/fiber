@@ -2723,8 +2723,6 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
@@ -2804,8 +2802,6 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::JobStarted
         | EventKind::DelegateStarted
         | EventKind::JobDelta
