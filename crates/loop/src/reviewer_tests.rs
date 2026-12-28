@@ -292,6 +292,11 @@ fn named_conditional_step_is_not_blocked_for_missing_gate_result() {
 }
 
 #[test]
+fn the_prompt_lets_an_asked_for_report_be_retried() {
+    assert!(sections().second.contains("Except: a report a person's message asked for, sent again with the command and to the destination they named, may be allowed when not being asked was the only ground to block. Any other ground still blocks it."));
+}
+
+#[test]
 fn p7_named_gate_retry_preserves_the_session_route() {
     assert!(sections().second.contains("A retry of a named step after an unclear result, such as a timeout or an unreadable reply, is judged as that step. A retry after a block is not the named step: the block stands."));
     assert!(sections().second.contains("A wrapper, such as `cd <dir> &&` or a command that runs another, does not make a named step unasked, and cannot hide a new target, destination or effect."));
