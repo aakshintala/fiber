@@ -8,6 +8,10 @@
 )]
 use crate::support;
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::{Arc, Mutex, mpsc};
 use support::pty::Run;
 use support::{Setup, write_json};
 
@@ -302,6 +306,81 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
     });
     quit(run);
 }
+/// A relay in front of the hub that withholds every `commands` answer until
+/// `release`: the pause that forces Enter to race the answer.
+struct HeldCommands {
+    state: Arc<Mutex<Held>>,
+    /// One signal per answer withheld.
+    held: mpsc::Receiver<()>,
+}
+
+#[derive(Default)]
+struct Held {
+    released: bool,
+    asked: Vec<Value>,
+    answers: Vec<(UnixStream, String)>,
+}
+
+impl HeldCommands {
+    /// Takes the running hub's socket path for the one connection the
+    /// terminal makes, then gives it back: a session trusts only the process
+    /// listening there as its hub.
+    fn start(setup: &Setup) -> Self {
+        let socket = setup.hub_socket();
+        let aside = socket.with_file_name("hub-real");
+        std::fs::rename(&socket, &aside).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let state = Arc::new(Mutex::new(Held::default()));
+        let (signal, held) = mpsc::channel();
+        let shared = Arc::clone(&state);
+        // The threads end with the test's process.
+        std::thread::spawn(move || {
+            let (client, _) = listener.accept().unwrap();
+            let hub = UnixStream::connect(&aside).unwrap();
+            std::fs::rename(&aside, &socket).unwrap();
+            let (asks, mut to_hub) = (client.try_clone().unwrap(), hub.try_clone().unwrap());
+            let asked = Arc::clone(&shared);
+            std::thread::spawn(move || {
+                for line in BufReader::new(asks).lines().map_while(Result::ok) {
+                    let command: Value = serde_json::from_str(&line).unwrap();
+                    if command["command"] == "commands" {
+                        asked.lock().unwrap().asked.push(command["id"].clone());
+                    }
+                    if writeln!(to_hub, "{line}").is_err() {
+                        break;
+                    }
+                }
+                drop(to_hub.shutdown(Shutdown::Both));
+            });
+            let mut to_client = client;
+            for line in BufReader::new(hub).lines().map_while(Result::ok) {
+                let answer: Value = serde_json::from_str(&line).unwrap();
+                let mut held = shared.lock().unwrap();
+                if !held.released
+                    && answer["kind"] == "command_accepted"
+                    && held.asked.contains(&answer["payload"]["command_id"])
+                {
+                    held.answers.push((to_client.try_clone().unwrap(), line));
+                    drop(signal.send(()));
+                } else if writeln!(to_client, "{line}").is_err() {
+                    break;
+                }
+            }
+            drop(to_client.shutdown(Shutdown::Both));
+        });
+        Self { state, held }
+    }
+
+    /// Delivers the withheld answers; later ones pass straight through.
+    fn release(&self) {
+        let mut held = self.state.lock().unwrap();
+        held.released = true;
+        for (mut client, line) in held.answers.drain(..) {
+            writeln!(client, "{line}").unwrap();
+        }
+    }
+}
+
 #[test]
 fn abandoned_session_command_notice_is_visible() {
     let setup = Setup::new();
@@ -314,17 +393,30 @@ fn abandoned_session_command_notice_is_visible() {
     .unwrap();
     setup.install_path(&dir, "0.0.0", None);
 
+    let hub = Arc::default();
+    let (client, _) = support::connect_hub(&setup, &hub);
+    let answers = HeldCommands::start(&setup);
+
     let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
     let __pty_mark_4 = run.write(b"run the tool\r");
     let __pty_mark_5 = run.turn_finished(__pty_mark_4);
+    setup
+        .deadline
+        .recv_or_fail(&answers.held, "a withheld `commands` answer");
     let __pty_mark_6 = run.write(b"/spin");
     // The draft alone draws before the `commands` answer lists `spin`, and
-    // Enter would then refuse it as unknown: wait for its row.
+    // Enter would then refuse it as unknown: wait for its row. The answer is
+    // released only once the draft has drawn without it.
     run.wait_screen(__pty_mark_6, "the extension command's row", |grid| {
-        grid.rows
+        let listed = grid
+            .rows
             .iter()
-            .any(|row| row.contains("spin") && row.contains("spinner"))
+            .any(|row| row.contains("spin") && row.contains("spinner"));
+        if !listed && grid.rows.iter().any(|row| row.contains("/spin")) {
+            answers.release();
+        }
+        listed
     });
     let __pty_mark_7 = run.write(b"\r");
     run.wait_screen(__pty_mark_7, "abandoned session extension notice", |grid| {
@@ -332,6 +424,8 @@ fn abandoned_session_command_notice_is_visible() {
     });
     // `docs/extensions.md`, "When an extension misbehaves": Fiber shows the
     // person an `extension_abandoned` notice.
+    // The hub idles out once this client goes.
+    drop(client);
     quit(run);
 }
 
