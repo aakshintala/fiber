@@ -320,10 +320,10 @@ mod tests {
         let mut line: serde_json::Value = serde_json::from_str(&started_line(1)).unwrap();
         line["payload"]["workspace"] = json!(workspace);
         fs::write(dir.join(EVENTS), format!("{line}\n")).unwrap();
-        // A session the selector does not prefix.
+        // A session the selector does not prefix, from a different workspace.
         let unrelated = sessions.join("s_39b419fc71916d56");
         fs::create_dir_all(&unrelated).unwrap();
-        fs::write(unrelated.join(EVENTS), format!("{line}\n")).unwrap();
+        fs::write(unrelated.join(EVENTS), started_line(1)).unwrap();
         // `in_project` speaks only for this project's shared directory, so
         // accepting the workspace does not hide another directory's session.
         let explain_error = |error| {
