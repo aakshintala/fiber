@@ -101,7 +101,13 @@ pub(crate) fn spawn_by(
                 Slot::Pending if stopped_until.is_some_and(|until| clock.now() >= until) => {
                     break Err(shutting_down());
                 }
-                Slot::Pending if stopped_until.is_none() && clock.now() >= deadline => {
+                // The stop is looked for again, after the clock is read: one
+                // that came since the look above still gets its grace.
+                Slot::Pending
+                    if stopped_until.is_none()
+                        && clock.now() >= deadline
+                        && !STOPPING.is_cancelled() =>
+                {
                     break Err(StartError::Deadline);
                 }
                 other @ (Slot::Pending | Slot::GivenUp) => *state = other,
