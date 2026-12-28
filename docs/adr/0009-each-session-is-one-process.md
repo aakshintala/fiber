@@ -48,8 +48,8 @@ assumes the heavy end.
   ordinary client over the delegate's socket. The keeper holds a pipe to the
   delegate's stdin that it never writes to. End of file on that pipe starts
   the delegate's shutdown.
-- Every session starts its own MCP servers and extensions, a
-  delegate included. Nothing is shared between sessions (`docs/mcp.md`,
+- Every session starts its own MCP servers and creates its own Lua extension
+  VMs, a delegate included. Nothing is shared between sessions (`docs/mcp.md`,
   "Where servers run"; `docs/extensions.md`).
 - An image child is a short-lived process, one per image. The session
   starts it by running `fiber` again with an internal command, not a door.

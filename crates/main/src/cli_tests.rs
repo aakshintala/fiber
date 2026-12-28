@@ -4878,3 +4878,24 @@ fn repository_cli_commands_exit_two_and_leave_fiber_home_bytes_unchanged() {
         );
     }
 }
+
+#[test]
+fn config_set_reads_a_negative_number_as_the_value() {
+    let parsed = parse_from([
+        "fiber",
+        "config",
+        "set",
+        "compaction.window_fraction",
+        "-0.2",
+    ]);
+    assert!(
+        matches!(
+            &parsed,
+            Invocation::Run(
+                Some(Commands::Config(ConfigCommands::Set { value, .. })),
+                _
+            ) if value == "-0.2"
+        ),
+        "{parsed:?}"
+    );
+}

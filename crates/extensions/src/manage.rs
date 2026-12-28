@@ -13,7 +13,8 @@ use contract::clock::Clock;
 use crate::Error;
 use crate::git::{Origin, full_name, split};
 use crate::install::{
-    Paths, Provenance, Record, Scratch, commit_all, io, remove, slug, stage, stage_under_short,
+    Paths, Provenance, Record, Scratch, commit_all, io, remove, remove_entry, slug, stage,
+    stage_record, stage_under_short,
 };
 use crate::installed::{Damaged, Installed, Lock, lock, read};
 use crate::prepare::{Observe, prepare};
@@ -39,6 +40,27 @@ pub enum Request {
     Reinstall(String),
 }
 
+/// An installed version whose repository tag now names different code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedTag {
+    /// The extension whose installed files were kept.
+    pub name: String,
+    /// The commit still installed.
+    pub installed: String,
+    /// The commit the selected tag now names.
+    pub candidate: String,
+}
+
+impl std::fmt::Display for MovedTag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}: tag moved from {} to {}; keeping the installed commit. Remove and install again to accept the new commit.",
+            self.name, self.installed, self.candidate
+        )
+    }
+}
+
 /// One extension an install will put in place.
 pub struct Item {
     /// Its name.
@@ -54,6 +76,8 @@ pub struct Item {
     /// The providers it registers.
     pub providers: Vec<ProviderData>,
     paths: Paths,
+    /// Installed files and the notice, when only request metadata is staged.
+    retained: Option<(PathBuf, MovedTag)>,
 }
 
 impl Item {
@@ -67,7 +91,14 @@ impl Item {
 
     /// The staged copy of its files, which is what will be installed.
     pub fn staged(&self) -> &Path {
-        &self.paths.fresh
+        self.retained
+            .as_ref()
+            .map_or(&self.paths.fresh, |(files, _)| files)
+    }
+
+    /// Whether the installed code is kept, without preparation or install steps.
+    pub fn is_retained(&self) -> bool {
+        self.retained.is_some()
     }
 
     /// What it carries, one line each ([`carries`]).
@@ -123,6 +154,7 @@ pub(crate) fn carries(dir: &Path, manifest: &Manifest) -> Vec<String> {
 /// lock over `extensions/`. Dropping it installs nothing and removes what
 /// was fetched.
 pub struct Plan<'c> {
+    release_commit: Option<String>,
     root: String,
     /// Every member a batch plan updates: reachability and resolution
     /// walk from all of them, where a personal plan walks from its root
@@ -161,6 +193,13 @@ impl Plan<'_> {
     /// The extensions to install, the one asked for and its dependencies.
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.items.values()
+    }
+
+    /// Moved tags in the final reachable plan, once per extension.
+    pub fn moved_tags(&self) -> impl Iterator<Item = &MovedTag> {
+        self.items
+            .values()
+            .filter_map(|item| item.retained.as_ref().map(|(_, notice)| notice))
     }
 
     /// Names of final-plan extensions not already installed, in name order.
@@ -210,7 +249,11 @@ impl Plan<'_> {
         run: impl Fn(&Manifest, &Path, &dyn Clock) -> Result<(), Error>,
     ) -> Result<Vec<String>, Error> {
         let paths: Vec<Paths> = self.items.values().map(|i| i.paths.clone()).collect();
-        let manifests: Vec<&Manifest> = self.items.values().map(|i| &i.manifest).collect();
+        let manifests: Vec<Option<&Manifest>> = self
+            .items
+            .values()
+            .map(|i| (!i.is_retained()).then_some(&i.manifest))
+            .collect();
         let clock = self.clock;
         commit_all(
             &paths,
@@ -223,10 +266,18 @@ impl Plan<'_> {
                         "a commit step without a staged manifest",
                     )));
                 };
-                run(manifest, target, clock)
+                match manifest {
+                    Some(manifest) => run(manifest, target, clock),
+                    None => Ok(()),
+                }
             },
         )?;
-        let mut names: Vec<String> = self.items.keys().cloned().collect();
+        let mut names: Vec<String> = self
+            .items
+            .values()
+            .filter(|item| !item.is_retained())
+            .map(|item| item.name.clone())
+            .collect();
         names.sort_by_key(|n| *n != self.root);
         Ok(names)
     }
@@ -304,6 +355,7 @@ impl Plan<'_> {
                 manifest,
                 providers,
                 paths,
+                retained: None,
             },
         );
         Ok(())
@@ -313,7 +365,7 @@ impl Plan<'_> {
 impl Drop for Plan<'_> {
     fn drop(&mut self) {
         for item in self.items.values() {
-            remove(&item.paths.fresh).unwrap_or(());
+            remove_entry(&item.paths.fresh).unwrap_or(());
         }
     }
 }
@@ -333,7 +385,7 @@ struct Seed {
 /// to `Plan::drop`.
 fn retire(plan: &mut Plan, name: &str) -> Result<(), Error> {
     if let Some(previous) = plan.items.get(name) {
-        remove(&previous.paths.fresh)?;
+        remove_entry(&previous.paths.fresh)?;
     }
     Ok(())
 }
@@ -346,6 +398,7 @@ fn empty<'c>(home: &Path, clock: &'c dyn Clock) -> Result<Plan<'c>, Error> {
     let scratch = Scratch::in_fetch_dir(home, "fiber-fetch")?;
     let lock = lock(home, clock)?;
     Ok(Plan {
+        release_commit: None,
         root: String::new(),
         roots: BTreeSet::new(),
         seed: None,
@@ -403,6 +456,19 @@ pub fn plan<'c>(
     origin: &Origin,
     clock: &'c dyn Clock,
 ) -> Result<Plan<'c>, Error> {
+    plan_with_release_commit(home, request, fiber_version, None, origin, clock)
+}
+
+/// Plans an install with the running published release's expected commit.
+/// Only a first-party short name selecting that release's own tag uses it.
+pub fn plan_with_release_commit<'c>(
+    home: &Path,
+    request: &Request,
+    fiber_version: &str,
+    release_commit: Option<&str>,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+) -> Result<Plan<'c>, Error> {
     let mut plan = empty(home, clock)?;
     let listing = read(home)?;
     plan.damaged = listing.damaged;
@@ -431,7 +497,13 @@ pub fn plan<'c>(
             } else {
                 None
             };
+            if tag.as_deref() == Some(format!("v{fiber_version}").as_str())
+                && name != typed.as_str()
+            {
+                plan.release_commit = release_commit.map(str::to_owned);
+            }
             ctx.add_git(&mut plan, &name, tag, true, None, false)?;
+            plan.release_commit = None;
             name
         }
         Request::Update(typed) => {
@@ -854,6 +926,7 @@ impl Ctx<'_, '_> {
                 manifest,
                 providers,
                 paths,
+                retained: None,
             },
         );
         Ok(name)
@@ -918,6 +991,20 @@ impl Ctx<'_, '_> {
                 newest(&tags).ok_or_else(|| Error::NoTag { name: name.into() })?
             }
         };
+        // Match an unmoved operation's request/floor metadata even when
+        // the installed code must be kept.
+        let held = self
+            .installed
+            .iter()
+            .find(|i| i.name == name)
+            .and_then(|i| i.floor.as_deref());
+        let floor = if update_all {
+            Some(tag.clone())
+        } else if asked && pin.is_none() {
+            None
+        } else {
+            held.map(str::to_owned)
+        };
         let clone = plan.scratch.path().join(slug(name)?);
         remove(&clone)?;
         let (commit, changes) = match pin {
@@ -936,6 +1023,57 @@ impl Ctx<'_, '_> {
                     });
                 let history = (asked || update_all) && old.is_some();
                 let commit = self.origin.clone(repo, &tag, history, &clone, self.clock)?;
+                if let Some(expected) = &plan.release_commit
+                    && expected != &commit
+                {
+                    return Err(Error::ReleaseCommitMismatch {
+                        tag: tag.clone(),
+                        expected: expected.clone(),
+                        actual: commit,
+                    });
+                }
+                // Release identity wins over moved-tag retention. Compare
+                // before history: the old commit need not exist in this clone.
+                if let Some(have) = self.installed.iter().find(|have| have.name == name)
+                    && have.version.trim_start_matches('v') == tag.trim_start_matches('v')
+                    && let Provenance::Git { commit: installed } = &have.provenance
+                    && installed != &commit
+                {
+                    retire(plan, name)?;
+                    let files = config::extensions_dir(self.home).join(slug(name)?);
+                    let record = Record {
+                        name: name.into(),
+                        version: have.version.clone(),
+                        provenance: have.provenance.clone(),
+                        requested: self.requested(name, asked),
+                        floor,
+                    };
+                    let manifest = config::read_manifest(&files)?;
+                    let providers = config::read_providers(&files)?;
+                    let paths = stage_record(self.home, &files, &record)?;
+                    plan.items.insert(
+                        name.into(),
+                        Item {
+                            name: name.into(),
+                            version: record.version,
+                            provenance: record.provenance,
+                            changes: None,
+                            manifest,
+                            providers,
+                            paths,
+                            retained: Some((
+                                files,
+                                MovedTag {
+                                    name: name.into(),
+                                    installed: installed.clone(),
+                                    candidate: commit,
+                                },
+                            )),
+                        },
+                    );
+                    remove(&clone)?;
+                    return Ok(());
+                }
                 let changes = old
                     .filter(|_| history)
                     .map(|old| self.origin.changes(&clone, old, dir, self.clock))
@@ -944,22 +1082,6 @@ impl Ctx<'_, '_> {
             }
         };
         remove(&clone.join(".git"))?;
-        // The update-all root records its tag as the floor. A person
-        // naming the extension replaces every minimum, floor included;
-        // every other staging keeps the installed floor, never lowering
-        // it.
-        let held = self
-            .installed
-            .iter()
-            .find(|i| i.name == name)
-            .and_then(|i| i.floor.as_deref());
-        let floor = if update_all {
-            Some(tag.clone())
-        } else if asked && pin.is_none() {
-            None
-        } else {
-            held.map(str::to_owned)
-        };
         let record = Record {
             name: name.into(),
             provenance: Provenance::Git { commit },
@@ -987,6 +1109,7 @@ impl Ctx<'_, '_> {
                 manifest,
                 providers,
                 paths,
+                retained: None,
             },
         );
         Ok(())
@@ -1098,7 +1221,7 @@ impl Ctx<'_, '_> {
             .collect();
         for name in dropped {
             if let Some(item) = plan.items.remove(&name) {
-                remove(&item.paths.fresh)?;
+                remove_entry(&item.paths.fresh)?;
             }
         }
         Ok(())

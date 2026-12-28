@@ -638,10 +638,6 @@ fn a_server_field_left_out_takes_its_default() {
         Some((json!(5000), Source::Default))
     );
     assert_eq!(
-        config.get("extensions.acme.startup_timeout_ms", None),
-        Some((json!(5000), Source::Default))
-    );
-    assert_eq!(
         config.get("extensions.acme.enabled", None),
         Some((json!(true), Source::Default))
     );
@@ -1265,4 +1261,59 @@ fn extension_provider_disabled_accepts_a_run_override() {
         .unwrap();
     assert!(config.notices().is_empty(), "{:?}", config.notices());
     assert_eq!(config.list(key, None), ["dup"]);
+}
+
+#[test]
+fn a_hand_edited_width_outside_its_range_is_config_invalid() {
+    for (region, low, high, under, over) in
+        [("rail", 10, 40, 9.9, 101.0), ("panel", 15, 45, 14.0, 45.1)]
+    {
+        let key = format!("tui.{region}.width");
+        for good in [low, high] {
+            let setup = Setup::new();
+            setup.write(
+                &setup.global(),
+                &nest(&["tui", region, "width"], json!(good)).to_string(),
+            );
+            setup.load(&[]).unwrap();
+        }
+        for bad in [under, over] {
+            let setup = Setup::new();
+            setup.write(
+                &setup.global(),
+                &nest(&["tui", region, "width"], json!(bad)).to_string(),
+            );
+            let error = setup.load(&[]).err().unwrap();
+            assert_eq!(error.code(), ErrorCode::ConfigInvalid, "{key}: {bad}");
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{}: `{key}` must be a number from {low} to {high}.",
+                    setup.global().display()
+                ),
+            );
+        }
+    }
+}
+
+#[test]
+fn config_set_refuses_an_action_the_terminal_does_not_have() {
+    for (key, value) in [
+        ("keys.nosuch", json!("x")),
+        ("keys", json!({"send": "ctrl+s", "nosuch": "x"})),
+    ] {
+        let setup = Setup::new();
+        let error = config::set(
+            &setup.home(),
+            &setup.workspace(),
+            &common::key(),
+            config::Layer::Global,
+            key,
+            value,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Usage, "{key}");
+        assert!(error.to_string().contains("no action `nosuch`"), "{error}");
+        assert!(!setup.global().exists(), "{key}");
+    }
 }

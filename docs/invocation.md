@@ -263,7 +263,8 @@ command that already does that job:
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
-   the line is already there.
+   the line is already there. It prints one line naming the file it added the line to,
+   or that already held it.
 5. whether to register the hub as a login service, default no. Yes runs
    `fiber hub install` without `--port`; a hub already registered is named,
    not asked.
@@ -308,7 +309,7 @@ prints each such notice.
 
 | Command | What it does |
 |---|---|
-| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. |
+| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. A url that is not an `http://` or `https://` address with a host is a usage error, and nothing is written. |
 | `mcp add [--project \| --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` | Declares a stdio server. `--secret KEY` reads the value from a hidden prompt, or stdin without a terminal, stores it at `credentials/mcp.<name>.<KEY>`, and writes `{ "secret": "mcp.<name>.<KEY>" }` as the variable's value. |
 | `mcp remove [--project \| --repo] <name>` | Removes a server's declaration. |
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
@@ -504,8 +505,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | `from_session_id` (string), `parent_session_id` (string, optional), the sender's parent session when it has one, `text` (string) |
 | `cancel` | none |
 | `reply` | `request_id` (string) and the answer ("Replying") |
-| `call` | `call` (string), the call's name as Lua writes it, such as `fiber.tool`; `args` (array), the Lua call's arguments; `request_id` (string, optional), the request answered. Always rejected `invalid_arguments` |
-| `ready` | none. Always rejected `invalid_arguments` |
 | `job_stop` | `job_id` (string) |
 | `job_input` | `job_id` (string), `text` (string) |
 | `offered_file` | `request_id` (string), the pending offer; `path` (string), exactly one of its items' `files` |
@@ -547,8 +546,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | Delivers a session message from another session (`docs/tools.md`, "Messaging other sessions"). During a turn it is a steering message; between turns it starts a turn. Rejected `closing` after `close`. |
 | `cancel` | Ends the running turn (`docs/architecture.md`, "Cancellation"), and stops a running `shell` command. A `shell` that `cancel` stops before its command starts is rejected `cancelled`. Rejected `stale_request` if no turn is running and no `shell` command is. |
 | `reply` | Answers an interaction the loop raised: approval, confirm, select, multi-select, text input or form ("Replying"). |
-| `call` | Unused: rejected `invalid_arguments`. |
-| `ready` | Unused: rejected `invalid_arguments`. |
 | `job_stop` | Stops a running job by `job_id`, at once, even while a model response streams (`docs/architecture.md`, "One inbox"). Rejected `stale_request` if the job is not running. |
 | `job_input` | Writes `text` to a running job started with `tty`, as the `jobs` action `write` does for the model (`docs/tools.md`, "Background jobs"), and is accepted once written. The job's output reaches the client on its stream as usual. Rejected `stale_request` if the job is not running, and `invalid_arguments` if it was not started with `tty`. |
 | `background` | Moves every shell call running in the current turn to the background (`docs/tools.md`, "Shell"). Rejected `stale_request` if none is running. |
@@ -1098,7 +1095,9 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   "Calls"); a pending elicitation goes with its call. Then each stdio
   server's stdin is closed. Each server runs in its own process session and
   process group, and its process group gets SIGTERM, then SIGKILL 800 ms
-  later.
+  later. A server still starting gets the same if Fiber has its process back
+  from the start within 800 ms of the stop. After that Fiber gives the start
+  up, and kills a process that comes back later without SIGTERM.
 - A credential command a `model` or `credential` switch is reading gets SIGKILL, and the
   switch is rejected `closing`. On a foreground entry path (`fiber models`,
   `fiber refresh-model-lists`, the terminal picker) it gets SIGKILL again until its

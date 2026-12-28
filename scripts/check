@@ -906,10 +906,11 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   fi
   if [ -n "$extension_packages" ]; then
     phase "extension build and tests"
+    # A session case starts no session unless `fiber-keeper` is beside
+    # `fiber`, so a build here names both.
     # A selection with main has built the binaries with its tests, and a
-    # `--bin` build would compile them again without their features. Otherwise
-    # they build here, wrapped so a killed link fails 75. A session does not
-    # start without fiber-keeper beside fiber.
+    # `--bin` build would compile it again without their features. Otherwise
+    # it builds here, wrapped so a killed link fails 75.
     case " $packages " in
       *" main "*)
         if [ "$platform_checks_only" = 1 ]; then

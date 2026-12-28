@@ -291,7 +291,7 @@ fn unrelated_lines_before_the_answer_are_skipped() {
     result.unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
 }
 
