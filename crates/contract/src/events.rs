@@ -382,12 +382,8 @@ impl Event {
     }
 }
 
-/// `extension_hello`: the first line Fiber sends a process extension, with
-/// the session's identity, why it started, its workspace, the extension's
-/// data directories and its folded state. Sent again after a restart, with
-/// the state as it stands in the session. A provider call outside a
-/// session omits the session's id and carries reason `call`
-/// (`docs/events.md`, `extension_hello`). The two runs are distinct
+/// `extension_hello`, which Fiber never writes (`docs/events.md`,
+/// `extension_hello`). The two runs are distinct
 /// variants, so a sessionless hello cannot carry a session id and a
 /// session hello cannot carry reason `call`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -509,9 +505,8 @@ pub struct ExtensionDataDirs {
     pub project: String,
 }
 
-/// `extension_request`: one callback Fiber asks a process extension to run,
-/// answered with a driver `reply` naming its `request_id`
-/// (`docs/events.md`, `extension_request`).
+/// `extension_request`, which Fiber never writes (`docs/events.md`,
+/// `extension_request`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtensionRequest {

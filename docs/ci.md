@@ -603,12 +603,7 @@ On Linux x86_64 alone:
   also fails `CI`. The arm64 and macOS legs, the `test` job, run in parallel
   and still gate `CI`. Each shard runs `cargo mutants --in-place
   --baseline=skip --timeout 120`; `test_linux` already ran the head tests, and
-  the base-red filter above leaves only tests that pass on the head. Shards
-  build the test fakes `scripts/check` builds, then run the unmutated test
-  `process_extension::tests::startup_captures_each_json_line_exactly` before
-  `cargo mutants`. The test starts the process-extension fake, so the shard
-  fails if the test cannot find it. Mutant logs can contain the missing-fake
-  message even when the fake is built, so shards do not search those logs.
+  the base-red filter above leaves only tests that pass on the head.
   A systemd user scope caps the run at 12 GiB, leaving 4 GiB of the
   runner's 16 GiB for the host. `OOMPolicy=kill` kills the whole scope on an
   out-of-memory event, so the shard fails instead of counting a killed test as
@@ -651,13 +646,7 @@ On Linux x86_64 alone:
   (a failed binary-level test retries once), then a list job plans the new
   code's shards ("New code first", below), counts the workspace mutants and
   picks one rotation day's 16 shards. Once the baseline passes, the new code's
-  shards run, then the rotation's. Each scheduled shard builds the test fakes `scripts/check`
-  builds, then runs the unmutated test
-  `process_extension::tests::startup_captures_each_json_line_exactly` before
-  `cargo mutants --in-place`. The test starts the process-extension fake, so
-  the shard fails if the test cannot find it. Mutant logs can contain the
-  missing-fake message even when the fake is built, so scheduled shards do not
-  search those logs.
+  shards run, then the rotation's.
 
   **New code first.** The list job finds the last scheduled run whose new-code
   shards all finished, from the `mutants-new-code-state` artifact that run
@@ -774,7 +763,10 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
+commit (`scripts/release-size`). On each head it builds, the script runs
+`cargo xtask release-switch` on the stripped `fiber` and `fiber-keeper` to
+refuse a debug clock control in either artifact, before writing the cache.
+It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
@@ -1040,7 +1032,13 @@ No stable job compiles or signs Fiber. The candidate build, assets and gate
 already perform the locked three-target build, Linux static-PIE/start checks,
 notices, full unselected suite against the unpacked binaries, pinned older
 binary checks, and fresh-home archive install. macOS signing/notarisation
-finishes before the candidate's retained digests are recorded. A line-by-line
+finishes before the candidate's retained digests are recorded. Binary-level
+cases use the unpacked `fiber` and matching `fiber-keeper`, except keeper
+cases shortening the post-crash bound and moved-clock cases: those need
+debug-only controls (`docs/tools.md`, "The keeper", and
+`docs/testing/fakes.md`, "Fakes") and use the gate's debug build. The suite
+checks that neither shipped binary contains the debug clock control and
+that both debug binaries do contain it. A line-by-line
 comparison found no stable-only check to lose. Stable still:
 
 - checks fresh cargo-deny advisories in the selected commit's tree, with that

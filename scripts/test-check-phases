@@ -75,7 +75,7 @@ called() { grep -Fqx "$1" "$CARGO_TRACE" || fail "missing call: $1"; }
 
 run
 [ "$code" -eq 0 ] || fail "passing run exited $code"
-all='selection,self-tests,lint,example build,test build,test run,leak probe,extension build and tests,doc tests,leak scan'
+all='selection,self-tests,lint,test build,test run,leak probe,extension build and tests,doc tests,leak scan'
 [ "$(timed)" = "$all" ] || fail "passing run timed: $(timed)"
 [ "$(summarised)" = "$all" ] || fail "passing run summarised: $(summarised)"
 [ "$(tail -1 "$work/run.out")" = 'scripts/check: PASS' ] || fail "PASS is not the last line"
@@ -98,7 +98,7 @@ mv "$work/target/some-target/debug/fiber" "$work/target/debug/fiber"
 
 FAIL_TESTS=1 run
 [ "$code" -eq 100 ] || fail "failing test run exited $code, not 100"
-failed='selection,self-tests,lint,example build,test build,test run,leak scan'
+failed='selection,self-tests,lint,test build,test run,leak scan'
 [ "$(timed)" = "$failed" ] || fail "failing run timed: $(timed)"
 [ "$(summarised)" = "$failed" ] || fail "failing run summarised: $(summarised)"
 [ "$(tail -1 "$work/run.out")" = 'scripts/check: FAIL (exit 100)' ] || fail "FAIL is not the last line"

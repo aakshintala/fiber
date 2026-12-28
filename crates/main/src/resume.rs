@@ -692,8 +692,6 @@ fn resumed_session(
         },
         crate::parts::SessionLaunch {
             id: id.clone(),
-            reason: contract::events::ExtensionReason::Resume,
-            event_cursor: log.count(),
             env,
         },
         fiber_path.clone(),

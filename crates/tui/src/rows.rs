@@ -174,6 +174,30 @@ impl Rows {
         selected
     }
 
+    /// Selects and draws a slot, preserving suppression and notice handling.
+    pub(crate) fn slot_lines(
+        &self,
+        slot: &str,
+        input: &Input<'_>,
+        width: u16,
+        builtin: &dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Option<Arc<Vec<FittedLine>>> {
+        match self.fills_for(slot) {
+            crate::ext::SlotSelection::Draw { extension } => {
+                self.ext_lines(slot, &extension, input, width, builtin)
+            }
+            crate::ext::SlotSelection::Absent | crate::ext::SlotSelection::Suppressed => None,
+        }
+    }
+
+    /// Converts scratch rows to the spans offered to an extension decorator.
+    pub(crate) fn into_spans(self) -> Vec<Vec<RawSpan>> {
+        let (rows, _) = self.into_parts();
+        rows.into_iter()
+            .map(|(line, _)| crate::ext::spans::from_ratatui(&line.spans))
+            .collect()
+    }
+
     /// The bound renderer's lines for `slot`: none without a seam,
     /// without an installed renderer, or when the item falls back to
     /// its built-in row. A miss calls the renderer once and validates

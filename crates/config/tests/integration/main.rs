@@ -18,7 +18,6 @@ mod layers;
 mod layout;
 mod manifest_commands;
 mod model_cache;
-mod process;
 mod prompt_files;
 mod provider_data;
 mod provider_deferral;

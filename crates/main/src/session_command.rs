@@ -693,12 +693,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: if start.how.is_fork() {
-                        contract::events::ExtensionReason::Fork
-                    } else {
-                        contract::events::ExtensionReason::Rewind
-                    },
-                    event_cursor: 0,
                     env: Vec::new(),
                 },
                 fiber_path.clone(),
@@ -724,8 +718,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: contract::events::ExtensionReason::New,
-                    event_cursor: 0,
                     env: env.clone(),
                 },
                 fiber_path.clone(),
@@ -1223,7 +1215,6 @@ pub(crate) fn assemble_session(
     let pending_mcp = match pending_mcp {
         Some(pending) => pending,
         None => {
-            let _ = extensions.finish_processes(&support::cancel::Token::new());
             return Err(failed(ErrorCode::IoFailed, "MCP startup was not prepared"));
         }
     };
@@ -1261,7 +1252,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(joined) => joined,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1293,7 +1283,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(pending) => pending,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1361,7 +1350,6 @@ pub(crate) fn assemble_session(
             let log = match Log::create(&sessions, id.clone(), Arc::clone(&clock)) {
                 Ok(log) => Arc::new(log),
                 Err(e) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failed(e.code(), e));
                 }
             };
@@ -1397,8 +1385,6 @@ pub(crate) fn assemble_session(
         Err(error) => {
             if let Some((_, _, _, servers)) = &joined {
                 servers.servers.stop();
-            } else {
-                let _ = extensions.finish_processes(&support::cancel::Token::new());
             }
             return Err(Failure::from(error));
         }
@@ -1480,9 +1466,6 @@ pub(crate) fn assemble_session(
                 ErrorCode::Closing,
                 "The session closed before MCP startup finished.",
             ));
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Ok(code);
         }
@@ -1724,9 +1707,6 @@ pub(crate) fn assemble_session(
             }
         }
         if let Some(failure) = startup_failure {
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             startup_flights.clear();
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Err(failure);

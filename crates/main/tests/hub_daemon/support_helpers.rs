@@ -2710,6 +2710,7 @@ mod fiber_binary_tests {
         include_str!("../commands/release_install.rs"),
         include_str!("../commands/release_notes.rs"),
         include_str!("../commands/release_pack.rs"),
+        include_str!("../commands/release_switch.rs"),
         include_str!("../commands/resume.rs"),
         include_str!("../commands/setup.rs"),
         include_str!("../commands/slash_aliases.rs"),
@@ -2751,7 +2752,6 @@ mod fiber_binary_tests {
         include_str!("../extension_host/mod.rs"),
         include_str!("../extension_host/memory.rs"),
         include_str!("../extension_host/opening.rs"),
-        include_str!("../extension_host/process_extensions.rs"),
         include_str!("../extension_host/propose_notes.rs"),
         include_str!("../extension_host/repository_hooks.rs"),
         include_str!("../extension_host/repository_load.rs"),
@@ -2781,6 +2781,8 @@ mod fiber_binary_tests {
         include_str!("hub_resume_ack.rs"),
         include_str!("hub_start_overrides.rs"),
         include_str!("hub_start_worktree.rs"),
+        include_str!("moved_clock.rs"),
+        include_str!("../screens/resume_bind_timeout.rs"),
         include_str!("hub_status.rs"),
         include_str!("hub_stream_closed.rs"),
         include_str!("hub_version.rs"),
@@ -2961,7 +2963,7 @@ mod fiber_binary_tests {
         let binary_selector = ["env!(\"", "CARGO_BIN_EXE_fiber", "\")"].concat();
         let keeper_bound = [".env(\"", "FIBER_KEEPER_BOUND_MS", "\""].concat();
         let fallback = "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));";
-        let debug_build = "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)";
+        let debug_selector = ["PathBuf::from(", &binary_selector, ")"].concat();
 
         let support = include_str!("../support/mod.rs");
         let support_selectors: Vec<_> = support
@@ -2969,7 +2971,7 @@ mod fiber_binary_tests {
             .filter(|line| line.contains(&binary_selector))
             .map(str::trim)
             .collect();
-        assert_eq!(support_selectors, [fallback, debug_build]);
+        assert_eq!(support_selectors, [debug_selector]);
 
         let selector_tests = include_str!("support_helpers.rs");
         let selector_test_lines: Vec<_> = selector_tests
@@ -2980,6 +2982,17 @@ mod fiber_binary_tests {
         assert_eq!(selector_test_lines, [fallback]);
 
         for (index, source) in TEST_SOURCES.iter().enumerate() {
+            if source.contains("MovedClock::new(") {
+                assert!(
+                    source.contains(".fiber_debug_build(")
+                        || source.contains("::spawn_debug_build("),
+                    "moved-clock test source {index} must select the debug binary"
+                );
+                assert!(
+                    !source.contains("setup.fiber(") && !source.contains("::Run::spawn("),
+                    "moved-clock test source {index} must not select the release binary"
+                );
+            }
             let selectors: Vec<_> = source
                 .lines()
                 .filter(|line| line.contains(&binary_selector))

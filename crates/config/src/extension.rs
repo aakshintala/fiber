@@ -34,9 +34,6 @@ pub struct Manifest {
     /// The native binaries it ships, by platform such as `darwin-arm64`.
     #[serde(default)]
     pub binaries: BTreeMap<String, Binary>,
-    /// For a process extension, the program it runs.
-    #[serde(default)]
-    pub process: Option<Process>,
     /// The command Fiber runs in the extension's directory at install and at
     /// every update, such as `["npm", "ci"]`.
     #[serde(default)]
@@ -159,23 +156,6 @@ pub struct Binary {
     pub url: String,
     /// The lowercase hex SHA-256 of the file.
     pub sha256: String,
-}
-
-/// A process extension's program.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Process {
-    /// The program.
-    pub program: String,
-    /// Its arguments.
-    #[serde(default)]
-    pub args: Vec<String>,
-    /// Whether the extension is required: one marked `required` that fails
-    /// to start makes that fatal, as a required MCP server does.
-    #[serde(default)]
-    pub required: bool,
-    /// How long the program may take to finish when the session ends, in
-    /// milliseconds; no default. Zero allows no finish time.
-    pub exit_timeout_ms: u64,
 }
 
 /// One per-account host placeholder a provider's models name

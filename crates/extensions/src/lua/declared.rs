@@ -226,7 +226,7 @@ impl DeclaredWatchers {
     clippy::expect_used,
     reason = "the synthetic envelope uses a canonical session-id fixture"
 )]
-pub(crate) fn is_known_kind(kind: &str) -> bool {
+fn is_known_kind(kind: &str) -> bool {
     let session_id = SessionId::parse("s_0000000000000000").expect("canonical session id fixture");
     let line = Envelope {
         kind: EventKind::from_name(kind),

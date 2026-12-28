@@ -27,6 +27,14 @@ the code changes. When a doc cannot be met as written, or building it
 shows a problem or a simpler design, follow `docs/workflow.md`, "When a doc
 should change".
 
+In a Yard job running on Fiber, a test that starts a session can be refused;
+this is expected, not a host fault. Run the tests that do not start a session,
+name the refused tests in the report, and end done; the check step runs them
+all. For a flaky-test diagnosis that cannot run the test, do not rerun it:
+work from the code and the failed check's log, quote its failing assertion,
+and let the check step prove the fix. If neither settles a cause, say what
+evidence would. See `docs/testing/running.md`.
+
 Area docs and `GLOSSARY.md` describe only Fiber. What other tools do, and
 measurements of how the owner works, are evidence: they live in
 `research/<topic>/` or an ADR, and the doc points at them in one line where
