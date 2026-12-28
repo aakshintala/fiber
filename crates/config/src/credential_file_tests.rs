@@ -375,3 +375,15 @@ fn a_hub_list_lock_refuses_a_symbolic_link_directory() {
     assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_lock_file_that_is_a_symbolic_link_is_refused() {
+    let home = TempDir::new("credential-lock-link");
+    let file = open(home.path());
+    drop(file.try_lock().unwrap());
+    let lock_file = home.path().join("locks/credentials/acme/default.lock");
+    fs::remove_file(&lock_file).unwrap();
+    fs::write(home.path().join("target"), "").unwrap();
+    std::os::unix::fs::symlink(home.path().join("target"), &lock_file).unwrap();
+    assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
+}

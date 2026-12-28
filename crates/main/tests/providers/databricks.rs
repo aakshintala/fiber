@@ -2007,22 +2007,93 @@ fn package_timeout_reports_output_and_processes() {
     }
 }
 
-#[test]
-fn first_party_databricks_package_cases_succeed() {
+/// The package's cases are split into this many tests, so each group has
+/// one test's deadline to itself (`docs/testing.md`, "Waits and timeouts").
+const CASE_GROUPS: usize = 5;
+
+/// Copies the directory `from` to `to`, leaving out the entry named `skip`.
+fn copy_except(from: &std::path::Path, to: &std::path::Path, skip: Option<&str>) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name.to_str() == skip {
+            continue;
+        }
+        if entry.file_type().unwrap().is_dir() {
+            copy_except(&entry.path(), &to.join(name), None);
+        } else {
+            std::fs::copy(entry.path(), to.join(name)).unwrap();
+        }
+    }
+}
+
+/// Runs `fiber extension test` on a copy of the package holding every
+/// `CASE_GROUPS`th case file, starting at position `group` of the sorted list.
+fn package_case_group(group: usize) {
     let setup = Setup::without_provider();
-    let package =
+    let source =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers/databricks");
+    let package = setup.root.path().join("databricks");
+    copy_except(&source, &package, Some("tests"));
+    std::fs::create_dir_all(package.join("tests")).unwrap();
+
+    let mut cases: Vec<_> = std::fs::read_dir(source.join("tests"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    cases.sort();
+    let cases: Vec<_> = cases.into_iter().skip(group).step_by(CASE_GROUPS).collect();
+    assert!(!cases.is_empty(), "case group {group} is empty");
+    for case in &cases {
+        let to = package.join("tests").join(case.file_name().unwrap());
+        std::fs::copy(case, to).unwrap();
+    }
+
     let command = setup.fiber(&[
         "extension",
         "test",
         package.to_str().expect("Databricks package path is UTF-8"),
     ]);
     let output = package_wait(command, setup.deadline).unwrap_or_else(|report| panic!("{report}"));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
-        "fiber extension test exited {:?}\nstdout:\n{}\nstderr:\n{}",
+        "fiber extension test exited {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
     );
+    for case in &cases {
+        let ok = format!("ok {}", case.file_stem().unwrap().to_str().unwrap());
+        assert!(
+            stdout.lines().any(|line| line == ok),
+            "no `{ok}` line\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+    }
+}
+
+/// Defines one test per case group, and the check that no group lacks one.
+macro_rules! package_case_group_tests {
+    ($($name:ident: $group:literal,)+) => {
+        $(
+            #[test]
+            fn $name() {
+                package_case_group($group);
+            }
+        )+
+
+        #[test]
+        fn every_databricks_package_case_group_has_a_test() {
+            assert_eq!(vec![$($group),+], (0..CASE_GROUPS).collect::<Vec<_>>());
+        }
+    };
+}
+
+package_case_group_tests! {
+    first_party_databricks_package_cases_group_0_succeed: 0,
+    first_party_databricks_package_cases_group_1_succeed: 1,
+    first_party_databricks_package_cases_group_2_succeed: 2,
+    first_party_databricks_package_cases_group_3_succeed: 3,
+    first_party_databricks_package_cases_group_4_succeed: 4,
 }

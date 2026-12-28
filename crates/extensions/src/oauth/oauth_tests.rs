@@ -273,7 +273,7 @@ impl Read for Dripping {
 fn a_client_that_keeps_sending_is_dropped_once_the_callback_is_cancelled() {
     let (keep, stop) = mpsc::channel::<()>();
     // Kept: still waiting, so the endless head runs to the bound.
-    assert!(matches!(read_head(&mut Dripping, &stop), Head::TooLong));
+    assert!(matches!(read_head(&mut Dripping, &stop), Head::TooLong(_)));
     drop(keep);
     // Cancelled: dropped on the first pass, long before the bound.
     assert!(matches!(read_head(&mut Dripping, &stop), Head::Gone));

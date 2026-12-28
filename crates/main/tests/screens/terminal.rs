@@ -4462,6 +4462,7 @@ fn remote_login_list_omits_function_credential_providers() {
     provider(&hub, &server);
     install_function_provider(&hub, "bedrock");
     install_function_provider(&hub, "vertex");
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4595,6 +4596,7 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     let hub = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&hub, &server);
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4604,9 +4606,9 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "")],
     );
-    // The remote reads the hub's import receipts, which the seeded
-    // client home does not cover, so the first-run import offer opens:
-    // say not now.
+    // The remote reads the hub's import receipts and source directories,
+    // which the seeded client home does not cover, so the first-run
+    // import offer opens: say not now.
     run.wait_screen_any("the first-run import offer", |grid| {
         grid.contents.contains("Import settings")
     });
