@@ -466,6 +466,12 @@ impl Setup {
         self.root.path().join("w")
     }
 
+    /// An empty `~/.claude` under the run's `HOME`: without a source
+    /// directory no first-run import offer shows.
+    pub(crate) fn seed_claude_dir(&self) {
+        fs::create_dir_all(self.root.path().join(".claude")).unwrap();
+    }
+
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
     /// fake server, and makes `fake/m` the configured model.
     pub(crate) fn provider(&self, server: &ProviderServer) {
