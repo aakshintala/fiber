@@ -464,6 +464,18 @@ impl Harness {
         executes: bool,
         hooks: Option<Arc<dyn contract::hook::Hooks>>,
     ) -> Self {
+        Self::start_with_modes(script, tools, search, executes, hooks, Default::default())
+    }
+
+    /// As [`Harness::start`], with the configuration's tool modes.
+    fn start_with_modes(
+        script: Vec<Scripted>,
+        tools: Vec<(String, Arc<dyn Tool>)>,
+        search: Arc<SearchScript>,
+        executes: bool,
+        hooks: Option<Arc<dyn contract::hook::Hooks>>,
+        modes: r#loop::ToolModes,
+    ) -> Self {
         let home = fakes::TempDir::new("fiber-tool-search");
         let workspace = home.path().join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
@@ -513,6 +525,7 @@ impl Harness {
                         fakes::CONTEXT_WINDOW,
                     );
                     prompt.credential = Some("work".into());
+                    prompt.modes = modes;
                     prompt
                 },
                 inbox: rx,
@@ -2520,4 +2533,33 @@ fn an_oversize_notice_on_a_deferring_model_leaves_the_off_sentence_out() {
     assert_eq!(notices[0].payload["code"], "tool_definitions_large");
     let text = notices[0].payload["message"].as_str().unwrap();
     assert!(!text.contains("Deferral is off"), "{text}");
+}
+
+#[test]
+fn an_oversize_notice_with_tool_search_off_on_a_deferring_model_says_so() {
+    let mut harness = Harness::start_with_modes(
+        vec![Scripted::text("Done.")],
+        vec![("fx".to_owned(), Arc::new(CatalogTool::full("big", 410_000)))],
+        Arc::default(),
+        false,
+        None,
+        r#loop::ToolModes {
+            tools: [("tool_search".to_owned(), false)].into(),
+            default_off: false,
+        },
+    );
+    assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
+    let lines = harness.lines();
+    let notice = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::Notice)
+        .expect("the oversize notice");
+    let text = notice.payload["message"].as_str().unwrap();
+    assert!(!text.contains(".deferred"), "{text}");
+    assert!(
+        text.ends_with(
+            " Deferral is off because `tool_search` is off, so every tool is declared in full."
+        ),
+        "{text}"
+    );
 }

@@ -22,7 +22,7 @@ fakes = { path = "../fakes" }
 
 # The jigs (`docs/testing.md`, "Jigs"): binary jigs. `decode` has no unit
 # tests of its own; `record`'s are in `tests/support/record.rs`, run inside
-# `tests/record_jig.rs`, which runs the built binary.
+# `tests/integration/record_jig.rs`, which runs the built binary.
 [[example]]
 name = "decode"
 

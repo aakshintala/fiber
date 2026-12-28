@@ -706,6 +706,7 @@ pub(crate) fn run_new(
             // The continuation keeps what the point's history saw, as a
             // resume does (`docs/tools.md`, "Stale files").
             composed.seen_files = folded.seen_files().clone();
+            composed.inherited_tools = folded.listed_tools();
             composed
         }
         None => {
@@ -910,6 +911,28 @@ fn start_fresh_loop(
     }
 }
 
+/// Whether the `tools` answer lists `name` before the loop publishes its rows.
+fn listed_early(
+    name: &str,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> bool {
+    inherited.map_or_else(|| modes.on(name), |(_, declared)| declared.contains(name))
+}
+
+/// The `tools` answer before the loop publishes its rows: the rows listed
+/// and whether a built-in is off. A rewind or fork has its parent's tools,
+/// not this configuration's (`docs/tools.md`, "Which tools the model sees").
+fn early_tools(
+    mut infos: Vec<contract::events::ToolInfo>,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> (Vec<contract::events::ToolInfo>, bool) {
+    infos.retain(|info| listed_early(&info.name, modes, inherited));
+    let built_in_off = inherited.map_or_else(|| modes.any_built_in_off(), |(off, _)| *off);
+    (infos, built_in_off)
+}
+
 /// One function assembles every session after its [`Parts`] are built:
 /// the single exhaustive [`Start`] dispatch feeds one body.
 pub(crate) fn assemble_session(
@@ -965,6 +988,7 @@ pub(crate) fn assemble_session(
         resolve,
         web_search,
         seen_files,
+        inherited_tools,
     } = parts;
     let assembly = match start {
         Start::Resume(resume) => {
@@ -1292,11 +1316,7 @@ pub(crate) fn assemble_session(
         _ => unreachable!("one session tool startup path is selected"),
     };
     // The `tools` answer lists only tools that are on, from the first ask.
-    // A rewind or fork has its parent's modes, not this configuration's:
-    // its loop removes what the parent's preamble leaves out.
-    let inherits = matches!(&seed, Seed::Fresh(fresh) if fresh.rewound.is_some());
-    let mut infos = infos;
-    infos.retain(|info| inherits || prompt_inputs.modes.on(&info.name));
+    let (infos, built_in_off) = early_tools(infos, &prompt_inputs.modes, inherited_tools.as_ref());
     let delegates = Arc::new(delegates);
     let permissions = ask_permissions(
         &home,
@@ -1383,7 +1403,7 @@ pub(crate) fn assemble_session(
             return Err(Failure::from(error));
         }
     };
-    session.built_in_off_setter()(prompt_inputs.modes.any_built_in_off());
+    session.built_in_off_setter()(built_in_off);
     let _keeper_completions = keeper.observe(&log);
     if let Some(query) = signals.lifeline_query() {
         session.lifeline_query(query);
@@ -1528,7 +1548,8 @@ pub(crate) fn assemble_session(
                 let declare = session.declarer();
                 // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
                 for info in &infos {
-                    let on = inherits || prompt_inputs.modes.on(&info.name);
+                    let on =
+                        listed_early(&info.name, &prompt_inputs.modes, inherited_tools.as_ref());
                     declare(&info.name, on.then(|| info.clone()));
                 }
                 diag.attach(&id);

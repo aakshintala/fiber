@@ -7846,3 +7846,110 @@ fn a_settle_with_a_non_session_first_line_reports_no_worktree() {
     let (finished, _) = settled_pair(&history, "j_1");
     assert!(finished.payload.get("worktree").is_none());
 }
+
+/// A hosted search: the provider runs it, so the loop never asks it to.
+struct HostedSearch;
+
+impl Tool for HostedSearch {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        contract::provider::ToolDefinition {
+            name: "web_search".into(),
+            description: String::new(),
+            input_schema: json!({}),
+            deferred: false,
+            hosted: Some("web_search_20250305".into()),
+        }
+    }
+
+    fn effects(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
+        Ok(contract::tool::Effects {
+            declared: DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Network],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+            deny_paths: Vec::new(),
+        })
+    }
+
+    fn run(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+        _: &dyn contract::tool::Cancel,
+        _: &dyn contract::emit::Emit,
+    ) -> contract::tool::Output {
+        unreachable!("the provider runs a hosted search")
+    }
+}
+
+/// `docs/tools.md`, "Which tools the model sees": past hosted-search blocks
+/// are omitted when hosted search is no longer declared.
+#[test]
+fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
+    for on in [true, false] {
+        let block = json!({"type": "server_tool_use", "id": "srvtoolu_01"});
+        let mut reply = Scripted::text("Found it.");
+        let Ok(end) = reply.end.as_mut() else {
+            panic!("a reply");
+        };
+        let Event::ToolCallRequested(call) = hosted_requested() else {
+            panic!("a call");
+        };
+        let Event::ToolCallCompleted(mut completed) = completed_event("a page") else {
+            panic!("a completion");
+        };
+        completed.provider_item = Some(block);
+        end.actions.insert(
+            0,
+            contract::provider::ReplyAction::Hosted(contract::provider::HostedCall {
+                call,
+                completed,
+            }),
+        );
+        let mut history = History::new(vec![reply, Scripted::text("Done.")]);
+        let tools = || {
+            vec![(
+                "builtin".to_owned(),
+                Arc::new(HostedSearch) as Arc<dyn Tool>,
+            )]
+        };
+        let prompt = history.prompt();
+        let looped = history.resume_session(tools(), History::model(), prompt);
+        history.run(looped, "one");
+
+        let (tx, rx) = mpsc::channel();
+        history.inbox_tx = tx;
+        history.inbox_rx = Some(rx);
+        let mut prompt = history.prompt();
+        if !on {
+            prompt.modes.tools.insert("web_search".to_owned(), false);
+        }
+        let looped = history.resume_session(tools(), History::model(), prompt);
+        history.run(looped, "two");
+
+        let requests = history.provider.requests();
+        let blocks = requests[1]
+            .conversation
+            .iter()
+            .filter(|input| {
+                matches!(
+                    input,
+                    Input::Assistant {
+                        provider_item: Some(_),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(blocks, if on { 2 } else { 0 }, "on {on}");
+    }
+}

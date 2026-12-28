@@ -7,7 +7,10 @@
 #![allow(
     dead_code,
     clippy::indexing_slicing,
-    reason = "each test file uses only part of it; sent_body indexes a scripted request"
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers, each file using only part of them; a failure is the test's"
 )]
 
 use std::sync::{Arc, mpsc};
