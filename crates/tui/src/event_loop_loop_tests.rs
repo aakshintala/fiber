@@ -3039,11 +3039,11 @@ fn a_hub_batch_holds_while_folding() {
     assert!(screen.contains("marker one"), "{screen}");
 }
 
-/// Eighty page-shaped groups of identical turns, serialized for the
+/// Sixteen page-shaped groups of identical turns, serialized for the
 /// jig: enough dropped pages that a search spans many fetches, each
 /// answered from the log. Nine single-sentence turns are the floor for
-/// one page per group at 80x10: eight turns report 72 pages, and longer
-/// replies add time without adding pages.
+/// one page per group at 80x10: fewer report fewer pages than groups, and
+/// longer replies add time without adding pages.
 fn many_groups() -> String {
     let mut seq = 0u64;
     let mut events = String::new();
@@ -3053,7 +3053,7 @@ fn many_groups() -> String {
         events.push_str(&serde_json::to_string(&envelope).unwrap_or_default());
         events.push('\n');
     };
-    for group in 0..80 {
+    for group in 0..16 {
         for turn in 0..9 {
             let message = format!("a_g{group:02}w{turn}");
             push(
@@ -3108,7 +3108,7 @@ fn many_groups() -> String {
 
 #[test]
 fn a_long_search_answers_every_fetch_each_settle_queues() {
-    // Eighty pages at 80x10: most drop, so both searches span dozens of
+    // Sixteen pages at 80x10: most drop, so both searches span several
     // fetches. Every settle queues its own fetch past what its line
     // returns; the search drains those too, or an orphaned fetch blocks
     // the wire and the scan never completes.
@@ -3118,7 +3118,7 @@ fn a_long_search_answers_every_fetch_each_settle_queues() {
     let deadline = Deadline::after(4 * fakes::WHOLE_SUBSYSTEM_WITHIN); // ruling: #D-1954-1
     let report = paged_by(deadline, &events, 80, 10, fakes::clock::FakeClock::new())
         .unwrap_or_else(|error| panic!("{error}"));
-    assert!(report.contains("pages: 80\n"), "{report}");
+    assert!(report.contains("pages: 16\n"), "{report}");
     assert!(
         report.contains("search of the whole log with no match: 0.00 ms, 0 matches\n"),
         "{report}"

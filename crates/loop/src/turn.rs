@@ -275,9 +275,10 @@ impl Loop {
         // the model"): the notice and the request rendering below read
         // the same value, so they cannot disagree.
         let supported = self.tool_search.is_some() && self.provider.defers();
-        let deferring = supported && self.prompt.modes.on(contract::provider::TOOL_SEARCH);
+        let search_on = self.prompt.modes.on(contract::provider::TOOL_SEARCH);
+        let deferring = supported && search_on;
         let mut notices = self.prompt.modes.unknown_notices(&self.tools);
-        notices.extend(prompt::definitions_notice(&event, supported));
+        notices.extend(prompt::definitions_notice(&event, supported, search_on));
         let off = self.prompt.modes.off(&self.tools);
         // The effective deferred set the requests render logged searches
         // against (`docs/tools.md`, "Tool search"): `None` is a model

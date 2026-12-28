@@ -23,7 +23,7 @@ use crate::support;
 use contract::HubEventKind;
 
 use contract::clock::Clock;
-use fakes::ProviderServer;
+use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use std::fs;
 use std::net::TcpListener;
@@ -278,16 +278,16 @@ struct World {
 }
 
 fn world(default: bool) -> World {
-    world_with(default, &mut free_port, vec![support::hello()])
+    world_with(default, &mut free_port)
 }
 
-/// [`world`], with the hub's port drawn from `ports` and the model
-/// answering with `responses` in turn.
-fn world_with(
-    default: bool,
-    ports: &mut dyn FnMut() -> u16,
-    responses: Vec<fakes::Response>,
-) -> World {
+/// [`world`], with the hub's port drawn from `ports`.
+fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
+    world_replying(default, ports, vec![support::hello()])
+}
+
+/// [`world_with`], with the hub's model answering `replies` in order.
+fn world_replying(default: bool, ports: &mut dyn FnMut() -> u16, replies: Vec<Response>) -> World {
     let a = Setup::new();
     let b = Setup::new();
     // The listed hub must ignore the client's repository scope, so the
@@ -353,7 +353,7 @@ fn world_with(
     fs::create_dir_all(&session_dir).unwrap();
     fs::write(a.home().join("recent.jsonl"), format!("{row}\n")).unwrap();
     let mut port = ports();
-    let server = ProviderServer::start(responses).unwrap();
+    let server = ProviderServer::start(replies).unwrap();
     provider_with_port(&a, &server, port);
     // The hub machine already imported: the first-run offer reads the
     // hub's receipts, and these cases cover the picker and resume
@@ -759,6 +759,33 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     reap(world, &ws, guard);
 }
 
+/// The edit asked for from another device lands in the hub's workspace
+/// file and changes only the asked text; the client's file of the same
+/// name is left alone (`docs/tools.md`, "edit").
+#[test]
+fn an_edit_from_another_device_changes_only_the_asked_text_on_the_hub() {
+    let edit = stream(&[function_call(
+        "e1",
+        "edit",
+        &json!({"path": "notes.txt", "edits": [{"old_text": "bravo", "new_text": "BRAVO"}]}),
+    )]);
+    let world = world_replying(true, &mut free_port, vec![edit, support::hello()]);
+    let before = "alpha\nbravo\ncharlie\n";
+    fs::write(world.a.workspace().join("notes.txt"), before).unwrap();
+    fs::write(world.b.workspace().join("notes.txt"), before).unwrap();
+    let (_, guard) = start_on_hub(&world);
+    let ws = world.a.workspace().display().to_string();
+    assert_eq!(
+        fs::read_to_string(world.a.workspace().join("notes.txt")).unwrap(),
+        "alpha\nBRAVO\ncharlie\n"
+    );
+    assert_eq!(
+        fs::read_to_string(world.b.workspace().join("notes.txt")).unwrap(),
+        before
+    );
+    reap(world, &ws, guard);
+}
+
 #[test]
 fn unknown_hub_and_run_layer_default() {
     let world = world(true);
@@ -889,14 +916,10 @@ fn a_taken_port_is_retried_with_a_fresh_one() {
     let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let taken = held.local_addr().unwrap().port();
     let mut draws = 0;
-    let world = world_with(
-        true,
-        &mut || {
-            draws += 1;
-            if draws == 1 { taken } else { free_port() }
-        },
-        vec![support::hello()],
-    );
+    let world = world_with(true, &mut || {
+        draws += 1;
+        if draws == 1 { taken } else { free_port() }
+    });
     assert_ne!(world.port, taken, "the hub that said hello is the retry");
     assert!(
         world.a.hub_log().contains(&format!("127.0.0.1:{taken}: ")),
@@ -913,14 +936,10 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     let taken = held.local_addr().unwrap().port();
     let mut draws = 0;
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        world_with(
-            true,
-            &mut || {
-                draws += 1;
-                taken
-            },
-            vec![support::hello()],
-        )
+        world_with(true, &mut || {
+            draws += 1;
+            taken
+        })
     }));
     let payload = failed
         .err()
@@ -972,7 +991,7 @@ fn stop_work_journey(remote: bool) {
     let foreground = stays("turn.pid");
     let last = stays("last.pid");
     let shell = |id: &str, arguments: Value| stream(&[function_call(id, "shell", &arguments)]);
-    let world = world_with(
+    let world = world_replying(
         true,
         &mut free_port,
         vec![
