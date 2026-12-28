@@ -2888,6 +2888,14 @@ pub(crate) const HELLO_KINDS: [&str; 15] = {
     kinds
 };
 
+/// [`HELLO_KINDS`] on a model Fiber doesn't know, which adds its
+/// `model_guessed` notice.
+pub(crate) fn new_model_hello_kinds() -> Vec<&'static str> {
+    let mut kinds: Vec<&str> = HELLO_KINDS.into();
+    kinds.insert(3, "notice");
+    kinds
+}
+
 /// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
 /// for byte (as in `tests/tool_calls/tools.rs`).
 pub(crate) const PIXEL: [u8; 69] = [

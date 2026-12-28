@@ -2651,7 +2651,7 @@ fn openrouter_installed_by_path_records_the_inline_cost_on_a_completed_turn() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.last()["payload"]["text"], "Hello.");
     let requests = server.requests();
     // The background quota() fetch races the turn: it may or may not be
@@ -2791,7 +2791,7 @@ fn openrouter_sends_the_cache_key_and_anthropic_markers_for_a_claude_model() {
         &[("OPENROUTER_API_KEY", "sk-test-openrouter")],
     );
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     let built = run
         .lines
         .iter()
@@ -2868,7 +2868,7 @@ fn openrouter_claude_request(
 /// A 5-minute run records `"5m"` in `preamble_built` and marks the system
 /// and last-message blocks with a `ttl`-less marker.
 fn assert_five_minute_markers(run: &TextRun, body: &Value) {
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     let built = run
         .lines
         .iter()
@@ -3620,7 +3620,7 @@ fn a_lua_provider_without_credential_uses_the_stored_key() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.last()["payload"]["text"], "Hello.");
     assert!(
         server.await_requests(1, setup.deadline),
@@ -4028,7 +4028,9 @@ fn a_sign_error_keeps_the_token_out_of_every_line() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    support::assert_ask_kinds(&run.lines, ONE_STEP_TURN_KINDS);
+    // The Lua model is one Fiber doesn't know, so it is noticed.
+    let noticed = [ONE_STEP_TURN_KINDS, &[&["notice"]]].concat();
+    support::assert_ask_kinds(&run.lines, &noticed);
     assert_session_order(&run.lines);
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 1);

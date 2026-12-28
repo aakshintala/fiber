@@ -664,7 +664,7 @@ fn switcher_for(provider_b: Arc<TimingProvider>) -> crate::Prepare {
                 observe: None,
                 reviewer_observe: None,
                 web_search: crate::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
             })
