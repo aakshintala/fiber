@@ -32,18 +32,19 @@ git -C "$top" checkout-index -a --prefix="$copy/"
 
 # A commit of the copy as it stands, so any later change shows in git status.
 git -C "$copy" init -q
+git -C "$copy" config maintenance.auto false
 git -C "$copy" add -A
-git -C "$copy" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false commit -qm base
+# The copy below must not race detached auto-maintenance repacking this
+# temporary repository's loose objects.
+git -C "$copy" -c user.name=test -c user.email=test@invalid -c commit.gpgsign=false \
+  -c maintenance.auto=false -c gc.auto=0 commit -qm base
 before=$(git -C "$copy" status --short --untracked-files=all)
 [ -z "$before" ] || fail "the copy is not clean before the command: $before"
 
-# Populate the registry cache from a second export of the index, so a fetch
-# that rewrites its lockfile never touches the copy the clean is checked
-# against. Do not copy .git: commit-triggered housekeeping may change its
-# object directories while a recursive copy is reading them.
+# Populate the registry cache from a scratch copy, so a fetch that rewrites
+# its lockfile never touches the copy the clean is checked against.
 fetched="$work/fetched"
-mkdir -p "$fetched"
-git -C "$top" checkout-index -a --prefix="$fetched/"
+cp -R "$copy" "$fetched"
 (cd "$fetched" && cargo fetch --manifest-path research/session-search/Cargo.toml) \
   >"$work/fetch.out" 2>&1 || { cat "$work/fetch.out" >&2; fail "cargo fetch exited"; }
 
