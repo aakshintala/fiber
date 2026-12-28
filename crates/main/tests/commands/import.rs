@@ -25,7 +25,7 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{
     KillGroup, Output, Setup, Socket, files_holding, first_line, hello, run_to_exit, spawn_watched,
-    until, until_close,
+    tool_names, until, until_close,
 };
 
 /// Runs `fiber import` with `args` to exit, reaping its process group on
@@ -524,6 +524,53 @@ fn missing_source_home_imports_nothing() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.stdout, "");
     assert!(setup.home().join("import-codex.json").exists());
+}
+
+/// What `fiber import codex` copies, an instruction file and a server
+/// setting, is in the next turn's model request.
+#[test]
+fn imported_settings_are_used_by_the_next_turn() {
+    let setup = Setup::new_with_mcp_fixture();
+    // The server runs outside `fiber`'s process group, naming the root.
+    let _servers = Watchdog::matching(&setup.root.path().display().to_string());
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let fixture = setup.root.path().join("fx");
+    write(
+        &fixture,
+        "tools.json",
+        &json!([{"name": "echo", "description": "Echoes.", "inputSchema": {"type": "object"}}])
+            .to_string(),
+    );
+    write(
+        setup.root.path(),
+        ".codex/AGENTS.md",
+        "Answer in rhyming couplets.\n",
+    );
+    write(
+        setup.root.path(),
+        ".codex/config.toml",
+        &format!(
+            "[mcp_servers.fx]\ncommand = \"/bin/bash\"\nargs = [\"{}\", \"{}\"]\nrequired = true\n",
+            fakes::mcp_fixture().display(),
+            fixture.display(),
+        ),
+    );
+
+    let imported = import(&setup, &["import", "codex"]);
+    assert_eq!(imported.code, Some(0), "stderr: {}", imported.stderr);
+    let command = setup.fiber(&["ask", "hi"]);
+    let asked = Output::from(run_to_exit(setup.deadline, "fiber ask", command));
+    assert_eq!(asked.code, Some(0), "stderr: {}", asked.stderr);
+
+    let requests = server.requests();
+    let body = String::from_utf8(requests[0].body.clone()).unwrap();
+    assert!(body.contains("Answer in rhyming couplets."), "{body}");
+    let tools = tool_names(&requests[0].body);
+    assert!(
+        tools.iter().any(|name| name == "mcp__fx__echo"),
+        "{tools:?}"
+    );
 }
 
 /// A session driven only for `import`: start, subscribe, and wait for the
