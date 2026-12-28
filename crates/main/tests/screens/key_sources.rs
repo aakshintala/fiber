@@ -86,10 +86,12 @@ fn install(setup: &Setup, server: &ProviderServer, source: Source) {
             fs::write(&path, KEY).unwrap();
             Some(json!({"file": path}))
         }
-        // The configuration says how to get the key and never spells it.
+        // As with a password manager, the configuration names where the
+        // command finds the key and holds no part of it.
         Source::Command => {
-            let (head, tail) = KEY.split_at(9);
-            Some(json!({"command": ["printf", "%s%s", head, tail]}))
+            let store = setup.root.path().join("keystore");
+            fs::write(&store, KEY).unwrap();
+            Some(json!({"command": ["cat", store]}))
         }
         Source::Stored | Source::Env | Source::Function => None,
     };
@@ -241,7 +243,7 @@ fn no_key_source_reaches_requests_the_screen_logs_or_session_files() {
             if source == Source::Command {
                 for output in outputs {
                     assert!(
-                        output["output"].to_string().contains("printf"),
+                        output["output"].to_string().contains("keystore"),
                         "the configuration was read: {output}"
                     );
                 }
