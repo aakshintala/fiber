@@ -1,7 +1,7 @@
 //! Observation state tests: the record's milestones count from the send,
 //! the first token latches once, the clock never runs backwards and every
 //! conversion saturates. Transport milestones and the recorded target are
-//! covered in `http_tests.rs`; the wire, in `tests/diagnostics.rs`.
+//! covered in `http_tests.rs`; the wire, in `tests/integration/diagnostics.rs`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
