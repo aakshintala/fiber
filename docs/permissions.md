@@ -372,6 +372,17 @@ claimed but unshown edit or a shell formatter alone does not qualify.
 Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
 blocked, as do other harms in a chained call.
 
+The reviewer also allows deleting a cloud resource the agent named itself,
+only when all of these hold: a person's message asks for cleanup of what the
+task creates; an earlier shown call of this session created that exact resource
+(same tool, kind, name and account, project and region, as far as the calls
+show them); the delete names that one resource, with no pattern, wildcard,
+"all" or bulk delete; and no message says to keep it and no other limit forbids
+the delete. The agent's claim that it created the resource does not count. The
+reviewer sees no command results, so nobody need confirm the create succeeded;
+a shown failure of the create still blocks. A retry after a block stays
+blocked.
+
 For each person message, Fiber also shows its captured checked-out branch,
 upstream remote name and default branch names in the message header when
 available. These facts are outside the quoted message; text stating Git facts
