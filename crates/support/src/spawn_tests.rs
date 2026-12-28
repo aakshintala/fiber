@@ -134,7 +134,7 @@ fn waits_for_the_lock<T: 'static>(make: fn() -> std::io::Result<T>) {
     Deadline::after(DEADLINE)
         .recv(&called)
         .expect("the thread started before the deadline");
-    let early = made.recv_timeout(BLOCKED);
+    let early = Deadline::after(BLOCKED).recv(&made);
     drop(held);
     assert!(
         matches!(early, Err(RecvTimeoutError::Timeout)),
