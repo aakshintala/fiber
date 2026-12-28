@@ -39,6 +39,9 @@ pub(crate) enum Kind {
     /// A whole number above zero: `extensions.*.hook_timeout_ms`.
     PositiveCount,
     Number,
+    /// A number from the first bound to the second, both included:
+    /// `tui.rail.width`, `tui.panel.width`.
+    Between(u8, u8),
     /// A number of zero or more.
     NonNegative,
     /// A number greater than zero and at most one: a compaction window fraction.
@@ -76,6 +79,9 @@ impl Kind {
             Self::CountBelow(ceiling) => value.as_u64().is_some_and(|n| n < ceiling),
             Self::PositiveCount => value.as_u64().is_some_and(|n| n > 0),
             Self::Number => value.is_number(),
+            Self::Between(low, high) => value
+                .as_f64()
+                .is_some_and(|number| number >= f64::from(low) && number <= f64::from(high)),
             Self::NonNegative => value.as_f64().is_some_and(|number| number >= 0.0),
             Self::Fraction => value
                 .as_f64()
@@ -139,6 +145,7 @@ impl Kind {
             Self::Count
             | Self::CountBelow(_)
             | Self::Number
+            | Self::Between(..)
             | Self::NonNegative
             | Self::Fraction => SettingControl::Number,
             Self::OneOf(allowed) => {
@@ -163,6 +170,7 @@ impl Kind {
             Self::CountBelow(ceiling) => format!("a whole number less than {ceiling}"),
             Self::PositiveCount => "a whole number above 0".into(),
             Self::Number => "a number".into(),
+            Self::Between(low, high) => format!("a number from {low} to {high}"),
             Self::NonNegative => "a non-negative number".into(),
             Self::Fraction => "a number in (0, 1]".into(),
             Self::OneOf(allowed) => format!("one of \"{}\"", allowed.join("\", \"")),
@@ -357,9 +365,9 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
 }
 
 use Kind::{
-    Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap, Fraction,
-    Model, NonNegative, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags, Role, Str,
-    StrList, StrOrStrList, Theme,
+    Between, Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap,
+    Fraction, Model, NonNegative, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags,
+    Role, Str, StrList, StrOrStrList, Theme,
 };
 
 /// Metadata for a key `/settings` lists on `tab`.
@@ -1002,13 +1010,6 @@ pub const KEYS: &[Key] = &[
         ),
     ),
     key(
-        "extensions.*.startup_timeout_ms",
-        Count,
-        YES,
-        Some("5000"),
-        untabbed("Extension startup timeout", "Nothing reads this setting."),
-    ),
-    key(
         "extensions.*.commands.*",
         Str,
         YES,
@@ -1127,7 +1128,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "tui.rail.width",
-        Number,
+        Between(10, 40),
         NO,
         Some("15"),
         tabbed(
@@ -1138,7 +1139,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "tui.panel.width",
-        Number,
+        Between(15, 45),
         NO,
         Some("21"),
         tabbed(

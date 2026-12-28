@@ -33,6 +33,8 @@ use crate::switch::Reads;
 pub(crate) struct Seam {
     home: PathBuf,
     origin: Arc<extensions::Origin>,
+    /// The running published release's identity; local builds have none.
+    release_commit: Option<String>,
     /// The process's shared credential reads: a `models` refresh runs
     /// its credential commands through these, so one cancel reaches
     /// them all.
@@ -51,6 +53,8 @@ impl Seam {
         Self {
             home,
             origin: Arc::new(extensions::Origin::github()),
+            release_commit: cli::extension_release_commit(option_env!("FIBER_COMMIT"))
+                .map(str::to_owned),
             reads: Arc::new(Reads::default()),
             locks: Arc::new(::tools::PathLocks::new()),
             projects: Mutex::new(HashMap::new()),

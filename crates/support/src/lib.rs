@@ -75,6 +75,12 @@ pub mod stoppable;
 /// One wire line: bytes to the next line feed.
 pub mod framing;
 
+/// One HTTP request on a loopback callback listener.
+pub mod loopback;
+
+/// The PKCE verifier and challenge.
+pub mod pkce;
+
 /// Counts bytes read through a body reader, including a partial read before an error.
 pub mod counted {
     use std::io::{self, Read};
@@ -123,6 +129,24 @@ pub mod counted {
             assert_eq!(counted.consumed(), 3);
             assert_eq!(counted.read(&mut bytes).unwrap(), 0);
             assert_eq!(counted.consumed(), 3);
+        }
+
+        /// Claims `usize::MAX` bytes per read and writes none, to reach the
+        /// count's limit.
+        struct Huge;
+
+        impl Read for Huge {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Ok(usize::MAX)
+            }
+        }
+
+        #[test]
+        fn the_count_saturates_at_the_limit() {
+            let mut counted = Counted::new(Huge);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.consumed(), u64::MAX);
         }
 
         struct ThenFail(bool);

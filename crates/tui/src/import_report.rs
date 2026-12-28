@@ -173,7 +173,7 @@ impl ImportReport {
         let footer = footer();
         self.rows(inner)
             .len()
-            .saturating_sub(body_capacity_for(&footer, area))
+            .saturating_sub(overlay::question_body_capacity(&footer, area))
     }
 
     /// Scrolls by `n` rows, holding at both edges.
@@ -198,7 +198,7 @@ impl ImportReport {
     pub(crate) fn frame(&self, inner: usize, area: Rect) -> overlay::Overlay {
         let footer = footer();
         let rows = self.rows(inner);
-        let capacity = body_capacity_for(&footer, area);
+        let capacity = overlay::question_body_capacity(&footer, area);
         let max = rows.len().saturating_sub(capacity);
         let body = rows
             .into_iter()
@@ -216,15 +216,7 @@ impl ImportReport {
 }
 
 fn body_capacity(area: Rect) -> usize {
-    body_capacity_for(&footer(), area)
-}
-
-/// Body rows after reserving the wrapped rows in the report's footer.
-// debt: two copies of the capacity formula, share the helper once view/overlay.rs is writable.
-fn body_capacity_for(footer: &Row, area: Rect) -> usize {
-    overlay::question_capacity(area.height).saturating_sub(usize::from(
-        overlay::footer::height(footer, area.width).saturating_sub(1),
-    ))
+    overlay::question_body_capacity(&footer(), area)
 }
 
 /// The report's footer: the reload reminder with the Esc legend, each

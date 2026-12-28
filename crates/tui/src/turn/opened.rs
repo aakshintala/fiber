@@ -253,22 +253,26 @@ pub(crate) fn snapshot<'a>(
     width: u16,
 ) -> Option<CallSnapshot> {
     let call = calls.find(|call| call.id == id)?;
+    Some(snapshot_of(call.clone(), width))
+}
+
+/// The swapped view's inputs for `call`, kept as the snapshot's source.
+fn snapshot_of(call: Call, width: u16) -> CallSnapshot {
     let kind = crate::format::kind(&call.name, &call.arguments);
     let mut title = kind.word().to_owned();
     if let Some(first) = title.get_mut(..1) {
         first.make_ascii_uppercase();
     }
     let copy = call.content().to_owned();
-    Some(CallSnapshot {
-        source: call.clone(),
+    CallSnapshot {
         id: call.id,
         open: call.open,
         title,
         command: crate::format::summary(&call.name, &call.arguments),
-        plain: uncapped(call, width),
-        prefix: prefix(call, width),
-        closing: closing(call),
-        numbering: numbering(call),
+        plain: uncapped(&call, width),
+        prefix: prefix(&call, width),
+        closing: closing(&call),
+        numbering: numbering(&call),
         copy,
         artifact: call
             .result
@@ -278,7 +282,8 @@ pub(crate) fn snapshot<'a>(
             .result
             .as_deref()
             .and_then(|result| result.kept.clone()),
-    })
+        source: call,
+    }
 }
 
 /// The swapped view's inputs rebuilt from the call's completion: a
@@ -323,32 +328,7 @@ pub(crate) fn snapshot_completed(
         })),
         ..Call::default()
     };
-    let kind = crate::format::kind(&call.name, &call.arguments);
-    let mut title = kind.word().to_owned();
-    if let Some(first) = title.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    let copy = call.content().to_owned();
-    CallSnapshot {
-        id: call.id,
-        open: call.open,
-        title,
-        command: crate::format::summary(&call.name, &call.arguments),
-        plain: uncapped(&call, width),
-        prefix: prefix(&call, width),
-        closing: closing(&call),
-        numbering: numbering(&call),
-        copy,
-        artifact: call
-            .result
-            .as_deref()
-            .and_then(|result| result.artifact.clone()),
-        kept: call
-            .result
-            .as_deref()
-            .and_then(|result| result.kept.clone()),
-        source: call,
-    }
+    snapshot_of(call, width)
 }
 
 /// The first paged output line's number: a read's `start_line`, 1 for

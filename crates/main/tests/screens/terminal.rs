@@ -387,6 +387,55 @@ fn calls_echo_hi() -> Response {
 }
 
 #[test]
+fn a_refused_shell_command_does_not_create_its_marker() {
+    let setup = support::Setup::new();
+    let marker = setup.workspace().join("refused-marker");
+    let command = format!("touch '{}'", marker.display());
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_refused", "call_id": "refused", "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_refused", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    let server = ProviderServer::start([Response::stream(body), hello()]).unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "ask", "tool": "shell", "prefix": command})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    let prompt = run.write(b"run it\r");
+    run.wait_screen(prompt, "the approval choices", |grid| {
+        grid.contents.contains("Deny")
+    });
+    run.wait_bytes(prompt, WAITING_TITLE, "the waiting turn");
+    let denied = run.write(b"\x1b[B\r");
+    run.wait_screen(denied, "the finished turn", |grid| {
+        grid.contents.contains("completed")
+    });
+    assert!(!marker.exists(), "the refused command created its marker");
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+#[test]
 fn a_standing_ask_opens_the_approval_panel_and_allow_once_runs_the_call() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([calls_echo_hi(), hello()]).unwrap();
@@ -1458,10 +1507,10 @@ fn fit_row(row: &str, text: usize) -> String {
 fn session_card_rows_are_cut_with_an_ellipsis() {
     // `docs/tui.md` "Layout": the panel is `tui.panel.width` percent
     // of the screen, kept from 30 to 60 columns. The terminal stays at
-    // 160 by 48; 10.0% (16 columns) lands the panel on its 30-column
-    // floor and 50.0% (80 columns) on its 60-column ceiling, beside a
+    // 160 by 48; 15.0% (24 columns) lands the panel on its 30-column
+    // floor and 45.0% (72 columns) on its 60-column ceiling, beside a
     // conversation of at least 84 either way.
-    for (panel, share) in [(30u16, 10.0), (60u16, 50.0)] {
+    for (panel, share) in [(30u16, 15.0), (60u16, 45.0)] {
         session_card_cut_with_an_ellipsis(panel, share);
     }
 }
@@ -4553,5 +4602,48 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     // settled: `grid` is the grid the Esc wait above returned.
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
     let __pty_mark_232 = run.write(b"/quit\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Two old sessions, then a person searches for words from the older one's
+/// answer and opens the session the search names (`docs/invocation.md`,
+/// "Commands and flags": `sessions search`, `resume`).
+#[test]
+fn journey_search_text_then_open_that_old_session() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        reply("The marmalade ledger balances."),
+        reply("The copper kettle shines."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    for prompt in ["first question", "second question"] {
+        let mut command = setup.fiber(&["ask", prompt]);
+        command
+            .current_dir(setup.workspace())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test");
+        let asked = support::run_to_exit(setup.deadline, "`fiber ask`", command);
+        assert_eq!(
+            asked.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
+    let found = ask(&setup, &["sessions", "search", "MARMALADE"]);
+    assert_eq!(found.status.code(), Some(0));
+    let found = String::from_utf8(found.stdout).unwrap();
+    let id = found
+        .split_once("session ")
+        .and_then(|(_, rest)| rest.split([' ', ',']).next())
+        .unwrap_or_else(|| panic!("the search names no session: {found}"));
+    let mut run = terminal(&setup, 120, 32, &["resume", id], &[]);
+    run.wait_screen_any("the old session the search named", |grid| {
+        grid.alternate_screen && grid.contents.contains("The marmalade ledger balances.")
+    });
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
     assert_eq!(run.wait().status.code(), Some(0));
 }

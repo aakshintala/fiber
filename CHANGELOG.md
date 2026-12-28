@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- Process extensions: extensions now run only in Lua. Move separate-program integrations to a Lua extension or an MCP server.
+
 ## 1.1.1
 
 This release also carries other changes since 1.1.0, not all of them tried by hand.

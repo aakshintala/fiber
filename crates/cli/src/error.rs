@@ -107,6 +107,12 @@ pub enum CliError {
         /// The server being added or logged in to.
         server: String,
     },
+    /// `mcp add` was given an address no server can be reached at.
+    #[error("`{server}`'s url is not an `http://` or `https://` address with a host.")]
+    McpUrlInvalid {
+        /// The server being added.
+        server: String,
+    },
     /// The remote login refused with a configuration failure.
     #[error("`{server}`: {message}")]
     McpLoginRefused {
@@ -947,6 +953,7 @@ impl CliError {
             | Self::McpUrlWithEnv
             | Self::McpProgramMissing
             | Self::McpKeyRepeated { .. }
+            | Self::McpUrlInvalid { .. }
             | Self::McpSecretEmpty { .. }
             | Self::McpAlreadyDeclared { .. }
             | Self::McpNotDeclared { .. }

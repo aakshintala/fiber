@@ -7,7 +7,7 @@
 use contract::events::{ToolInfo, ToolSource, ToolState};
 
 use crate::configure::{SwitchScope, ToolGroup, ToolLists, ToolSwitches};
-use crate::format::tokens;
+use crate::format::tokens_figure;
 use crate::keys::{Edit, Key};
 use crate::scope_switches::ScopeSwitches;
 use crate::settings_view::{Act, Ctx};
@@ -65,15 +65,11 @@ fn size_text(info: &ToolInfo) -> String {
 /// A token count as the rows say it: the figure of [`tokens`] without
 /// its unit and without a zero decimal, so whole thousands read "12k".
 fn token_figure(count: u64) -> String {
-    let text = tokens(count);
-    let text = text
-        .strip_suffix(" tokens")
-        .or_else(|| text.strip_suffix(" token"))
-        .unwrap_or(&text);
+    let text = tokens_figure(count);
     text.strip_suffix(".0k")
         .map(|kept| format!("{kept}k"))
         .or_else(|| text.strip_suffix(".0M").map(|kept| format!("{kept}M")))
-        .unwrap_or_else(|| text.to_owned())
+        .unwrap_or(text)
 }
 
 /// A group heading's name.

@@ -809,12 +809,7 @@ fn step_completions(
     match &flags.completions {
         Completions::Unset => {}
         Completions::Yes(shell) => {
-            if let Err(message) = install_completions(shell) {
-                writeln!(err, "fiber: setup completions failed: {message}")
-                    .map_err(CliError::StandardError)?;
-                return Ok(1);
-            }
-            return Ok(0);
+            return finish_completions(shell, err);
         }
         Completions::No => return Ok(0),
     }
@@ -848,12 +843,26 @@ fn step_completions(
     if !ask_yes(stdin, err, &prompt)? {
         return Ok(0);
     }
-    if let Err(message) = install_completions(&shell) {
-        writeln!(err, "fiber: setup completions failed: {message}")
-            .map_err(CliError::StandardError)?;
-        return Ok(1);
-    }
-    Ok(0)
+    finish_completions(&shell, err)
+}
+
+/// Installs completions for `shell` and says in one line where they went,
+/// or that they were already there. A failure is that line instead, and
+/// exit 1.
+fn finish_completions(shell: &str, err: &mut dyn Write) -> Result<i32, CliError> {
+    let (line, code) = match install_completions(shell) {
+        Ok((file, true)) => (
+            format!("Added {shell} completions to {}.", file.display()),
+            0,
+        ),
+        Ok((file, false)) => (
+            format!("{shell} completions are already in {}.", file.display()),
+            0,
+        ),
+        Err(message) => (format!("fiber: setup completions failed: {message}"), 1),
+    };
+    writeln!(err, "{line}").map_err(CliError::StandardError)?;
+    Ok(code)
 }
 
 /// The fifth step: whether to register the hub as a login service. Its
@@ -1124,7 +1133,8 @@ fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Resu
 /// Appends the one line that runs `fiber completion <shell>` to the
 /// shell's startup file, unless it is already there. The startup file is
 /// picked by the shell name, the same rule `install.sh` uses for `PATH`.
-fn install_completions(shell: &str) -> Result<(), String> {
+/// Returns the startup file and whether this call added the line.
+fn install_completions(shell: &str) -> Result<(PathBuf, bool), String> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|home| home.is_absolute())
@@ -1141,7 +1151,7 @@ fn install_completions(shell: &str) -> Result<(), String> {
         Err(error) => return Err(format!("reading {}: {error}", file.display())),
     };
     if previous.lines().any(|held| held == line) {
-        return Ok(());
+        return Ok((file, false));
     }
     let mut text = previous;
     if !text.is_empty() && !text.ends_with('\n') {
@@ -1150,7 +1160,7 @@ fn install_completions(shell: &str) -> Result<(), String> {
     text.push_str(&line);
     text.push('\n');
     std::fs::write(&file, text).map_err(|e| format!("writing {}: {e}", file.display()))?;
-    Ok(())
+    Ok((file, true))
 }
 
 /// The startup file and the one line that runs `fiber completion` for the

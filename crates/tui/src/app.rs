@@ -52,6 +52,7 @@ mod attention;
 mod call_view;
 mod call_view_pages;
 mod call_view_rows;
+mod chain;
 mod change_workspace;
 mod chrome;
 mod clear;
@@ -279,7 +280,7 @@ pub(crate) struct App {
     preview: Option<overlay::Preview>,
     /// The tail read the preview left behind: older own-segment windows
     /// and ancestors the post-frame count reads before the raise.
-    count: Option<overlay::Tail>,
+    count: Option<chain::ChainRun>,
     /// The installed candidate's oldest folded line: the count folds
     /// only ancestor lines strictly older than it, so already-displayed
     /// preview lines never refold.
@@ -2877,9 +2878,7 @@ impl App {
                 | contract::events::ExtensionKind::ExtensionUi
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
-                | contract::events::ExtensionKind::ExtensionExec
-                | contract::events::ExtensionKind::ExtensionHello
-                | contract::events::ExtensionKind::ExtensionRequest => {}
+                | contract::events::ExtensionKind::ExtensionExec => {}
             },
             contract::events::Section::Jobs(_) => {}
             contract::events::Section::CommandAcknowledgements(kind) => match kind {

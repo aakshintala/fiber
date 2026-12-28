@@ -202,19 +202,6 @@ fn millisecond_conversion_saturates() {
 }
 
 #[test]
-fn the_byte_counter_saturates_at_the_edge() {
-    let mut counted = crate::http::CountingReader::new(std::io::empty());
-    counted.add(u64::MAX - 1);
-    assert_eq!(counted.count(), u64::MAX - 1, "limit minus one holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "the limit holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "past the limit saturates");
-    counted.add(u64::MAX);
-    assert_eq!(counted.count(), u64::MAX, "a huge addition saturates");
-}
-
-#[test]
 fn the_attempt_ordinal_caps_at_u32_max() {
     assert_eq!(NonZeroU32::MIN.saturating_add(0).get(), 1);
     assert_eq!(NonZeroU32::MIN.saturating_add(1).get(), 2);
