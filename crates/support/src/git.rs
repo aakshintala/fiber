@@ -124,8 +124,8 @@ struct OutputFiles {
 impl OutputFiles {
     /// Creates two private files directly under the system temp directory.
     fn create() -> io::Result<(Self, File, File)> {
-        let (stdout_path, stdout) = create_output_file()?;
-        let (stderr_path, stderr) = match create_output_file() {
+        let (stdout_path, stdout) = create_output_file("fiber-git-output-")?;
+        let (stderr_path, stderr) = match create_output_file("fiber-git-output-") {
             Ok(files) => files,
             Err(error) => {
                 fs::remove_file(stdout_path).unwrap_or(());
@@ -159,10 +159,11 @@ impl OutputFiles {
     }
 }
 
-/// Creates an exclusive private output file, retrying only on name collisions.
-fn create_output_file() -> io::Result<(PathBuf, File)> {
+/// Creates an exclusive private output file in the temporary directory, named
+/// from `prefix`, retrying only on name collisions.
+pub(crate) fn create_output_file(prefix: &str) -> io::Result<(PathBuf, File)> {
     let temp_dir = std::env::temp_dir();
-    create_output_file_at(|| temp_dir.join(crate::mint("fiber-git-output-")))
+    create_output_file_at(|| temp_dir.join(crate::mint(prefix)))
 }
 
 /// Creates an exclusive output file, retrying only on name collisions.
@@ -172,6 +173,7 @@ fn create_output_file_at(mut candidate: impl FnMut() -> PathBuf) -> io::Result<(
     for _ in 0..FILE_TRIES {
         let path = candidate();
         match OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .mode(0o600)

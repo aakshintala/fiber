@@ -1121,7 +1121,10 @@ GitHub allows that only once the workflow file is on `main`.
 - `loaded-runs.yml` makes the 30 loaded runs a flaky-test fix shows
   (`docs/testing/running.md`, "Flaky tests"). It takes a `ref`, a `package`, a
   test `binary`, an optional `module` and a `runner`: `ubuntu-24.04` (the
-  default), `ubuntu-24.04-arm` or `macos-26`. `cargo xtask loaded-runs` builds,
+  default), `ubuntu-24.04-arm` or `macos-26`. `package` is a workspace
+  package's name, also one a dependency shares, such as `log`. For
+  `hub_service` the runs include its ignored test, and on Linux the job first
+  starts systemd's user instance. `cargo xtask loaded-runs` builds,
   loads that one runner with busy threads that stop when it exits, and makes
   separate `cargo nextest run` calls until 30 count, at most 60. A run whose
   one-minute load was below the CPU count does not count. It fails on the

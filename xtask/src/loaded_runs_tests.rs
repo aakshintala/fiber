@@ -36,6 +36,7 @@ impl Host for Fake {
     fn stdout(&mut self, program: &str, args: &[&str]) -> Result<String, String> {
         match program {
             "getconf" => Ok("4\n".to_owned()),
+            "cargo" => Ok(r#"{"packages":[{"name":"main","version":"0.0.0"}]}"#.to_owned()),
             _ => {
                 let load = nth(&self.loads, self.load_reads);
                 self.load_reads += 1;
@@ -125,9 +126,9 @@ fn it_builds_before_it_runs_the_filter() {
         fake.commands[..4],
         [
             "cargo build -p fakes --example process-extension",
-            "cargo build -p main --examples",
-            "cargo nextest list -p main -E binary(=fiber) & test(/^read_signals::/)",
-            "cargo nextest run -p main -E binary(=fiber) & test(/^read_signals::/) --no-tests=fail",
+            "cargo build -p main@0.0.0 --examples",
+            "cargo nextest list -p main@0.0.0 -E binary(=fiber) & test(/^read_signals::/)",
+            "cargo nextest run -p main@0.0.0 -E binary(=fiber) & test(/^read_signals::/) --no-tests=fail",
         ]
     );
 }
@@ -210,6 +211,55 @@ fn the_load_is_read_as_each_platform_prints_it() {
     assert_eq!(load(&mut linux, "linux"), Ok(7.25));
     assert_eq!(linux.1, ["cat /proc/loadavg"]);
     assert!(load(&mut Prints("", Vec::new()), "linux").is_err());
+}
+
+/// Real Cargo answers which packages there are and whether each `-p` names
+/// one; nothing is built or run.
+struct RealCargo(Fake);
+
+impl Host for RealCargo {
+    fn stdout(&mut self, program: &str, args: &[&str]) -> Result<String, String> {
+        if program == "cargo" {
+            System.stdout(program, args)
+        } else {
+            self.0.stdout(program, args)
+        }
+    }
+
+    fn status(&mut self, program: &str, args: &[&str]) -> Result<Option<i32>, String> {
+        if let Some(at) = args.iter().position(|a| *a == "-p") {
+            System.stdout("cargo", &["pkgid", "-p", args[at + 1]])?;
+        }
+        self.0.status(program, args)
+    }
+}
+
+#[test]
+fn a_package_that_shares_its_name_with_a_dependency_runs() {
+    let temp = TempDir::new("xtask-loaded-runs");
+    let mut list = command_line(&temp);
+    list[1] = "log".to_owned();
+    let mut host = RealCargo(Fake::new(&[4.0], &[Some(0)]));
+    assert_eq!(run(&list, &mut host, "linux", idle), Ok(true));
+    assert_eq!(host.0.test_runs, 30);
+}
+
+#[test]
+fn hub_service_runs_its_ignored_test() {
+    let temp = TempDir::new("xtask-loaded-runs");
+    let mut list = command_line(&temp);
+    list[3] = "hub_service".to_owned();
+    list[5] = String::new();
+    let mut fake = Fake::new(&[4.0], &[Some(0)]);
+    assert_eq!(run(&list, &mut fake, "linux", idle), Ok(true));
+    assert_eq!(
+        fake.commands[2..4],
+        [
+            "cargo nextest list -p main@0.0.0 -E binary(=hub_service) --run-ignored all",
+            "cargo nextest run -p main@0.0.0 -E binary(=hub_service) --no-tests=fail \
+             --run-ignored all",
+        ]
+    );
 }
 
 #[test]

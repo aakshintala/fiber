@@ -96,6 +96,30 @@ jobs:
           git worktree remove "$RUNNER_TEMP/older-source"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-build/debug/fiber" >> "$GITHUB_ENV"
 
+      # `hub_service` installs a real login service
+      # (crates/main/tests/hub_service.rs). The runner has no systemd user
+      # instance until lingering is enabled for its user.
+      - name: Start systemd's user instance
+        if: inputs.package == 'main' && inputs.binary == 'hub_service' && runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo loginctl enable-linger "$USER"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          state=""
+          for _ in $(seq 1 30); do
+            state=$(systemctl --user is-system-running 2>/dev/null || true)
+            if [ "$state" = running ] || [ "$state" = degraded ]; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$state" != running ] && [ "$state" != degraded ]; then
+            echo "systemd's user instance is not running after 30 s: '$state'"
+            exit 1
+          fi
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+
       - name: Build, load the runner and run until 30 runs count
         env:
           PACKAGE: ${{ inputs.package }}

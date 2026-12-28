@@ -432,6 +432,16 @@ fn timeout_report_samples_held_child() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_child_starts_where_the_kernel_has_no_ptracer_to_name() {
+    use rustix::io::Errno;
+    assert!(ptracer_grant(Ok(())).is_ok());
+    assert!(ptracer_grant(Err(Errno::INVAL)).is_ok());
+    let refused = ptracer_grant(Err(Errno::PERM)).unwrap_err();
+    assert_eq!(refused.raw_os_error(), Some(Errno::PERM.raw_os_error()));
+}
+
 /// `first_line` expiry carries the #3325 dump when it holds a [`Diag`]:
 /// no live child, an empty channel on a zero deadline, a pre-filled
 /// stderr snapshot and a fixture session dir.

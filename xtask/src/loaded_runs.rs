@@ -59,6 +59,8 @@ impl Host for System {
 struct Inputs {
     package: String,
     filter: String,
+    /// The binary's tests are ignored by default, so the runs ask for them.
+    ignored_too: bool,
     runner: String,
     summary: PathBuf,
 }
@@ -69,6 +71,9 @@ impl Inputs {
         let package = name("--package", value("--package"), "")?;
         let binary = name("--binary", value("--binary"), "")?;
         let module = value("--module");
+        // `hub_service` loads a real login service, so its test is ignored
+        // unless asked for.
+        let ignored_too = package == "main" && binary == "hub_service";
         let mut filter = format!("binary(={binary})");
         if !module.is_empty() {
             let module = name("--module", module, ":")?;
@@ -77,6 +82,7 @@ impl Inputs {
         Ok(Self {
             package,
             filter,
+            ignored_too,
             runner: name("--runner", value("--runner"), ".")?,
             summary: PathBuf::from(crate::flag(args, "--summary")?),
         })
@@ -159,6 +165,22 @@ fn emit(inputs: &Inputs, line: &str) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", inputs.summary.display()))
 }
 
+/// The package spec of the workspace's own package called `name`: a bare
+/// name is ambiguous to Cargo when a dependency has it too, as `log` does.
+fn workspace_spec(host: &mut impl Host, name: &str) -> Result<String, String> {
+    let out = host.stdout("cargo", &["metadata", "--format-version", "1", "--no-deps"])?;
+    let metadata: serde_json::Value =
+        serde_json::from_str(&out).map_err(|e| format!("cargo metadata: {e}"))?;
+    metadata["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|package| package["name"] == name)
+        .and_then(|package| package["version"].as_str())
+        .map(|version| format!("{name}@{version}"))
+        .ok_or_else(|| format!("--package: {name:?} is not a package of this workspace"))
+}
+
 /// Builds everything the runs start, then loads the host and runs. Ok(false)
 /// means a run failed or too few runs counted.
 fn loaded_runs<F: Fn() + Clone + Send + 'static>(
@@ -167,12 +189,32 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
     os: &str,
     work: F,
 ) -> Result<bool, String> {
-    let (package, filter) = (inputs.package.as_str(), inputs.filter.as_str());
+    let spec = workspace_spec(host, &inputs.package)?;
+    let (package, filter) = (spec.as_str(), inputs.filter.as_str());
     // Binary-level tests start these examples, which nextest does not build.
+    let ignored: &[&str] = if inputs.ignored_too {
+        &["--run-ignored", "all"]
+    } else {
+        &[]
+    };
+    let list = [&["nextest", "list", "-p", package, "-E", filter], ignored].concat();
+    let test = [
+        &[
+            "nextest",
+            "run",
+            "-p",
+            package,
+            "-E",
+            filter,
+            "--no-tests=fail",
+        ],
+        ignored,
+    ]
+    .concat();
     let builds: [&[&str]; 3] = [
         &["build", "-p", "fakes", "--example", "process-extension"],
         &["build", "-p", package, "--examples"],
-        &["nextest", "list", "-p", package, "-E", filter],
+        &list,
     ];
     for args in builds {
         if host.status("cargo", args)? != Some(0) {
@@ -184,10 +226,15 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
     let count = cpus + cpus.div_ceil(2);
     emit(inputs, &format!("## Loaded runs on {}", inputs.runner))?;
     emit(inputs, "")?;
+    let flags = if inputs.ignored_too {
+        " --run-ignored all"
+    } else {
+        ""
+    };
     emit(
         inputs,
         &format!(
-            "`cargo nextest run -p {package} -E '{filter}'`. Load made by {count} busy threads \
+            "`cargo nextest run -p {package} -E '{filter}'{flags}`. Load made by {count} busy threads \
              in `cargo xtask loaded-runs` on {cpus} CPUs."
         ),
     )?;
@@ -207,18 +254,7 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
     for run in 1..=MAX_RUNS {
         let load = load(host, os)?;
         println!("== run {run}: {cpus} CPUs, load {load:.2}");
-        let status = host.status(
-            "cargo",
-            &[
-                "nextest",
-                "run",
-                "-p",
-                package,
-                "-E",
-                filter,
-                "--no-tests=fail",
-            ],
-        )?;
+        let status = host.status("cargo", &test)?;
         let loaded = load >= f64::from(cpus);
         let result = match status {
             Some(0) if loaded => "passed".to_owned(),
