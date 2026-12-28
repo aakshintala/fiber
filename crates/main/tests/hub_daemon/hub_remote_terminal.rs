@@ -759,6 +759,47 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     reap(world, &ws, guard);
 }
 
+/// Stops the hub machine's hub and serves a new one on the same port, the
+/// address the client's hub list holds.
+fn restart_hub(world: World) -> World {
+    let World {
+        a,
+        b,
+        process,
+        hub,
+        server,
+        port,
+    } = world;
+    drop(hub);
+    process.kill("TERM");
+    assert_eq!(process.wait().code(), Some(143));
+    let mut serve = a.fiber(&["hub", "serve", "--installed"]);
+    serve.env("HOME", a.home());
+    let process = HubProc::spawn_command(a.deadline, &mut serve);
+    let (hub, process) = match await_hello(&a, process) {
+        Ok(hello) => hello,
+        Err(status) => panic!("the restarted hub {}", report(&a, Some(status))),
+    };
+    World {
+        a,
+        b,
+        process,
+        hub,
+        server,
+        port,
+    }
+}
+
+/// A device paired before the hub restarts connects to the new hub with
+/// the token it holds, sends a prompt and reads the model's answer.
+#[test]
+fn a_paired_device_gets_an_answer_after_the_hub_restarts() {
+    let world = restart_hub(world(true));
+    let (_, guard) = start_on_hub(&world);
+    let ws = world.a.workspace().display().to_string();
+    reap(world, &ws, guard);
+}
+
 /// The edit asked for from another device lands in the hub's workspace
 /// file and changes only the asked text; the client's file of the same
 /// name is left alone (`docs/tools.md`, "edit").
