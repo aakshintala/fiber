@@ -1567,7 +1567,7 @@ fn an_old_keeper_job_reply_after_handover_is_refused_from_session() {
             let fifo = ready.path().parent().unwrap().join("old-keeper-reply.fifo");
             fakes::fifo(&fifo);
             format!(
-                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
+                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact hub_daemon::keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
                 fakes::shell_quote(ready.path()),
                 fakes::shell_quote(&fifo),
                 fakes::shell_quote(&helper)
@@ -1706,7 +1706,7 @@ fn a_reparented_old_keeper_reply_is_refused_from_session() {
             let fifo = ready.path().parent().unwrap().join("old-keeper-reply.fifo");
             fakes::fifo(&fifo);
             format!(
-                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
+                "sh -c 'echo $$ > {}; FIBER_4042_OLD_REPLY_FIFO={} {} --exact hub_daemon::keeper::old_keeper_hub_reply_helper --ignored --nocapture --test-threads=1' {marker}",
                 fakes::shell_quote(ready.path()),
                 fakes::shell_quote(&fifo),
                 fakes::shell_quote(&helper)

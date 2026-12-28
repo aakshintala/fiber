@@ -249,7 +249,12 @@ fn at_debug_a_text_read_writes_no_picture_run() {
     );
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn provider_with_images(&self, server: &ProviderServer);
+    fn session_dir(&self, id: &str) -> PathBuf;
+}
+
+impl SetupExt for Setup {
     /// Installs the provider with the fake model declaring `input`
     /// `["text", "image"]`, so a pasted image is sent as an image part.
     fn provider_with_images(&self, server: &ProviderServer) {

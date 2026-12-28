@@ -28,7 +28,16 @@ use support::{KillGroup, Run, Setup, hello_single_delta, spawn_watched};
 /// The fixture extension's name.
 const FIXTURE: &str = "fiber.test/notes";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn section_fixture(&self, short: &str, opening: &Value);
+    fn prompt_fixture(&self, short: &str, text: &str);
+    fn opening_machine_file(&self, name: &str, content: &str) -> PathBuf;
+    fn opening_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn opening_run(&self, args: &[&str]) -> Run;
+    fn opening_ask(&self, config: &Value) -> (Run, ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Installs `fiber.test/<short>` as a data-only extension whose
     /// manifest `opening` is `opening`.
     fn section_fixture(&self, short: &str, opening: &Value) {

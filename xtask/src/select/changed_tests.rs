@@ -312,7 +312,7 @@ fn resolve(
     for function in functions {
         for binary in binaries {
             for test in &binary.tests {
-                if test_name_matches(&test.name, &function.name, module) {
+                if test_name_matches(&test.name, &function.name, module.as_deref()) {
                     tests.push((
                         TestFn {
                             name: function.name.clone(),
@@ -328,22 +328,25 @@ fn resolve(
     Ok(Some(FileTests::Functions(tests)))
 }
 
-/// The module an area binary names `path` by, when `path` is a member of one:
-/// `<crate>/tests/<dir>/<stem>.rs` beside a `<crate>/tests/<dir>/main.rs`
-/// root, which declares it as module `<stem>`. Any other file, including a
-/// `tests/support/` file of a crate with no area root, has none.
-fn member_module<'a>(path: &'a str, sources: &[RustFile]) -> Option<&'a str> {
+/// The module path for an integration member. A file beside `main.rs` uses
+/// its stem; an area retained as `mod.rs` under the consolidated integration
+/// root uses `<area>::<stem>`. Helpers outside either layout have none.
+fn member_module(path: &str, sources: &[RustFile]) -> Option<String> {
     let (dir, file) = path.rsplit_once('/')?;
     let stem = file.strip_suffix(".rs").filter(|stem| *stem != "main")?;
-    let (tests, _area) = dir.rsplit_once('/')?;
+    let (tests, area) = dir.rsplit_once('/')?;
     if tests != "tests" && !tests.ends_with("/tests") {
         return None;
     }
     let root = format!("{dir}/main.rs");
-    sources
-        .iter()
-        .any(|source| source.path == root)
-        .then_some(stem)
+    if sources.iter().any(|source| source.path == root) {
+        return Some(stem.to_owned());
+    }
+    let module = format!("{dir}/mod.rs");
+    let integration = format!("{tests}/integration/main.rs");
+    (sources.iter().any(|source| source.path == module)
+        && sources.iter().any(|source| source.path == integration))
+    .then(|| format!("{area}::{stem}"))
 }
 
 /// Whether the nextest test name `test` is the function `function`: exactly,
@@ -810,10 +813,9 @@ pub(crate) fn tests_in_files(
         let module = member_module(path, sources);
         for binary in index.binaries_for(path) {
             for test in &binary.tests {
-                if functions
-                    .iter()
-                    .any(|function| test_name_matches(&test.name, &function.name, module))
-                    && !out.contains(test)
+                if functions.iter().any(|function| {
+                    test_name_matches(&test.name, &function.name, module.as_deref())
+                }) && !out.contains(test)
                 {
                     out.push(test.clone());
                 }

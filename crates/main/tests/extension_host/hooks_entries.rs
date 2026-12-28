@@ -49,7 +49,13 @@ fn entry(point: &str, command: &str, args: Value, timeout: u64, on_failure: &str
     })
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn install_hooks(&self);
+    fn remove_hooks(&self);
+    fn hooks_entries_run(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Installs the real `hooks` package from the repository.
     fn install_hooks(&self) {
         let request = extensions::Request::Path(
