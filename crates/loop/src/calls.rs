@@ -461,12 +461,10 @@ impl Loop {
                         // wake: nobody can answer (`docs/tools.md`, "Asking
                         // the person").
                         let answerable = self.answerable && self.inbox_wake.is_some();
-                        let slot = Arc::new(InnerSlot::new(
-                            Arc::clone(&wake),
-                            id.clone(),
-                            name.clone(),
-                            0,
-                        ));
+                        let slot = Arc::new(
+                            InnerSlot::new(Arc::clone(&wake), id.clone(), name.clone(), 0)
+                                .with_lookup(self.script_callable()),
+                        );
                         let stream = Arc::new(
                             Stream::new(Arc::clone(&wake), id.clone(), answerable)
                                 .with_inner(slot)

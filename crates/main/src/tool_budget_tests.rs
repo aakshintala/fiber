@@ -67,7 +67,7 @@ fn builtin_definitions() -> Vec<ToolDefinition> {
         &clock,
         &jobs,
         &Arc::new(tools::PathLocks::new()),
-        super::web_search(Some(HOSTED_SEARCH), None).unwrap(),
+        super::web_search(&Default::default(), Some(HOSTED_SEARCH), None).unwrap(),
         &super::tests::delegates(),
         super::tests::skills(),
     )

@@ -2544,8 +2544,8 @@ fn an_oversize_notice_with_tool_search_off_on_a_deferring_model_says_so() {
         false,
         None,
         r#loop::ToolModes {
-            tools: [("tool_search".to_owned(), false)].into(),
-            default_off: false,
+            tools: [("tool_search".to_owned(), r#loop::ToolMode::Off)].into(),
+            ..Default::default()
         },
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
