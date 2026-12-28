@@ -200,6 +200,22 @@ pub(crate) struct Paths {
     old: PathBuf,
 }
 
+/// Stages only a retained extension's record. Its files never move and its
+/// install step never runs; the record shares the normal commit journal.
+pub(crate) fn stage_record(home: &Path, target: &Path, record: &Record) -> Result<Paths, Error> {
+    let root = config::extensions_dir(home);
+    let stem = unique_name(".record");
+    let paths = Paths {
+        fresh: root.join(format!("{stem}.new")),
+        old: root.join(format!("{stem}.old")),
+        target: target.join(RECORD),
+    };
+    let text = record.to_json().to_string();
+    support::private_fs::write_private_file(&paths.fresh, text.as_bytes())
+        .map_err(io(&paths.fresh))?;
+    Ok(paths)
+}
+
 /// Every check staging makes on the extension at `source`, without writing
 /// anything: its manifest, the Fiber version it needs against
 /// `fiber_version`, its API version, its name, and its providers' data.
@@ -387,7 +403,7 @@ pub(crate) fn commit_all(
 ) -> Result<(), Error> {
     let Some(dir) = staged
         .first()
-        .and_then(|p| p.target.parent())
+        .and_then(|p| p.fresh.parent())
         .map(Path::to_path_buf)
     else {
         return Ok(());
@@ -443,8 +459,8 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
     };
     if committed {
         for step in &steps {
-            remove(&step.old)?;
-            remove(&step.fresh)?;
+            remove_entry(&step.old)?;
+            remove_entry(&step.fresh)?;
         }
     } else {
         for step in &steps {
@@ -473,7 +489,7 @@ fn rollback(
         }
     }
     for p in staged {
-        remove(&p.fresh).unwrap_or(());
+        remove_entry(&p.fresh).unwrap_or(());
     }
     if stuck.is_empty() {
         remove_journal(dir)?;
@@ -488,15 +504,15 @@ fn rollback(
 fn abort_step(step: &Step, rename: &impl Fn(&Path, &Path) -> io::Result<()>) -> Result<(), Error> {
     if exists(&step.old)? {
         if exists(&step.target)? {
-            remove(&step.target)?;
+            remove_entry(&step.target)?;
         }
         rename(&step.old, &step.target).map_err(io(&step.old))?;
     } else if !step.had_old && exists(&step.target)? {
         // A new install has no backup. Whatever landed at `target` goes.
-        remove(&step.target)?;
+        remove_entry(&step.target)?;
     }
     if exists(&step.fresh)? {
-        remove(&step.fresh)?;
+        remove_entry(&step.fresh)?;
     }
     Ok(())
 }
@@ -662,6 +678,19 @@ pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), Error> {
 
 pub(crate) fn remove(dir: &Path) -> Result<(), Error> {
     match fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(io(dir)(e)),
+        Ok(()) | Err(_) => Ok(()),
+    }
+}
+
+/// Removes either a directory swap or a record-only swap's file.
+pub(crate) fn remove_entry(dir: &Path) -> Result<(), Error> {
+    let result = match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(dir),
+        Ok(_) => fs::remove_file(dir),
+        Err(error) => Err(error),
+    };
+    match result {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(io(dir)(e)),
         Ok(()) | Err(_) => Ok(()),
     }

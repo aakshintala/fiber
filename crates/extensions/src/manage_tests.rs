@@ -168,6 +168,7 @@ fn a_superseded_copy_that_cannot_be_removed_keeps_its_item() {
             manifest,
             providers,
             paths,
+            retained: None,
         },
     );
     // A subdirectory holding files, made unwriteable, so removing the

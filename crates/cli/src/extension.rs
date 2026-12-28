@@ -123,6 +123,7 @@ pub fn install_first_party_with_release_commit(
         .damaged()
         .iter()
         .map(extensions::Damaged::skipped)
+        .chain(plan.moved_tags().map(ToString::to_string))
         .chain(
             approve::summary_text(&summaries(&plan))
                 .lines()
@@ -826,8 +827,15 @@ fn plan_request<'c>(
     extensions::plan(home, &request, fiber_version, origin, clock).map_err(CliError::from)
 }
 
+pub(crate) fn report_moved_tags(plan: &extensions::Plan<'_>, err: &mut dyn Write) {
+    for notice in plan.moved_tags() {
+        writeln!(err, "fiber: {notice}").unwrap_or(());
+    }
+}
+
 pub(crate) fn summaries(plan: &extensions::Plan<'_>) -> Vec<approve::InstallSummary> {
     plan.items()
+        .filter(|item| !item.is_retained())
         .map(|item| approve::InstallSummary {
             name: item.name.clone(),
             source: item.source(),
@@ -866,6 +874,7 @@ fn commit_plan(
     input: &mut dyn BufRead,
     err: &mut dyn Write,
 ) -> Result<Option<Vec<String>>, CliError> {
+    report_moved_tags(&plan, err);
     let summaries = summaries(&plan);
     // A plan with nothing in it, an update that leaves a candidate as it
     // is, has nothing to approve.

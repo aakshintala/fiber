@@ -1962,6 +1962,19 @@ Published binaries carry the build-time `FIBER_RELEASE_BUILD` marker and
 Neither this comparison nor recorded commits are publisher signatures. A
 third-party first install and a new version trust their repository.
 
+If a git install or update selects the version already recorded, but its tag
+now names a different commit, Fiber keeps the installed version, commit and
+files. It reports the extension's name and both commits, without running an
+install step or fetching the old commit again. Other extensions still update.
+This includes repeating `fiber extension install` on an installed name. The
+request and version floor are recorded as for an unmoved tag, transactionally
+with the rest of the install. Remove the extension, then install it again to
+accept the new commit. `reinstall` instead always uses the recorded commit.
+When both checks apply, the running release's commit check runs first: a
+mismatch is an error, not a moved-tag notice, and leaves the installed copy
+and record untouched. A match can still retain a different recorded commit.
+Existing records need no migration.
+
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a
 dependency keeps the newer version, and the same installed set always gives
@@ -2025,7 +2038,9 @@ asking: choosing it is the approval.
 Each prints `installed <name>` on stderr for every extension it put in place.
 
 Installing an extension that is already installed installs it again: a name
-at its newest version, a path from that path's current files. An extension
+at its newest version, a path from that path's current files. If the same
+version's tag moved, the installed commit and files stay, with the notice
+and request/floor metadata described in [Versions](#versions). An extension
 installed from a path keeps its path, so `fiber extension update` on it
 installs again from that path, not from a tag. `fiber extension list` shows
 `local` in place of the commit for an extension installed from a path.

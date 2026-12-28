@@ -26,6 +26,63 @@ use super::{
 use crate::CliError;
 
 #[test]
+fn moved_tags_are_reported_once_without_claiming_to_install_them() {
+    fakes::within(
+        "moved tag CLI",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        || {
+            for request in [
+                Request::Update("example.com/acme/ext".into()),
+                Request::UpdateAll("example.com/acme/ext".into()),
+                Request::Install("example.com/acme/ext".into()),
+            ] {
+                let setup = Setup::new();
+                let repo = fakes::git::repo("cli-moved-tag");
+                let name = "example.com/acme/ext";
+                write_file(
+                    &repo.path().join("extension.json"),
+                    &manifest(name).to_string(),
+                );
+                fakes::git::git(repo.path(), &["add", "."]);
+                fakes::git::git(repo.path(), &["commit", "-qm", "original"]);
+                fakes::git::git(repo.path(), &["tag", "v1.0.0"]);
+                let original = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+                let path = repo.path().to_owned();
+                let origin = Origin::new("git", move |_| format!("file://{}", path.display()));
+                assert_eq!(
+                    run_install(
+                        &setup.home(),
+                        Request::Install(name.into()),
+                        &origin,
+                        false,
+                        &mut Unread
+                    )
+                    .1
+                    .unwrap(),
+                    0
+                );
+                write_file(&repo.path().join("code"), "moved");
+                fakes::git::git(repo.path(), &["add", "."]);
+                fakes::git::git(repo.path(), &["commit", "-qm", "moved"]);
+                fakes::git::git(repo.path(), &["tag", "-f", "v1.0.0"]);
+                let candidate = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+                let (text, result) = if matches!(request, Request::UpdateAll(_)) {
+                    run_update_all(&setup.home(), &origin, true, &mut Unread)
+                } else {
+                    run_install(&setup.home(), request, &origin, true, &mut Unread)
+                };
+                assert_eq!(result.unwrap(), 0);
+                assert_eq!(text.matches("tag moved").count(), 1);
+                for expected in [name, &original, &candidate, "keeping the installed commit"] {
+                    assert!(text.contains(expected), "{text}");
+                }
+                assert!(!text.contains("fiber: installed"), "{text}");
+            }
+        },
+    );
+}
+
+#[test]
 fn release_identity_requires_a_published_build_and_a_commit() {
     assert_eq!(super::release_commit(Some("1"), Some("abc")), Some("abc"));
     assert_eq!(super::release_commit(None, Some("abc")), None);
