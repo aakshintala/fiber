@@ -77,7 +77,17 @@ pub(crate) fn launch(
         })
         .next()
         .or_else(|| config.text("model", None));
-    let thinking = config.text("thinking", model.as_deref());
+    // A `:<level>` suffix on the reference outranks every configured level
+    // (`docs/model-routing.md`, "Thinking"): the chips name it apart.
+    let (model, suffix) = match model {
+        Some(typed) => {
+            let (reference, level) = extensions::Providers::split_thinking(&typed);
+            let level = level.map(|level| level.as_str().to_owned());
+            (Some(reference.to_owned()), level)
+        }
+        None => (None, None),
+    };
+    let thinking = suffix.or_else(|| config.text("thinking", model.as_deref()));
     // `scoped_models`, empty for every installed model
     // (`docs/configuration.md`, "Keys").
     let scoped_models = config.list("scoped_models", None);
@@ -198,17 +208,27 @@ fn share(config: &Config, key: &str, default: f64) -> f64 {
 /// own layer names it, while `thinking` and `scoped_models` are always
 /// cleared. Every other field rides untouched.
 pub(crate) fn remote(launch: tui::Launch, hub: &str) -> tui::Launch {
-    let flag_names_model = launch
+    let flag_model = launch
         .overrides
         .iter()
+        .rev()
         .filter_map(|entry| entry.split_once('='))
-        .any(|(key, _)| key == "model");
+        .find(|(key, _)| *key == "model");
+    let flag_names_model = flag_model.is_some();
+    // Only the flag's own suffix is the run's level: the client's files
+    // say nothing about the hub's.
+    let suffix = flag_model.and_then(|(_, value)| {
+        let typed = override_value(value);
+        extensions::Providers::split_thinking(&typed)
+            .1
+            .map(|level| level.as_str().to_owned())
+    });
     tui::Launch {
         location: tui::LaunchLocation::Remote {
             hub: hub.to_owned(),
         },
         model: flag_names_model.then_some(()).and(launch.model),
-        thinking: None,
+        thinking: suffix,
         scoped_models: Vec::new(),
         ..launch
     }

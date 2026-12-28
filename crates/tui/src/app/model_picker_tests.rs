@@ -6074,3 +6074,30 @@ fn start_writes_the_hand_built_wire_bytes() {
         r#"{"args":{"workspace":"/w"},"command":"start","id":"c_1"}"#
     );
 }
+
+/// A project's `thinking` shadows the level the picker saves to the global
+/// file, so the home chip keeps the project's (`docs/tui.md`, "Home").
+#[test]
+fn a_shadowed_save_leaves_the_home_chip_at_the_sessions_level() {
+    let thinking = crate::configure::SettingRow {
+        key: "thinking".to_owned(),
+        value: crate::configure::Shown::Value("\"high\"".to_owned()),
+        layer: "project".to_owned(),
+        file: None,
+        scope: crate::configure::WriteScope::Any { repo: true },
+        presentation: crate::configure::SettingPresentation {
+            tab: None,
+            label: String::new(),
+            description: String::new(),
+        },
+        control: crate::configure::SettingControl::Text,
+    };
+    let mut app = home();
+    let seam = Arc::new(crate::configure_fake::Fake::new(vec![thinking]));
+    app.set_configure(seam as Arc<dyn crate::Configure>);
+    app.on_models(Ok(three()));
+    app.home.launch.model = Some("acme/m1".to_owned());
+    assert_eq!(run_draft(&mut app, "/thinking low"), Effect::None);
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
+}

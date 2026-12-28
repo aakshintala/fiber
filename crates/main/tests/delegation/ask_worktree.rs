@@ -622,6 +622,41 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
     assert_eq!(server.requests().len(), 3);
 }
 
+/// The rebuilt worktree names the written file it lacks, so the terminal
+/// drops it from "Changed files" (`docs/events.md`, `fiber_started`).
+#[test]
+fn ask_resume_of_a_deleted_dirty_worktree_names_the_lost_file() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([write_call("lost.txt", "hi\n"), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+    let first = first_run(&setup);
+    let lost = first.path.join("lost.txt");
+    assert!(lost.exists(), "the dirty worktree is kept");
+    fs::remove_dir_all(&first.path).unwrap();
+
+    let out = run_to_exit(
+        setup.deadline,
+        "`fiber ask --resume` of a deleted worktree to exit",
+        ask_command(
+            &setup,
+            &setup.workspace(),
+            &[],
+            &["ask", "--resume", &first.id, "hi"],
+        ),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        lines(&out)[0]["payload"]["gone"],
+        json!([lost.to_string_lossy()])
+    );
+}
+
 #[test]
 fn a_clean_recreated_worktree_is_removed_again() {
     let setup = Setup::new();

@@ -558,7 +558,7 @@ impl Harness {
     /// again, so the resumed request renders against the rebuilt preamble.
     fn resume(&mut self, tools: Vec<(String, Arc<dyn Tool>)>) {
         let folded = r#loop::resumed(&self.dir).unwrap();
-        r#loop::fiber_started(&self.log, "0.0.1", true).unwrap();
+        r#loop::fiber_started(&self.log, "0.0.1", true, Vec::new()).unwrap();
         let (inbox, rx) = mpsc::channel();
         self.inbox = inbox;
         self.lines = Some(self.log.watch());

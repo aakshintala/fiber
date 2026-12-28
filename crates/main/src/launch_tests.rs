@@ -815,3 +815,28 @@ fn remote_keeps_the_embedded_changelog() {
     assert_eq!(made.release_notes, baseline.release_notes);
     assert_eq!(made.version, baseline.version);
 }
+
+/// `--model <ref>:<level>` starts the session at that level, so the chips
+/// name the model and the level apart (`docs/model-routing.md`,
+/// "Thinking").
+#[test]
+fn a_thinking_suffix_on_the_model_flag_names_the_chips() {
+    let dir = fakes::TempDir::new("fiber-launch-suffix");
+    let workspace = dir.path().to_path_buf();
+    let identity = workspace
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("canonical: {err}"));
+    let overrides = vec!["model=fake/m:high".to_owned()];
+    let config = config(
+        dir.path(),
+        &workspace,
+        vec!["model=fake/m:high".to_owned(), "thinking=low".to_owned()],
+    );
+    let local = fresh_launch(&dir, &workspace, &identity, &config, None, overrides);
+    assert_eq!(local.model.as_deref(), Some("fake/m"));
+    assert_eq!(local.thinking.as_deref(), Some("high"));
+    // The start still carries the reference as typed.
+    assert_eq!(local.overrides, ["model=fake/m:high"]);
+    let hub = remote(local, "box");
+    assert_eq!(hub.thinking.as_deref(), Some("high"));
+}

@@ -2511,6 +2511,7 @@ fn resume_interleaving_holds_arrival_order() {
         contract::events::Event::FiberStarted(contract::events::FiberStarted {
             version: "test".into(),
             resumed: false,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -3217,6 +3218,7 @@ fn run_deferred_case(case: &DeferredCase) {
         contract::events::Event::FiberStarted(contract::events::FiberStarted {
             version: "test".into(),
             resumed: false,
+            gone: Vec::new(),
         }),
         None,
         None,

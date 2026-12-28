@@ -4303,7 +4303,7 @@ fn a_shutdown_before_the_finishing_turn_writes_nothing_and_keeps_the_request() {
     let looped = history
         .resume_headless(Vec::new())
         .cancelled_by(Arc::clone(&cancel));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     cancel.shutdown(143);
     let (looped, outcome) = history.step(looped);
 
@@ -4350,7 +4350,7 @@ fn crashed_history() -> History {
 fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     r#loop::fiber_exited(&history.log, looped.summary(), Ok(()), false, None).unwrap();
 
     fakes::event_kinds::assert_kinds_multiset(
@@ -4376,7 +4376,7 @@ fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
 fn a_signalled_resumed_exit_names_the_approval_an_earlier_process_left() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let exited = exited_on_signal(&history, looped.summary());
     assert_eq!(exited.payload["suspended_on"], "r_9");
     fakes::event_kinds::assert_kinds_multiset(
@@ -5143,7 +5143,7 @@ fn the_idle_delay_while_waiting_leaves_the_request_pending_again() {
     let looped = history
         .resume(tools_of(&[&act]))
         .idle_exit(Some(std::time::Duration::from_secs(60)));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let clock = Arc::clone(&history.clock);
     let deadline = contract::clock::Clock::now(clock.as_ref()) + std::time::Duration::from_secs(60);
     let inbox = history.inbox_tx.clone();

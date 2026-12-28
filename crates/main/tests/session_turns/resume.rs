@@ -2026,6 +2026,7 @@ fn fiber_start() -> Event {
     Event::FiberStarted(contract::events::FiberStarted {
         version: "0.0.0".into(),
         resumed: false,
+        gone: Vec::new(),
     })
 }
 

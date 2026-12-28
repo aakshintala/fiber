@@ -5,7 +5,7 @@
 
 use super::App;
 use crate::catalogue::{Catalogue, Refresh};
-use crate::configure::{ConfigureError, ProviderInstall};
+use crate::configure::{ConfigureError, ProviderInstall, SettingRow, Shown};
 use crate::keys::{Edit, Key};
 use crate::model_picker::{
     Choice, InstallStart, Landed, Mode, Progress, command_args, saves, scoped_save,
@@ -356,6 +356,8 @@ impl App {
             // A model with no levels never shows one.
             if choice.level.is_none() {
                 self.home.launch.thinking = None;
+            } else {
+                self.home_thinking_reread();
             }
             return;
         }
@@ -367,6 +369,22 @@ impl App {
         };
         self.picker_thinking_saved(reference, choice.level.clone());
         self.home.launch.thinking = choice.level.clone();
+        self.home_thinking_reread();
+    }
+
+    /// Sets the home thinking chip to the level the next session takes: a
+    /// higher layer may shadow the level just saved to the global file.
+    /// With nothing to read, the chip keeps the saved level.
+    fn home_thinking_reread(&mut self) {
+        let level = self.home.launch.model.as_deref().and_then(|model| {
+            let seam = self.configure_seam()?;
+            let workspace = self.workspace()?;
+            let rows = seam.settings(&workspace, &self.launch_overrides).ok()?;
+            effective_thinking(&rows, model)
+        });
+        if let Some(level) = level {
+            self.home.launch.thinking = Some(level);
+        }
     }
 
     /// Writes the session-only choice on home into the `start` args: the
@@ -1177,6 +1195,29 @@ impl App {
         }
         Some(super::Effect::None)
     }
+}
+
+/// The thinking level a session of `reference` takes from the settings
+/// `rows`: a higher layer beats a lower one, and within a layer the
+/// model's own key beats `thinking` (`docs/model-routing.md`, "Thinking").
+/// `None` when neither key has a value.
+pub(crate) fn effective_thinking(rows: &[SettingRow], reference: &str) -> Option<String> {
+    let own = canonical_thinking_key(reference);
+    ["thinking", own.as_str()]
+        .into_iter()
+        .filter_map(|key| {
+            let row = rows.iter().find(|row| row.key == key)?;
+            let Shown::Value(text) = &row.value else {
+                return None;
+            };
+            let rank = ["default", "global", "repository", "project", "-c"]
+                .iter()
+                .position(|layer| *layer == row.layer)?;
+            Some((rank, serde_json::from_str::<String>(text).ok()?))
+        })
+        // The model's own key comes last, so it wins a tie.
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, level)| level)
 }
 
 /// The choice's thinking key in canonical spelling: `models` holding the

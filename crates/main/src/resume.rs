@@ -717,6 +717,36 @@ fn resumed_session(
     crate::session_command::assemble_session(parts, inputs, signals, process)
 }
 
+/// The files under `workspace` that this session's completed calls changed
+/// and the folder now lacks, across the history it continues. A log that
+/// cannot be read names none: the list is only a display aid.
+pub(crate) fn gone_changes(dir: &Path, workspace: &Path) -> Vec<String> {
+    let mut gone = std::collections::BTreeSet::new();
+    for segment in log::history(dir).unwrap_or_default() {
+        for line in segment.lines(0).unwrap_or_default() {
+            if line.kind() != EventKind::ToolCallCompleted {
+                continue;
+            }
+            let Ok(done) = serde_json::from_value::<contract::events::ToolCallCompleted>(
+                serde_json::Value::Object(line.payload),
+            ) else {
+                continue;
+            };
+            gone.extend(
+                done.changes
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|change| change.path)
+                    .filter(|path| {
+                        let path = Path::new(path);
+                        path.starts_with(workspace) && matches!(path.try_exists(), Ok(false))
+                    }),
+            );
+        }
+    }
+    gone.into_iter().collect()
+}
+
 /// The first line's `session_started`, when it can be read. Old logs and
 /// unreadable or malformed first lines have no starting event.
 fn recorded_session_started(dir: &Path) -> Option<contract::events::SessionStarted> {
