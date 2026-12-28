@@ -321,13 +321,13 @@ def fiber_tree(root):
     return {**KEYS, "FIBER_HOME": str(home), "FIBER_BIN_DIR": str(binaries)}
 
 
-def fiber_session(box, env, logs, provider="openai"):
+def fiber_session(box, env, logs, provider="openai", setup="all-tools"):
     container = eval_container.Container(box, logs, tuple(KEYS.values()))
     return eval_fiber.FiberSession(
         container,
         provider=provider,
         model=f"{provider}/m1",
-        setup="all-tools",
+        setup=setup,
         env=env,
     )
 
@@ -439,12 +439,27 @@ class FiberSetupTests(Case):
         )
         self.assert_no_key_in_a_command(box)
 
-    def test_a_restricted_setup_is_never_run(self):
-        for setup in ("bash-only", "code-mode-only"):
-            self.assertIn("docs/tui.md", eval_fiber.FIBER.unsupported[setup])
-            with self.assertRaises(ValueError):
-                eval_fiber.FiberSession(
-                    None, provider="openai", model="m", setup=setup, env={}
+    def test_each_restricted_setup_adds_only_tool_modes(self):
+        expected = {
+            "bash-only": {
+                "tools_default": "off",
+                "tools": {"shell": {"mode": "on"}, "codemode": {"mode": "off"}},
+            },
+            "code-mode-only": {"tools_default": "script_only"},
+        }
+        env = fiber_tree(self.root)
+        for setup, modes in expected.items():
+            with self.subTest(setup=setup):
+                box = FakeBox()
+                session = fiber_session(box, env, self.root / setup, setup=setup)
+                asyncio.run(session.prepare())
+                self.assertEqual(
+                    json.loads(box.dirs["/home/agent/.fiber"]["config.json"]),
+                    {"reviewer": {"model": "openai/gpt-6-luna"}, **modes},
+                )
+                # Code mode is an extension, so its scripts need it installed.
+                self.assertTrue(
+                    any(c.endswith("/extensions/codemode") for c in box.commands)
                 )
 
     def test_later_turns_resume_the_session(self):
@@ -675,7 +690,8 @@ class HarborAgentTests(Case):
 class FakeHarbor:
     """Stands in for `harbor run`: writes what a trial would leave."""
 
-    def __init__(self, reward=1, exception=None, code=0):
+    def __init__(self, reward=1, exception=None, code=0, declared=("bash",)):
+        self.declared = list(declared)
         self.result = {"verifier_result": {"rewards": {"reward": reward}},
                        "exception_info": exception}
         self.code = code
@@ -689,7 +705,7 @@ class FakeHarbor:
         outcome = {
             "drive": {"keep_going_turns": 1, "ended_done": True, "wall_seconds": 2.0},
             "input_tokens": 1, "cache_read_tokens": 2, "output_tokens": 3,
-            "requests": 4, "tool_calls": 5, "declared_tools": ["bash"],
+            "requests": 4, "tool_calls": 5, "declared_tools": self.declared,
         }
         (jobs.parent / "outcome.json").write_text(json.dumps(outcome))
         return subprocess.CompletedProcess(command, self.code, f"log {OPENAI_KEY}", "")
@@ -729,6 +745,30 @@ class HostTests(Case):
             shutil.rmtree(self.root / "work", ignore_errors=True)
             with self.assertRaises(RuntimeError):
                 asyncio.run(eval_pi.PiHarness(run=harbor).run_cell(self.spec()))
+
+    def test_a_restricted_fiber_cell_is_saved_only_with_its_one_tool(self):
+        for setup, declared, failed in (
+            ("bash-only", ["shell"], 0),
+            ("bash-only", ["codemode", "shell"], 1),
+            ("code-mode-only", ["codemode"], 0),
+            ("code-mode-only", ["codemode", "shell"], 1),
+        ):
+            with self.subTest(setup=setup, declared=declared):
+                out = self.root / f"{setup}-{len(declared)}"
+                harness = eval_fiber.FiberHarness(run=FakeHarbor(declared=declared))
+                plan = eval_kit.Plan(
+                    ["openai/m1"], ["fiber"], [setup], ["install-token"], 1, out
+                )
+                with contextlib.redirect_stdout(
+                    io.StringIO()
+                ), contextlib.redirect_stderr(io.StringIO()):
+                    result = eval_kit.run_plan(
+                        plan, KEYS, eval_kit.PROVIDERS, {"fiber": harness},
+                        eval_kit.TASKS,
+                    )
+                self.assertEqual(result, failed)
+                saved = list((out / "cells").glob("*.json"))
+                self.assertEqual(len(saved), 1 - failed)
 
     def test_a_missing_program_or_login_is_named(self):
         for harness in eval_kit.HARNESSES.values():
