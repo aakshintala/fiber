@@ -774,29 +774,47 @@ fn a_restarted_hub_keeps_its_sessions() {
     guard.wait_gone();
 }
 
-/// The release's binary is a launcher for the built `fiber`: other bytes
-/// than the copy it replaces, and it still runs.
+/// An older Fiber makes a session and updates itself to this build. The
+/// release's binary is a launcher for the built `fiber`, which keeps the
+/// archive small.
 #[test]
 fn a_session_made_before_an_update_reopens_after_it() {
+    let older = std::env::var_os("FIBER_OLDER_BIN").expect(
+        "FIBER_OLDER_BIN is unset; build the pinned Part 1 binary as described in docs/testing/running.md",
+    );
     let setup = Setup::new();
     let model = fakes::ProviderServer::start([support::hello(), support::hello()]).unwrap();
     setup.provider(&model);
     let github = Github::new(&setup);
     let built = crate::support::fiber_release_binary();
-    let next = format!("#!/bin/sh\nexec '{}' \"$@\"\n", built.display()).into_bytes();
+    // The apostrophe makes the launcher's quoting part of every run.
+    let installed = setup.root.path().join("next's");
+    fs::create_dir(&installed).unwrap();
+    let keeper = built.with_file_name("fiber-keeper");
+    std::os::unix::fs::symlink(&built, installed.join("fiber")).unwrap();
+    std::os::unix::fs::symlink(&keeper, installed.join("fiber-keeper")).unwrap();
+    let path = installed
+        .join("fiber")
+        .to_str()
+        .unwrap()
+        .replace('\'', r"'\''");
+    let next = format!("#!/bin/sh\nexec '{path}' \"$@\"\n").into_bytes();
     let server = serve_binary(&next, &[VERSION], VERSION, &[], &github.commit);
-    let copy = copy_binary(&setup);
-    // A session runs its commands through the keeper beside its binary.
-    fs::copy(
-        built.with_file_name("fiber-keeper"),
-        copy.with_file_name("fiber-keeper"),
-    )
-    .unwrap();
+    let copy = setup.root.path().join("fiber-copy");
+    fs::copy(older, &copy).unwrap();
     let ask = |args: &[&str]| {
         let command = setup.fiber_at(&copy, args);
         let output = support::run_to_exit(setup.deadline, "fiber ask", command);
         Output::from(output)
     };
+
+    let version = |binary: &Path| {
+        let command = setup.fiber_at(binary, &["--version"]);
+        let output = support::run_to_exit(setup.deadline, "fiber --version", command);
+        Output::from(output).stdout
+    };
+    let older_version = version(&copy);
+    assert_ne!(older_version, version(&built), "the two builds must differ");
 
     let before = ask(&["ask", "remember heliotrope"]);
     assert_eq!(before.code, Some(0), "{}", before.stderr);
@@ -808,6 +826,13 @@ fn a_session_made_before_an_update_reopens_after_it() {
         .and_then(|line| line["session_id"].as_str().map(str::to_owned))
         .expect("the first ask names its session");
 
+    let run = setup.run_update(&copy, &server, &github, &["update"], None);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert_eq!(fs::read(&copy).unwrap(), next);
+    assert_eq!(version(&copy), version(&built));
+    // This build's own update must leave the session usable too: it is the
+    // one the next release's users run.
+    fs::copy(&built, &copy).unwrap();
     let run = setup.run_update(&copy, &server, &github, &["update"], None);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(fs::read(&copy).unwrap(), next);
