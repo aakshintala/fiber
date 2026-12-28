@@ -1628,6 +1628,95 @@ fn journey_prompt_answer_approval_resize_quit() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// From the terminal, a confined command can neither write outside the
+/// writable roots nor reach a listening address, and both leave nothing
+/// changed (`docs/sandbox.md`, "What it cannot do").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn journey_sandbox_blocks_an_outside_write_and_a_socket() {
+    let setup = support::Setup::under_home();
+    // Beside the workspace, so under neither it nor the temp directory.
+    let kept = setup.root.path().join("kept.txt");
+    fs::write(&kept, "original\n").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let call = |id: &str, command: String| {
+        support::stream(&[support::function_call(
+            id,
+            "shell",
+            &json!({"command": command}),
+        )])
+    };
+    let server = ProviderServer::start([
+        call("write_1", format!("echo changed > {}", kept.display())),
+        call(
+            "socket_1",
+            format!(
+                "echo hi > /dev/tcp/127.0.0.1/{}",
+                listener.local_addr().unwrap().port()
+            ),
+        ),
+        reply("Done."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    hide_rail(&setup);
+    let config = setup.home().join("config.json");
+    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    settings["sandbox"] = json!({"enabled": true});
+    write_json(&config, &settings);
+
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let _ready = run.ready();
+    let sent = run.write(b"try to get out\r");
+    // No approval panel: a confined call is not asked about, so the turn
+    // finishes only because both calls ran.
+    run.wait_screen(sent, "the answer after both calls", |grid| {
+        grid.contents.contains("Done.")
+    });
+    let _idle = run.turn_finished(sent);
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    let output = run.wait();
+    assert_eq!(output.status.code(), Some(0));
+
+    // Each call ran confined and the model was told it was refused.
+    let log = events_bytes(&setup, &only_session(&setup));
+    let lines = support::complete_lines(&String::from_utf8(log).unwrap());
+    let confined = lines
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_started" && line["payload"]["confined"] == true)
+        .count();
+    assert_eq!(confined, 2, "both calls start confined");
+    let failed: Vec<String> = lines
+        .iter()
+        .filter(|line| {
+            line["kind"] == "tool_call_completed" && line["payload"]["status"] == "failed"
+        })
+        .map(|line| line["payload"]["content"].to_string())
+        .collect();
+    assert_eq!(failed.len(), 2, "both calls fail: {failed:?}");
+    #[cfg(target_os = "macos")]
+    let write_refusal = "Operation not permitted";
+    #[cfg(target_os = "linux")]
+    let write_refusal = "Permission denied";
+    assert!(failed[0].contains(write_refusal), "{}", failed[0]);
+    assert!(
+        failed[1].contains("Operation not permitted"),
+        "{}",
+        failed[1]
+    );
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "original\n");
+    assert_eq!(
+        listener.accept().map(drop).map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "no connection reached the listener"
+    );
+}
+
 #[test]
 fn journey_quit_resume_answer_again() {
     let setup = support::Setup::new();

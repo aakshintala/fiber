@@ -31,23 +31,7 @@ trait SetupExt: Sized {
 
 impl SetupExt for Setup {
     fn new_with_sandbox_root() -> Self {
-        // Root the session under the owner's home: the sandbox grants the
-        // temp dir as writable, so a fixture beneath it would overlap and
-        // report unavailable instead of confining.
-        let home_base = std::env::var_os("HOME").expect("HOME names the owner's home");
-        let root = fakes::TempDir::under(std::path::Path::new(&home_base), "fiber-sandbox-binary");
-        fs::create_dir_all(root.path().join("h")).unwrap();
-        fs::set_permissions(
-            root.path().join("h"),
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )
-        .unwrap();
-        fs::create_dir_all(root.path().join("w")).unwrap();
-        Self {
-            deadline: support::Deadline::start(),
-            root,
-            hub_slots: std::sync::Mutex::new(Vec::new()),
-        }
+        Self::under_home()
     }
 
     fn fiber_run(&self, args: &[&str]) -> Output {
@@ -1056,31 +1040,45 @@ fn allow_verdict() -> fakes::Response {
     fakes::Response::stream(body)
 }
 
-/// A confined call cannot open a socket: bash's `/dev/tcp` needs
-/// `socket`, which the filter denies with EPERM beside the supervisor
-/// signal rules, on every Landlock ABI.
-#[cfg(target_os = "linux")]
+/// From the command line, a confined call can neither write outside the
+/// writable roots nor reach a listening address, and both leave nothing
+/// changed (`docs/sandbox.md`, "What it cannot do").
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
-fn a_confined_call_cannot_open_a_socket() {
+fn a_confined_call_cannot_write_outside_or_open_a_socket() {
     use fakes::ProviderServer;
     use serde_json::{Value, json};
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let command = "cat < /dev/tcp/127.0.0.1/9";
+    // Beside the workspace, so under neither it nor the temp directory.
+    let kept = setup.root.path().join("kept.txt");
+    fs::write(&kept, "original\n").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let write = format!("echo changed > {}", kept.display());
+    let connect = format!(
+        "echo hi > /dev/tcp/127.0.0.1/{}",
+        listener.local_addr().unwrap().port()
+    );
 
     let server = ProviderServer::start([
         stream(&[function_call(
+            "write_1",
+            "shell",
+            &json!({"command": write}),
+        )]),
+        stream(&[function_call(
             "socket_1",
             "shell",
-            &json!({"command": command}),
+            &json!({"command": connect}),
         )]),
         hello(),
     ])
     .unwrap();
     setup.provider(&server);
-    // The call names no subject for a rule, and it is unguarded, so it
-    // takes the confined fast path with no reviewer verdict.
+    // The calls are unguarded, so they take the confined fast path with no
+    // reviewer verdict: only the sandbox stands between them and the harm.
     fs::write(
         setup.home().join("config.json"),
         serde_json::to_string(&json!({
@@ -1092,35 +1090,45 @@ fn a_confined_call_cannot_open_a_socket() {
     )
     .unwrap();
 
-    let run = setup.fiber_run(&["ask", "open a socket"]);
+    let run = setup.fiber_run(&["ask", "write outside and open a socket"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let lines: Vec<Value> = run
         .stdout
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
-    let completed = lines
-        .iter()
-        .find(|line| {
-            line["kind"] == "tool_call_completed"
-                && line["payload"]["details"]["command"] == command
-        })
-        .unwrap_or_else(|| panic!("a completion for the socket call"));
-    let text = completed["payload"]["content"]
-        .as_array()
-        .map(|content| {
-            content
-                .iter()
-                .filter_map(|part| part["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .unwrap_or_default();
-    // The filter refuses with EPERM, which bash reports as its word for
-    // the denied socket, not a refused connection.
-    assert!(
-        text.contains("Operation not permitted"),
-        "the socket stays denied: {text}"
+    #[cfg(target_os = "macos")]
+    let write_refusal = "Operation not permitted";
+    #[cfg(target_os = "linux")]
+    let write_refusal = "Permission denied";
+    // A refused socket is EPERM on both, never a refused connection.
+    for (command, refusal) in [
+        (&write, write_refusal),
+        (&connect, "Operation not permitted"),
+    ] {
+        let completed = lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_completed"
+                    && line["payload"]["details"]["command"] == *command
+            })
+            .unwrap_or_else(|| panic!("a completion for {command}"));
+        let started = lines
+            .iter()
+            .find(|line| {
+                line["kind"] == "tool_call_started" && line["action_id"] == completed["action_id"]
+            })
+            .unwrap_or_else(|| panic!("a start for {command}"));
+        assert_eq!(started["payload"]["confined"], true, "{started}");
+        assert_eq!(completed["payload"]["status"], "failed", "{completed}");
+        let text = completed["payload"]["content"].to_string();
+        assert!(text.contains(refusal), "{command} is refused: {text}");
+    }
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "original\n");
+    assert_eq!(
+        listener.accept().map(drop).map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "no connection reached the listener"
     );
 }
 
