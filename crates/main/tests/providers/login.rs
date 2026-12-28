@@ -1323,7 +1323,7 @@ fn a_device_login_stores_the_email_label_then_logs_out() {
     assert_eq!(
         login.stderr,
         format!(
-            "Go to {}/codex/device and enter the code ABCD-1234\nfiber: stored credentials/codex/alice@example.com\n",
+            "Go to {}/codex/device and enter the code ABCD-1234\nWaiting up to 15 minutes for the code; press Ctrl+C to cancel.\nfiber: stored credentials/codex/alice@example.com\n",
             oauth.url()
         )
     );
@@ -1580,7 +1580,7 @@ fn anthropic_login_preselects_its_vendor_default_for_enter() {
         "the stored credential precedes the question: {shown:?}"
     );
     assert!(
-        shown.contains("claude-sonnet-5-5 (saved)"),
+        shown.contains("claude-sonnet-5-5 (default)") && !shown.contains("(saved)"),
         "the vendor default is preselected: {shown:?}"
     );
     run.screen.type_text("\n");
@@ -1741,7 +1741,7 @@ fn two_providers_sharing_a_credential_keep_their_own_picks() {
             .contains("fiber: stored credentials/opencode/work"),
         "the stored credential precedes the question: {shown:?}"
     );
-    assert!(shown.contains("(saved)"), "{shown:?}");
+    assert!(shown.contains("(default)"), "{shown:?}");
     zen.screen.type_text("\n");
     zen.screen.wait_for("fiber: reviewer opencode-zen");
     assert_eq!(zen.finish().code(), Some(0));

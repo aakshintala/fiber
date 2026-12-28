@@ -77,6 +77,7 @@ fn thinking_level_chosen_for_a_session_survives_fork_and_rewind() {
                 &server,
                 &json!({}),
             );
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 120, 32, &journey_bin(), &[], &ENV);
             dismiss_first_run_offer(&mut run);
             turn(&mut run, "first prompt", "First answer.");
@@ -134,6 +135,7 @@ fn feedback_overlay_copies_an_issue_link_carrying_the_description() {
             let setup = Setup::new();
             let server = ProviderServer::start([]).unwrap();
             provider_full(&setup, &json!({}), &server, &json!({}));
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 200, 60, &journey_bin(), &[], &ENV);
             dismiss_first_run_offer(&mut run);
 

@@ -365,6 +365,7 @@ fn a_key_is_trimmed_and_an_empty_one_stores_nothing() {
         assert_eq!(err, "");
     }
     assert!(!setup.home().join("credentials/acme/default").exists());
+    assert!(!setup.home().join("credentials/acme/default.lock").exists());
     assert!(!setup.home().join("config.json").exists());
     let (result, _) = setup.login(Some("acme"), false, "", &mut Fake::new("  sk-a \n"));
     result.unwrap();
@@ -1315,6 +1316,7 @@ fn choices(models: &[&str]) -> ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
         recommended: Vec::new(),
         selected: None,
+        saved: false,
         notices: Vec::new(),
     }
 }
