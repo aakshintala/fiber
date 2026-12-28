@@ -1097,3 +1097,136 @@ fn exclusive_take_succeeds_while_the_keeper_lives() {
         watch.stand_down(fakes::Deadline::after(WAIT));
     }
 }
+
+/// A confined command's leftover that leaves its process group and closes
+/// every inherited hold on `active.lock` still keeps the old baseline and
+/// its writable folders: the next call must not snapshot fresh while it
+/// lives.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_leftover_without_group_or_hold_keeps_the_recorded_folders() {
+    let work = fakes::TempDir::new("fiber-keeper-lock-leftover");
+    let extra = fakes::TempDir::new("fiber-keeper-lock-leftover-extra");
+    let fiber = work.path().join(".fiber");
+    std::fs::create_dir_all(&fiber).expect("fiber dir created");
+    let state_home = work.path().join("state-home");
+    let settings_home = sandbox_home::SandboxHome::protected();
+    let (handle, _) = ProtectedPaths::open(
+        &state_home,
+        work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
+    let begin = || {
+        handle
+            .begin_tracked(
+                work.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("begin probes")
+    };
+    let first = begin();
+    let dir = baseline::state_paths(
+        &state_home,
+        work.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("state paths");
+    let ready = Ready::new(work.path());
+    let release_path = work.path().join("release.fifo");
+    fakes::fifo(&release_path);
+    let mut release = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&release_path)
+        .expect("the release FIFO opens");
+    let token = format!("fiber-keeper-lock-leftover-{}", std::process::id());
+    let matching = fakes::Watchdog::matching(&token);
+    // The leftover: its own session, no hold on the lock, no pipe of the
+    // call's, parked on the release FIFO.
+    let leftover = format!(
+        "# {token}\nfor f in /proc/$$/fd/*; do case \"$(readlink \"$f\")\" in *active.lock) n=${{f##*/}}; exec {{n}}>&-;; esac; done; exec 3< {release}; echo $$ >> {ready}; read -r line <&3",
+        release = fakes::shell_quote(&release_path),
+        ready = fakes::shell_quote(ready.path()),
+    );
+    let spec = contract::keeper::Spawn {
+        id: "keeper-lock-leftover".to_owned(),
+        program: PathBuf::from("/bin/bash"),
+        args: vec![
+            "-c".to_owned(),
+            format!(
+                "setsid bash -c {} </dev/null >/dev/null 2>&1 &",
+                fakes::shell_quote(Path::new(&leftover))
+            ),
+        ],
+        cwd: work.path().to_path_buf(),
+        env: Vec::new(),
+        stdin: contract::keeper::HostStdin::Null,
+        timeout_ms: None,
+        output_cap: OUTPUT_CAP,
+        sandbox: Some(contract::keeper::Sandbox {
+            enabled: true,
+            allow_write: vec![extra.path().to_path_buf()],
+            deny_read: Vec::new(),
+            fiber_home: settings_home.fiber_home().to_path_buf(),
+            workspace: work.path().to_path_buf(),
+            baseline: Some(dir.baseline.clone()),
+        }),
+    };
+    let (mut child, _listing, _streams) = crate::keeper_spawn(&spec).expect("the command spawns");
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait()));
+    let status = fakes::Deadline::after(WAIT)
+        .recv(&finished)
+        .expect("the command ends while its leftover lives")
+        .expect("the command reaps");
+    assert!(status.success(), "the command succeeds: {status}");
+    let pid = ready.wait(fakes::Deadline::after(WAIT))[0];
+    let watch = fakes::Watchdog::group(pid);
+    matching.stand_down(fakes::Deadline::after(WAIT));
+    let folders = || {
+        baseline::read_baseline(&dir.baseline)
+            .expect("the baseline reads")
+            .writable_folders
+    };
+    let recorded = folders();
+    assert!(
+        recorded.as_ref().is_some_and(|held| !held.is_empty()),
+        "the command's grants are recorded"
+    );
+    let report = first.guard.finish();
+    assert!(report.is_empty(), "nothing changed, got {report:?}");
+    let next = begin();
+    assert_eq!(
+        folders(),
+        recorded,
+        "the leftover keeps its writable folders recorded"
+    );
+    next.guard.release();
+
+    // Once the leftover exits, the hold goes with it.
+    release
+        .write_all(b"\n")
+        .expect("the release reaches the leftover");
+    let (done, released) = mpsc::channel();
+    let active = dir.active_lock.clone();
+    thread::spawn(move || {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&active)
+            .expect("the lock opens");
+        file.lock().expect("the lock frees");
+        done.send(())
+    });
+    fakes::Deadline::after(WAIT)
+        .recv(&released)
+        .expect("the leftover's exit frees the active lock");
+    watch.stand_down(fakes::Deadline::after(WAIT));
+}
