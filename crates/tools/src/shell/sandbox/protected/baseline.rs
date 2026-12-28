@@ -1013,6 +1013,7 @@ pub(crate) fn invalidate_baseline(path: &Path) -> Result<(), io::Error> {
 /// Records the baseline atomically: the bytes go to a temporary file in
 /// the same directory, then rename onto the baseline, so a concurrent
 /// reader never sees a half-written file.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn write_baseline(path: &Path, entries: &[Entry]) -> Result<(), io::Error> {
     let writable_folders = read_baseline(path)
         .ok()

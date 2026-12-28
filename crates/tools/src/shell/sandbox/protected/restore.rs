@@ -148,7 +148,7 @@ fn reconcile_at(
                     let stat =
                         rustix::fs::statat(parent, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
                             .map_err(|source| source.to_string())?;
-                    if stat.st_mode & 0o7777 != mode & 0o7777 {
+                    if u64::from(stat.st_mode) & 0o7777 != u64::from(*mode) & 0o7777 {
                         replace_file_at(parent, name, bytes, *mode)
                             .map_err(|source| source.to_string())?;
                         return Ok(true);
