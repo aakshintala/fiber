@@ -456,6 +456,34 @@ fn a_429_asking_for_2_seconds_over_the_cap_records_retry_after_ms_2000() {
 }
 
 #[test]
+fn repeated_provider_failure_exhausts_retries_and_fails_ask() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+    ])
+    .unwrap();
+    setup.provider_with_retry(&server, "openai-responses", 3);
+
+    let run = setup.retry_ask();
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert_eq!(server.requests().len(), 4);
+    assert_eq!(run.retried(), ["provider_unavailable"; 3]);
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .unwrap();
+    assert_eq!(completed["payload"]["outcome"], "failed");
+    assert_eq!(
+        completed["payload"]["error"]["code"],
+        "provider_unavailable"
+    );
+}
+
+#[test]
 fn server_errors_timeouts_and_conflicts_are_retried() {
     let deadline = Deadline::start();
     for status in [500, 503, 529, 408, 409] {
