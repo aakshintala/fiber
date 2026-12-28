@@ -280,7 +280,8 @@ mod tests {
         let sessions = temp.path().join("sessions");
         let parent = "s_77ceec1a9c3f6d4a";
         let child = "s_77ceec1a9c3f6d4b";
-        for (id, delegated) in [(parent, false), (child, true)] {
+        let sibling = "s_77ceec1a9c3f6d4c";
+        for (id, delegated) in [(parent, false), (child, true), (sibling, true)] {
             let dir = sessions.join(id);
             fs::create_dir_all(&dir).unwrap();
             let mut line: serde_json::Value = serde_json::from_str(&started_line(1)).unwrap();
@@ -300,6 +301,12 @@ mod tests {
             error.contains("delegate") && error.contains(parent),
             "{error}"
         );
+        // Two delegates and nothing else name no one parent.
+        fs::remove_dir_all(sessions.join(parent)).unwrap();
+        assert!(matches!(
+            resolve(&sessions, "s_77", &|_| true),
+            Err(Error::SelectorNotFound(_))
+        ));
     }
 
     #[test]
@@ -313,18 +320,29 @@ mod tests {
         let mut line: serde_json::Value = serde_json::from_str(&started_line(1)).unwrap();
         line["payload"]["workspace"] = json!(workspace);
         fs::write(dir.join(EVENTS), format!("{line}\n")).unwrap();
-        let explain = || {
-            let selector = "s_77ceec1a";
-            let missing = Error::SelectorNotFound(selector.to_owned());
+        // A session the selector does not prefix.
+        let unrelated = sessions.join("s_39b419fc71916d56");
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(unrelated.join(EVENTS), format!("{line}\n")).unwrap();
+        // `in_project` speaks only for this project's shared directory, so
+        // accepting the workspace does not hide another directory's session.
+        let explain_error = |error| {
             explain_missing(
                 home.path(),
                 Path::new("/here"),
-                selector,
-                &|_| false,
-                missing,
+                "s_77ceec1a",
+                &|_| true,
+                error,
             )
             .to_string()
         };
+        let explain = || explain_error(Error::SelectorNotFound("s_77ceec1a".to_owned()));
+        let ambiguous = Error::Ambiguous {
+            selector: "s_77ceec1a".to_owned(),
+            matches: Vec::new(),
+        };
+        let expected = ambiguous.to_string();
+        assert_eq!(explain_error(ambiguous), expected);
         let error = explain();
         assert!(
             error.contains(&workspace.display().to_string()) && error.contains("run"),
