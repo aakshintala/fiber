@@ -2684,7 +2684,7 @@ fn a_summary_after_an_idle_switch_uses_the_new_model_and_preamble() {
                 provider: None,
             }),
             web_search: r#loop::Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: vec![],
             observe: None,

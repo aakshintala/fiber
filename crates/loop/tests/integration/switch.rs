@@ -92,7 +92,7 @@ fn prepare_to(
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -571,7 +571,7 @@ fn run_switch_case(case: &Case) {
                     compaction: CompactionSettings::default(),
                     reviewer: no_reviewer(),
                     web_search: Hosted::Keep,
-                    notice: None,
+                    notices: Vec::new(),
                     applied: None,
                     credential_files: Vec::new(),
                     observe: None,
@@ -1639,7 +1639,7 @@ fn a_new_model_lacking_the_chosen_level_is_invalid_arguments() {
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -1703,7 +1703,7 @@ fn reviewer_collision_is_allowed_and_changes_the_model() {
                 thinking_levels: Vec::new(),
             }),
             web_search: Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: Vec::new(),
             observe: None,
@@ -1769,7 +1769,7 @@ fn credential_switch_to_reviewer_model_is_allowed() {
                 thinking_levels: Vec::new(),
             }),
             web_search: Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: Vec::new(),
             observe: None,
@@ -1871,7 +1871,7 @@ fn prepare_hosted(
             compaction: CompactionSettings::default(),
             reviewer: no_reviewer(),
             web_search: hosted(),
-            notice: None,
+            notices: Vec::new(),
             applied: Some(Box::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             })),
@@ -2080,7 +2080,7 @@ fn applied_runs_for_a_reviewer_collision_and_not_a_noop_switch() {
                 thinking_levels: Vec::new(),
             }),
             web_search: Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: Some(Box::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             })),
@@ -2135,7 +2135,7 @@ fn applied_runs_for_a_reviewer_collision_and_not_a_noop_switch() {
             compaction: CompactionSettings::default(),
             reviewer: no_reviewer(),
             web_search: Hosted::Withdraw("web_search".into()),
-            notice: None,
+            notices: Vec::new(),
             applied: Some(Box::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             })),
@@ -2207,7 +2207,7 @@ fn two_switches_apply_in_order_with_one_rebuild() {
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -2271,7 +2271,7 @@ fn a_noop_switch_writes_nothing_but_keeps_the_choice() {
 }
 
 #[test]
-fn a_model_switch_writes_a_notice() {
+fn a_model_switch_writes_every_notice_in_order() {
     let provider = new_provider(vec![Scripted::text("New.")]);
     let prepare: Prepare = Arc::new(move |_, _, _| {
         Ok(Prepared {
@@ -2286,11 +2286,18 @@ fn a_model_switch_writes_a_notice() {
             compaction: CompactionSettings::default(),
             reviewer: no_reviewer(),
             web_search: Hosted::Keep,
-            notice: Some(Notice {
-                code: ErrorCode::ConfigKeyIgnored,
-                message: "Thinking `high` is not a level of `fake/model-2`.".into(),
-                extension: None,
-            }),
+            notices: vec![
+                Notice {
+                    code: ErrorCode::ConfigKeyIgnored,
+                    message: "Thinking `high` is not a level of `fake/model-2`.".into(),
+                    extension: None,
+                },
+                Notice {
+                    code: ErrorCode::ModelGuessed,
+                    message: "Fiber doesn't know fake/model-2 yet.".into(),
+                    extension: None,
+                },
+            ],
             applied: None,
             credential_files: Vec::new(),
             observe: None,
@@ -2314,7 +2321,13 @@ fn a_model_switch_writes_a_notice() {
     fakes::event_kinds::assert_kinds_multiset(
         &kinds(&lines),
         &[
-            &["model_changed", "notice", "preamble_built", "turn_started"] as &[&str],
+            &[
+                "model_changed",
+                "notice",
+                "notice",
+                "preamble_built",
+                "turn_started",
+            ] as &[&str],
             STEP,
             REPLY,
             ENDED,
@@ -2324,6 +2337,11 @@ fn a_model_switch_writes_a_notice() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
+    let codes: Vec<_> = of_kind(&lines, "notice")
+        .iter()
+        .filter_map(|line| line.payload["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["config_key_ignored", "model_guessed"]);
     fakes::event_kinds::assert_order(
         &kinds(&lines),
         ("model_changed", "preamble_built"),
@@ -2356,7 +2374,7 @@ fn a_switch_replaces_the_reviewer() {
                 thinking_levels: Vec::new(),
             }),
             web_search: Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: Vec::new(),
             observe: None,
@@ -2562,7 +2580,7 @@ fn resume_interleaving_holds_arrival_order() {
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -2732,7 +2750,7 @@ fn prepare_reading(provider: Arc<ScriptedProvider>, read: std::path::PathBuf) ->
             compaction: CompactionSettings::default(),
             reviewer: no_reviewer(),
             web_search: Hosted::Keep,
-            notice: None,
+            notices: Vec::new(),
             applied: None,
             credential_files: vec![read.clone()],
             observe: None,
@@ -2907,7 +2925,7 @@ fn prepare_keeping_model(provider: Arc<ScriptedProvider>, seen: Seen) -> Prepare
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -3267,7 +3285,7 @@ fn run_deferred_case(case: &DeferredCase) {
                 compaction: CompactionSettings::default(),
                 reviewer: no_reviewer(),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
