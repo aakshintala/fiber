@@ -130,6 +130,14 @@ outside one it is every project. With `--hub`, `continue`, `sessions archive`, `
 and `sessions prune` never read this machine's directory or logs: their scope
 is every project on that hub. `sessions --all` lists every project.
 
+`sessions` shows at most 80 characters of a name: a longer one is cut at a word
+boundary where there is one and ends in `…` (`docs/tools.md`, "Naming the
+session"). `sessions search --json` prints nothing when there are no hits, and
+exits 0. A rewound session is named `fork of <source name>`, when the source has
+a name, with 0 turns until its first prompt. That prompt then becomes its name
+unless a person or the model has named it, and its turn count counts only its
+own turns.
+
 `models` filters cached lists by credential presence on every read
 (`docs/model-routing.md`, "Credentials"). Installed providers without presence
 show no models, even with a cache. An installed but logged-out provider is
@@ -206,7 +214,10 @@ the default model, its provider, selected credential label and source.
 Providers report each credential label and source, never its value. The
 provider used by the default model appears first. Other providers are ordered
 by readiness: key found, not checked, then no key. Names are alphabetical
-within each readiness class. An environment variable counts as present only
+within each readiness class. When models.dev is enabled and its cached catalog
+lists a provider's source but matches none of its models, the provider warns
+`models.dev: 0 of N <provider> models matched`. This warning does not block
+startup. An environment variable counts as present only
 when it is set and non-empty.
 
 Hub reports whether the local hub is running. When available, it reports the
@@ -333,7 +344,7 @@ pairing code, list devices and revoke one, through the hub commands
 | `hub token list` | Lists paired devices: name, when paired, last connection. |
 | `hub token revoke <device>` | Revokes a device's token and closes its live connections. |
 | `hub refresh` | Rebuilds the selected hub's environment for future sessions and reports whether the login-shell capture succeeded. When it targets the local hub, it starts one if none is running. |
-| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
+| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. It reads the code from standard input, so a script can pipe it in. The typed code is hidden only when standard input and standard error are both terminals: with standard error redirected, the terminal shows it. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
 | `hub remove <name>` | Removes a hub from this client's list, deletes its local device token, and clears `hub.default` when it names that hub. It does not revoke the paired device on the hub. |
 
 Every command that talks to the hub takes `--hub <name>` to use a hub from
@@ -1226,7 +1237,9 @@ Every client reaches sessions through the hub, the local terminal included.
   runs and nothing is read back.
 - **A client starts it** when none is running. That hub listens on its local
   socket only and exits once no client has been connected for
-  `hub.idle_exit_ms` (`docs/configuration.md`). A second on-demand
+  `hub.idle_exit_ms` (`docs/configuration.md`). `fiber stop` stops
+  it, after every session and keeper ("Commands and flags"). SIGTERM to the
+  hub's process stops the hub alone ("Shutdown"). A second on-demand
   `fiber hub serve` for the same home exits successfully while the first
   holds the run lock; it leaves the owner's socket and sessions alone.
 - **At start it raises its open-file soft limit to the hard limit** (capped at
@@ -1410,7 +1423,7 @@ answers each command it read exactly once. `Exited`: its log ends in
 | `pair` | `code` (string) | On the port, instead of `authenticate`: exchanges a pairing code for a device token, returned in the acknowledgement. |
 | `feed` | none | Subscribes the connection to the feed: the latest `session_status` of every running or waiting top-level session, and every change after it, then a `session_left` line (`docs/events.md`) when one ends, and a `session_deleted` or `session_archived` line when one is deleted or archived. Crashed sessions not yet dismissed come first: each one's last `session_status`, then its `session_left`. When 1,024 feed lines are queued for a connection that has not read them, the hub closes the connection; the client reconnects and sends `feed` again, which resyncs it. |
 | `dismiss` | `session` (string) | Drops a crashed session from the feed, for every client; its log stays, and it can still be resumed from `recent`. Rejected `stale_request` unless the session is crashed. |
-| `recent` | `before` (string, optional), `project` (string, optional), `archived` (boolean, optional) | Answers with a page of exited sessions from `recent.jsonl`, newest first, skipping delegates, whose row's `status` carries `parent` (`docs/state.md`), and archived sessions, or with `archived` true only archived ones ("Archiving"), and `total`, the number of rows the pages list for `project` (every project when absent), whatever `before` and the page hold. `project` is the project's key, the name of its `projects/<key>/` directory. Asked with none of `before`, `project` or `archived` true, the answer also carries `archived_projects`, the keys of the projects with archived sessions, so a client learns of a project that has no other row. |
+| `recent` | `before` (string, optional), `project` (string, optional), `archived` (boolean, optional) | Answers with a page of exited sessions from `recent.jsonl`, newest first, skipping delegates, whose row's `status` carries `parent` (`docs/state.md`), and archived sessions, or with `archived` true only archived ones ("Archiving"), and `total`, the number of rows the pages list for `project` (every project when absent), whatever `before` and the page hold. `project` is the project's key, the name of its `projects/<key>/` directory. Asked with none of `before`, `project` or `archived` true, the answer also carries `archived_projects`, the keys of the projects with archived sessions, so a client learns of a project that has no other row. The hub answers one connection's `recent` commands in order, apart from its other commands, so a later command does not wait behind them. |
 | `sessions` | `project` (string, optional), `active` (boolean, optional), `archived` (boolean, optional) | Answers once with the latest `session_status` of every running top-level session and the `recent.jsonl` row of every exited one, newest first, delegates skipped, each session once. With `active` true, each entry carries `active`: the `ts` of the session log's last line, its opening `ts` when the last line has none, or `null` when neither can be read. Without it, no session log is opened. `project` keeps only that project's sessions, as for `recent`, and `archived` (boolean, optional) chooses archived sessions as it does there. A hub that has just started answers once it has read `run/` and each session it found there has sent its `session_status` or closed; a session that stays silent holds it for at most one rescan past the read. A session started since the hub last read `run/` can be missing, as it is from the feed. |
 | `start` | `workspace` (string), `model` (string, optional), `overrides` (array of strings, optional), `worktree` (boolean, optional), `continues` (string, optional), `content` (optional), `supervised` (boolean, optional) | Starts a session in the workspace, any absolute path, and answers with its `session_id`. With `supervised` true, the session is driven by a program, a supervisor outside Fiber, and `session_started` records it: it follows the delegate rules (`docs/permissions.md`, "Supervised sessions") and stays top-level, in the feed. Each of `overrides` is a `key=value` passed to the session as `-c` ("Commands and flags"). With `worktree` true, the session runs in a new worktree of the workspace ("Isolation"). With `continues` naming a session id, the session runs in that session's worktree instead of a new one, and the workspace must be that worktree's path ("Isolation"). An unknown session, a missing log, or a removed worktree refuses `session_not_found`; `continues` with `worktree` true, a named session with no worktree, and a workspace that is not the worktree refuse `invalid_arguments`. With `content`, the hub sends it as the session's first prompt after answering: once the session has accepted a `full` `subscribe` for the new session from the connection that sent `start`, at once when that connection closes first, or 1 second after the answer when neither has happened. A client that subscribes `full` when it reads the answer is connected when the session takes the prompt, so it can answer the repository's offer (`docs/extensions.md`, "Code a repository ships"); for a connection that never subscribes `full`, such as a script's, the session takes the prompt after the bound, and it decides with nobody to answer unless another `full` client is connected by then. A `content` that does not fit `prompt`'s `args` is rejected `invalid_arguments` before any session starts. A rejection of the first prompt after the answer is logged, not answered: the hub writes the session id, the `start` command id and the code to `logs/hub.log`, and no client is told. |
 | `fork` | `workspace` (absolute string); `session_id` names the source | Starts a new session in the selected workspace, continuing the source session's history, and answers with the child's `session_id`. The source stays unchanged. |
@@ -1550,14 +1563,16 @@ to session artifacts.
   `--address`; a paired client asks for one with `pairing_code`. A client sends
   the code with `pair` within 10 minutes and receives a device token named
   after the device. The code then stops working. A wrong, used or old code is
-  rejected `pairing_failed`.
+  rejected `pairing_failed`. After a successful `pair` the connection stays open,
+  authenticated as that device.
   A device name is 1 to 64 ASCII letters, digits, dots, hyphens or underscores,
   does not start with a dot, and is not `local` in any capitalization.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
   A listener allows 60 failed `pair` attempts in any sliding 60-second window.
   Once 60 failures are in that window, the listener refuses another attempt
-  as `pairing_failed` and closes the connection. The hub allows at most 32
+  as `pairing_failed` and closes the connection. A throttled attempt and an expired
+  code get the same answer and close as a wrong code. The hub allows at most 32
   pending pairing codes. A request to mint another code is refused
   `invalid_arguments` with `Too many pending pairing codes: use or revoke one first.`
 - **A device token is presented, never placed in a URL.** A remote
@@ -1630,6 +1645,13 @@ Unauthenticated clients count toward the port's 32-connection limit. The
 websocket close code 1008 (`busy`). The first unauthenticated WebSocket text
 message is limited to 65,536 payload bytes across fragments; a larger message
 closes the connection with code 1009.
+
+The hub's websocket close codes are 1000 when it ends a connection normally,
+1001 when a signal stops the hub, 1002 for a protocol error, 1003 for a binary
+message, 1007 for text that is not UTF-8, 1008 for `unauthenticated`,
+`pairing_failed` or `busy` (the close reason says which), 1009 for a message over
+the cap and 1011 for a failure inside the hub. A close the client sends is
+answered with its own code.
 
 ### Several hubs
 
@@ -1865,7 +1887,7 @@ session:
   a workspace move each point at the session they continue (`forked_from` on their
   `session_started`; `docs/delegates.md`, "Forks"; `docs/events.md`,
   "Rewind", "Change workspace"). `--cascade` deletes them too, and whatever points at them; it is
-  refused if any of them is held. Finding them reads the first line of each
+  refused if any of them is held. A delegate started with `delegate_spawn` is not a dependent, so `--cascade` leaves it; one started with `delegate_fork` has `forked_from` and is one. Finding them reads the first line of each
   session log and follows `moved.workspace` for a child in another project.
 - **When `expect` is supplied, a cascade removes only the sessions the person confirmed.** A client sends them in `delete`'s `expect` ("The hub"): the session and everything `--cascade` adds. When the sessions the hub would remove differ, such as a fork made while the question was open, the delete is rejected `stale_request`, the message names the sessions it would remove now, and nothing is deleted. `fiber sessions delete --hub` and `fiber sessions prune --hub` without `--yes` send the set their dry run named; otherwise the command line sends no `expect`.
 - **Delete is permanent.** It removes the session directory, including its log
@@ -1935,6 +1957,9 @@ that hold nothing to lose:
 - **What it frees.** `--dry-run` prints what prune would delete and the space
   it would free, and deletes nothing. Otherwise prune prints the same list,
   asks as delete does (`--yes` confirms), deletes, and prints the space freed.
+- **Exit code with `--cascade`.** A set holding a session another process has
+  is listed as refused. `--dry-run` still exits 0. A real run that is confirmed
+  deletes the rest, reports each refused session and exits 1.
 - **With `--hub`, the hub prunes its own machine.** The command asks that
   hub to prune, and the hub runs everything above on its machine across
   every project, with the same flags. Without `--yes` the command first asks

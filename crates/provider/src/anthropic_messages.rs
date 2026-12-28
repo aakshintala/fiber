@@ -343,8 +343,8 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
     body.insert("messages".into(), Value::Array(messages(endpoint, request)));
     if !tools.is_empty() {
         body.insert("tools".into(), Value::Array(tools));
+        body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
     }
-    body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
     if !bedrock {
         body.insert("stream".into(), json!(true));
     }
@@ -528,14 +528,21 @@ fn messages(endpoint: &Endpoint, request: &ModelRequest) -> Vec<Value> {
     // drops leaves the messages either side of it as one.
     let mut out: Vec<(&'static str, Vec<Value>)> = Vec::new();
     let mut positions: Vec<Option<(usize, usize)>> = Vec::with_capacity(request.conversation.len());
+    let names = crate::wire::declares_no_tool(request).then(|| crate::wire::call_names(request));
     for input in request.conversation.iter() {
-        let blocks = block_of(
-            input,
-            &reference,
-            &call_ids,
-            &request.media,
-            endpoint.text_only,
-        );
+        let blocks = match names
+            .as_ref()
+            .and_then(|names| text_blocks(input, names, &request.media, endpoint.text_only))
+        {
+            Some(blocks) => blocks,
+            None => block_of(
+                input,
+                &reference,
+                &call_ids,
+                &request.media,
+                endpoint.text_only,
+            ),
+        };
         if blocks.is_empty() {
             positions.push(None);
             continue;
@@ -589,6 +596,79 @@ fn role_of(input: &Input) -> &'static str {
     }
 }
 
+/// A prepared input's blocks: its text block, when the text is non-empty or
+/// nothing else is sent, then one block per image and per PDF.
+fn prepared_blocks(prepared: crate::images::Prepared) -> Vec<Value> {
+    if prepared.images.is_empty() && prepared.documents.is_empty() {
+        return vec![json!({"type": "text", "text": prepared.text})];
+    }
+    let mut blocks = Vec::new();
+    if !prepared.text.is_empty() {
+        blocks.push(json!({"type": "text", "text": prepared.text}));
+    }
+    for image in &prepared.images {
+        blocks.push(json!({
+            "type": "image",
+            "source": {"type": "base64", "media_type": image.mime_type, "data": image.data},
+        }));
+    }
+    for document in &prepared.documents {
+        blocks.push(json!({
+            "type": "document",
+            "source": {"type": "base64", "media_type": "application/pdf", "data": document.data},
+        }));
+    }
+    blocks
+}
+
+/// A call or result as text blocks, for a request that declares no tool;
+/// `None` for any other input.
+fn text_blocks(
+    input: &Input,
+    names: &BTreeMap<&ActionId, &str>,
+    media: &Media,
+    text_only: bool,
+) -> Option<Vec<Value>> {
+    let name = |id| names.get(id).copied().unwrap_or("");
+    let result = |line: String, images, pdfs| {
+        prepared_blocks(crate::images::prepare(
+            &line,
+            images,
+            pdfs,
+            media,
+            text_only,
+            crate::images::PdfForm::Native,
+        ))
+    };
+    match input {
+        Input::ToolCall { call, model, .. } => Some(vec![json!({
+            "type": "text",
+            "text": crate::wire::call_line(model, &call.name, &call.arguments),
+        })]),
+        Input::ToolSearchResult { action_id, loaded } => Some(result(
+            crate::wire::result_line(
+                name(action_id),
+                false,
+                &contract::provider::loaded_text(loaded),
+            ),
+            &[],
+            &[],
+        )),
+        Input::ToolResult {
+            action_id,
+            text,
+            is_error,
+            images,
+            pdfs,
+        } => Some(result(
+            crate::wire::result_line(name(action_id), *is_error, text),
+            images,
+            pdfs,
+        )),
+        Input::User { .. } | Input::Assistant { .. } | Input::Reasoning { .. } => None,
+    }
+}
+
 /// The content blocks an input renders as, empty for an input that adds
 /// nothing to the request: an empty assistant text, or reasoning sent to a
 /// different model reference (`docs/loop.md`, "What the model is sent").
@@ -602,36 +682,14 @@ fn block_of(
     text_only: bool,
 ) -> Vec<Value> {
     match input {
-        Input::User { text, images } => {
-            let prepared = crate::images::prepare(
-                text,
-                images,
-                &[],
-                media,
-                text_only,
-                crate::images::PdfForm::Native,
-            );
-            if prepared.images.is_empty() && prepared.documents.is_empty() {
-                return vec![json!({"type": "text", "text": prepared.text})];
-            }
-            let mut blocks = Vec::new();
-            if !prepared.text.is_empty() {
-                blocks.push(json!({"type": "text", "text": prepared.text}));
-            }
-            for image in &prepared.images {
-                blocks.push(json!({
-                    "type": "image",
-                    "source": {"type": "base64", "media_type": image.mime_type, "data": image.data},
-                }));
-            }
-            for document in &prepared.documents {
-                blocks.push(json!({
-                    "type": "document",
-                    "source": {"type": "base64", "media_type": "application/pdf", "data": document.data},
-                }));
-            }
-            blocks
-        }
+        Input::User { text, images } => prepared_blocks(crate::images::prepare(
+            text,
+            images,
+            &[],
+            media,
+            text_only,
+            crate::images::PdfForm::Native,
+        )),
         // A part's own form (a hosted call or result, a text with citations)
         // goes back unchanged, only to the model that produced it.
         Input::Assistant {

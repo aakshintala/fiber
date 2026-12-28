@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        16_745,
-        0xabe2c104c0395e99,
+        18_017,
+        0xdc262214c58ffcc5,
     );
 }
 
@@ -429,6 +429,7 @@ fn sent(name: &str, by: &str, deferred: bool, pad: usize) -> contract::events::S
 
 fn built(window: u64, tools: Vec<contract::events::SentTool>) -> contract::events::PreambleBuilt {
     contract::events::PreambleBuilt {
+        built_in_off: false,
         reason: contract::events::PreambleReason::Start,
         model: "m".into(),
         context_window: window,
@@ -455,7 +456,7 @@ fn definitions_notice_names_the_largest_source_and_the_disabling_configuration()
         sent("c", "mid", false, 100),
         sent("d", "smaller", false, 20),
     ];
-    let notice = super::definitions_notice(&built(100, tools), true).unwrap();
+    let notice = super::definitions_notice(&built(100, tools), true, true).unwrap();
     let text = notice.message;
     assert!(text.contains("big (310 bytes)"), "{text}");
     assert!(text.contains("tools.disabled"), "{text}");
@@ -464,7 +465,7 @@ fn definitions_notice_names_the_largest_source_and_the_disabling_configuration()
 #[test]
 fn definitions_notice_ignores_deferred_tools() {
     let deferred = vec![sent("a", "mcp__s", true, 10_000)];
-    assert!(super::definitions_notice(&built(100, deferred), false).is_none());
+    assert!(super::definitions_notice(&built(100, deferred), false, true).is_none());
 }
 
 #[test]
@@ -473,10 +474,26 @@ fn definitions_notice_says_deferral_is_off_only_when_not_deferring() {
     // 300-byte pad): 77 tokens, over 10% of a 100-token window.
     let event = built(100, vec![sent("a", "big", false, 300)]);
     let on = "Tool definitions declared in full are about 77 tokens, over 10% of the 100-token context window. Largest: big (310 bytes). Leave tools out with `tools.disabled` in an MCP server's or extension's configuration, or defer one with `tools.\"<name>\".deferred`.";
-    assert_eq!(super::definitions_notice(&event, true).unwrap().message, on);
+    let message = |supported, search_on| {
+        super::definitions_notice(&event, supported, search_on)
+            .unwrap()
+            .message
+    };
+    assert_eq!(message(true, true), on);
     assert_eq!(
-        super::definitions_notice(&event, false).unwrap().message,
+        message(false, true),
         format!("{on} Deferral is off for this model, so every tool is declared in full.")
+    );
+    let no_advice = "Tool definitions declared in full are about 77 tokens, over 10% of the 100-token context window. Largest: big (310 bytes). Leave tools out with `tools.disabled` in an MCP server's or extension's configuration.";
+    assert_eq!(
+        message(true, false),
+        format!(
+            "{no_advice} Deferral is off because `tool_search` is off, so every tool is declared in full."
+        )
+    );
+    assert_eq!(
+        message(false, false),
+        format!("{no_advice} Deferral is off for this model, so every tool is declared in full.")
     );
 }
 
@@ -1106,4 +1123,89 @@ fn build_leaves_hosted_tools_out_of_the_catalogue() {
             .collect::<Vec<_>>(),
         ["echo"]
     );
+}
+
+#[test]
+fn the_unattended_line_leaves_out_ask_user_when_it_is_off() {
+    let mut inputs = empty_inputs();
+    let on = system_prompt(&inputs, "m", true, &[]);
+    inputs.modes.tools.insert("ask_user".to_owned(), false);
+    let off = system_prompt(&inputs, "m", true, &[]);
+    assert!(
+        on.contains("in your final reply. Ask with `ask_user`"),
+        "{on}"
+    );
+    assert!(off.ends_with("in your final reply."), "{off}");
+    assert!(!off.contains("ask_user"), "{off}");
+}
+
+/// A built-in's stand-in for the pinned default preamble.
+struct Named(&'static str);
+
+impl contract::tool::Tool for Named {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        contract::provider::ToolDefinition {
+            name: self.0.into(),
+            description: format!("The {} tool.", self.0),
+            input_schema: serde_json::json!({"type": "object", "properties": {}}),
+            deferred: false,
+            hosted: None,
+        }
+    }
+
+    fn guidelines(&self) -> Option<String> {
+        Some(format!("Guideline for {}.", self.0))
+    }
+
+    fn effects(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
+        panic!("never called")
+    }
+
+    fn run(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+        _: &dyn contract::tool::Cancel,
+        _: &dyn contract::emit::Emit,
+    ) -> contract::tool::Output {
+        panic!("never called")
+    }
+}
+
+/// With no mode set, the assembled preamble is what it was before modes
+/// existed: the length and hash were taken from that build.
+#[test]
+fn the_default_preamble_bytes_are_unchanged() {
+    use std::sync::Arc;
+    let tools: Vec<Arc<dyn contract::tool::Tool>> =
+        ["ask_user", "codemode", "read", "shell", "skill", "write"]
+            .map(|name| Arc::new(Named(name)) as Arc<dyn contract::tool::Tool>)
+            .into();
+    let mut started = crate::test_world::Builder::new(vec![fakes::Scripted::text("done")])
+        .tools(tools)
+        .answerable(false)
+        .build();
+    started
+        .inbox
+        .send(contract::inbox::Delivery::Prompt(
+            contract::inbox::Message {
+                content: vec![contract::shapes::ContentPart::Text { text: "go".into() }],
+                sender: contract::shapes::Sender {
+                    origin: contract::shapes::Origin::Driver,
+                    command_id: Some(contract::CommandId("c_1".into())),
+                },
+            },
+            contract::inbox::Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+    started.looped.turn().unwrap();
+    let request = started.scripted_provider.requests().remove(0);
+    let bytes = serde_json::to_vec(&(&request.system_prompt, &request.tools)).unwrap();
+    assert!(
+        request.system_prompt.contains("Ask with `ask_user`"),
+        "the unattended line is in the pinned bytes"
+    );
+    pinned(&bytes, 2891, 0xacd8c74cdc1be657);
 }

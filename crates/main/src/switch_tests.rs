@@ -1211,7 +1211,7 @@ fn a_configured_unsupported_level_gives_the_default_and_a_notice() {
     let switching = switching(&fixture, &[r#"models."fake/n".thinking=medium"#]);
     let made = prepared(&switching, &args("fake/n"), None);
     assert_eq!(made.thinking, Some(ThinkingLevel::Low));
-    let notice = made.notice.expect("the ignored key is noticed");
+    let notice = made.notices.first().expect("the ignored key is noticed");
     assert_eq!(notice.code, ErrorCode::ConfigKeyIgnored);
 }
 
@@ -2699,4 +2699,80 @@ fn host_model_still_reaches_the_first_model_after_a_model_switch() {
     };
     assert_eq!(failure.code, ErrorCode::ModelUnconfigured);
     assert_eq!(failure.message, "the connector failed");
+}
+
+/// An idle switch publishes the `/tools` row at once, so a `web_search` whose
+/// mode is off is not listed.
+#[test]
+fn an_idle_switch_does_not_list_a_web_search_that_is_off() {
+    let fixture = fixture("fiber-switch-hosted-off");
+    let switching = switching(&fixture, &["tools.web_search.mode=off"]);
+    let (door, declared) = recording(false);
+    let Ok(made) = prepare(&switching, &door, &args("claude/w"), None, None) else {
+        panic!("the switch rejected");
+    };
+    (made.applied.expect("applying publishes"))();
+    assert_eq!(
+        *declared.lock().unwrap(),
+        vec![("web_search".to_owned(), None)]
+    );
+}
+
+/// Lists `fake/a` and `fake/b`, which nothing knows, beside the package's
+/// `m` and `n`.
+fn list_new_models(fixture: &Fixture) {
+    let row = |id: &str| {
+        json!({"id": id, "protocol": "openai-responses",
+               "base_url": "http://127.0.0.1:9/v1", "context_window": 1000,
+               "thinking_levels": ["low"], "thinking_default": "low"})
+    };
+    config::write_model_cache(
+        &fixture.home,
+        "fake",
+        &json!([row("m"), row("n"), row("a"), row("b")]),
+    )
+    .unwrap();
+}
+
+fn codes(prepared: &r#loop::Prepared) -> Vec<ErrorCode> {
+    prepared
+        .notices
+        .iter()
+        .map(|notice| notice.code.clone())
+        .collect()
+}
+
+#[test]
+fn each_new_model_is_noticed_once_across_switches_and_a_reload() {
+    let fixture = fixture("fiber-switch-guessed");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[]);
+    let switched = |model: &str| codes(&prepared(&switching, &args(model), None));
+    assert_eq!(switched("fake/a"), [ErrorCode::ModelGuessed]);
+    assert_eq!(switched("fake/m"), []);
+    switching.reloaded(switching.reloadable());
+    assert_eq!(switched("fake/a"), []);
+    assert_eq!(switched("fake/b"), [ErrorCode::ModelGuessed]);
+}
+
+#[test]
+fn an_ignored_thinking_level_and_a_new_model_are_both_noticed() {
+    let fixture = fixture("fiber-switch-guessed-thinking");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[r#"models."fake/a".thinking=medium"#]);
+    let made = prepared(&switching, &args("fake/a"), None);
+    assert_eq!(
+        codes(&made),
+        [ErrorCode::ConfigKeyIgnored, ErrorCode::ModelGuessed]
+    );
+}
+
+#[test]
+fn a_rejected_switch_uses_up_no_notice() {
+    let fixture = fixture("fiber-switch-guessed-rejected");
+    list_new_models(&fixture);
+    let switching = switching(&fixture, &[]);
+    rejected(&switching, &args("fake/a"), Some(ThinkingLevel::Medium));
+    let made = prepared(&switching, &args("fake/a"), None);
+    assert_eq!(codes(&made), [ErrorCode::ModelGuessed]);
 }

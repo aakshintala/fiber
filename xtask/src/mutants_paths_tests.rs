@@ -5,6 +5,7 @@ const LIST: &str = include_str!("../mutants-paths.txt");
 fn patterns() -> impl Iterator<Item = &'static str> {
     LIST.lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| line.strip_prefix('!').unwrap_or(line))
 }
 
 /// cargo-mutants' `--file` rule for the two forms the list uses: `*` stays
@@ -79,6 +80,21 @@ fn every_listed_path_uses_only_the_two_glob_forms() {
             "{pattern}"
         );
     }
+}
+
+#[test]
+fn shell_exclusion_keeps_other_and_new_files_listed() {
+    let listed = |path: &str| {
+        LIST.lines()
+            .any(|line| !line.starts_with(['#', '!']) && matches(line, path))
+            && !LIST
+                .lines()
+                .filter_map(|line| line.strip_prefix('!'))
+                .any(|pattern| matches(pattern, path))
+    };
+    assert!(!listed("crates/tools/src/shell/guard.rs"));
+    assert!(listed("crates/tools/src/shell/new_file.rs"));
+    assert!(listed("crates/tools/src/shell/nested/new_file.rs"));
 }
 
 #[test]

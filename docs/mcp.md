@@ -84,9 +84,9 @@ mid-session misses the whole prompt cache.
 
 On a model that supports deferral, MCP tools are declared deferred by default:
 the model sees each tool's name and loads its full definition with
-`tool_search` when it needs it. On any other model every tool is declared in
+`tool_search` when it needs it. On any other model every tool that is on is declared in
 full; OpenAI's `allowed_tools` restricts calls but still sends each definition.
-A server can be marked `declare_in_full`, so its tools are always declared in full.
+A server can be marked `declare_in_full`, so its tools that are on are declared in full.
 
 Why deferral keeps the cache is `docs/prompt-cache.md`. Which models defer,
 `tool_search`, and which tools the model sees in general are
@@ -255,7 +255,8 @@ The 5-second deadline:
 
 A stdio server starts in the session's workspace, in its own process session
 and process group, so a terminal's Ctrl+C never reaches it and a shutdown
-signals everything it started (`docs/invocation.md`, "Shutdown").
+signals everything it started (`docs/invocation.md`, "Shutdown"). Fiber
+discards a stdio server's stderr.
 
 Each server pipe takes one parked thread, and a remote server one, plus one for each request in flight, as `docs/architecture.md` ("The threads") already budgets.
 

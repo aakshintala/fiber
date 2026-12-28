@@ -117,7 +117,8 @@ names a tool (`docs/architecture.md`), and an extension that replaces a
 built-in by name brings its own guidelines. The built-in tools' guidelines are
 `crates/tools/prompt/guidelines.md`, one `##` section per tool.
 
-The tool set is fixed per build, so the guidelines are too.
+The tool set and its guidelines are fixed when the preamble is built; tools
+that are off contribute no guidelines.
 
 ### Unattended sessions
 
@@ -128,6 +129,8 @@ own judgment, to state its assumptions in its final reply, and to ask with
 the run and the caller answers by resuming. A session a
 person or a driver can answer carries no such line. When a `fiber ask` session
 is later resumed in the terminal, the preamble is rebuilt without it.
+
+When `ask_user` is off, the unattended line drops its final sentence.
 
 ### The model's addendum
 
@@ -274,6 +277,9 @@ rebuilt at a compaction lists the folded added folders in first-event order
 system prompt does not change.
 
 ### Skills listing
+
+The skills listing is omitted when `skill` is off, as are added and removed
+skill lines. Skill discovery for `/name` still works.
 
 The skills listing comes after the extension sections and before any added
 folders. It has one entry per skill the model may load, which leaves out a

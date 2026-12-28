@@ -1297,7 +1297,7 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         "ts": 1,
         "schema_version": contract::SCHEMA_VERSION,
         "seq": 1,
-        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "first prompt"}]}]}
+        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "word ".repeat(1_000)}]}]}
     });
     let turn_completed = json!({
         "kind": "turn_completed",
@@ -1339,7 +1339,7 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         .expect("the session without a status still has a recent row");
     assert_eq!(row["how"], "crashed");
     assert_eq!(row["workspace"], "/startup-workspace");
-    assert_eq!(row["name"], "first prompt");
+    assert_eq!(row["name"], format!("{}word…", "word ".repeat(15)));
     assert!(row.get("status").is_none());
     assert_eq!(entry_of(&feed, &with_status), Some("crashed"));
     assert_eq!(entry_of(&feed, &without_status), None);

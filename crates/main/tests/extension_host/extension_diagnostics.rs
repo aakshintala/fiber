@@ -230,6 +230,7 @@ const SWITCH_FIRST_TURN: &[&str] = &[
 ];
 const SWITCH_MODEL_CHANGE: &[&str] = &[
     "model_changed",
+    "notice",
     "preamble_built",
     "turn_started",
     "command_accepted",
@@ -254,8 +255,10 @@ const SWITCH_KINDS_SEGMENTS: &[&[&str]] = &[
 
 /// The turn a hook context joins: HELLO_KINDS with the hook's `context_added`.
 fn hook_kinds() -> Vec<&'static str> {
+    // The Lua model is one Fiber doesn't know, so it is noticed.
     let mut kinds: Vec<&str> = HELLO_KINDS.into();
-    kinds.insert(6, "context_added");
+    kinds.insert(3, "notice");
+    kinds.insert(7, "context_added");
     kinds
 }
 

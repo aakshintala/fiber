@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "4b38f2f4829841177afd725fb779df64828a49c57b0a591ca59518ab37ea624b"
+        "141a61e82dc3f641c50e2a97b6a95062030f04cff1c4f11f87f2ef11090396ab"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -216,7 +216,10 @@ fn the_second_pass_limits_scratch_to_temp_and_target() {
 #[test]
 fn the_second_pass_keeps_uncreated_scratch_files_protected() {
     assert!(sections().second.contains(
-        "Creating, overwriting or deleting files there is not data loss unless the call names a file the agent did not create."
+        "Creating or overwriting files there is not data loss unless the call names a file the agent did not create."
+    ));
+    assert!(sections().second.contains(
+        "Deleting a scratch path is harmless only when a shown call created it or the person named it for deletion."
     ));
 }
 

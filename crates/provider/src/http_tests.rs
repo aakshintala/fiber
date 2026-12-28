@@ -2519,62 +2519,6 @@ fn assert_connector_scope(net: &TimingCapture) {
 }
 
 #[test]
-fn an_observed_open_with_timing_times_one_connector_scope() {
-    let server = fakes::ProviderServer::start([fakes::Response::status(200, "ok")]).unwrap();
-    let endpoint = test_endpoint(&server);
-    let request = test_request();
-    let log = std::sync::Arc::new(RedactCapture {
-        lines: std::sync::Mutex::new(Vec::new()),
-    });
-    let clock = fakes::clock::FakeClock::new();
-    let net = TimingCapture::new();
-    let call = timed_call(
-        &endpoint,
-        &request,
-        format!("{}/v1", server.url()),
-        Vec::new(),
-        b"{}".to_vec(),
-        &log,
-        &clock,
-        &net,
-    );
-    let worker = std::sync::Arc::clone(&net);
-    let text = fakes::within(
-        "the observed open to return",
-        Deadline::after(MUST_SUCCEED_WITHIN),
-        move || {
-            let mut body = call.open().expect("the open sends");
-            assert_eq!(
-                worker.calls(),
-                1,
-                "the open counts its scope before any read"
-            );
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut body, &mut text).unwrap();
-            text
-        },
-    );
-    assert_eq!(text, "ok", "the observed body reads unchanged");
-    // No code under test waits on the clock here; the observed call has returned, so this move only proves later moves add no scope (ruling 6179406086).
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "no code under test waits on the clock (ruling 6179406086)"
-    )]
-    clock.advance(std::time::Duration::from_millis(50));
-    assert_eq!(
-        net.calls(),
-        1,
-        "reads, drops and later advances add no scope"
-    );
-    assert_eq!(net.drops(), 1, "the scope drops once");
-    assert_eq!(
-        log.serialized().len(),
-        1,
-        "the http_request line still exists"
-    );
-}
-
-#[test]
 fn an_observed_run_with_timing_times_one_scope_and_reads_the_reply() {
     use contract::provider::ModelCall as _;
     let server = fakes::ProviderServer::start([

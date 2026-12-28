@@ -1,7 +1,7 @@
 # Build settings and the time of the test build
 
 Measured on 27 December 2026 on one Linux x86_64 host (28 CPUs, Rust 1.99.1)
-for ticket t-2323. macOS was not measured.
+for ticket t-2323. The macOS follow-up is at the end of this page.
 
 ## Result
 
@@ -96,6 +96,9 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Clinker-features=-lld -Clink-a
 It does not reach the musl release build. It does not go in
 `.cargo/config.toml`, which would break a machine without mold.
 
+Yard's build hosts set it: `check_env` under `[repos."aakshintala/fiber"]` in
+Yard's `yard.toml`, for every build in a slot. GitHub does not set it.
+
 - Every build that shares a target directory or cache must set the same value.
   Cargo rebuilds everything, dependencies included, when the flags change.
 - On GitHub that means installing mold and setting the value in every Linux
@@ -103,3 +106,41 @@ It does not reach the musl release build. It does not go in
   `release.yml`, `loaded-runs.yml` and `build-timings.yml`.
 - GitHub's runners have 4 CPUs and Ubuntu's older mold. Neither was measured,
   and installing mold costs each job some time, so a gain there is not shown.
+
+## macOS follow-up
+
+On 27 December 2026, on one shared Apple Silicon Mac with Rust 1.99.1,
+`cargo test --workspace --no-run --timings` built the test targets from an
+empty target, then after a one-line comment in `crates/loop/src/lib.rs`.
+Each setting was varied alone, with a linker wrapper around `cc`. Compile is
+the sum of Cargo timing unit durations, including linking; link is the sum of
+wrapper times, measured to whole seconds, and is not wall time. The first
+incremental link measurements are shown. Other work ran on the host.
+
+| Setting | Cold wall / compile s | Incremental wall / compile / link s | Repeat cold wall s | Repeat incremental wall s | Kept |
+|---|---:|---:|---:|---|---|
+| Default Apple linker, unpacked debug info | 192.90 / 1713.2 | 16.64 / 139.1 / 33 | 182.99, 193.64 | 14.75–16.30 | yes |
+| Apple classic linker | 192.48 / 1689.5 | 15.10 / 136.4 / 28 | 186.92 | 15.89–16.21 | no |
+| `split-debuginfo = "off"` | 180.34 / 1578.9 | 14.35 / 129.4 / 37 | 176.88 | 14.01–15.65 | no |
+| `split-debuginfo = "packed"` | 208.25 / 1887.6 | 26.82 / 226.6 / 34 | not repeated | not repeated | no |
+| `split-debuginfo = "unpacked"` | 185.91 / 1630.9 | 15.10 / 137.7 / 39 | not repeated | not repeated | already default |
+| Mach-O LLD supplied by Rust | failed to link | not measured | not measured | not measured | no |
+
+The Rust-supplied LLD failed with undefined symbols when passed by full path;
+`-fuse-ld=lld` was not accepted by the installed clang. A compatible `ld64.lld`
+is worth trying if available; nothing was installed. The Linux ticket changed
+no settings, so there are no changed settings to toggle here. Its mold result
+was Linux-only (26.1 s versus 21.9 s incremental); mold was not available as a
+macOS linker.
+
+A second cold default run and the incremental repetitions show enough variation
+that neither classic nor `off` establishes an incremental win. The `off` cold
+build was faster in both samples, but the default's two repeat cold results
+already differ by 10.65 s; a gain beyond noise is not established. The default,
+classic, and `off` builds each passed all 2,368 loop library tests under
+`cargo nextest run -p loop --lib --test-threads 4`; test execution was 30.655,
+31.437, and 29.465 s respectively. Earlier `cargo test -p loop --lib` runs
+failed 7–9 tests per setting, including default; those concurrent test runs
+are not treated as a successful correctness check or a comparable test-time
+measurement. Packed and unpacked did not receive a successful separate test
+run. Release settings and the shipped build are unchanged.

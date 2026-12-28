@@ -65,7 +65,7 @@ pub use contract::feedback::FrameShape;
 pub use doctor::{capture, capture_report, doctor, first_blocker, with_fix};
 pub use extension::{
     FirstPartyInstall, Io, LoginNeed, extension_install, extension_list, extension_reinstall,
-    extension_remove, extension_update, extension_update_with_bases, install_first_party,
+    extension_remove, extension_update_with_bases, install_first_party,
 };
 pub use extension_test::extension_test;
 pub use feedback::diagnostics;
@@ -80,8 +80,8 @@ pub use hub_token::{hub_token_list, hub_token_revoke};
 pub use import::import;
 pub use login::{
     LoginCancel, LoginName, LoginStored, LogoutTarget, ReviewerModels, browser_login, login_store,
-    login_targets, providers_in, reviewer_models, reviewer_models_for_login, run_login, run_logout,
-    save_host, set_reviewer,
+    login_targets, logout_label, providers_in, reviewer_models, reviewer_models_for_login,
+    run_login, run_logout, save_host, set_reviewer,
 };
 pub use mcp::{DeclaredServer, McpDeclaration, declared_servers, mcp_add, mcp_list, mcp_remove};
 pub use mcp_login::{login_target, mcp_login, mcp_logout};

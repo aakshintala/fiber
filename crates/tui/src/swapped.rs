@@ -867,7 +867,7 @@ pub(crate) fn draw(
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None
-    } else if let Some(frame) = app.session_view_screen(area.width) {
+    } else if let Some(frame) = app.session_view_window(area.width, height) {
         render(&frame, area, buf, targets);
         select_frame(app, &frame, area, buf);
         None

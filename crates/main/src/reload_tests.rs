@@ -254,6 +254,7 @@ impl Fixture {
                 }
             }),
             replace: Arc::new(move |replacement| seen.lock().unwrap().push(replacement)),
+            built_in_off: Arc::new(|_| {}),
             commands_sync: Arc::new(move |rows| {
                 *synced.lock().unwrap() = rows.clone();
             }),
@@ -1701,6 +1702,29 @@ fn reload_preserves_tool_precedence_late_tools_and_only_current_declarations() {
 }
 
 #[test]
+fn a_reload_with_a_built_in_off_publishes_no_row_for_it_and_says_one_is_off() {
+    use contract::events::ToolSource;
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json", "tools": {"read": {"mode": "off"}}}));
+    let read = crate::builtin::info(&Named("read"), ToolSource::Builtin).unwrap();
+    let write = crate::builtin::info(&Named("write"), ToolSource::Builtin).unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&said);
+    {
+        let state = Arc::get_mut(&mut fixture.state).unwrap();
+        *state.kept_infos.lock().unwrap() = vec![read.clone(), write];
+        state.built_in_off = Arc::new(move |off| seen.lock().unwrap().push(off));
+    }
+    fixture.declared.lock().unwrap().insert("read".into(), read);
+    (fixture.prepare().installed)();
+    let declared = fixture.declared.lock().unwrap();
+    assert_eq!(declared.keys().collect::<Vec<_>>(), ["write"]);
+    assert_eq!(*said.lock().unwrap(), [true]);
+}
+
+#[test]
 fn reviewer_credentials_publish_only_when_installed_and_are_reused_afterwards() {
     let fixture = Fixture::new();
     let marker = fixture.rig.root.path().join("reviewer-reads");
@@ -2729,6 +2753,7 @@ fn assemble(base: &State, started: mcp::Started) -> State {
         repository: Arc::clone(&base.repository),
         declare: Arc::clone(&base.declare),
         replace: Arc::clone(&base.replace),
+        built_in_off: Arc::clone(&base.built_in_off),
         commands_sync: Arc::clone(&base.commands_sync),
         drive: Arc::clone(&base.drive),
         model: Arc::clone(&base.model),

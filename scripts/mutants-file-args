@@ -6,6 +6,6 @@
 set -euo pipefail
 
 list=${1:-xtask/mutants-paths.txt}
-args=$(sed -e '/^#/d' -e '/^$/d' -e 's/^/--file=/' "$list")
+args=$(sed -e '/^#/d' -e '/^$/d' -e '/^!/s/^!/--exclude=/' -e '/^--exclude=/!s/^/--file=/' "$list")
 [ -n "$args" ] || { echo "scripts/mutants-file-args: '$list' lists no path" >&2; exit 1; }
 printf '%s\n' "$args"
