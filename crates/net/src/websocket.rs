@@ -39,7 +39,7 @@ pub fn connect_with(endpoint: &Endpoint, via: &Via) -> Result<UnixStream, Error>
 }
 
 fn bridge(mut socket: tls::Socket, tail: Vec<u8>, via: &Via) -> Result<UnixStream, Error> {
-    let (client, mut pair) = UnixStream::pair()?;
+    let (client, mut pair) = support::spawn::socket_pair()?;
     pair.set_write_timeout(Some(via.limits.idle()))?;
     let mut pair_in = pair.try_clone()?;
     let mut outgoing = socket.try_clone()?;
