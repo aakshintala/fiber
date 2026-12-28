@@ -243,6 +243,11 @@ pub fn from_session_refusal(
     if keeper_parent_exception {
         return None;
     }
+    // An incomplete caller walk has no other exception: the lifeline cannot
+    // vouch for a caller whose ancestry is unknown.
+    if matches!(attribution, Attribution::Incomplete { .. }) {
+        return refused();
+    }
     // A caller below a keeper retained by this session is not the person
     // who resumed it, even when the keeper is no longer an ancestor of the
     // resumed session process.
