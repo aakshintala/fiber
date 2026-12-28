@@ -62,18 +62,39 @@ PREFLIGHT_TARGET_MIN_MIB_LINUX_CI=30100
 # 2026-11-03 harvest on run 41561973403), not the growth figure itself. Until the
 # gap is explained, a lower Darwin floor would pass a runner that then runs out of disk.
 PREFLIGHT_TARGET_MIN_MIB_DARWIN=54726
+# FIBER_CHECK_DISK_FLOORS=ci selects the CI pair on Linux without claiming to
+# be GitHub. It is set only by yard, for a machine that runs one check at a
+# time and has less disk than the doubled local pair needs, so it can run a
+# check the local pair would refuse. Its only value is `ci`: a number cannot
+# be set, so the floor cannot be zeroed. Unset or empty keeps the choice
+# below. Any other value, or `ci` off Linux, exits 2, not 75 ("short of disk").
+prog=scripts/check-resources
+disk_floors=${FIBER_CHECK_DISK_FLOORS-}
+case $disk_floors in
+  '' | ci) ;;
+  *)
+    echo "$prog: FIBER_CHECK_DISK_FLOORS=$disk_floors is not a value; its only value is ci" >&2
+    exit 2
+    ;;
+esac
+if [ "$disk_floors" = ci ] && [ "$(uname -s)" != Linux ]; then
+  echo "$prog: FIBER_CHECK_DISK_FLOORS=ci is for Linux only; this system is $(uname -s)" >&2
+  exit 2
+fi
+
 # The active pair is keyed by platform: `release.yml` gates both Linux and
 # macOS on this script, so one shared pair would leave macOS unmeasured.
 # Any other `uname -s` value keeps the Linux pair. On Linux with
-# GITHUB_ACTIONS=true the pair is the measured peak plus margin above;
-# Linux with an empty, false, or unset value keeps the doubled local pair.
+# GITHUB_ACTIONS=true, or with FIBER_CHECK_DISK_FLOORS=ci, the pair is the
+# measured peak plus margin above; Linux with an empty, false, or unset value
+# keeps the doubled local pair.
 case $(uname -s) in
   Darwin)
     PREFLIGHT_TMPDIR_MIN_MIB=$PREFLIGHT_TMPDIR_MIN_MIB_DARWIN
     PREFLIGHT_TARGET_MIN_MIB=$PREFLIGHT_TARGET_MIN_MIB_DARWIN
     ;;
   Linux)
-    if [ "${GITHUB_ACTIONS-}" = "true" ]; then
+    if [ "${GITHUB_ACTIONS-}" = "true" ] || [ "$disk_floors" = ci ]; then
       PREFLIGHT_TMPDIR_MIN_MIB=$PREFLIGHT_TMPDIR_MIN_MIB_LINUX_CI
       PREFLIGHT_TARGET_MIN_MIB=$PREFLIGHT_TARGET_MIN_MIB_LINUX_CI
     else
@@ -88,7 +109,6 @@ case $(uname -s) in
 esac
 EX_TEMPFAIL=75
 
-prog=scripts/check-resources
 
 usage() {
   echo "$prog: usage: $prog preflight | $prog classify <file>" >&2
