@@ -173,8 +173,10 @@ fn resume_plain_directory_session_from_another_directory_says_no_session() {
         refused.status.code()
     );
     let expected = format!(
-        "fiber: no session at {}",
-        log::candidate_sessions_dirs(&setup.home(), &worktree::project(&setup.workspace()))[0]
+        "fiber: no session matching {session} in this project; it belongs to another project, so run the command from {}",
+        std::fs::canonicalize(&repository)
+            .unwrap()
+            .join("workspace")
             .display()
     );
     assert_eq!(

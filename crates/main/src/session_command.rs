@@ -1135,6 +1135,8 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // An opener on a resume means the worktree was rebuilt from `HEAD`.
+    let rebuilt = opened.is_some();
     // A resumed process keeps the mode in the session's initial events. A
     // continuation loop writes its inherited preamble itself, so it records
     // a disabled mode before that preamble rather than here after construction.
@@ -1641,7 +1643,7 @@ pub(crate) fn assemble_session(
                     };
                     started.and_then(|looped| {
                         identity_start.start();
-                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
+                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false, Vec::new())?;
                         crate::session_extensions::written(&log, &current.get())?;
                         let notices =
                             crate::session_extensions::unwritten(mcp.notices, &current.get());
@@ -1901,8 +1903,13 @@ pub(crate) fn assemble_session(
     }
     // A resume writes its opening before the turn: the loop it
     // continues was built by the earlier process.
+    let gone = if rebuilt {
+        crate::resume::gone_changes(dir.path(), &workspace)
+    } else {
+        Vec::new()
+    };
     match signals.commit(|| {
-        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true)
+        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true, gone)
             .and_then(|()| crate::session_extensions::written(&log, &current.get()))
             .and_then(|()| {
                 // The providers load reports the same shadow the

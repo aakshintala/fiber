@@ -1319,7 +1319,11 @@ fn exited_fold(dir: &std::path::Path) -> ExitedFold {
 
 fn exited_fold_error(error: log::Error) -> ErrorCode {
     match error {
-        log::Error::NotFound(_) => ErrorCode::SessionNotFound,
+        log::Error::NotFound(_)
+        | log::Error::SelectorNotFound(_)
+        | log::Error::Delegate { .. }
+        | log::Error::OtherProject { .. }
+        | log::Error::ProjectGone { .. } => ErrorCode::SessionNotFound,
         // Only an append meets `Ended`; a history is read.
         log::Error::Ended { .. } => ErrorCode::Closing,
         log::Error::Held { .. }

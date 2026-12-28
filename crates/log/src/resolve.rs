@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use contract::SessionId;
 use contract::events::Event;
 
-use crate::{EVENTS, Error};
+use crate::{EVENTS, Error, candidate_sessions_dirs};
 
 /// The session used most recently in `sessions`
 /// (`docs/invocation.md`, "Commands and flags"): the one whose log's
@@ -31,7 +31,7 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
             let name = entry.file_name();
             let id = SessionId::parse(&name.to_string_lossy()).ok()?;
             let opening = opening(&entry.path(), in_project)?;
-            if opening.delegate {
+            if opening.parent.is_some() {
                 return None;
             }
             if crate::is_archived(&entry.path()) {
@@ -72,19 +72,21 @@ pub fn most_recent_in(
 /// lookup. The selector is only compared with names listed in `sessions`,
 /// never joined into a path, so nothing outside `sessions` is read or
 /// returned, whatever the selector holds. An empty selector would prefix
-/// every name, so it matches nothing.
+/// every name, so it matches nothing. A delegate is not matched: a
+/// selector naming only one is [`Error::Delegate`].
 pub fn resolve(
     sessions: &Path,
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Error> {
     if selector.is_empty() {
-        return Err(Error::NotFound(sessions.to_owned()));
+        return Err(Error::SelectorNotFound(selector.to_owned()));
     }
     let mut names: Vec<String> = Vec::new();
+    let mut delegates: Vec<(String, String)> = Vec::new();
     let entries = match std::fs::read_dir(sessions) {
         Ok(entries) => entries,
-        Err(_) => return Err(Error::NotFound(sessions.to_owned())),
+        Err(_) => return Err(Error::SelectorNotFound(selector.to_owned())),
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -93,13 +95,17 @@ pub fn resolve(
         }
         if entry.file_type().map(|k| k.is_dir()).unwrap_or(false)
             && entry.path().join(EVENTS).is_file()
-            && opening(&entry.path(), in_project).is_some()
+            && let Some(opening) = opening(&entry.path(), in_project)
         {
-            names.push(name);
+            match opening.parent {
+                Some(parent) => delegates.push((name, parent)),
+                None => names.push(name),
+            }
         }
     }
     if names.iter().any(|name| name == selector) {
-        return SessionId::parse(selector).map_err(|_| Error::NotFound(sessions.to_owned()));
+        return SessionId::parse(selector)
+            .map_err(|_| Error::SelectorNotFound(selector.to_owned()));
     }
     let mut matches: Vec<String> = names
         .into_iter()
@@ -107,12 +113,66 @@ pub fn resolve(
         .collect();
     matches.sort();
     match matches.len() {
-        1 => SessionId::parse(&matches.remove(0)).map_err(|_| Error::NotFound(sessions.to_owned())),
-        0 => Err(Error::NotFound(sessions.to_owned())),
+        1 => SessionId::parse(&matches.remove(0))
+            .map_err(|_| Error::SelectorNotFound(selector.to_owned())),
+        0 => {
+            delegates.retain(|(id, _)| id.starts_with(selector));
+            match delegates.pop() {
+                Some((id, parent)) if delegates.is_empty() => Err(Error::Delegate { id, parent }),
+                _ => Err(Error::SelectorNotFound(selector.to_owned())),
+            }
+        }
         _ => Err(Error::Ambiguous {
             selector: selector.to_owned(),
             matches,
         }),
+    }
+}
+
+/// Words a selector that matched nothing in `project`'s directories: when
+/// it names one session of another project, the error says where that is.
+/// Any other `error`, and a selector matching none or several elsewhere, is
+/// returned as it came. The other projects are read only to word the error
+/// (`docs/state.md`, "Projects"); nothing acts on what is found.
+pub fn explain_missing(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    error: Error,
+) -> Error {
+    if !matches!(error, Error::SelectorNotFound(_)) || selector.is_empty() {
+        return error;
+    }
+    let [legacy, keyed] = candidate_sessions_dirs(home, project);
+    let mut found: Vec<(String, Opening)> = Vec::new();
+    for started in crate::started_sessions(home) {
+        let sessions = started.dir.parent();
+        if sessions == Some(keyed.as_path()) || !started.id.as_str().starts_with(selector) {
+            continue;
+        }
+        // The legacy directory can be shared with another project.
+        let here = |recorded: &str| sessions == Some(legacy.as_path()) && in_project(recorded);
+        if let Some(opening) = opening(&started.dir, &|recorded| !here(recorded)) {
+            found.push((started.id.as_str().to_owned(), opening));
+        }
+    }
+    let (Some((id, opening)), true) = (found.pop(), found.is_empty()) else {
+        return error;
+    };
+    if let Some(parent) = opening.parent {
+        return Error::Delegate { id, parent };
+    }
+    // A repository is recorded as git's common directory.
+    let mut dir = PathBuf::from(opening.identity);
+    if dir.ends_with(".git") {
+        dir.pop();
+    }
+    let selector = selector.to_owned();
+    if dir.is_dir() {
+        Error::OtherProject { selector, dir }
+    } else {
+        Error::ProjectGone { selector, dir }
     }
 }
 
@@ -138,7 +198,7 @@ pub fn opening_ts(dir: &Path) -> Option<u64> {
 }
 
 /// What `dir`'s first complete line says, when it holds one of this
-/// project's sessions: its `ts`, and whether it names a parent, which
+/// project's sessions: its `ts`, its identity, and the parent it names, which
 /// makes the session a delegate (`docs/delegates.md`). `None` when it
 /// holds none: an empty log, a torn first line, a first line that does
 /// not parse or is not `session_started`, or a workspace `in_project`
@@ -146,8 +206,10 @@ pub fn opening_ts(dir: &Path) -> Option<u64> {
 struct Opening {
     /// The first line's `ts`.
     ts: u64,
-    /// The first line names a parent.
-    delegate: bool,
+    /// The worktree repository, else the workspace.
+    identity: String,
+    /// The parent session the first line names.
+    parent: Option<String>,
 }
 
 /// The identity a first line records: its worktree repository when one is
@@ -171,11 +233,12 @@ fn opening(dir: &Path, in_project: &dyn Fn(&str) -> bool) -> Option<Opening> {
                     .worktree
                     .as_ref()
                     .and_then(|worktree| worktree.repository.as_deref()),
-            );
-            if recorded.is_some_and(in_project) {
+            )?;
+            if in_project(recorded) {
                 Some(Opening {
                     ts: line.ts,
-                    delegate: started.parent.is_some(),
+                    identity: recorded.to_owned(),
+                    parent: started.parent.map(|parent| parent.session_id.0),
                 })
             } else {
                 None
@@ -199,6 +262,99 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn missing_selector_error_names_selector_not_storage_path() {
+        let temp = fakes::TempDir::new("log-missing-selector");
+        let sessions = temp.path().join("private-sessions");
+        let error = resolve(&sessions, "s_nonesuch", &|_| true)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("s_nonesuch"), "{error}");
+        assert!(!error.contains("private-sessions"), "{error}");
+    }
+
+    #[test]
+    fn selectors_exclude_delegates_and_name_their_parent() {
+        let temp = fakes::TempDir::new("log-selector-delegate");
+        let sessions = temp.path().join("sessions");
+        let parent = "s_77ceec1a9c3f6d4a";
+        let child = "s_77ceec1a9c3f6d4b";
+        let sibling = "s_77ceec1a9c3f6d4c";
+        for (id, delegated) in [(parent, false), (child, true), (sibling, true)] {
+            let dir = sessions.join(id);
+            fs::create_dir_all(&dir).unwrap();
+            let mut line: serde_json::Value = serde_json::from_str(&started_line(1)).unwrap();
+            if delegated {
+                line["payload"]["parent"] = json!({"session_id": parent, "delegate_id": "j_1"});
+            }
+            fs::write(dir.join(EVENTS), format!("{line}\n")).unwrap();
+        }
+        assert_eq!(
+            resolve(&sessions, "s_77", &|_| true).unwrap().as_str(),
+            parent
+        );
+        let error = resolve(&sessions, child, &|_| true)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("delegate") && error.contains(parent),
+            "{error}"
+        );
+        // Two delegates and nothing else name no one parent.
+        fs::remove_dir_all(sessions.join(parent)).unwrap();
+        assert!(matches!(
+            resolve(&sessions, "s_77", &|_| true),
+            Err(Error::SelectorNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn missing_selector_reports_other_project_and_gone_directory() {
+        let home = fakes::TempDir::new("log-selector-project");
+        let workspace = home.path().join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let sessions = home.path().join("projects/other/sessions");
+        let dir = sessions.join("s_77ceec1a9c3f6d4a");
+        fs::create_dir_all(&dir).unwrap();
+        let mut line: serde_json::Value = serde_json::from_str(&started_line(1)).unwrap();
+        line["payload"]["workspace"] = json!(workspace);
+        fs::write(dir.join(EVENTS), format!("{line}\n")).unwrap();
+        // A session the selector does not prefix, from a different workspace.
+        let unrelated = sessions.join("s_39b419fc71916d56");
+        fs::create_dir_all(&unrelated).unwrap();
+        fs::write(unrelated.join(EVENTS), started_line(1)).unwrap();
+        // `in_project` speaks only for this project's shared directory, so
+        // accepting the workspace does not hide another directory's session.
+        let explain_error = |error| {
+            explain_missing(
+                home.path(),
+                Path::new("/here"),
+                "s_77ceec1a",
+                &|_| true,
+                error,
+            )
+            .to_string()
+        };
+        let explain = || explain_error(Error::SelectorNotFound("s_77ceec1a".to_owned()));
+        let ambiguous = Error::Ambiguous {
+            selector: "s_77ceec1a".to_owned(),
+            matches: Vec::new(),
+        };
+        let expected = ambiguous.to_string();
+        assert_eq!(explain_error(ambiguous), expected);
+        let error = explain();
+        assert!(
+            error.contains(&workspace.display().to_string()) && error.contains("run"),
+            "{error}"
+        );
+        fs::remove_dir(&workspace).unwrap();
+        let error = explain();
+        assert!(
+            error.contains("gone") && error.contains("Home") && error.contains("deleted"),
+            "{error}"
+        );
+    }
 
     fn started_line(ts: u64) -> String {
         let line = json!({
