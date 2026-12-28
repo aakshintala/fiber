@@ -1146,7 +1146,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "tools": [{"name": "read", "registered_by": "e", "deferred": false,
             "definition": {"type": "object"}}],
             "replaced": [{"name": "read", "from": "builtin", "to": "e"}],
-            "built_in_off": true}),
+            "built_in_off": true, "script_only": ["shell"]}),
         ),
         (
             "model_changed",
@@ -1399,16 +1399,6 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "command_rejected",
             json!({"code": "malformed", "message": "m"}),
-        ),
-        (
-            "extension_hello",
-            json!({"session_id": "s", "reason": "new", "workspace": "/w",
-            "data_dirs": {"machine": "/m", "project": "/p"}, "state": {}}),
-        ),
-        (
-            "extension_request",
-            json!({"request_id": "r_A", "registration": "c_reg", "key": "run",
-            "args": [{"object": {}, "list": []}]}),
         ),
     ]
 }
@@ -3205,49 +3195,6 @@ fn a_session_status_omits_supervised_when_false_and_round_trips_when_true() {
     assert_eq!(serde_json::to_value(&present).unwrap(), shown);
 }
 
-/// A `call` hello carries no `session_id` and reads back; any other
-/// reason without one is rejected, and a `call` with one is rejected
-/// too: the runs are distinct variants (`docs/events.md`,
-/// `extension_hello`).
-#[test]
-fn a_call_hello_omits_session_id_and_other_reasons_require_it() {
-    let hello = ExtensionHello::Call(CallHello {
-        reason: CallReason::Call,
-        workspace: "/work".to_owned(),
-        data_dirs: ExtensionDataDirs {
-            machine: "/data".to_owned(),
-            project: "/data/project".to_owned(),
-        },
-        state: Default::default(),
-    });
-    let value = serde_json::to_value(&hello).unwrap();
-    assert_eq!(value.get("reason"), Some(&json!("call")));
-    assert!(
-        !value.as_object().unwrap().contains_key("session_id"),
-        "a call hello omits session_id: {value}"
-    );
-    assert_eq!(
-        serde_json::from_value::<ExtensionHello>(value).unwrap(),
-        hello
-    );
-    let mut resume = serde_json::to_value(&hello).unwrap();
-    resume["reason"] = json!("resume");
-    serde_json::from_value::<ExtensionHello>(resume).expect_err("resume needs session_id");
-    let mut contradicting = serde_json::to_value(&hello).unwrap();
-    contradicting["session_id"] = json!("s");
-    serde_json::from_value::<ExtensionHello>(contradicting)
-        .expect_err("a call hello cannot carry a session id");
-    let session_call = serde_json::json!({
-        "session_id": "s",
-        "reason": "call",
-        "workspace": "/work",
-        "data_dirs": {"machine": "/data", "project": "/data/project"},
-        "state": {},
-    });
-    serde_json::from_value::<ExtensionHello>(session_call)
-        .expect_err("a session hello cannot carry reason call");
-}
-
 /// One pass's notice batch for the grouping tests: `code` with `message`,
 /// concerning `extension` when one is named.
 fn grouped_notice(code: ErrorCode, message: &str, extension: Option<&str>) -> Notice {
@@ -3481,32 +3428,6 @@ fn the_default_lead_names_the_count_and_first_item() {
             2
         ),
         "2 `custom` notices: first"
-    );
-}
-
-/// A session hello carries its session id and one of the session
-/// reasons, and reads back with its shape unchanged (`docs/events.md`,
-/// `extension_hello`).
-#[test]
-fn a_session_hello_carries_its_session_id_and_reason() {
-    let hello = ExtensionHello::Session(SessionHello {
-        session_id: SessionId("s".into()),
-        reason: SessionReason::New,
-        workspace: "/work".to_owned(),
-        data_dirs: ExtensionDataDirs {
-            machine: "/data".to_owned(),
-            project: "/data/project".to_owned(),
-        },
-        state: Default::default(),
-    });
-    let value = serde_json::to_value(&hello).unwrap();
-    assert_eq!(
-        serde_json::to_string(&value).unwrap(),
-        r#"{"data_dirs":{"machine":"/data","project":"/data/project"},"reason":"new","session_id":"s","state":{},"workspace":"/work"}"#,
-    );
-    assert_eq!(
-        serde_json::from_value::<ExtensionHello>(value).unwrap(),
-        hello
     );
 }
 

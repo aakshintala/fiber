@@ -505,8 +505,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | `from_session_id` (string), `parent_session_id` (string, optional), the sender's parent session when it has one, `text` (string) |
 | `cancel` | none |
 | `reply` | `request_id` (string) and the answer ("Replying") |
-| `call` | `call` (string), the call's name as Lua writes it, such as `fiber.tool`; `args` (array), the Lua call's arguments; `request_id` (string, optional), the request answered. Always rejected `invalid_arguments` |
-| `ready` | none. Always rejected `invalid_arguments` |
 | `job_stop` | `job_id` (string) |
 | `job_input` | `job_id` (string), `text` (string) |
 | `offered_file` | `request_id` (string), the pending offer; `path` (string), exactly one of its items' `files` |
@@ -548,8 +546,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | Delivers a session message from another session (`docs/tools.md`, "Messaging other sessions"). During a turn it is a steering message; between turns it starts a turn. Rejected `closing` after `close`. |
 | `cancel` | Ends the running turn (`docs/architecture.md`, "Cancellation"), and stops a running `shell` command. A `shell` that `cancel` stops before its command starts is rejected `cancelled`. Rejected `stale_request` if no turn is running and no `shell` command is. |
 | `reply` | Answers an interaction the loop raised: approval, confirm, select, multi-select, text input or form ("Replying"). |
-| `call` | Unused: rejected `invalid_arguments`. |
-| `ready` | Unused: rejected `invalid_arguments`. |
 | `job_stop` | Stops a running job by `job_id`, at once, even while a model response streams (`docs/architecture.md`, "One inbox"). Rejected `stale_request` if the job is not running. |
 | `job_input` | Writes `text` to a running job started with `tty`, as the `jobs` action `write` does for the model (`docs/tools.md`, "Background jobs"), and is accepted once written. The job's output reaches the client on its stream as usual. Rejected `stale_request` if the job is not running, and `invalid_arguments` if it was not started with `tty`. |
 | `background` | Moves every shell call running in the current turn to the background (`docs/tools.md`, "Shell"). Rejected `stale_request` if none is running. |

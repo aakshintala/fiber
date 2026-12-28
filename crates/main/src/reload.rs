@@ -952,7 +952,13 @@ impl State {
                 support::lock(&self.kept_infos).clone(),
             ),
         };
+        tools.retain(|(owner, tool)| owner != "builtin" || tool.definition().name != "web_search");
+        infos.retain(|info| {
+            info.name != "web_search" || !matches!(info.source, ToolSource::Builtin)
+        });
+        let modes = crate::settings::tool_modes(&config);
         if let Some((tool, info)) = crate::builtin::web_search(
+            &modes,
             model.model.web_search.as_deref(),
             extensions.search_backend().as_ref(),
         )
@@ -1005,6 +1011,11 @@ impl State {
         tools.sort_by_key(|(owner, _)| owner != "builtin");
         crate::mcp_servers::add_extension_tools(&mut tools, &mut infos, extensions.tools())
             .map_err(failure)?;
+        notices.extend(crate::builtin::script_search_notice(
+            &modes,
+            extensions.search_backend().is_some(),
+            crate::switch::hosted_stands(&tools),
+        ));
         let caps = crate::settings::result_caps(&config);
         let mut tools = r#loop::capped(tools, &caps);
         {

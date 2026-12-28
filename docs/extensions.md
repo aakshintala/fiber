@@ -215,7 +215,7 @@ A Lua extension reaches everything through three globals: `fiber` to register,
 ### Registering
 
 ```
-fiber.tool(name, { description, input_schema, effects, timeout, run, keep? })
+fiber.tool(name, { description, input_schema, effects, timeout, run, keep?, runs_scripts? })
 fiber.provider(name, { models, quota, credential, sign, cost })
 fiber.search_backend(name, { timeout, run })
 fiber.hook(point, { phase, on_failure, timeout, run })
@@ -235,7 +235,9 @@ any tool may set (`docs/tools.md`, "What a result carries"). A raised error fail
 of the end of a long result the model is sent: `head` maps to `Bound.start` and `tail` to
 `Bound.end`. Either may be omitted (0), both are whole numbers, and at least one is above 0.
 Absent `keep` means the first 16 KiB. It is a value, not a function of the call. Any other key,
-including `start` and `end`, fails registration with a message naming it. A configured `tools."<name>".max_result_bytes` still wins
+including `start` and `end`, fails registration with a message naming it. `runs_scripts`
+is a boolean, `false` when absent: `true` says the tool runs scripts that call other
+tools ("Code mode"). A configured `tools."<name>".max_result_bytes` still wins
 (`docs/tools.md`, "Bounded results"). When two extensions register one tool name,
 neither gets it, a `notice` names both, and configuration can leave one out
 (`extensions."<name>".tools.disabled`, `docs/configuration.md`).
@@ -276,6 +278,7 @@ host.http(opts)                    -- one HTTP request; returns { status, body }
 host.model(opts)                   -- one model request; returns { text, usage }
 host.exec(program, args, opts)     -- run a program; returns { exit_code, signal, stdout, stderr }
 host.tool(name, args)              -- run a tool the session can call; returns its outcome
+host.tool_info(name)               -- a callable tool's description, input schema and guidelines
 host.delegate(spec, { timeout, run })  -- start a delegate job; returns its job_id
 host.fs.read / write / list / stat / mkdir / remove / rename
 host.config.get(key) / host.config.set(key, value, scope)   -- scope: "machine" or "project"
@@ -345,6 +348,13 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   entry script runs it raises `not_available` (`host.tool: not available
   while init.lua runs`); outside a running tool call it raises
   `not_available` (`host.tool: called outside a running tool call`).
+- **`host.tool_info`** returns `{ description, input_schema, guidelines }`
+  for a tool `host.tool` can run, `guidelines` absent when the tool has none.
+  It starts nothing, raises no review and writes no line. A name no such tool
+  has raises `unknown_tool`; a `name` that is not a string raises a string.
+  It works inside a running tool call only: the entry script, a command, a
+  hook, a watcher and a timer get `not_available`. A process extension has no
+  such call.
 - **`host.delegate`** takes the arguments the model's delegate tool takes and
   starts a job the session owns, with the same limits and the same stop
   (`docs/delegates.md`). `job_started` names the extension. The delegate's
@@ -526,8 +536,10 @@ fits.
 
 - **Input.** An object with one required string, `source`, the Lua to run:
   `{"source": "print('hi')"}`. The script's output is what it passes to
-  `print`; a chunk's return value is ignored. `host.tool` is its only host
-  call.
+  `print`; a chunk's return value is ignored. `host.tool` and
+  `host.tool_info` ("Host calls") are its only host calls. `codemode`
+  registers with `runs_scripts`, which tells Fiber it can reach script-only
+  tools (`docs/tools.md`, "Which tools the model sees").
 - **It is on by default.** It is part of a fresh install ("A fresh install")
   and loads unless switched off. It has a 60 s timeout.
 - **Three ways to turn it off, each different.**

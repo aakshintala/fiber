@@ -35,7 +35,8 @@ Built from these parts, in this order, joined by a blank line:
 
 1. Fiber's text, `crates/loop/prompt/system.md`, or the person's `SYSTEM.md`
    in its place.
-2. The guidelines of every tool declared in full, in tool-name order.
+2. The guidelines of every tool declared in full, in tool-name order, then the
+   script-only section ("Script-only tools").
 3. The session section: the model line, the docs line, the unattended line
    when nobody can answer, and the model's addendum from provider data, if it
    has one.
@@ -130,7 +131,16 @@ the run and the caller answers by resuming. A session a
 person or a driver can answer carries no such line. When a `fiber ask` session
 is later resumed in the terminal, the preamble is rebuilt without it.
 
-When `ask_user` is off, the unattended line drops its final sentence.
+When `ask_user` is off or script-only, the unattended line drops its final
+sentence.
+
+### Script-only tools
+
+When at least one tool is script-only and a tool that runs scripts is declared
+(`docs/tools.md`, "Which tools the model sees"), one short section follows the
+tool guidelines: the script-only names, sorted and separated by commas, and how
+a script looks one up with `host.tool_info`. It holds names only, no
+descriptions. Its text without the names is at most 250 bytes.
 
 ### The model's addendum
 
@@ -278,8 +288,9 @@ system prompt does not change.
 
 ### Skills listing
 
-The skills listing is omitted when `skill` is off, as are added and removed
-skill lines. Skill discovery for `/name` still works.
+The skills listing is omitted when `skill` is off, or script-only with no tool
+that runs scripts declared, as are added and removed skill lines. With `skill`
+script-only and a script tool declared, they stay. Skill discovery for `/name` still works.
 
 The skills listing comes after the extension sections and before any added
 folders. It has one entry per skill the model may load, which leaves out a

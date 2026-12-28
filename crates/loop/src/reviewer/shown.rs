@@ -384,8 +384,6 @@ pub fn render_reviewed(
         Event::ExtensionUi(_)
         | Event::ExtensionMessage(_)
         | Event::ExtensionLog(_)
-        | Event::ExtensionHello(_)
-        | Event::ExtensionRequest(_)
         | Event::ExtensionExec(_) => {}
         // A finish shows only the branches it reports: final text and
         // artifacts are the delegate's words, never the reviewer's to read.

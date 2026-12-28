@@ -1187,8 +1187,11 @@ pub(crate) fn assemble_session(
     // has it (`docs/system-prompt.md`, "Added and removed skills").
     let skill_set = r#loop::SkillSet::new(prompt_inputs.clone(), &workspace);
     let skills: Arc<dyn contract::skills::Skills> = Arc::new(skill_set.reader());
-    let web_search =
-        crate::builtin::web_search(web_search.as_deref(), extensions.search_backend().as_ref())?;
+    let web_search = crate::builtin::web_search(
+        &prompt_inputs.modes,
+        web_search.as_deref(),
+        extensions.search_backend().as_ref(),
+    )?;
     // The connection timing rides the session's MCP starts at debug; at
     // info no callable is built, so starting costs the one level check.
     let timing = if diag.debugging() {
@@ -1546,6 +1549,11 @@ pub(crate) fn assemble_session(
                     &current.get().commands(),
                 );
                 mcp.notices.extend(listed.notices);
+                mcp.notices.extend(crate::builtin::script_search_notice(
+                    &prompt_inputs.modes,
+                    current.get().search_backend().is_some(),
+                    hosted_stands,
+                ));
                 skill_set.sync_commands(&listed.runnable);
                 session.commands(listed.rows);
                 let door = crate::switch::Door {
@@ -1810,6 +1818,11 @@ pub(crate) fn assemble_session(
         &extensions.commands(),
     );
     mcp.notices.extend(listed.notices);
+    mcp.notices.extend(crate::builtin::script_search_notice(
+        &prompt_inputs.modes,
+        extensions.search_backend().is_some(),
+        hosted_stands,
+    ));
     // The turn-start check measures the runnable set against these
     // rows, so an added skill or template still refreshes them.
     skill_set.sync_commands(&listed.runnable);
