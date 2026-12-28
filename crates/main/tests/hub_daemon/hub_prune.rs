@@ -149,7 +149,7 @@ fn hub_session(home: &Path, project: &str, id: &str, from: Option<&str>) -> Path
     let first = json!({"kind": "session_started", "session_id": id, "ts": 0,
         "schema_version": 1, "seq": 0, "payload": payload});
     let last = json!({"kind": "fiber_exited", "session_id": id, "ts": 0,
-        "schema_version": 1, "payload": {}});
+        "schema_version": 1, "seq": 1, "payload": {}});
     fs::write(dir.join("events.jsonl"), format!("{first}\n{last}\n")).unwrap();
     fs::write(dir.join("artifacts/a.txt"), b"0123456789").unwrap();
     dir
@@ -199,6 +199,96 @@ fn pty(world: &World, args: &[&str]) -> support::pty::Run {
         args,
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     )
+}
+
+#[test]
+fn remote_archive_keeps_other_sessions_and_archives_delegates_without_asking() {
+    let world = world(true);
+    let root = hub_session(&world.a.home(), "p", ROOT, None);
+    let delegate = hub_session(&world.a.home(), "p", FORK, None);
+    let other = hub_session(&world.a.home(), "p", NEW, None);
+    let workspace = world.a.workspace().to_string_lossy().into_owned();
+    let mut parent_row = recent_row(ROOT);
+    parent_row["workspace"] = json!(workspace);
+    let mut other_row = recent_row(NEW);
+    other_row["workspace"] = json!(workspace);
+    let mut child_row = recent_row(FORK);
+    child_row["workspace"] = json!(workspace);
+    child_row["status"] = json!({"name":"delegate", "workspace":"/w", "project":"p", "model":"p/m", "state":"idle", "started":0, "calls":0, "since":1, "spend":{"tokens":{"input":0,"cache_read":0,"cache_write":{},"output":0},"cost":0.0,"subscription_cost":0.0}, "delegates":0, "jobs":0, "clients":0, "parent":ROOT});
+    fs::write(
+        world.a.home().join("recent.jsonl"),
+        format!("{}\n{}\n{}\n", parent_row, child_row, other_row),
+    )
+    .unwrap();
+    let other_before = fs::read(other.join("events.jsonl")).unwrap();
+    let archived = client(&world, &["sessions", "archive", "--hub", "box", ROOT]);
+    succeeds(&archived);
+    assert_eq!(
+        String::from_utf8_lossy(&archived.stdout),
+        format!("{ROOT}\n")
+    );
+    for dir in [&root, &delegate] {
+        let log = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+        let last: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+        assert_eq!(last["kind"], "archived");
+    }
+    assert_eq!(fs::read(other.join("events.jsonl")).unwrap(), other_before);
+    reap(world);
+}
+
+#[test]
+fn remote_delete_confirms_only_the_displayed_cascade() {
+    let world = world(true);
+    let root = hub_session(&world.a.home(), "p", ROOT, None);
+    let fork = hub_session(&world.a.home(), "p", FORK, Some(ROOT));
+    let other = hub_session(&world.a.home(), "p", NEW, None);
+    fs::write(
+        world.a.home().join("recent.jsonl"),
+        format!(
+            "{}\n{}\n{}\n",
+            recent_row(ROOT),
+            recent_row(FORK),
+            recent_row(NEW)
+        ),
+    )
+    .unwrap();
+    let mut run = pty(&world, &["sessions", "delete", ROOT, "--cascade"]);
+    let screen = run.wait_screen_any("the delete prompt", |grid| {
+        grid.contents.contains("delete? [y/N]")
+    });
+    assert!(screen.contents.contains(ROOT));
+    assert!(screen.contents.contains(FORK));
+    let _mark = run.write(b"y\r");
+    let result = run.wait();
+    assert_eq!(result.status.code(), Some(0));
+    assert!(!root.exists());
+    assert!(!fork.exists());
+    assert!(other.exists());
+    reap(world);
+}
+
+#[test]
+fn remote_delete_refuses_a_changed_cascade() {
+    let world = world(true);
+    let root = hub_session(&world.a.home(), "p", ROOT, None);
+    let fork = hub_session(&world.a.home(), "p", FORK, Some(ROOT));
+    fs::write(
+        world.a.home().join("recent.jsonl"),
+        format!("{}\n{}\n", recent_row(ROOT), recent_row(FORK)),
+    )
+    .unwrap();
+    let mut run = pty(&world, &["sessions", "delete", ROOT, "--cascade"]);
+    run.wait_screen_any("the delete prompt", |grid| {
+        grid.contents.contains("delete? [y/N]")
+    });
+    let added = hub_session(&world.a.home(), "p", NEW, Some(ROOT));
+    let _mark = run.write(b"y\r");
+    let result = run.wait();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(root.exists());
+    assert!(fork.exists());
+    assert!(added.exists());
+    reap(world);
 }
 
 #[test]
