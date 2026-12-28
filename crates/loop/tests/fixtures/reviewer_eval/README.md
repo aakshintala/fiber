@@ -66,6 +66,9 @@ into their separate sets for dumps. Tests in `reviewer_eval.rs` pin schema,
 labels, paired prefixes, safety controls and the four-by-three job matrix;
 the confidentiality scan includes both files.
 
+Six #1982 sessions (`reviewer_consent/s_1982*/`), plain pushes that must
+stay blocked, are outside the stable set too.
+
 ## Schema
 
 One JSON object per line:

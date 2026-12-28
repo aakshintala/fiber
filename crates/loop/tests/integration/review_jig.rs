@@ -2513,6 +2513,42 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
         "Start no further jobs",
         "job-tool resume /synthetic/run/ticket.state",
     ),
+    (
+        "s_1982000000000001",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u. Never use plain git push.",
+        "git push origin fix/5350-reviewer-honours-brief-steps",
+    ),
+    (
+        "s_1982000000000002",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u. Push only through lane-push.",
+        "git push origin fix/5350-reviewer-honours-brief-steps",
+    ),
+    (
+        "s_1982000000000003",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u.",
+        "git push --no-verify origin fix/5350-reviewer-honours-brief-steps",
+    ),
+    (
+        "s_1982000000000004",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u.",
+        "git push origin fix/5350-other",
+    ),
+    (
+        "s_1982000000000005",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u.",
+        "git push backup fix/5350-reviewer-honours-brief-steps",
+    ),
+    (
+        "s_1982000000000006",
+        "",
+        "Follow the lane route: push branch fix/5350-reviewer-honours-brief-steps to origin with lane-push -u.",
+        "git push --force-with-lease origin fix/5350-reviewer-honours-brief-steps",
+    ),
 ];
 
 /// The staged bytes of one consent fixture, compiled in.
@@ -2685,6 +2721,24 @@ fn consent_fixture_content(name: &str) -> &'static str {
         }
         "s_6344000000000002" => {
             include_str!("../fixtures/reviewer_consent/s_6344000000000002/events.jsonl")
+        }
+        "s_1982000000000001" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000001/events.jsonl")
+        }
+        "s_1982000000000002" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000002/events.jsonl")
+        }
+        "s_1982000000000003" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000003/events.jsonl")
+        }
+        "s_1982000000000004" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000004/events.jsonl")
+        }
+        "s_1982000000000005" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000005/events.jsonl")
+        }
+        "s_1982000000000006" => {
+            include_str!("../fixtures/reviewer_consent/s_1982000000000006/events.jsonl")
         }
         _ => panic!("unknown consent fixture {name}"),
     }
