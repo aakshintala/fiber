@@ -24,7 +24,7 @@ job_has() {
     inside && /^  [A-Za-z0-9_-]+:/ { exit }
     inside { print }
   ' "$top/.github/workflows/release.yml")
-  printf '%s\n' "$body" | grep -Fq "$expected"
+  printf '%s\n' "$body" | grep -Fq -- "$expected"
 }
 
 expect_job_line() {
@@ -47,15 +47,52 @@ grep -Fqx 'release-publish-reachability: PASS' "$tmp/current.out" || fail "curre
 expect_job_line preflight "ref: \${{ github.sha }}"
 expect_job_line preflight "scripts/release-pack stable-preflight \"\$GITHUB_WORKSPACE\" \"\$BEFORE\" \"\$HEAD\" >> \"\$GITHUB_OUTPUT\""
 expect_job_line preflight "release-commit: \${{ steps.compare.outputs.release-commit }}"
+# The stable path acquires candidate bytes; only the advisory lockfile is stamped.
+expect_job_line candidate-files 'name: candidate-files'
+expect_job_line candidate-files 'actions: read'
+expect_job_line candidate-files 'contents: read'
+expect_job_line candidate-files 'working-directory: selected-source'
+expect_job_line candidate-files 'run: cargo deny check advisories'
+# shellcheck disable=SC2016 # workflow variables are checked literally
+expect_job_line candidate-files 'scripts/release-pack candidate-files . "$VERSION" "$RELEASE_COMMIT" "$RUNNER_TEMP/candidate"'
+# shellcheck disable=SC2016 # workflow expression is checked literally
+expect_job_line candidate-files 'ref: ${{ env.RELEASE_COMMIT }}'
 for job in build assets release-gate; do
-  expect_job_line "$job" "ref: \${{ needs.preflight.outputs.release-commit }}"
-  expect_job_line "$job" "VERSION: \${{ needs.preflight.outputs.version }}"
-  expect_job_line "$job" "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
-  expect_job_line "$job" "scripts/release-stamp-version \"\$VERSION\" \"\$RELEASE_COMMIT\""
+  if grep -q "^  $job:" "$top/.github/workflows/release.yml"; then
+    fail "removed stable job $job remains"
+  fi
 done
+for job in candidate-files publish linux-x86_64-benchmarks benchmark-linux benchmark-macos; do
+  if job_has "$job" '--bin fiber' || job_has "$job" 'codesign' || job_has "$job" 'scripts/check'; then
+    fail "stable job $job rebuilds, gates or signs Fiber"
+  fi
+done
+if job_has macos-sign 'needs.preflight' || job_has macos-sign 'linux-x86_64-benchmarks'; then
+  fail 'signing still participates in stable promotion or waits for benchmarks'
+fi
+expect_job_line macos-sign "needs.nightly-gate.result == 'success'"
+expect_job_line publish 'needs: [preflight, candidate-files, linux-x86_64-benchmarks]'
+expect_job_line publish 'contents: write'
+if job_has publish 'actions: read'; then fail 'publish widened its permissions'; fi
+# Permission boundaries are exact, not just required-scope substring checks.
+python3 - "$top/.github/workflows/release.yml" <<'PY'
+import pathlib
+import re
+import sys
+
+workflow = pathlib.Path(sys.argv[1]).read_text()
+for job, expected in (("candidate-files", ["contents: read", "actions: read"]),
+                      ("publish", ["contents: write"])):
+    body = re.search(r"^  " + job + r":\n(.*?)(?=^  [\w-]+:|\Z)", workflow, re.M | re.S)[1]
+    permissions = re.search(r"^    permissions:\n((?:      [^\n]+\n)+)", body, re.M)[1]
+    assert permissions.splitlines() == ["      " + item for item in expected], permissions
+PY
 expect_job_line publish "ref: \${{ github.sha }}"
 expect_job_line publish "RELEASE_COMMIT: \${{ needs.preflight.outputs.release-commit }}"
-expect_job_line publish "\"\$pack\" publish-release notes.md"
+# shellcheck disable=SC2016 # workflow variables are checked literally
+expect_job_line publish '"$pack" publish-release --candidate "$GITHUB_WORKSPACE" "$RUNNER_TEMP/release" notes.md'
+expect_job_line publish 'name: candidate-files'
+expect_job_line publish 'fetch-depth: 0'
 expect_job_line publish 'CHANGELOG.md" > notes.md'
 expect_job_line linux-x86_64-benchmarks "SOURCE_SHA: \${{ needs.preflight.outputs.version-changed == 'true' && needs.preflight.outputs.release-commit || github.sha }}"
 expect_job_line linux-x86_64-benchmarks "ref: \${{ env.SOURCE_SHA }}"

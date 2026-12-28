@@ -1,6 +1,6 @@
 //! What the `dump` jig shares with its binary test: the session's
 //! events, one JSON line each. The jig includes this file with `#[path]`,
-//! and `tests/dump_jig.rs` does the same, so the tests below run inside
+//! and `tests/integration/dump_jig.rs` does the same, so the tests below run inside
 //! that binary.
 
 use std::path::Path;

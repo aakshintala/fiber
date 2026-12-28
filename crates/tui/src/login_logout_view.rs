@@ -28,6 +28,79 @@ pub(super) enum Item {
     Note,
 }
 
+/// List rows, focus and scroll position shared by login and logout.
+#[derive(Debug)]
+pub(crate) struct ListState {
+    pub(super) items: Vec<Item>,
+    pub(super) selected: usize,
+    pub(super) top: usize,
+}
+
+impl ListState {
+    pub(super) fn new(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            selected: 0,
+            top: 0,
+        }
+    }
+    /// The target rows' indices in display order.
+    pub(super) fn target_rows(&self) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| matches!(item, Item::Target(_)).then_some(at))
+            .collect()
+    }
+
+    /// Moves focus through targets using the visible page size.
+    pub(super) fn move_focus(&mut self, key: &crate::keys::Key, shown: usize) {
+        use crate::keys::Key;
+        // With no body row shown both selections stay put.
+        if shown == 0 {
+            return;
+        }
+        let targets = self.target_rows();
+        if targets.is_empty() {
+            return;
+        }
+        let before = self.selected;
+        if *key == Key::Up {
+            // The nearest target above, wrapping to the last.
+            self.selected = crate::swapped::step_target(&targets, before, false);
+        } else if *key == Key::Down {
+            // The nearest target below, wrapping to the first.
+            self.selected = crate::swapped::step_target(&targets, before, true);
+        } else {
+            // A page is the shown body rows less one, at least one.
+            let page = shown.saturating_sub(1).max(1);
+            if *key == Key::PageUp {
+                let land = before.saturating_sub(page);
+                // The nearest target at or above the landing row, else
+                // the first target below it.
+                self.selected = targets
+                    .iter()
+                    .copied()
+                    .rfind(|at| *at <= land)
+                    .or(targets.first().copied())
+                    .unwrap_or(before);
+            } else {
+                let land = before
+                    .saturating_add(page)
+                    .min(self.items.len().saturating_sub(1));
+                // The nearest target at or below the landing row, else
+                // the last target above it.
+                self.selected = targets
+                    .iter()
+                    .copied()
+                    .find(|at| *at >= land)
+                    .or(targets.last().copied())
+                    .unwrap_or(before);
+            }
+        }
+    }
+}
+
 /// Builds the common grouped list from a per-row provider flag.
 pub(super) fn build(provider_rows: &[bool]) -> Vec<Item> {
     let mut items = Vec::new();

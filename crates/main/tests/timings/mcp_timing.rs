@@ -30,7 +30,12 @@ use support::{
     KillGroup, Run, Setup, Socket, function_call, hello, is_status, spawn_watched, stream,
 };
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_as(&self, home: &Path, dir: &Path, args: &[&str]) -> Run;
+    fn mcp_timing_run(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` in `dir` under `home` to exit under the
     /// test's deadline, asserting nothing it started is left behind.
     #[track_caller]

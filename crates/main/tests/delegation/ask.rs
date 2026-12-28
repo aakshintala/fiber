@@ -241,7 +241,30 @@ fn session_order_rejects_preamble_before_fiber_started() {
 #[path = "../../../provider/tests/support/probes.rs"]
 mod probes;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_started_deadline() -> Self;
+    fn within(deadline: Deadline) -> Self;
+    fn provider_with_thinking(&self, server: &ProviderServer);
+    fn no_retry(&self);
+    fn fiber_with_home(&self, home: &str, args: &[&str], stdin: Option<&str>) -> TextRun;
+    fn fiber_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> TextRun;
+    fn package(&self, name: &str, origin: &str, url: &str) -> PathBuf;
+    fn fiber_on_terminal(&self, args: &[&str]) -> TextRun;
+    fn fiber_typing(&self, args: &[&str], typed: &str) -> TextRun;
+    fn fiber_typing_env(&self, args: &[&str], typed: &str, env: &[(&str, &str)]) -> TextRun;
+    fn run(
+        &self,
+        home: &str,
+        args: &[&str],
+        stdin: Stdio,
+        text: Option<&str>,
+        env: &[(&str, &str)],
+    ) -> TextRun;
+    fn run_with_stdin(&self, args: &[&str], stdin: Option<&str>) -> TextRun;
+    fn fiber_with_stdio(&self, args: &[&str], stdin: Stdio) -> TextRun;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
         Self::within(Deadline::start())

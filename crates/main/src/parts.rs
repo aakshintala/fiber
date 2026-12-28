@@ -101,6 +101,9 @@ pub(crate) struct Parts {
     /// (`docs/tools.md`, "Stale files"). Empty for a new session; a resume
     /// or continuation fills it from the fold through its point.
     pub(crate) seen_files: BTreeMap<PathBuf, u64>,
+    /// A rewind's or fork's parent tools list, from
+    /// [`r#loop::Resumed::listed_tools`].
+    pub(crate) inherited_tools: Option<(bool, std::collections::BTreeSet<String>)>,
     pub(crate) mcp: mcp_servers::Specs,
     /// MCP starts while the session extensions load; joined before tools register.
     pub(crate) pending_mcp: Option<mcp_servers::PendingMcp>,
@@ -1039,6 +1042,7 @@ fn parts_inner(
         resolve: crate::delegates::resolver(&providers, &config, &model.reference()),
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
+        inherited_tools: None,
     })
 }
 
