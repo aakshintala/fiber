@@ -87,6 +87,19 @@ survives a run's `tools_default=off`. Repository configuration cannot set
 either key. Extension and MCP tools have their own switches; see
 [tool modes](../configuration.md#keys).
 
+To hide a tool from the model but let a `codemode` script call it, set its
+mode to `script_only`, for one tool or for every built-in ("code mode only"):
+
+```sh
+fiber config set tools.web_fetch.mode script_only
+fiber -c tools_default=script_only
+```
+
+The model is told the script-only names, and a script reads a tool's
+description and schema with `host.tool_info`. With `codemode` off, the model
+cannot reach script-only tools, and Fiber says so. See
+[tool modes](../tools.md#which-tools-the-model-sees).
+
 For the smallest first request, switch off the built-ins and the `codemode`
 and `memory` extensions, and supply a short nonempty `SYSTEM.md` to replace
 Fiber's default system text:

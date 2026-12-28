@@ -428,6 +428,38 @@ pub(super) fn admit<'a>(
                 }
             }
         }
+        Request::ToolInfo(tool) => {
+            // The same anchor as `host.tool`, answered at once: it reads
+            // only what the call's runner holds and starts nothing.
+            let runner = match target {
+                Target::Tool(_) | Target::Command(_) => shared.runners.get(&id).cloned(),
+                Target::Provider { .. }
+                | Target::Hook { .. }
+                | Target::Watcher { .. }
+                | Target::Timer { .. }
+                | Target::Search(_)
+                | Target::Delegate { .. }
+                | Target::Effects(_) => None,
+            };
+            drop(shared);
+            let not_available = |message: String| {
+                Err(host::ToolError::Coded((
+                    contract::ErrorCode::NotAvailable,
+                    message,
+                )))
+            };
+            Admitted::Replied(Reply::Tool(match runner.map(|runner| runner.info(&tool)) {
+                Some(Ok(Some(info))) => Ok(info),
+                Some(Ok(None)) => Err(host::ToolError::Coded((
+                    contract::ErrorCode::UnknownTool,
+                    format!("No tool is named `{tool}`."),
+                ))),
+                Some(Err(message)) => not_available(message),
+                None => {
+                    not_available("host.tool_info: called outside a running tool call".to_owned())
+                }
+            }))
+        }
         Request::Tool(request) => {
             // An admitted command or running tool call anchors an inner call: every other
             // target, and a tool call with no runner, answers the error at

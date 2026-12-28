@@ -1376,6 +1376,7 @@ fn resumed_returns_no_model_for_a_log_with_none() {
 fn preamble(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -5592,6 +5593,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
 fn preamble_with(credential: Option<&str>, lifetime: contract::events::CacheLifetime) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -7931,7 +7933,10 @@ fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
         history.inbox_rx = Some(rx);
         let mut prompt = history.prompt();
         if !on {
-            prompt.modes.tools.insert("web_search".to_owned(), false);
+            prompt
+                .modes
+                .tools
+                .insert("web_search".to_owned(), r#loop::ToolMode::Off);
         }
         let looped = history.resume_session(tools(), History::model(), prompt);
         history.run(looped, "two");
