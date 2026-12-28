@@ -59,6 +59,7 @@
 //!   takes the path the skip list for the remeasure run is written to, when a
 //!   gated timing row breaches on a pull request; `--head-extra` and
 //!   `--base-extra` judge again with the remeasure run's samples merged in
+//! - `release-switch FILE...`: refuses debug-only clock switches in release binaries
 //! - `release-lower --commit SHA --doc FILE [--report FILE] --output FILE`:
 //!   lowers measured budget ceilings under the rounding and class-floor rule
 //!   using the exact release-commit backstop report; `--report` reads its commit
@@ -179,6 +180,7 @@ mod newest_stable;
 mod nightly_fixture;
 mod nightly_pair;
 mod nightly_publish_gate;
+mod release_switch;
 mod rules;
 mod screen_ratchet;
 mod select;
@@ -917,6 +919,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             Ok(true)
         }
         "logo-mask" => logo::run(rest),
+        "release-switch" => release_switch::run(rest),
         "release-lower" => {
             let commit = flag(rest, "--commit")?;
             let doc_path = flag(rest, "--doc")?;

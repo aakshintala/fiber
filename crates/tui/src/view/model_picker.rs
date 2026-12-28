@@ -31,12 +31,10 @@ const CHROME: u16 = 4;
 
 /// One dim body row with no bar and no targets.
 fn dim_row(text: String) -> Row {
-    Row {
-        spans: vec![Span::styled(text, Style::new().add_modifier(Modifier::DIM))],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text,
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The filter row: "Type to search" dim until something is typed, then
@@ -745,15 +743,10 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// One left-out count row, hung under its heading like a model's second
 /// row. It has no bar or targets: focus skips it and clicks ignore it.
 fn count_row(row: &LeftOutRow) -> Row {
-    Row {
-        spans: vec![
-            Span::raw("    ".to_owned()),
-            Span::styled(row.text.clone(), Style::new().add_modifier(Modifier::DIM)),
-        ],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::raw("    ".to_owned()),
+        Span::styled(row.text.clone(), Style::new().add_modifier(Modifier::DIM)),
+    ])
 }
 
 /// One "Other…" line, hung under the provider's models. The gutter shows
@@ -775,12 +768,7 @@ fn other_row(row: &LeftOutRow, focused: bool) -> Row {
 /// count heading.
 fn blank_row(trim_count: bool) -> DisplayRow {
     DisplayRow {
-        row: Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        },
+        row: Row::of(Vec::new()),
         focus: None,
         trim_count,
     }
