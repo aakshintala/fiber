@@ -686,7 +686,7 @@ PY
   candidate_digest_artifact "$out/recheck"
   [ "$artifact" = "$(jq -r .id "$out/recheck/artifact.json")" ] || fail "candidate digest identity changed."
   cmp "$temp/provenance.json" "$out/recheck/provenance.json" || fail "candidate identity changed."
-  cmp <(jq -S '.assets | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | sort_by(.id)' "$out/recheck/candidate.json") || fail "candidate assets changed during download."
+  cmp <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$out/recheck/candidate.json") || fail "candidate assets changed during download."
   verify_candidate_files "$out/assets" "$temp/SHA256SUMS"
   rm -rf "$out/recheck"
 }
@@ -961,13 +961,13 @@ promotion_check() {
   candidate_digest_artifact "$temp/recheck"
   cmp "$temp/provenance.json" "$temp/recheck/provenance.json" || fail "candidate identity changed during promotion."
   cmp "$temp/artifact.json" "$temp/recheck/artifact.json" || fail "candidate digest identity changed during promotion."
-  cmp <(jq -S '.assets | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | sort_by(.id)' "$temp/recheck/candidate.json") || fail "candidate assets changed during promotion."
+  cmp <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/recheck/candidate.json") || fail "candidate assets changed during promotion."
 }
 
 promotion_cleanup() {
   local result=$? cleanup=$1 id=$2 root=$3
   trap - EXIT
-  if [ -n "$id" ] && api_read_json "$root/releases/tags/v$VERSION" \
+  if [ -n "$id" ] && api_read_json "$root/releases/$id" \
     'type == "object" and (.id | type == "number")' "$cleanup/cleanup.json"; then
     if [ "$(jq -r --argjson id "$id" '.id == $id and .draft == true' "$cleanup/cleanup.json")" = true ]; then
       gh release delete "v$VERSION" --cleanup-tag -y || true
@@ -1006,8 +1006,9 @@ publish_release() {
   fi
   draft_begin ${prerelease_flag:+"$prerelease_flag"} "$VERSION" "$RELEASE_COMMIT" "$notes"
   if [ -n "$handoff" ]; then
-    api_read_json "$root/releases/tags/v$VERSION" 'type == "object" and .draft == true and (.id | type == "number")' "$temp/own.json" || fail "could not identify this invocation's draft."
-    owned=$(jq -r .id "$temp/own.json")
+    gh release view "v$VERSION" --json databaseId,isDraft > "$temp/own.json" &&
+      jq -e 'type == "object" and .isDraft == true and (.databaseId | type == "number")' "$temp/own.json" > /dev/null || fail "could not identify this invocation's draft."
+    owned=$(jq -r .databaseId "$temp/own.json")
     # shellcheck disable=SC2064 # Capture the identified draft and cleanup paths before these locals leave scope.
     trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
     owned_tag=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not read this draft's tag state."
@@ -1020,7 +1021,7 @@ publish_release() {
     while read -r _digest name; do files+=("${name#\*}"); done < "$handoff/evidence/SHA256SUMS"
     draft_upload "$VERSION" "${files[@]}"
     promotion_check "$tree" "$handoff" "$temp/late" "$owned" "$owned_tag"
-    api_read_json "$root/releases/tags/v$VERSION" 'type == "object" and (.id | type == "number") and (.draft | type == "boolean")' "$temp/current-draft.json" || fail "could not recheck this invocation's draft."
+    api_read_json "$root/releases/$owned" 'type == "object" and (.id | type == "number") and (.draft | type == "boolean")' "$temp/current-draft.json" || fail "could not recheck this invocation's draft."
     [ "$(jq -r --argjson id "$owned" '.id == $id and .draft == true' "$temp/current-draft.json")" = true ] || fail "this invocation no longer owns the unpublished draft."
   else
     draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256

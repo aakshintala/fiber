@@ -56,9 +56,12 @@ def fake():
             route += "?" + parsed.query
         responses = load(root / "responses.json")
         response = responses.get(mode + ":" + route, responses.get(route))
-        if response is None and route == "releases/tags/v1.2.3" and state.get("draft"):
+        if response is None and route == "releases/900" and state.get("draft"):
             response = [200, {"id": 900, "draft": True}]
+        # GitHub's tag endpoint does not expose an unpublished draft.
         code, body = response or [404, {"message": "Not Found"}]
+        if code == "transport-error":
+            sys.exit(28)
         print(json.dumps(body) if not isinstance(body, str) else body)
         print(code)
         return
@@ -80,10 +83,19 @@ def fake():
         destination = Path(args[args.index("--dir") + 1])
         for path in (root / "assets").iterdir():
             shutil.copy2(path, destination / path.name, follow_symlinks=False)
+        responses = load(root / "responses.json")
+        for asset in responses[PAGE][1]["assets"]:
+            asset["download_count"] += 1
+        responses[PAGE][1]["assets"][0].update(config.get("download_asset_changes", {}))
+        save(root / "responses.json", responses)
     elif args[:2] == ["release", "view"]:
         if not state.get("draft"):
             sys.exit(1)
-        print("true")
+        if args[args.index("--json") + 1] == "databaseId,isDraft":
+            print(json.dumps({"databaseId": 900, "isDraft": True}))
+        else:
+            assert args[args.index("--json") + 1] == "isDraft"
+            print("true")
     elif args[:2] == ["release", "create"]:
         assert args[2] == "v1.2.3" and "--draft" in args and "--prerelease" not in args
         state["draft"] = True
@@ -167,7 +179,10 @@ class Promotion(unittest.TestCase):
         self.responses = {
             PAGE: [200, {"id": 42, "tag_name": "candidate-1.2.3", "draft": False, "prerelease": True,
                          "target_commitish": "main", "body": "Run: https://github.com/" + REPO + "/actions/runs/77/attempts/1",
-                         "assets": [{"id": index + 1, "name": path.name} for index, path in enumerate(sorted((self.root / "assets").iterdir()))]}],
+                         "assets": [{"id": index + 1, "name": path.name, "size": path.stat().st_size,
+                                     "updated_at": "2026-12-23T06:00:00Z", "download_count": 17,
+                                     "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()}
+                                    for index, path in enumerate(sorted((self.root / "assets").iterdir()))]}],
             RUN: [200, {"id": 77, "path": ".github/workflows/release.yml", "event": "workflow_dispatch",
                         "head_branch": "main", "repository": {"full_name": REPO}, "run_attempt": 2}],
             PUBLISHER: [200, {"jobs": [{"name": "Candidate publish", "status": "completed", "conclusion": "success"}]}],
@@ -246,6 +261,10 @@ class Promotion(unittest.TestCase):
             ["release", "create"], ["release", "upload"], ["release", "edit"], ["release", "delete"])]
         self.assertEqual([args[1] for args in writes], ["create", "upload", "edit"])
         self.assertTrue(all(args[2] == "v1.2.3" for args in writes))
+        # Acquisition and both promotion checks download every asset; counters
+        # change, but neither asset identity nor the bytes being promoted do.
+        current = load(self.root / "responses.json")[PAGE][1]["assets"]
+        self.assertTrue(all(asset["download_count"] > 17 for asset in current))
 
     def test_candidate_page_and_run_refusals(self):
         cases = [(PAGE, 404, {}, "missing or unreadable"), (PAGE, 200, {"draft": True}, "published pre-release"),
@@ -319,6 +338,46 @@ class Promotion(unittest.TestCase):
         self.preflight()
         self.responses["public:" + JOBS] = [503, {"message": "unavailable"}]
         self.preflight("could not read candidate install smoke")
+        # A stable collision check must not fail open on unreadable evidence.
+        collision = "releases/tags/v1.2.3"
+        for failure in ([503, {}], ["transport-error", {}], [200, {"draft": "unknown"}]):
+            with self.subTest(collision_failure=failure):
+                self.responses = copy.deepcopy(self.original)
+                self.responses["token:" + collision] = failure
+                self.responses["public:" + collision] = failure
+                self.preflight("could not check whether v1.2.3 is already published")
+        self.responses = copy.deepcopy(self.original)
+        self.responses["token:" + collision] = [403, {"message": "Forbidden"}]
+        self.responses["public:" + collision] = [404, {"message": "Not Found"}]
+        self.preflight()
+        self.responses["public:" + collision] = [200, {"draft": False}]
+        self.preflight("v1.2.3 is already published")
+        # A retry push may keep the same version as its parent: absent v-tag,
+        # the named tested candidate still has to be promoted.
+        self.responses = copy.deepcopy(self.original)
+        self.before = self.merge
+        with (self.tree / "CHANGELOG.md").open("a") as notes:
+            notes.write("\n- Retry release notes.\n")
+        self.commit()
+        self.merge = self.git("rev-parse", "HEAD")
+        self.assertIn("version-changed=true", self.preflight().stdout)
+
+    def test_asset_identity_changes_are_rejected(self):
+        # A download counter is harmless; changed identity or content metadata
+        # can mean the tested file was replaced and must prevent publication.
+        changes = [{"id": 99}, {"name": "unexpected"}, {"size": 1},
+                   {"updated_at": "2026-12-24T06:00:00Z"}, {"digest": "sha256:" + "0" * 64}]
+        for change in changes:
+            with self.subTest(change=change):
+                self.responses = copy.deepcopy(self.original)
+                self.config = {"download_asset_changes": change}
+                self.acquire("candidate assets changed during download")
+        self.responses = copy.deepcopy(self.original)
+        self.config = {}
+        self.acquire()
+        self.config = {"download_asset_changes": {"id": 99}}
+        self.publish("candidate assets changed during promotion")
+        self.assertFalse(load(self.root / "state.json").get("published", False))
 
     def test_artifact_refusals_and_pagination(self):
         original = self.original[ARTIFACTS][1]["artifacts"][0]
@@ -410,7 +469,7 @@ class Promotion(unittest.TestCase):
         # Never clean up a published release or a draft with another identity.
         for other in ({"id": 900, "draft": False}, {"id": 901, "draft": True}):
             self.responses = copy.deepcopy(self.original)
-            self.config = {"late_responses": {"releases/tags/v1.2.3": [200, other]}}
+            self.config = {"late_responses": {"releases/900": [200, other]}}
             save(self.root / "state.json", {"before": self.before})
             self.publish("no longer owns")
             state = load(self.root / "state.json")
