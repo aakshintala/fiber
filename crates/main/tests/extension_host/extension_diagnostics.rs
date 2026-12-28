@@ -660,12 +660,19 @@ fn late_switch_starts_fresh_with_the_sink() {
     for line in &stream {
         assert!(line.get("kind").is_some(), "no diagnostic line: {line}");
     }
+    // A kinds mismatch names no `notice`, so the failure prints each one's
+    // payload.
+    let notices: Vec<&Value> = stream
+        .iter()
+        .filter(|line| line["kind"] == "notice")
+        .map(|line| &line["payload"])
+        .collect();
     support::assert_kinds_multiset(
         &stream,
         &SWITCH_KINDS_SEGMENTS.concat(),
         &["clients"],
         None,
-        support::COUNT_DOC,
+        &format!("{}; notice payloads seen: {notices:?}", support::COUNT_DOC),
     );
     super::assert_session_order(&stream);
     let changed = stream
