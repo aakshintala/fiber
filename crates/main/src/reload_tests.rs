@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::Rig;
+use contract::ErrorCode;
 use fakes::Deadline;
 use serde_json::json;
 use std::sync::Mutex;
@@ -1643,6 +1644,71 @@ fn a_reload_install_syncs_the_runnable_discovery_baseline() {
 }
 
 #[test]
+fn reload_search_uses_current_registrations_not_stale_builtins() {
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json"}));
+    let state = Arc::get_mut(&mut fixture.state).unwrap();
+    state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let first = fixture.prepare();
+    assert!(
+        !first
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    (first.installed)();
+    fixture.rig.write_global(
+        &json!({"model":"scripted/s.json", "tools":{"web_search":{"mode":"script_only"}}}),
+    );
+    fixture
+        .state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let second = fixture.prepare();
+    assert!(
+        !second
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    assert!(
+        second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
+    );
+    (second.installed)();
+    std::fs::write(
+        fixture.rig.home.join("extensions/demo/extension.json"),
+        json!({"name":"demo","version":"v1.0.0","fiber":"0.1.0","api":1,"replaces":["web_search"]})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(fixture.rig.home.join("extensions/demo/init.lua"), "fiber.tool('web_search',{description='search',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end})").unwrap();
+    let second = fixture.prepare();
+    assert!(
+        second
+            .tools
+            .iter()
+            .any(|(owner, tool)| owner != "builtin" && tool.definition().name == "web_search")
+    );
+    assert!(
+        !second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
+    );
+}
+
+#[test]
 fn reload_preserves_tool_precedence_late_tools_and_only_current_declarations() {
     use contract::events::ToolSource;
     let mut fixture = Fixture::new();
@@ -1699,6 +1765,29 @@ fn reload_preserves_tool_precedence_late_tools_and_only_current_declarations() {
         ["late", "mcp__db__echo", "read"]
     );
     assert!(matches!(declared["read"].source, ToolSource::Builtin));
+}
+
+#[test]
+fn a_reload_with_a_built_in_off_publishes_no_row_for_it_and_says_one_is_off() {
+    use contract::events::ToolSource;
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json", "tools": {"read": {"mode": "off"}}}));
+    let read = crate::builtin::info(&Named("read"), ToolSource::Builtin).unwrap();
+    let write = crate::builtin::info(&Named("write"), ToolSource::Builtin).unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&said);
+    {
+        let state = Arc::get_mut(&mut fixture.state).unwrap();
+        *state.kept_infos.lock().unwrap() = vec![read.clone(), write];
+        state.built_in_off = Arc::new(move |off| seen.lock().unwrap().push(off));
+    }
+    fixture.declared.lock().unwrap().insert("read".into(), read);
+    (fixture.prepare().installed)();
+    let declared = fixture.declared.lock().unwrap();
+    assert_eq!(declared.keys().collect::<Vec<_>>(), ["write"]);
+    assert_eq!(*said.lock().unwrap(), [true]);
 }
 
 #[test]

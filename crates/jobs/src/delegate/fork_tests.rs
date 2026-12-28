@@ -23,6 +23,7 @@ use fakes::Recorder;
 
 use super::super::run::{Fresh, Start};
 use super::super::{DelegateFork, ForkPoint, Forking};
+use crate::delegate::tests::Off;
 use crate::delegate::tests::test_rig::{DEADLINE, Rig, child_group, rig};
 
 fn forking() -> Forking {
@@ -144,6 +145,16 @@ fn a_fork_at_the_cap_is_refused_like_a_spawn() {
     assert_eq!(rig.launch_count.load(Ordering::SeqCst), 0);
     assert_eq!(error.code, contract::ErrorCode::ToolError);
     assert_eq!(error.message, crate::JobsError::DelegatesFull.to_string());
+    let off = forked.run_asking(
+        &arguments(),
+        &fakes::CancelToken::new(),
+        &Recorder::default(),
+        &Off(&["jobs"]),
+    );
+    assert_eq!(
+        off.error.expect("still refused").message,
+        "This session already runs 10 delegates, the most it can run at once, so nothing was started."
+    );
     drop(finishes);
 }
 

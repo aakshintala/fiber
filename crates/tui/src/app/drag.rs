@@ -94,14 +94,14 @@ impl App {
         match edge {
             Edge::Rail => {
                 let below = width < layout::RAIL_FLOOR;
-                self.home.launch.rail_share = layout::share_for(width, screen);
+                self.home.launch.rail_share = layout::rail_share_for(width, screen);
                 if let Some(drag) = self.drag.drag.as_mut() {
                     drag.below = below;
                 }
             }
             Edge::Grip => {
                 if width >= layout::RAIL_FLOOR {
-                    self.home.launch.rail_share = layout::share_for(width, screen);
+                    self.home.launch.rail_share = layout::rail_share_for(width, screen);
                     self.show_rail();
                     if let Some(drag) = self.drag.drag.as_mut() {
                         drag.edge = Edge::Rail;
@@ -109,7 +109,7 @@ impl App {
                 }
             }
             Edge::Panel => {
-                self.home.launch.panel_share = layout::share_for(width, screen);
+                self.home.launch.panel_share = layout::panel_share_for(width, screen);
             }
         }
     }
@@ -120,7 +120,7 @@ impl App {
     /// moved to waits to be saved.
     #[allow(
         clippy::float_cmp,
-        reason = "both shares come from `share_for`, so an unmoved drag compares exactly equal"
+        reason = "both shares come from the same `*_share_for`, so an unmoved drag compares exactly equal"
     )]
     fn end_drag(&mut self) {
         let Some(drag) = self.drag.drag.take() else {

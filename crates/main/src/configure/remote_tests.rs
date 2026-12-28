@@ -97,7 +97,16 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
 fn import_pending_reads_the_seam_homes_receipts() {
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let person = home.join("person");
+    fs::create_dir_all(&person).unwrap();
+    let mut seam = Seam::new(home.clone());
+    seam.person_home = Some(person.clone());
+    assert_eq!(
+        result(&seam, "import_pending", json!({})),
+        json!({"pending": false}),
+        "neither source directory exists, so there is nothing to offer"
+    );
+    fs::create_dir_all(person.join(".codex")).unwrap();
     assert_eq!(
         result(&seam, "import_pending", json!({})),
         json!({"pending": true})

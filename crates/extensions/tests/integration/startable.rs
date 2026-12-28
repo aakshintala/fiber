@@ -10,6 +10,7 @@ use extensions::{context_window, takes, thinking_refusal};
 fn model(window: Option<u64>, levels: &[ThinkingLevel], protocol: Protocol) -> ModelData {
     ModelData {
         is_new: false,
+        guessed: Default::default(),
         id: "m".to_owned(),
         wire_model: None,
         name: None,

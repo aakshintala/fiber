@@ -1881,13 +1881,13 @@ fn plain(count: u64) -> Vec<contract::Envelope> {
 }
 
 /// Reads `all` through a fresh tail, following the answers' windows, and
-/// returns each `next_args` in order.
-fn read_all(all: Vec<contract::Envelope>) -> (Vec<HistoryArgs>, crate::app::overlay::Tail) {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+/// returns each `tail_args` in order.
+fn read_all(all: Vec<contract::Envelope>) -> (Vec<HistoryArgs>, crate::app::chain::ChainRun) {
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     let mut asked = Vec::new();
     loop {
-        let args = tail.next_args();
+        let args = tail.tail_args();
         asked.push(args.clone());
         let answer = doors(&all, &args);
         let empty = answer.is_empty();
@@ -1979,7 +1979,7 @@ fn reads_follow_the_answer_window_at_the_edges() {
 /// above it is filled. Lines cut before the turn's start never count.
 #[test]
 fn reads_stop_when_the_held_lines_fill_the_screen() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     let mut seq = 0u64;
     // Lines cut inside an older turn: no `turn_started` among them.
     let mut cut = turn(&mut seq, "a_cut", "a cut reply");
@@ -1997,7 +1997,7 @@ fn reads_stop_when_the_held_lines_fill_the_screen() {
             envelope
         })
         .collect();
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(all)
         .unwrap_or_else(|_| panic!("a contiguous answer"));
     let from = tail
@@ -2026,7 +2026,7 @@ fn reads_stop_when_the_held_lines_fill_the_screen() {
 /// first two partial and never filled at conversation height.
 #[test]
 fn a_long_turn_reads_until_the_screen_is_full_with_no_cap() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     let message = "a_m";
     let mut all = vec![if let Line::Session(envelope) = line(
         "turn_started",
@@ -2066,10 +2066,10 @@ fn a_long_turn_reads_until_the_screen_is_full_with_no_cap() {
             all.push(envelope);
         }
     }
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     let mut reads = 0;
     loop {
-        let args = tail.next_args();
+        let args = tail.tail_args();
         let answer = doors(&all, &args);
         let empty = answer.is_empty();
         tail.prepend(answer)
@@ -2093,8 +2093,8 @@ fn a_long_turn_reads_until_the_screen_is_full_with_no_cap() {
 /// An empty answer ends the read with nothing held.
 #[test]
 fn an_empty_log_ends_with_nothing_held() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.prepend(Vec::new())
         .unwrap_or_else(|_| panic!("an empty answer"));
     assert!(tail.start_reached());
@@ -2104,8 +2104,8 @@ fn an_empty_log_ends_with_nothing_held() {
 /// One line at seq zero starts at the beginning and ends the read.
 #[test]
 fn a_log_of_one_line_starts_at_zero() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.prepend(plain(1))
         .unwrap_or_else(|_| panic!("one line"));
     assert!(tail.start_reached());
@@ -2116,8 +2116,9 @@ fn a_log_of_one_line_starts_at_zero() {
 /// the tail ends as failed with the out-of-order notice.
 #[test]
 fn an_answer_that_leaves_a_gap_is_refused() {
-    use crate::app::overlay::{Overlay, Tail};
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    use crate::app::overlay::Overlay;
+    let mut tail = ChainRun::gapless();
     let window: Vec<contract::Envelope> = plain(200).drain(100..).collect();
     tail.prepend(window.clone())
         .unwrap_or_else(|_| panic!("the first answer"));
@@ -2134,7 +2135,7 @@ fn an_answer_that_leaves_a_gap_is_refused() {
         "a missing seq is refused"
     );
     let mut app = app();
-    app.overlay = Overlay::Reading(Tail::new());
+    app.overlay = Overlay::Reading(ChainRun::gapless());
     app.tail_lines(window);
     assert_eq!(app.notice(), None);
     app.tail_lines(plain(51));
@@ -2145,7 +2146,7 @@ fn an_answer_that_leaves_a_gap_is_refused() {
 
     // A same-sequence boundary at the integer limit has no successor.
     // Saturating addition would turn MAX + 1 back into MAX and accept it.
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     let mut held = plain(1);
     held[0].seq = Some(contract::Seq(u64::MAX));
     tail.prepend(held)
@@ -2165,9 +2166,9 @@ fn an_answer_that_leaves_a_gap_is_refused() {
 /// seq still sits one below the held run.
 #[test]
 fn an_answer_disordered_within_itself_is_refused() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     // A contiguous window is accepted: the control beside the refusals.
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(plain(100))
         .unwrap_or_else(|_| panic!("a contiguous answer"));
     // Each disorder below keeps the boundary: the older window's newest
@@ -2194,7 +2195,7 @@ fn an_answer_disordered_within_itself_is_refused() {
         },
     ];
     for older in disordered {
-        let mut tail = Tail::new();
+        let mut tail = ChainRun::gapless();
         tail.prepend(plain(200).drain(100..).collect())
             .unwrap_or_else(|_| panic!("the first answer"));
         assert!(
@@ -2688,14 +2689,14 @@ fn finish_count_without_a_shown_preview_restores_the_count() {
 
 /// A tail holding lines cut inside an older turn plus a newest turn
 /// with `texts` reply lines.
-fn turn_start_tail(texts: usize) -> crate::app::overlay::Tail {
-    use crate::app::overlay::Tail;
+fn turn_start_tail(texts: usize) -> crate::app::chain::ChainRun {
+    use crate::app::chain::ChainRun;
     let mut seq = 0u64;
     let mut cut = turn(&mut seq, "a_old", "an old reply");
     cut.drain(..3);
     let mut held = cut;
     held.extend(roomy_turn(&mut seq, "a_new", "a new reply", texts));
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(envelopes(&held))
         .unwrap_or_else(|_| panic!("the first answer"));
     tail
@@ -2720,7 +2721,7 @@ fn turn_start_total(texts: usize) -> usize {
 /// read keeps going down to it.
 #[test]
 fn a_turn_longer_than_one_answer_reads_until_its_start() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     // Sixty older lines, then one 700-line turn starting past zero.
     let mut all = plain(60);
     let mut seq = 60u64;
@@ -2731,7 +2732,7 @@ fn a_turn_longer_than_one_answer_reads_until_its_start() {
     }
     let probe = app();
     let height = probe.conversation_height();
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     let mut reads = 0;
     loop {
         let mut fresh = probe.attached_screen().pages().fresh();
@@ -2743,7 +2744,7 @@ fn a_turn_longer_than_one_answer_reads_until_its_start() {
         if tail.filled(&fresh, height) {
             break;
         }
-        let args = tail.next_args();
+        let args = tail.tail_args();
         let answer = doors(&all, &args);
         tail.prepend(answer)
             .unwrap_or_else(|_| panic!("a contiguous answer"));
@@ -3270,10 +3271,10 @@ fn an_ended_count_reports_and_keeps_the_preview() {
 /// whole ancestor run with its trailer.
 #[test]
 fn the_count_folds_only_lines_older_than_the_installed_floor() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     let root = segment_lines(ANCESTOR, 12, None);
     let child = segment_lines(SESSION, 12, Some((ANCESTOR, 11)));
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(doors(
         &child,
         &HistoryArgs {
@@ -3587,8 +3588,8 @@ fn the_landing_adds_the_lines_above_a_filled_preview() {
 /// or lost).
 #[test]
 fn ending_the_tail_read_marks_it_ended() {
-    use crate::app::overlay::Tail;
-    let tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let tail = ChainRun::gapless();
     assert!(!tail.ended(), "a fresh read is open");
     let mut tail = tail;
     tail.end();
@@ -3869,16 +3870,16 @@ fn segment_lines_in(
 
 /// Reads `child` then its ancestor `root` through a fresh tail,
 /// routing each answer by the args' `session_id`, and returns each
-/// `next_args` in order.
+/// `tail_args` in order.
 fn read_chain(
     child: &[contract::Envelope],
     root: &[contract::Envelope],
-) -> (Vec<HistoryArgs>, crate::app::overlay::Tail) {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+) -> (Vec<HistoryArgs>, crate::app::chain::ChainRun) {
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     let mut asked = Vec::new();
     loop {
-        let args = tail.next_args();
+        let args = tail.tail_args();
         asked.push(args.clone());
         let pool = if args.session_id.is_some() {
             root
@@ -4350,8 +4351,8 @@ fn the_landed_screen_matches_the_preview_across_the_seam() {
 /// which would wait for the start after the end.
 #[test]
 fn an_ended_read_is_done_even_before_its_start() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.end();
     assert!(!tail.start_reached(), "nothing was read");
     assert!(tail.chain_done(), "an ended read is done without its start");
@@ -4362,8 +4363,8 @@ fn an_ended_read_is_done_even_before_its_start() {
 /// mutant, which would cross past the chain root.
 #[test]
 fn seq_zero_with_no_parent_pends_no_seam() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.prepend(segment_lines(SESSION, 1, None))
         .unwrap_or_else(|_| panic!("the root's first line"));
     assert!(tail.start_reached(), "seq zero ends the segment");
@@ -4378,10 +4379,10 @@ fn seq_zero_with_no_parent_pends_no_seam() {
 /// mutant, which would read the parent off a later `session_started`.
 #[test]
 fn a_session_started_past_seq_zero_names_no_parent() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     let mut held = segment_lines(SESSION, 1, Some((ANCESTOR, 9)));
     held[0].seq = Some(contract::Seq(5));
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(held)
         .unwrap_or_else(|_| panic!("the held run"));
     assert!(
@@ -4402,7 +4403,7 @@ fn a_session_started_past_seq_zero_names_no_parent() {
 /// to `&&` mutant, which would read the parent off another kind.
 #[test]
 fn a_non_session_started_first_line_at_seq_zero_names_no_parent() {
-    use crate::app::overlay::Tail;
+    use crate::app::chain::ChainRun;
     let Line::Session(mut first) = line(
         "usage_recorded",
         0,
@@ -4412,7 +4413,7 @@ fn a_non_session_started_first_line_at_seq_zero_names_no_parent() {
         panic!("a session line");
     };
     first.session_id = id(SESSION);
-    let mut tail = Tail::new();
+    let mut tail = ChainRun::gapless();
     tail.prepend(vec![first])
         .unwrap_or_else(|_| panic!("the held run"));
     assert!(tail.start_reached(), "seq zero ends the segment");
@@ -4429,8 +4430,8 @@ fn a_non_session_started_first_line_at_seq_zero_names_no_parent() {
 /// Kills the `>` to `<` mutant, which would accept the chunk above.
 #[test]
 fn an_older_chunk_above_the_named_point_is_refused() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.prepend(segment_lines(SESSION, 10, Some((ANCESTOR, 9))))
         .unwrap_or_else(|_| panic!("the held run"));
     let above = segment_lines(ANCESTOR, 11, None);
@@ -4450,8 +4451,8 @@ fn an_older_chunk_above_the_named_point_is_refused() {
 /// contiguity edge beside the refusal above.
 #[test]
 fn an_older_chunk_ending_at_the_named_point_is_accepted() {
-    use crate::app::overlay::Tail;
-    let mut tail = Tail::new();
+    use crate::app::chain::ChainRun;
+    let mut tail = ChainRun::gapless();
     tail.prepend(segment_lines(SESSION, 10, Some((ANCESTOR, 9))))
         .unwrap_or_else(|_| panic!("the held run"));
     let at_point = segment_lines(ANCESTOR, 10, None);

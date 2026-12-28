@@ -52,6 +52,7 @@ mod attention;
 mod call_view;
 mod call_view_pages;
 mod call_view_rows;
+mod chain;
 mod change_workspace;
 mod chrome;
 mod clear;
@@ -279,7 +280,7 @@ pub(crate) struct App {
     preview: Option<overlay::Preview>,
     /// The tail read the preview left behind: older own-segment windows
     /// and ancestors the post-frame count reads before the raise.
-    count: Option<overlay::Tail>,
+    count: Option<chain::ChainRun>,
     /// The installed candidate's oldest folded line: the count folds
     /// only ancestor lines strictly older than it, so already-displayed
     /// preview lines never refold.
@@ -1604,24 +1605,20 @@ impl App {
             + crate::view::working_line::count(self, width);
         // The notice rows draw above the working line, so their room is
         // what is left above it; the badge and hint draw above them.
-        let hooks_offer_open = self.hooks_offer_open();
+        let hidden = self.hides_hooks_notice();
         let notices = self
             .notices
-            .visible_drawn(|code, text| {
-                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
-            })
+            .visible_drawn(|code, text| !hidden || !App::is_missing_hooks_refusal(code, text))
             .min(room.saturating_sub(under));
         under + notices + usize::from(self.badge().is_some()) + usize::from(self.hint())
     }
 
     /// Rows drawn over the conversation region, limited by its height.
     pub(crate) fn conversation_overlay_rows(&self, room: usize) -> usize {
-        let hooks_offer_open = self.hooks_offer_open();
+        let hidden = self.hides_hooks_notice();
         let notices = self
             .notices
-            .visible_drawn(|code, text| {
-                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
-            })
+            .visible_drawn(|code, text| !hidden || !App::is_missing_hooks_refusal(code, text))
             .min(room);
         let after_notices = room.saturating_sub(notices);
         let badge = usize::from(after_notices > 0 && self.badge().is_some());
@@ -2881,9 +2878,7 @@ impl App {
                 | contract::events::ExtensionKind::ExtensionUi
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
-                | contract::events::ExtensionKind::ExtensionExec
-                | contract::events::ExtensionKind::ExtensionHello
-                | contract::events::ExtensionKind::ExtensionRequest => {}
+                | contract::events::ExtensionKind::ExtensionExec => {}
             },
             contract::events::Section::Jobs(_) => {}
             contract::events::Section::CommandAcknowledgements(kind) => match kind {

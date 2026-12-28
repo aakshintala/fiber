@@ -24,6 +24,8 @@ mod support;
 
 #[path = "main_journeys/delegate_steering.rs"]
 mod delegate_steering;
+#[path = "main_journeys/session_flows.rs"]
+mod session_flows;
 
 use std::collections::HashMap;
 use std::fs;
@@ -993,8 +995,8 @@ fn update_nightly_floored_extension_to_newest_nightly() {
 }
 
 /// Says not now to the unseeded home's first-run import offer: every TUI
-/// journey starts from a plain home, since the suite never seeds import
-/// receipts.
+/// journey that calls this seeds `~/.claude` before spawning, so there is
+/// something to offer, and never seeds import receipts.
 fn dismiss_first_run_offer(run: &mut Run) -> Mark {
     run.wait_screen_any("the first-run import offer", |grid| {
         shows(grid, "Import settings")
@@ -1168,6 +1170,7 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             );
             let bin = journey_bin();
             let env = spawn_env_with_fake_key();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 160, 48, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
@@ -1420,6 +1423,7 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 &json!({"model": "fake/m-ok", "hub": {"idle_exit_ms": 200}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -1675,6 +1679,7 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // wheel step. It must keep the session model under its provider
             // heading on open, then the focused model under its heading
             // after the wheel; the footer gives way before either row does.
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -2199,6 +2204,7 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
                 ("FIBER_TEST_FAKE_KEY", "sk-test"),
             ];
             env.extend(TRUECOLOUR.iter().copied());
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 100, 30, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
@@ -2428,6 +2434,7 @@ fn spawn_env_with_fake_key() -> Vec<(&'static str, &'static str)> {
 /// only once the binary is ready for input.
 fn start_byte_journey(setup: &Setup, bin: &Path) -> Run {
     let env = spawn_env_with_fake_key();
+    setup.seed_claude_dir();
     let mut run = Run::spawn_journey(setup, 160, 48, bin, &[], &env);
     run.ready();
     run.wait_bytes_any(support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
@@ -2958,6 +2965,7 @@ fn replay_databricks_compaction_keeps_labelled_pairs() {
                     "reviewer": {"model": "scripted/r.json"}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3149,6 +3157,7 @@ fn replay_bedrock_converse_text_turn() {
                     "hub": {"idle_exit_ms": 200}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3246,6 +3255,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 }}}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3447,6 +3457,10 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
         std::panic::AssertUnwindSafe(|| {
             let setup = Setup::new();
             let server = ProviderServer::start([support::hello(), support::hello()]).unwrap();
+            // The first reply is held until the row is dismissed: the walk
+            // needs the stops to hold still (see `focus_notice`), and
+            // waiting for the turn to finish would race the row's fade.
+            server.hold();
             install_fake_provider_extension(&setup, &server);
             std::fs::create_dir_all(setup.home().join("credentials/fake")).unwrap();
             std::fs::write(setup.home().join("credentials/fake/work"), "test-key").unwrap();
@@ -3460,6 +3474,7 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                 .to_string_lossy()
                 .len();
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3482,12 +3497,13 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                     .filter(|row| row.contains("25 skills are shadowed"))
                     .count()
                     == 1
+                    // The turn's own rows are drawn: only the reply is
+                    // still to come.
+                    && shows(grid, "you ")
+                    && shows(grid, "Esc to interrupt")
             });
             // Enter on the focused box opens its whole text in the
-            // overlay (`docs/tui.md`, "Notices"): a pointer click would
-            // target a row the still-running turn can move, while the
-            // focus walk re-reads the row each step and waits the focus
-            // look per step, so it is readiness-safe. `focus_notice`
+            // overlay (`docs/tui.md`, "Notices"). `focus_notice`
             // returns only on the box, and Enter there opens (see its
             // doc); Enter on the cross would dismiss instead.
             focus_notice(&mut run, "skills are shadowed");
@@ -3495,7 +3511,6 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             run.wait_screen(overlay_mark, "the overlay lists all 25", |grid| {
                 (0..25).all(|index| shows(grid, &format!("dup{index:02}")))
             });
-            run.turn_finished(first_write_mark);
             let close_overlay_mark = run.write(b"\x1b[27u");
             run.wait_screen(close_overlay_mark, "the closed overlay", |grid| {
                 shows(grid, "25 skills are shadowed") && !shows(grid, "dup01")
@@ -3562,6 +3577,8 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                     && grid.cell(x - 1, y).symbol == " "
                     && grid.cell(x, y).symbol == " "
             });
+            server.release();
+            run.turn_finished(first_write_mark);
             // `/new` returns home with the cursor in the input box; the
             // next prompt starts the second session beside the first. Its
             // identical opening notice shows no row again, since the run

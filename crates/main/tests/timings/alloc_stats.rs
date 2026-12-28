@@ -26,7 +26,15 @@ use fakes::ProviderServer;
 use serde_json::{Value, json};
 use support::{KillGroup, Run, Setup, function_call, hello, run_from, spawn_watched, stream};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn alloc_stats_install(&self, source: PathBuf);
+    fn alloc_stats_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn alloc_stats_run(&self, args: &[&str]) -> Run;
+    fn alloc_stats_run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Run;
+    fn alloc_stats_read_note(&self, text: &str, config: &Value) -> (Run, ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Installs the extension in `source`.
     fn alloc_stats_install(&self, source: PathBuf) {
         let request = extensions::Request::Path(source);

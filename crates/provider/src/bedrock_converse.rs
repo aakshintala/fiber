@@ -73,16 +73,10 @@ impl Converse {
         request: &ModelRequest,
         observation: crate::RequestObservation,
     ) -> Box<dyn ModelCall> {
-        let mut call = self.request(request);
-        if !observation.debugging() {
-            return Box::new(call);
-        }
-        // The digests cost a second encoding, so they run only with the
-        // setting on; the hot path with it off is unchanged.
-        if observation.cache_diagnostics() {
-            call = call.with_hashes(hashes(&self.endpoint, request));
-        }
-        Box::new(call.observed(observation.with_model(self.endpoint.model.clone())))
+        self.request(request)
+            .boxed_observed(observation, &self.endpoint.model, || {
+                hashes(&self.endpoint, request)
+            })
     }
 }
 

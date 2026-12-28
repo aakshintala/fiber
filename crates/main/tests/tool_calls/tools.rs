@@ -38,7 +38,40 @@ fn timeout_message(args: &[&str], report: Option<&str>) -> String {
     }
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_started_deadline() -> Self;
+    fn within(deadline: Deadline) -> Self;
+    fn provider_with_defaults(&self, server: &ProviderServer);
+    fn provider_priced(&self, server: &ProviderServer, cost: Value);
+    fn tools_provider_on(&self, server: &ProviderServer, protocol: &str);
+    fn provider_on_input(&self, server: &ProviderServer, protocol: &str, input: Option<Vec<&str>>);
+    fn provider_on_cost(&self, server: &ProviderServer, protocol: &str, cost: Option<Value>);
+    fn provider_on_cost_input(
+        &self,
+        server: &ProviderServer,
+        protocol: &str,
+        cost: Option<Value>,
+        input: Option<Vec<&str>>,
+    );
+    fn provider_with_reviewer_thinking(&self, server: &ProviderServer);
+    fn tools_run(&self, args: &[&str]) -> StdoutRun;
+    fn tools_run_with_session_env(&self, args: &[&str], session_env: Option<&str>) -> StdoutRun;
+    fn tools_run_with_report(
+        &self,
+        args: &[&str],
+        session_env: Option<&str>,
+        report: Option<&dyn Fn() -> String>,
+    ) -> StdoutRun;
+    fn run_then(
+        &self,
+        args: &[&str],
+        when: impl Fn(&[Value]) -> bool + Send + 'static,
+        act: impl FnOnce(),
+        session_env: Option<&str>,
+    ) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
         Self::within(Deadline::start())
@@ -1846,6 +1879,33 @@ fn completed_line(run: &StdoutRun) -> &Value {
         .iter()
         .find(|line| line["kind"] == "tool_call_completed")
         .unwrap()
+}
+
+#[test]
+fn a_command_that_exits_nonzero_is_reported_failed_to_the_script_and_the_model() {
+    let setup = Setup::new_with_started_deadline();
+    let call = anthropic(&[
+        json!({"type": "content_block_start", "index": 0, "content_block": {
+            "type": "tool_use", "id": "toolu_1", "name": "shell", "input": {}}}),
+        json!({"type": "content_block_delta", "index": 0, "delta": {
+            "type": "input_json_delta",
+            "partial_json": json!({"command": "exit 3"}).to_string()}}),
+        json!({"type": "content_block_stop", "index": 0}),
+    ]);
+    let server = ProviderServer::start([call, anthropic_hello()]).unwrap();
+    setup.tools_provider_on(&server, "anthropic-messages");
+
+    let run = setup.tools_run(&["ask", "--yolo", "run the check"]);
+
+    // A tool's failure never ends the turn (`docs/errors.md`, "What ends a
+    // turn"): the run succeeds, and the call itself is what says it failed.
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let completed = completed_line(&run);
+    assert_eq!(completed["payload"]["status"], "failed", "{completed}");
+    assert_eq!(completed["payload"]["error"]["code"], "nonzero_exit");
+    assert_eq!(completed["payload"]["process"]["exit_code"], 3);
+    let result = tool_result(&server.requests()[1].body);
+    assert_eq!(result["is_error"], true, "{result}");
 }
 
 #[test]

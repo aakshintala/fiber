@@ -2327,7 +2327,7 @@ fn ci_passes_a_successful_leg_despite_a_touched_retry_signal() {
 
 #[test]
 fn a_selftest_input_with_no_crate_to_test_selects_lint() {
-    let inputs = "# note\nresearch/session-search/*\ncrates/*/tests/* ProcessFixture\nCargo.toml\n";
+    let inputs = "# note\nresearch/session-search/*\ncrates/*/tests/* ExampleFixture\nCargo.toml\n";
     let docs_plan = |path: &str, pull_request: bool| {
         let base = plan(
             "docs",

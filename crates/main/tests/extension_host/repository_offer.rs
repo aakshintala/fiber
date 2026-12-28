@@ -20,6 +20,7 @@ use crate::support;
 use std::cell::Cell;
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -672,6 +673,97 @@ fn a_full_client_answers_the_offer_and_the_turn_runs() {
     assert_offer_before_preamble(&durable);
     assert_turn_order(&durable);
     assert_reply_item_order(&durable);
+}
+
+/// A person who refuses the offer gets none of the repository's code run
+/// (`docs/extensions.md`, "Code a repository ships"): a hook, an extension
+/// and an MCP server each write their own marker file if anything starts
+/// them, for both ways of refusing.
+#[test]
+fn a_refused_offer_runs_no_hook_extension_or_server() {
+    for decision in ["skip", "never"] {
+        let setup = Setup::new_with_mcp_fixture();
+        let server = ProviderServer::start([hello()]).unwrap();
+        setup.provider(&server);
+        let hooks = extensions::Request::Path(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hooks"),
+        );
+        support::install_with_retry(
+            &setup.home(),
+            setup.deadline.start_wait(),
+            &hooks,
+            "0.0.0",
+            None,
+        );
+        let workspace = setup.workspace();
+        fakes::git::git(&workspace, &["init", "--quiet"]);
+        let marker = |name: &str| setup.root.path().join(format!("{name}-ran"));
+        let touch = |name: &str| format!("echo ran > '{}'\n", marker(name).display());
+        for (file, name) in [("scripts/hook.sh", "hook"), ("scripts/server.sh", "server")] {
+            fs::create_dir_all(workspace.join(file).parent().unwrap()).unwrap();
+            fs::write(workspace.join(file), touch(name)).unwrap();
+        }
+        write_json(
+            &workspace.join("pkg/extension.json"),
+            &json!({"name": "fiber.test/pkg", "version": "v1.0.0", "fiber": "0.1.0", "api": 1}),
+        );
+        fs::write(
+            workspace.join("pkg/init.lua"),
+            format!(
+                "fiber.hook(\"session_start\", {{ timeout = 10000, on_failure = \"non-blocking\",\n\
+                   run = function() host.exec(\"touch\", {{\"{}\"}}) end }})\n",
+                marker("extension").display()
+            ),
+        )
+        .unwrap();
+        write_json(
+            &workspace.join(".fiber/config/hooks.json"),
+            &json!({"hooks": {"audit": {
+                "point": "session_start",
+                "command": "/bin/sh",
+                "args": ["scripts/hook.sh"],
+                "timeout": 10000,
+                "on_failure": "non-blocking",
+            }}}),
+        );
+        write_json(
+            &workspace.join(".fiber/config.json"),
+            &json!({
+                "repository_extensions": [{"path": "pkg"}],
+                "mcp": {"servers": {"db": {"command": "/bin/sh", "args": ["scripts/server.sh"]}}},
+            }),
+        );
+        let id = ::support::mint("s_");
+        let (session, stdout) = spawn_session(&setup, &id, &[]);
+        started(setup.deadline, stdout);
+        let client = attach(&setup, &id, "c_sub");
+        prompt(&client, "c_prompt");
+
+        let offered = recv_kind(setup.deadline, &client, "repository_code_offered");
+        let request = offered["payload"]["request_id"].as_str().unwrap();
+        let mut kinds: Vec<&str> = offered["payload"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["kind"].as_str().unwrap())
+            .collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, ["extension", "hook", "mcp_server"]);
+        let decisions = [decision; 3];
+        reply(&client, "c_reply", request, &decisions);
+        let resolved = recv_kind(setup.deadline, &client, "repository_code_resolved");
+        assert_eq!(resolved["payload"]["decisions"], json!(decisions));
+        recv_kind(setup.deadline, &client, "turn_completed");
+        close(&client, "c_close");
+        recv_kind(setup.deadline, &client, "fiber_exited");
+        drop(client);
+        assert!(session.wait().success());
+        let ran: Vec<&str> = ["hook", "extension", "server"]
+            .into_iter()
+            .filter(|name| marker(name).exists())
+            .collect();
+        assert_eq!(ran, Vec::<&str>::new(), "refused with {decision}");
+    }
 }
 
 #[test]

@@ -58,14 +58,6 @@ pub(super) fn delete_footer(question: &str) -> overlay::Row {
     }
 }
 
-/// The delete frame's body capacity after reserving the legend's real rows.
-// debt: two copies of the capacity formula, share the helper once view/overlay.rs is writable.
-fn delete_capacity(area: Rect, footer: &overlay::Row) -> usize {
-    overlay::question_capacity(area.height).saturating_sub(usize::from(
-        overlay::footer::height(footer, area.width).saturating_sub(1),
-    ))
-}
-
 /// One delete frame body row: its `spans`, with no right end, no
 /// targets and no bar.
 fn question_row(spans: Vec<Span<'static>>) -> overlay::Row {
@@ -211,7 +203,7 @@ pub(crate) fn max_question_scroll(_app: &App, screen: &HomeScreen, area: Rect) -
     let footer = delete_footer(question);
     question_rows(question, area)
         .len()
-        .saturating_sub(delete_capacity(area, &footer))
+        .saturating_sub(overlay::question_body_capacity(&footer, area))
 }
 
 /// Draws the delete question over `area`: the frame centred with its
@@ -259,7 +251,7 @@ fn draw_delete_frame(
 ) -> Rect {
     let mut rows = question_rows(question, area);
     let footer = delete_footer(question);
-    let capacity = delete_capacity(area, &footer);
+    let capacity = overlay::question_body_capacity(&footer, area);
     let warning = pinned.then(|| rows.pop()).flatten();
     let window = capacity.saturating_sub(usize::from(pinned));
     let max = rows.len().saturating_sub(window);

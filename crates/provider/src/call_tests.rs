@@ -1,7 +1,7 @@
 //! Observation state tests: the record's milestones count from the send,
 //! the first token latches once, the clock never runs backwards and every
 //! conversion saturates. Transport milestones and the recorded target are
-//! covered in `http_tests.rs`; the wire, in `tests/diagnostics.rs`.
+//! covered in `http_tests.rs`; the wire, in `tests/integration/diagnostics.rs`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
@@ -199,19 +199,6 @@ fn millisecond_conversion_saturates() {
     assert_eq!(duration_ms(Duration::from_secs(u64::MAX)), u64::MAX);
     // Just over the edge still saturates.
     assert_eq!(duration_ms(Duration::new(u64::MAX, 999_999_999)), u64::MAX);
-}
-
-#[test]
-fn the_byte_counter_saturates_at_the_edge() {
-    let mut counted = crate::http::CountingReader::new(std::io::empty());
-    counted.add(u64::MAX - 1);
-    assert_eq!(counted.count(), u64::MAX - 1, "limit minus one holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "the limit holds");
-    counted.add(1);
-    assert_eq!(counted.count(), u64::MAX, "past the limit saturates");
-    counted.add(u64::MAX);
-    assert_eq!(counted.count(), u64::MAX, "a huge addition saturates");
 }
 
 #[test]

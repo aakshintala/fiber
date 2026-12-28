@@ -1376,6 +1376,7 @@ fn resumed_returns_no_model_for_a_log_with_none() {
 fn preamble(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -4303,7 +4304,7 @@ fn a_shutdown_before_the_finishing_turn_writes_nothing_and_keeps_the_request() {
     let looped = history
         .resume_headless(Vec::new())
         .cancelled_by(Arc::clone(&cancel));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     cancel.shutdown(143);
     let (looped, outcome) = history.step(looped);
 
@@ -4350,7 +4351,7 @@ fn crashed_history() -> History {
 fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     r#loop::fiber_exited(&history.log, looped.summary(), Ok(()), false, None).unwrap();
 
     fakes::event_kinds::assert_kinds_multiset(
@@ -4376,7 +4377,7 @@ fn a_resumed_exit_declines_the_ask_an_earlier_process_left_open() {
 fn a_signalled_resumed_exit_names_the_approval_an_earlier_process_left() {
     let mut history = crashed_history();
     let looped = history.resume_headless(Vec::new());
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let exited = exited_on_signal(&history, looped.summary());
     assert_eq!(exited.payload["suspended_on"], "r_9");
     fakes::event_kinds::assert_kinds_multiset(
@@ -5143,7 +5144,7 @@ fn the_idle_delay_while_waiting_leaves_the_request_pending_again() {
     let looped = history
         .resume(tools_of(&[&act]))
         .idle_exit(Some(std::time::Duration::from_secs(60)));
-    r#loop::fiber_started(&history.log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&history.log, "0.0.1", true, Vec::new()).unwrap();
     let clock = Arc::clone(&history.clock);
     let deadline = contract::clock::Clock::now(clock.as_ref()) + std::time::Duration::from_secs(60);
     let inbox = history.inbox_tx.clone();
@@ -5519,7 +5520,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -5592,6 +5593,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
 fn preamble_with(credential: Option<&str>, lifetime: contract::events::CacheLifetime) -> Event {
     Event::PreambleBuilt(contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: MODEL.into(),
         context_window: 0,
@@ -7845,4 +7847,114 @@ fn a_settle_with_a_non_session_first_line_reports_no_worktree() {
     drop(resume_with_finish(&mut history, Some(recording_finish())));
     let (finished, _) = settled_pair(&history, "j_1");
     assert!(finished.payload.get("worktree").is_none());
+}
+
+/// A hosted search: the provider runs it, so the loop never asks it to.
+struct HostedSearch;
+
+impl Tool for HostedSearch {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        contract::provider::ToolDefinition {
+            name: "web_search".into(),
+            description: String::new(),
+            input_schema: json!({}),
+            deferred: false,
+            hosted: Some("web_search_20250305".into()),
+        }
+    }
+
+    fn effects(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
+        Ok(contract::tool::Effects {
+            declared: DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Network],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+            deny_paths: Vec::new(),
+        })
+    }
+
+    fn run(
+        &self,
+        _: &serde_json::Map<String, serde_json::Value>,
+        _: &dyn contract::tool::Cancel,
+        _: &dyn contract::emit::Emit,
+    ) -> contract::tool::Output {
+        unreachable!("the provider runs a hosted search")
+    }
+}
+
+/// `docs/tools.md`, "Which tools the model sees": past hosted-search blocks
+/// are omitted when hosted search is no longer declared.
+#[test]
+fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
+    for on in [true, false] {
+        let block = json!({"type": "server_tool_use", "id": "srvtoolu_01"});
+        let mut reply = Scripted::text("Found it.");
+        let Ok(end) = reply.end.as_mut() else {
+            panic!("a reply");
+        };
+        let Event::ToolCallRequested(call) = hosted_requested() else {
+            panic!("a call");
+        };
+        let Event::ToolCallCompleted(mut completed) = completed_event("a page") else {
+            panic!("a completion");
+        };
+        completed.provider_item = Some(block);
+        end.actions.insert(
+            0,
+            contract::provider::ReplyAction::Hosted(contract::provider::HostedCall {
+                call,
+                completed,
+            }),
+        );
+        let mut history = History::new(vec![reply, Scripted::text("Done.")]);
+        let tools = || {
+            vec![(
+                "builtin".to_owned(),
+                Arc::new(HostedSearch) as Arc<dyn Tool>,
+            )]
+        };
+        let prompt = history.prompt();
+        let looped = history.resume_session(tools(), History::model(), prompt);
+        history.run(looped, "one");
+
+        let (tx, rx) = mpsc::channel();
+        history.inbox_tx = tx;
+        history.inbox_rx = Some(rx);
+        let mut prompt = history.prompt();
+        if !on {
+            prompt
+                .modes
+                .tools
+                .insert("web_search".to_owned(), r#loop::ToolMode::Off);
+        }
+        let looped = history.resume_session(tools(), History::model(), prompt);
+        history.run(looped, "two");
+
+        let requests = history.provider.requests();
+        let blocks = requests[1]
+            .conversation
+            .iter()
+            .filter(|input| {
+                matches!(
+                    input,
+                    Input::Assistant {
+                        provider_item: Some(_),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(blocks, if on { 2 } else { 0 }, "on {on}");
+    }
 }

@@ -226,7 +226,7 @@ fn stage_archive_members(
 }
 
 fn prepare_extensions(plan: &Plan<'_>, observe: &Observe<'_>) -> Result<(), Error> {
-    for item in plan.items() {
+    for item in plan.items().filter(|item| !item.is_retained()) {
         prepare_binary(item.staged(), &item.manifest, observe)?;
     }
     Ok(())

@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::super::super::{App, Effect, Waiting};
 use super::delete::validated_sets;
+use super::stop::retire_stop;
 use super::{refusal, refusal_code};
 use contract::ErrorCode;
 use contract::SessionId;
@@ -142,35 +143,17 @@ impl App {
         };
         // No question opens: stop the held cascade at once through the
         // existing close path, then archive the target alone.
-        let feed_held: Vec<SessionId> = held
-            .iter()
-            .filter(|id| {
-                self.home
-                    .sessions
-                    .feed_row(id)
-                    .is_some_and(|row| row.left.is_none())
-            })
-            .cloned()
-            .collect();
+        let feed_held = self.live_held(&held);
         let waiting = feed_held.clone();
         if feed_held.is_empty() {
             self.go_home();
             return Some(self.archive_command_send(target));
         }
-        let (lines, pairs) = self.close_lines(&feed_held);
-        for (session, close) in &pairs {
-            self.home
-                .questions
-                .closing
-                .push((session.clone(), close.0.clone()));
-            self.outbox.wait(
-                &close.0,
-                Waiting::ArchiveStop {
-                    generation: self.home.questions.archive_command.generation,
-                    session: session.clone(),
-                },
-            );
-        }
+        let generation = self.home.questions.archive_command.generation;
+        let lines = self.send_stops(&feed_held, |session| Waiting::ArchiveStop {
+            generation,
+            session,
+        });
         self.home.questions.archive_command.state = State::Stopping { target, waiting };
         self.go_home();
         // The stops cruise the fold: each id rides paired, so a failed
@@ -246,15 +229,7 @@ impl App {
         let home = &mut self.home;
         let complete = match &mut home.questions.archive_command.state {
             State::Stopping { waiting, .. } => {
-                waiting.retain(|waiting_id| waiting_id != id);
-                if waiting.is_empty() {
-                    // The borrow ends here; the send below reborrows.
-                    true
-                } else {
-                    // A stopped session needs no resume line.
-                    home.questions.closing.retain(|(session, _)| session != id);
-                    false
-                }
+                retire_stop(waiting, &mut home.questions.closing, id)
             }
             State::Idle | State::Discovering { .. } | State::Archiving { .. } => false,
         };
@@ -357,35 +332,22 @@ impl App {
     /// stops still exclude their sessions from the exit lines, without
     /// it a later quit resumes the live ones.
     fn archive_command_finish(&mut self, keep_closing: bool) {
-        let home = &mut self.home;
-        let taken = std::mem::take(&mut home.questions.archive_command);
+        let taken = std::mem::take(&mut self.home.questions.archive_command);
         if keep_closing {
-            let stopped: BTreeSet<SessionId> = match taken.state {
-                State::Stopping { waiting, .. } => {
-                    let outstanding: BTreeSet<SessionId> = waiting.into_iter().collect();
-                    home.questions
-                        .closing
-                        .iter()
-                        .filter_map(|(session, _)| {
-                            (!outstanding.contains(session)
-                                && home
-                                    .sessions
-                                    .feed_row(session)
-                                    .is_some_and(|row| row.left.is_some()))
-                            .then_some(session.clone())
-                        })
-                        .collect()
-                }
+            let stopped = match taken.state {
+                State::Stopping { waiting, .. } => self.stopped_closing(waiting),
                 State::Idle | State::Discovering { .. } | State::Archiving { .. } => {
                     BTreeSet::new()
                 }
             };
-            home.questions
+            self.home
+                .questions
                 .closing
                 .retain(|(session, _)| stopped.contains(session));
-            home.questions.archive_command.generation = taken.generation;
+            self.home.questions.archive_command.generation = taken.generation;
             return;
         }
+        let home = &mut self.home;
         if let State::Archiving { target, .. } = taken.state {
             home.questions
                 .closing

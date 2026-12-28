@@ -289,7 +289,11 @@ fn write(file: &std::path::Path, value: &Value) {
     fs::write(file, value.to_string()).unwrap();
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn mcp_remote_new(output: Output) -> Self;
+}
+
+impl RunExt for Run {
     fn mcp_remote_new(output: Output) -> Self {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let lines = stdout
