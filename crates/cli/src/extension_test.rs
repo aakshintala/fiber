@@ -254,11 +254,12 @@ fn run_case(
             return outcome(error);
         }
         let stdout = directory.path.join("o");
-        let output = match run_child(fiber, case, &home, &workspace, &stdout, options) {
+        let stderr = directory.path.join("e");
+        let output = match run_child(fiber, case, &home, &workspace, &stdout, &stderr, options) {
             Ok(output) => output,
             Err(error) => return outcome(error),
         };
-        match output {
+        let mut result = match output {
             ChildOutcome::TimedOut { text } => {
                 let lines: Vec<_> = text.lines().collect();
                 let (name, _) = parse_verdict(&lines, fallback_name);
@@ -287,7 +288,19 @@ fn run_case(
                     CaseOutcome::Failed { name, reasons }
                 }
             }
+        };
+        // A case that failed to set up says why only on stderr.
+        if let CaseOutcome::Failed { reasons, .. } = &mut result {
+            match read_output(&stderr) {
+                Ok(text) => reasons.extend(
+                    text.lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .map(str::to_owned),
+                ),
+                Err(error) => reasons.push(error),
+            }
         }
+        result
     })();
     if let Err(error) = directory.cleanup() {
         let reason = format!("removing temporary case files: {error}");
@@ -460,7 +473,6 @@ fn child_command(
         .current_dir(workspace)
         .env_clear()
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
         .process_group(0);
     if let Some(path) = &environment.path {
         command.env("PATH", path);
@@ -483,6 +495,7 @@ fn run_child(
     home: &Path,
     workspace: &Path,
     stdout: &Path,
+    stderr: &Path,
     options: &RunOptions,
 ) -> Result<ChildOutcome, String> {
     let file = OpenOptions::new()
@@ -499,7 +512,11 @@ fn run_child(
         &options.environment,
         &options.fiber_prefix,
     );
-    command.stdout(Stdio::from(file));
+    // A file, not a pipe, so a descendant holding it open cannot stall the runner.
+    let errors = fs::File::create(stderr).map_err(|error| format!("child stderr file: {error}"))?;
+    command
+        .stdout(Stdio::from(file))
+        .stderr(Stdio::from(errors));
     let child = support::spawn::spawn(&mut command)
         .map_err(|error| format!("starting case child: {error}"))?;
     let group = child.id();
