@@ -1505,7 +1505,10 @@ fn slash_delete_cascade_uses_real_hub_preview_and_esc_cancels_exact_set() {
 fn resumed_delete_question_appears_with_pending_import_offer() {
     for with_child in [false, true] {
         let setup = Setup::new();
-        scripted(&setup, json!([{"text": ["parent ready"]}]));
+        scripted(
+            &setup,
+            json!([{"text": ["parent ready"]}, {"text": ["open proven"]}]),
+        );
         let workspace = setup.workspace().to_string_lossy().into_owned();
         let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         let hub = Arc::new(Mutex::new(None));
@@ -1561,6 +1564,13 @@ fn resumed_delete_question_appears_with_pending_import_offer() {
         let ready = resumed.ready();
         resumed.wait_screen(ready, "the resumed parent", |grid| {
             grid.contents.contains("parent ready")
+        });
+        // The transcript shows before the open ends, and until then Enter
+        // leaves a slash command in the box. A message is held through the
+        // open (`docs/tui.md`, "Rewind"), so its reply proves the end.
+        let message = resumed.write(b"once open\r");
+        resumed.wait_screen(message, "the reply to the resumed parent", |grid| {
+            grid.contents.contains("open proven")
         });
 
         let draft = resumed.write(b"/delete");
