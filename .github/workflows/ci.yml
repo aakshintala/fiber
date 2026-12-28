@@ -485,6 +485,7 @@ jobs:
           path: ${{ runner.temp }}/shell-debs
           key: ${{ steps.shell-debs-key.outputs.key }}
       - name: Enable timeout stack traces
+        timeout-minutes: 5
         run: |
           if ! command -v gdb >/dev/null; then
             read -r -a apt_opts <<< "$APT_OPTS"
@@ -534,7 +535,7 @@ jobs:
   test_linux:
     name: Tests (${{ matrix.runner }})
     needs: [select, test_archive, test_parts]
-    if: always() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_linux
+    if: ${{ !cancelled() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_linux && (github.event_name != 'pull_request' || needs.test_archive.result == 'success') }}
     strategy:
       matrix:
         runner: [ubuntu-24.04]

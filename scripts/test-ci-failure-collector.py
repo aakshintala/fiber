@@ -8,6 +8,17 @@ import unittest
 
 
 class CollectorTests(unittest.TestCase):
+    def test_collector_scheduling_guard(self):
+        workflow = Path('.github/workflows/ci.yml').read_text()
+        collector = workflow.split('\n  test_linux:\n', 1)[1].split('\n    strategy:', 1)[0]
+        condition = next(line.strip() for line in collector.splitlines() if line.startswith('    if:'))
+        self.assertEqual(condition, "if: ${{ !cancelled() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_linux && (github.event_name != 'pull_request' || needs.test_archive.result == 'success') }}")
+
+    def test_partition_package_install_timeout(self):
+        workflow = Path('.github/workflows/ci.yml').read_text()
+        step = workflow.split('      - name: Enable timeout stack traces\n', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('        timeout-minutes: 5\n', step)
+
     def run_missing_junit(self, runner, complete=True):
         workflow = Path('.github/workflows/ci.yml').read_text()
         extractor = workflow.split("          cat >\"${{ runner.temp }}/new-breaks/extract.py\" <<'PYEOF'\n", 1)[1].split('          PYEOF\n', 1)[0]
