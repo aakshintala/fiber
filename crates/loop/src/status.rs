@@ -682,8 +682,6 @@ impl Fold {
             | Event::ExtensionUi(_)
             | Event::ExtensionMessage(_)
             | Event::ExtensionLog(_)
-            | Event::ExtensionHello(_)
-            | Event::ExtensionRequest(_)
             | Event::ExtensionExec(_)
             | Event::JobDelta(_)
             | Event::JobLine(_)
@@ -1295,8 +1293,6 @@ impl Observer {
             | EventKind::ExtensionMessage
             | EventKind::ExtensionLog
             | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
             | EventKind::JobStarted
             | EventKind::DelegateStarted
             | EventKind::JobDelta

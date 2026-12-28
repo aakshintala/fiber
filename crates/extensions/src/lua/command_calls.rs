@@ -14,12 +14,12 @@ use super::Hub;
 
 /// The end of one command. Subscribers wake outside the signal's lock.
 #[derive(Default)]
-pub(crate) struct Ended {
+pub(super) struct Ended {
     state: Mutex<(bool, Vec<Weak<dyn Wake>>)>,
 }
 
 impl Ended {
-    pub(crate) fn end(&self) {
+    pub(super) fn end(&self) {
         let subscribers = {
             let mut state = lock(&self.state);
             if state.0 {
@@ -63,14 +63,14 @@ enum State {
     Returned,
 }
 
-pub(crate) struct Reply {
+struct Reply {
     state: Mutex<State>,
     changed: Condvar,
     ended: Arc<Ended>,
 }
 
 impl Reply {
-    pub(crate) fn new(ended: Arc<Ended>) -> Self {
+    fn new(ended: Arc<Ended>) -> Self {
         Self {
             state: Mutex::new(State::Waiting),
             changed: Condvar::new(),
@@ -78,11 +78,11 @@ impl Reply {
         }
     }
 
-    pub(crate) fn pending(&self) -> bool {
+    fn pending(&self) -> bool {
         matches!(*lock(&self.state), State::Waiting)
     }
 
-    pub(crate) fn resolve(&self, completed: Box<ToolCallCompleted>) {
+    fn resolve(&self, completed: Box<ToolCallCompleted>) {
         let mut state = lock(&self.state);
         if matches!(*state, State::Waiting) {
             *state = State::Answered(completed);
@@ -90,7 +90,7 @@ impl Reply {
         }
     }
 
-    pub(crate) fn wait(&self) -> Box<ToolCallCompleted> {
+    fn wait(&self) -> Box<ToolCallCompleted> {
         let mut state = lock(&self.state);
         loop {
             if matches!(*state, State::Answered(_))
@@ -204,7 +204,7 @@ impl InnerCalls for CommandCalls {
     }
 }
 
-pub(crate) fn cancelled() -> Box<ToolCallCompleted> {
+fn cancelled() -> Box<ToolCallCompleted> {
     Box::new(ToolCallCompleted {
         status: CallStatus::Cancelled,
         reason: None,

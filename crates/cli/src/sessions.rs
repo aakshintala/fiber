@@ -64,14 +64,12 @@ fn archive_to(
         Some(name) => resolve_listed(selector, name, connect)?,
         None => {
             let (sessions, _) = project_of(home, workspace)?;
-            let project = worktree::project(workspace);
-            log::resolve(&sessions, selector, &|started| {
-                worktree::project(Path::new(started)) == project
-            })?
+            resolve_here(home, workspace, &sessions, selector)?
         }
     };
     let (stream, _) = connect().map_err(CliError::Hub)?;
-    archive_value(&mut BufReader::new(stream), ARCHIVE_ID, &id)?;
+    archive_value(&mut BufReader::new(stream), ARCHIVE_ID, &id)
+        .map_err(|e| how_to_stop(e, &id, hub))?;
     print_ids(out, &[id])
 }
 
@@ -113,10 +111,7 @@ fn run(
     out: &mut dyn Write,
 ) -> Result<PathBuf, CliError> {
     let (sessions, _) = project_of(home, workspace)?;
-    let project = worktree::project(workspace);
-    let id = log::resolve(&sessions, selector, &|started| {
-        worktree::project(Path::new(started)) == project
-    })?;
+    let id = resolve_here(home, workspace, &sessions, selector)?;
     let target = match path {
         Some(path) => workspace.join(path),
         None => workspace.join(id.as_str()),
@@ -161,6 +156,44 @@ pub fn delete(
     })
 }
 
+/// Resolves `selector` in the project at `workspace`, whose sessions are in
+/// `sessions`.
+fn resolve_here(
+    home: &Path,
+    workspace: &Path,
+    sessions: &Path,
+    selector: &str,
+) -> Result<SessionId, CliError> {
+    let project = worktree::project(workspace);
+    let in_project = |started: &str| worktree::project(Path::new(started)) == project;
+    log::resolve(sessions, selector, &in_project)
+        .map_err(|e| log::explain_missing(home, &project, selector, &in_project, e).into())
+}
+
+/// Adds to a `session_held` refusal how to stop the session: the one the
+/// message names, which a cascade can make a dependent, else `target`.
+fn how_to_stop(error: CliError, target: &SessionId, hub: Option<&str>) -> CliError {
+    let CliError::Rejected {
+        code: ErrorCode::SessionHeld,
+        message,
+    } = &error
+    else {
+        return error;
+    };
+    let held = message
+        .split('`')
+        .nth(1)
+        .and_then(|id| SessionId::parse(id).ok());
+    let id = held.as_ref().unwrap_or(target).as_str();
+    let hub = hub.map(|name| format!(" --hub {name}")).unwrap_or_default();
+    CliError::Rejected {
+        code: ErrorCode::SessionHeld,
+        message: format!(
+            "{message} To stop it, open it with `fiber resume {id}{hub}` and use `/stop`."
+        ),
+    }
+}
+
 /// How `delete` confirms: `yes` skips the question; otherwise it is asked
 /// on `err` and read from `input`, which only a `terminal` may answer.
 pub(crate) struct Ask<'a> {
@@ -187,10 +220,7 @@ fn delete_run(
         return Err(CliError::DeleteNobody);
     }
     let (sessions, _) = project_of(home, workspace)?;
-    let project = worktree::project(workspace);
-    let id = log::resolve(&sessions, selector, &|started| {
-        worktree::project(Path::new(started)) == project
-    })?;
+    let id = resolve_here(home, workspace, &sessions, selector)?;
     let mut listed = vec![id.clone()];
     if cascade {
         listed.extend(log::dependents(home, &id));
@@ -210,7 +240,7 @@ fn delete_run(
     }
     let (stream, _) = connect().map_err(CliError::Hub)?;
     let mut read = BufReader::new(stream);
-    delete_value(&mut read, DELETE_ID, &id, cascade)?;
+    delete_value(&mut read, DELETE_ID, &id, cascade).map_err(|e| how_to_stop(e, &id, None))?;
     print_ids(out, &listed)
 }
 
@@ -235,10 +265,10 @@ fn delete_listed(
     let (stream, _) = connect().map_err(CliError::Hub)?;
     let mut read = BufReader::new(stream);
     if ask.yes {
-        confirm(&mut read, &id, cascade, None)?;
+        confirm(&mut read, &id, cascade, None).map_err(|e| how_to_stop(e, &id, Some(hub)))?;
         return print_ids(out, &[id]);
     }
-    let set = dry_run(&mut read, &id, cascade)?;
+    let set = dry_run(&mut read, &id, cascade).map_err(|e| how_to_stop(e, &id, Some(hub)))?;
     print_ids(out, &set)?;
     if !confirmed(
         DELETE_PROMPT,
@@ -250,7 +280,8 @@ fn delete_listed(
         say(ask.err, "nothing deleted\n");
         return Ok(());
     }
-    confirm(&mut read, &id, cascade, Some(set.clone()))?;
+    confirm(&mut read, &id, cascade, Some(set.clone()))
+        .map_err(|e| how_to_stop(e, &id, Some(hub)))?;
     print_ids(out, &set)
 }
 

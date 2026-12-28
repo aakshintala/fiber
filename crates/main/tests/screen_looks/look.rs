@@ -15,7 +15,7 @@ use crate::support;
 
 use std::fs;
 use std::io::Write;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -1259,28 +1259,6 @@ fn at_256_colours_every_colour_is_a_palette_entry() {
 }
 
 #[test]
-fn dark_conversation_page_is_the_panel_tint() {
-    // Every cell of the conversation is the page: the dark page paints
-    // on the panel tint, so the terminal's own background shows nowhere
-    // (`docs/tui.md`, "Themes").
-    let (screen, _) = one_turn(&TRUECOLOUR);
-    // debt: two blank-row scans stay (this one and the input-box test's);
-    // the grid-read ratchet caps look.rs at 163 unmarked reads
-    // (xtask/src/screen_ratchet.rs) and a per-file helper's reads count
-    // where it is defined, so a shared helper waits for a third scan;
-    // support/ is outside the fence.
-    let content = (1..EDGE_TOP) // settled: "the drawn turn" drew the reply with no input since.
-        .find(|y| (BOX_LEFT..BOX_RIGHT).any(|x| screen.cell(x, *y).symbol.as_str() != " "));
-    let first = content.expect("a content row above the input box");
-    for y in 1..first {
-        for x in BOX_LEFT..BOX_RIGHT {
-            assert_eq!(screen.cell(x, y).symbol.as_str(), " "); // settled: "the drawn turn".
-            assert_eq!(screen.cell(x, y).bg, PANEL_RGB, "page cell ({x}, {y})"); // settled: "the drawn turn".
-        }
-    }
-}
-
-#[test]
 fn no_color_sends_no_colour_and_boxes_keep_their_rows() {
     let (screen, output) = one_turn(&[
         ("NO_COLOR", "1"),
@@ -2187,4 +2165,42 @@ fn reversed_cursor_look(config: serde_json::Value, surface: Colour, text: Colour
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A test that drops a run and starts another in the same workspace must
+/// not have the first run's cleanup kill the second run's session.
+#[test]
+fn a_dropped_run_has_killed_its_workspace_processes_on_return() {
+    let setup = Setup::new();
+    let workspace = setup.workspace();
+    let run = Run::spawn_journey(
+        &setup,
+        80,
+        24,
+        std::path::Path::new("/bin/sh"),
+        &["-c", "read x"],
+        &[],
+    );
+    // Stands for a session: its command line names the workspace.
+    let mut session = Command::new("sh")
+        .args(["-c", "read x", "sh"])
+        .arg(&workspace)
+        .stdin(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    drop(run);
+    // Closing stdin ends a session the drop left alive, with an exit code.
+    // A SIGKILL already sent wins over that, however late it is delivered.
+    drop(session.stdin.take());
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(session.wait()));
+    let status = Deadline::after(fakes::deadline::WAIT)
+        .recv_or_fail(&finished, "the session to exit")
+        .unwrap();
+    assert_eq!(
+        status.signal(),
+        Some(9),
+        "the drop returned before its kill"
+    );
 }

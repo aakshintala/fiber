@@ -533,8 +533,9 @@ pub(crate) fn stream_failure(error: &Value, code: Option<String>) -> Error {
 /// on messages; the same type with "Not found" is a wrong path), Gemini's
 /// `NOT_FOUND` for a `models/` name (`research/provider-errors`, "Unknown
 /// model" and "Wrong path"), Bedrock's "The provided model identifier is
-/// invalid." (`research/bedrock-invoke-probe`, `raw/bad-model.json`), or
-/// Vertex's `NOT_FOUND` for a `Publisher model` (`research/vertex-probe`).
+/// invalid." (`research/bedrock-invoke-probe`, `raw/bad-model.json`), a
+/// message that says the model "is no longer available" (a withdrawn
+/// model), or Vertex's `NOT_FOUND` for a `Publisher model` (`research/vertex-probe`).
 fn unknown_model(body: &str) -> bool {
     let value: Option<Value> = serde_json::from_str(body).ok();
     let field = |pointer: &str| {
@@ -547,6 +548,8 @@ fn unknown_model(body: &str) -> bool {
     body_code(body).as_deref() == Some("model_not_found")
         || message.contains("is not a valid model ID")
         || message.contains("The provided model identifier is invalid")
+        || (message.to_ascii_lowercase().contains("model")
+            && message.contains("is no longer available"))
         || (field("/error/type") == "not_found_error"
             && message.to_ascii_lowercase().contains("model"))
         || (field("/error/status") == "NOT_FOUND"

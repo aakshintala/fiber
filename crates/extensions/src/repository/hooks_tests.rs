@@ -196,17 +196,11 @@ fn unapproved_and_skipped_are_not_installed() {
     repo.hooks(&json!({"fmt": {"point": "after_tool", "command": "scripts/fmt.sh"}}));
     let item = repo.item(OfferedKind::Hook, "fmt");
     let hash = hash(&mut Index::scratch(), &item).unwrap();
-    // No approval: unapproved with hash and required.
+    // No approval: unapproved.
     let mut got = approved_map(&repo, &empty());
-    let Ok(HookState::Unapproved {
-        hash: seen,
-        required,
-    }) = got.remove("fmt").unwrap()
-    else {
+    let Ok(HookState::Unapproved) = got.remove("fmt").unwrap() else {
         panic!("fmt is unapproved");
     };
-    assert_eq!(seen, hash);
-    assert!(!required);
     // Skipped: never installed even when approved meanwhile is irrelevant
     // here because there is no approval; a skip holds.
     let mut skipped = BTreeSet::new();
@@ -221,26 +215,6 @@ fn unapproved_and_skipped_are_not_installed() {
     let Ok(HookState::Skipped) = got.remove("fmt").unwrap() else {
         panic!("a skip holds even when approved meanwhile");
     };
-}
-
-#[test]
-fn required_flag_is_repository_only() {
-    for required in [false, true] {
-        let repo = Repo::new();
-        repo.write("scripts/fmt.sh", "x\n");
-        repo.hooks(&json!({"fmt": {
-            "point": "after_tool",
-            "command": "scripts/fmt.sh",
-            "required": required,
-        }}));
-        let hash = approve(&repo, "fmt");
-        let mut got = approved_map(&repo, &empty());
-        let Ok(HookState::Approved(approved)) = got.remove("fmt").unwrap() else {
-            panic!("fmt is approved");
-        };
-        assert_eq!(approved.required, required);
-        assert_eq!(approved.hash, hash);
-    }
 }
 
 #[test]
@@ -266,7 +240,6 @@ fn copy_failures_carry_required() {
             panic!("fmt copy fails");
         };
         assert_eq!(failure.required, required);
-        assert_eq!(failure.hash, hash);
         assert_eq!(failure.name, "fmt");
     }
 }

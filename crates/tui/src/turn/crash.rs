@@ -260,6 +260,25 @@ pub(super) fn place(turns: &mut [Turn], fold: &mut Fold, aside: Aside) {
     }
 }
 
+/// Removes the ⟲ line the old session's `rewound` drew for `new`: `/fork`
+/// keeps the old conversation on screen, and the new session's
+/// `session_started` draws the line itself (`docs/tui.md`, "Rewind").
+pub(crate) fn drop_rewound_line(turns: &mut [Turn], fold: &mut Fold, new: &str) -> bool {
+    let prefix = format!("⟲ {new} ");
+    let is_it =
+        |aside: &Aside| matches!(aside, Aside::Line(line) if line.to_string().starts_with(&prefix));
+    let before = fold.asides.len();
+    fold.asides.retain(|(_, aside)| !is_it(aside));
+    let mut dropped = fold.asides.len() < before;
+    for turn in turns {
+        let before = turn.entries.len();
+        turn.entries
+            .retain(|entry| !matches!(entry, Entry::Aside(aside) if is_it(aside)));
+        dropped |= turn.entries.len() < before;
+    }
+    dropped
+}
+
 /// The jobs of orphaned-jobs line `id`, wherever it stands.
 fn orphans<'a>(
     turns: &'a mut [Turn],
@@ -496,8 +515,6 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         | EventKind::ExtensionMessage
         | EventKind::ExtensionLog
         | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
         | EventKind::DelegateStarted
         | EventKind::JobDelta
         | EventKind::JobLine

@@ -72,6 +72,7 @@ pub(crate) mod first_frame;
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;
+pub(crate) mod moved_clock;
 pub(crate) mod package;
 pub(crate) mod pty;
 pub(crate) mod repo_provider;
@@ -92,10 +93,15 @@ pub(crate) use fakes::wire::{
 )]
 pub(crate) use fakes::write_record;
 
+/// The debug test build, for controls deliberately absent from release artifacts.
+pub(crate) fn fiber_debug_binary() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fiber"))
+}
+
 /// Resolves the release-gate binary override, falling back to the debug
 /// binary unless it names an existing executable file.
 pub(crate) fn fiber_binary_for(release_bin: Option<&std::ffi::OsStr>) -> PathBuf {
-    let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let fallback = fiber_debug_binary();
     let Some(release_bin) = release_bin.filter(|path| !path.is_empty()) else {
         return fallback;
     };
@@ -389,6 +395,27 @@ impl Setup {
         Self::new()
     }
 
+    /// A setup with no provider, rooted under the owner's home: the sandbox
+    /// grants the temp dir as writable, so a fixture beneath it would
+    /// overlap and report unavailable instead of confining
+    /// (`docs/sandbox.md`, "How read denies are built").
+    pub(crate) fn under_home() -> Self {
+        let home = std::env::var_os("HOME").expect("HOME names the owner's home");
+        let root = fakes::TempDir::under(Path::new(&home), "fiber-sandbox-binary");
+        std::fs::create_dir_all(root.path().join("h")).unwrap();
+        std::fs::set_permissions(
+            root.path().join("h"),
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.path().join("w")).unwrap();
+        Self {
+            deadline: Deadline::start(),
+            root,
+            hub_slots: Mutex::new(Vec::new()),
+        }
+    }
+
     /// As [`Setup::new`], rooted under `parent` for a short socket path.
     pub(crate) fn new_under(parent: &Path) -> Self {
         let setup = Self::new_without_provider_under(parent);
@@ -460,6 +487,12 @@ impl Setup {
         self.root.path().join("w")
     }
 
+    /// An empty `~/.claude` under the run's `HOME`: without a source
+    /// directory no first-run import offer shows.
+    pub(crate) fn seed_claude_dir(&self) {
+        fs::create_dir_all(self.root.path().join(".claude")).unwrap();
+    }
+
     /// Installs a provider `fake` with model `m` on `openai-responses` at the
     /// fake server, and makes `fake/m` the configured model.
     pub(crate) fn provider(&self, server: &ProviderServer) {
@@ -525,7 +558,7 @@ impl Setup {
     /// debug-only `keeper_bound` from `FIBER_KEEPER_BOUND_MS`, which the
     /// release binary ignores.
     pub(crate) fn fiber_debug_build(&self, args: &[&str]) -> Command {
-        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
+        self.fiber_at(&fiber_debug_binary(), args)
     }
 
     /// One invocation of an explicitly supplied Fiber executable, with the
@@ -2888,6 +2921,14 @@ pub(crate) const HELLO_KINDS: [&str; 15] = {
     kinds
 };
 
+/// [`HELLO_KINDS`] on a model Fiber doesn't know, which adds its
+/// `model_guessed` notice.
+pub(crate) fn new_model_hello_kinds() -> Vec<&'static str> {
+    let mut kinds: Vec<&str> = HELLO_KINDS.into();
+    kinds.insert(3, "notice");
+    kinds
+}
+
 /// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
 /// for byte (as in `tests/tool_calls/tools.rs`).
 pub(crate) const PIXEL: [u8; 69] = [
@@ -3244,6 +3285,63 @@ pub(crate) struct KillGroup(pub(crate) u32);
 impl Drop for KillGroup {
     fn drop(&mut self) {
         drop(fakes::kill_group(self.0, "KILL"));
+    }
+}
+
+/// A program that is not Fiber's: the same command line Fiber's own
+/// commands run, in a process group of its own.
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) struct Bystander {
+    child: Child,
+    watchdog: Option<Watchdog>,
+}
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+impl Bystander {
+    pub(crate) fn start() -> Self {
+        let mut command = Command::new("sleep");
+        command
+            .arg("600")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(fakes::child_env());
+        let (child, watchdog) = spawn_watched(&mut command);
+        Self {
+            child,
+            watchdog: Some(watchdog),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_running(&mut self, after: &str) {
+        let status = self.child.try_wait().unwrap();
+        assert!(status.is_none(), "{after} ended it: {status:?}");
+    }
+
+    /// Ends it, and checks that nothing had signalled it first: an
+    /// earlier signal still on its way would be the one it reports.
+    #[track_caller]
+    pub(crate) fn assert_untouched(mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        self.assert_running("the journey");
+        self.child.kill().unwrap();
+        assert_eq!(self.child.wait().unwrap().signal(), Some(9));
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        }
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 

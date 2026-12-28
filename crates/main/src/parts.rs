@@ -129,8 +129,8 @@ pub(crate) fn per_run(model: Option<String>, overrides: Vec<String>) -> Vec<Stri
 }
 
 /// As [`parts_in`], for the Fiber home and workspace the environment
-/// names: a live session composes process extensions under its launch
-/// identity, starting pending MCP before extension/provider waits.
+/// names, for a live session: pending MCP starts before
+/// extension/provider waits.
 #[allow(
     clippy::too_many_arguments,
     reason = "one entry composition: the recorded model, credential, thinking, clock, host, reads and diagnostic process"
@@ -208,19 +208,12 @@ pub(crate) fn parts_in(
     )
 }
 
-/// What a live session composes with beyond [`parts_in`]: the session's
-/// id, why it started and the log cursor captured before its processes
-/// started. Process activation waits and admits under this identity; a
-/// required miss fails the composition before any line is written.
+/// What a live session composes with beyond [`parts_in`].
 pub(crate) struct SessionLaunch {
-    /// The session's id, as `extension_hello` carries it.
+    /// The session's id.
     pub id: contract::SessionId,
     /// Client environment pairs saved on `session_started` and used by model tools.
     pub env: Vec<String>,
-    /// Why the session started, resent after a restart.
-    pub reason: contract::events::ExtensionReason,
-    /// The log cursor captured before the first process started.
-    pub event_cursor: u64,
 }
 
 /// Reads the one startup configuration and constructs its diagnostic writer.
@@ -263,27 +256,8 @@ fn load_configuration(
     Ok((config, diag, notices))
 }
 
-/// Settles one composition step for a live session: a failure after
-/// process activation abandons what started, bounded, so no descendant
-/// outlives the failed composition. Model, inspection and test paths
-/// pass no launch and settle unchanged.
-fn settle<T>(
-    result: Result<T, Failure>,
-    extensions: &extensions::SessionExtensions,
-    launch: &Option<SessionLaunch>,
-) -> Result<T, Failure> {
-    result.inspect_err(|_| {
-        if launch.is_some() {
-            drop(extensions.finish_processes(&support::cancel::Token::new()));
-        }
-    })
-}
-
-/// Loads the session's extensions: without a launch, the registry-only
-/// load model, inspection and test callers use; with one, the session
-/// load that starts process extensions under the launch identity. A
-/// required process miss abandons what started and fails the composition
-/// before any session line is written, as a required MCP server does.
+/// Loads the session's extensions: without a launch, the load model,
+/// inspection and test callers use; with one, the live session load.
 #[allow(
     clippy::too_many_arguments,
     reason = "one extension load: homes, model choice, clock, runner host and launch identity"
@@ -291,77 +265,31 @@ fn settle<T>(
 fn load_session_extensions(
     home: &Path,
     workspace: &Path,
-    project: &config::ProjectKey,
     config: &Config,
     clock: Arc<dyn contract::clock::Clock>,
     locks: Arc<dyn contract::files::PathLock>,
     host: Option<Arc<extensions::HostScript>>,
     seed: extensions::StateSeed,
     set: extensions::RepositorySet,
-    launch: &Option<SessionLaunch>,
+    live: bool,
     diag: &Arc<log::diag::Diag>,
 ) -> Result<extensions::SessionExtensions, Failure> {
-    let Some(launch) = launch else {
-        // The sink installs before the first entry script runs, so an
-        // entry's own `host.http` still records; at info no writer
-        // passes and entry requests stay unobserved.
+    // The sink installs before the first entry script runs, so an
+    // entry's own `host.http` still records; at info no writer
+    // passes and entry requests stay unobserved.
+    let debug = diag
+        .debugging()
+        .then(|| Arc::clone(diag) as Arc<dyn contract::diag::DebugLog>);
+    if !live {
         return Ok(extensions::SessionExtensions::load_repository(
-            home,
-            config,
-            clock,
-            locks,
-            host,
-            seed,
-            set,
-            diag.debugging()
-                .then(|| Arc::clone(diag) as Arc<dyn contract::diag::DebugLog>),
+            home, config, clock, locks, host, seed, set, debug,
         ));
-    };
-    let start = extensions::StartContext {
-        session_id: launch.id.clone(),
-        reason: launch.reason,
-        workspace: workspace.to_path_buf(),
-        data_dirs: extensions::DataDirBases {
-            home: home.to_path_buf(),
-            project: project.clone(),
-        },
-        drive: None,
-        event_cursor: launch.event_cursor,
-    };
-    let set = extensions::SessionExtensions::load_session_with_diagnostics(
-        home,
-        config,
-        clock,
-        locks,
-        host,
-        seed,
-        set,
-        start,
-        BTreeSet::new(),
-        // The sink installs before the first child starts, so a process
-        // callback's own `host.http` still records; at info no writer
-        // passes and process requests stay unobserved.
-        diag.debugging()
-            .then(|| Arc::clone(diag) as Arc<dyn contract::diag::DebugLog>),
-    );
-    if let Some(notice) = set
-        .notices()
-        .into_iter()
-        .find(|notice| notice.code == contract::ErrorCode::ExtensionRequiredFailed)
-    {
-        drop(set.finish_processes(&support::cancel::Token::new()));
-        return Err(Failure {
-            code: contract::ErrorCode::ExtensionRequiredFailed,
-            message: format!(
-                "{}: {}",
-                notice.extension.unwrap_or_default(),
-                notice.message
-            ),
-            retry_after_ms: None,
-            provider: None,
-        });
     }
-    Ok(set)
+    Ok(
+        extensions::SessionExtensions::load_session_with_diagnostics(
+            home, config, clock, locks, host, seed, set, workspace, debug,
+        ),
+    )
 }
 
 fn protected_paths_notice(
@@ -559,33 +487,24 @@ fn parts_inner(
     let mut extensions = load_session_extensions(
         &home,
         &workspace,
-        &project,
         &config,
         Arc::clone(&clock),
         session_locks,
         host,
         seed,
         set,
-        &launch,
+        launch.is_some(),
         &diag,
     )?;
     drop(extensions_timing);
     // A required repository extension that did not load fails the start
     // before any session line is written.
-    settle(
-        session_extensions::required(&extensions),
-        &extensions,
-        &launch,
-    )?;
+    session_extensions::required(&extensions)?;
     // Declared hooks with no extension to run them and any `blocking`
     // entry fail the start closed, so a guard never fails open. The hooks
     // gate reads the session's filtered repository contribution, so an
     // unapproved entry stays withheld.
-    settle(
-        session_extensions::missing_hooks(&config, &extensions),
-        &extensions,
-        &launch,
-    )?;
+    session_extensions::missing_hooks(&config, &extensions)?;
     // The session's diagnostics, installed after load and before any
     // provider work: at debug the installed writer observes eligible
     // provider HTTP and times non-tool hook chains, and the retained sink
@@ -614,63 +533,59 @@ fn parts_inner(
     // Grouped: a model whose host setting has no value is left out without a
     // notice, and the model picker counts it instead; only a value that is
     // not a host raises `model_unconfigured` (`docs/errors.md`, "Registry").
-    let ((naming, notices), composition) = settle(
-        lua_providers::add_lua_with(
-            &extensions,
-            providers,
-            extensions::models_dev::ComposeInputs {
-                home: &home,
-                config: &config,
-                max_age: Some(config::refresh_after(&config)),
-                now: clock.wall(),
-                lookup: &lookup,
-                fill: extensions::models_dev::PlaceholderFill::Grouped,
-            },
-            &run,
-            &mut |stage, providers, stage_notices| {
-                match stage {
-                    lua_providers::Stage::CatalogApplied => {
-                        if config::models_dev_enabled(&config) {
-                            let matches = extensions::models_dev::match_counts(&home, providers);
-                            diag.debug_event(
-                                "models_dev_match",
-                                "The models.dev catalog match counts.",
-                                &matches,
-                            );
-                        }
-                    }
-                    lua_providers::Stage::LuaAdded | lua_providers::Stage::PlaceholdersFilled => {}
-                }
-                if let Some(previous) = model_snapshot.take() {
-                    let current = provider_model_snapshot(providers);
-                    let dropped = dropped_models(&previous, &current);
-                    let (code, fallback_reason) = match stage {
-                        lua_providers::Stage::LuaAdded => {
-                            ("startup.models_lua_added", "unmatched_lua_add")
-                        }
-                        lua_providers::Stage::CatalogApplied => {
-                            ("startup.models_catalog_applied", "unmatched_catalog_apply")
-                        }
-                        lua_providers::Stage::PlaceholdersFilled => (
-                            "startup.models_placeholders_filled",
-                            "unmatched_placeholder_fill",
-                        ),
-                    };
-                    record_model_stage(
-                        &diag,
-                        code,
-                        stage.name(),
-                        &current,
-                        &dropped,
-                        stage_notices,
-                        fallback_reason,
-                    );
-                    model_snapshot = Some(current);
-                }
-            },
-        ),
+    let ((naming, notices), composition) = lua_providers::add_lua_with(
         &extensions,
-        &launch,
+        providers,
+        extensions::models_dev::ComposeInputs {
+            home: &home,
+            config: &config,
+            max_age: Some(config::refresh_after(&config)),
+            now: clock.wall(),
+            lookup: &lookup,
+            fill: extensions::models_dev::PlaceholderFill::Grouped,
+        },
+        &run,
+        &mut |stage, providers, stage_notices| {
+            match stage {
+                lua_providers::Stage::CatalogApplied => {
+                    if config::models_dev_enabled(&config) {
+                        let matches = extensions::models_dev::match_counts(&home, providers);
+                        diag.debug_event(
+                            "models_dev_match",
+                            "The models.dev catalog match counts.",
+                            &matches,
+                        );
+                    }
+                }
+                lua_providers::Stage::LuaAdded | lua_providers::Stage::PlaceholdersFilled => {}
+            }
+            if let Some(previous) = model_snapshot.take() {
+                let current = provider_model_snapshot(providers);
+                let dropped = dropped_models(&previous, &current);
+                let (code, fallback_reason) = match stage {
+                    lua_providers::Stage::LuaAdded => {
+                        ("startup.models_lua_added", "unmatched_lua_add")
+                    }
+                    lua_providers::Stage::CatalogApplied => {
+                        ("startup.models_catalog_applied", "unmatched_catalog_apply")
+                    }
+                    lua_providers::Stage::PlaceholdersFilled => (
+                        "startup.models_placeholders_filled",
+                        "unmatched_placeholder_fill",
+                    ),
+                };
+                record_model_stage(
+                    &diag,
+                    code,
+                    stage.name(),
+                    &current,
+                    &dropped,
+                    stage_notices,
+                    fallback_reason,
+                );
+                model_snapshot = Some(current);
+            }
+        },
     )?;
     let mut providers = composition.providers;
     let catalog = composition.applied;
@@ -708,82 +623,67 @@ fn parts_inner(
     // The per-run layer first (`--model`, then `-c model=`), then the
     // recorded model, then configuration's `model`
     // (`docs/model-routing.md`, "Choosing the model").
-    let model = settle(
-        providers.choose(recorded, &config).map_err(|error| {
-            // Discovery's failed `credential()` left the asked provider
-            // without models: the run fails as the credential does.
-            if let Some((data, cause)) = providers.unlisted_for_credential(recorded, &config) {
-                return lua_providers::credential_failure(&data, cause);
-            }
-            let mut failure = failed(error.code(), error);
-            let notices = startup_notices
-                .iter()
-                .filter(|notice| !failure.message.contains(notice.message.as_str()))
-                .map(|notice| format!("- {}", notice.message))
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !notices.is_empty() {
-                failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
-            }
-            failure
-        }),
-        &extensions,
-        &launch,
-    )?;
+    let model = providers.choose(recorded, &config).map_err(|error| {
+        // Discovery's failed `credential()` left the asked provider
+        // without models: the run fails as the credential does.
+        if let Some((data, cause)) = providers.unlisted_for_credential(recorded, &config) {
+            return lua_providers::credential_failure(&data, cause);
+        }
+        let mut failure = failed(error.code(), error);
+        let notices = startup_notices
+            .iter()
+            .filter(|notice| !failure.message.contains(notice.message.as_str()))
+            .map(|notice| format!("- {}", notice.message))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !notices.is_empty() {
+            failure.message = format!("{}\nStartup notices:\n{}", failure.message, notices);
+        }
+        failure
+    })?;
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
-    let context_window = settle(
-        settings::context_window(model.model, &model.reference()),
-        &extensions,
-        &launch,
-    )?;
-    let label = settle(labels.label(&config, model.provider), &extensions, &launch)?;
+    let model_guesses = Arc::new(extensions::models_dev::ModelGuesses::default());
+    startup_notices.extend(model_guesses.notice_for(&model.reference(), model.model));
+    let context_window = settings::context_window(model.model, &model.reference())?;
+    let label = labels.label(&config, model.provider)?;
     let lua = providers.lua(&model.provider.name);
-    let lua_providers::Access { key, signer, .. } = settle(
-        scripted::access(model.provider, || {
-            if !config
-                .credentials()
-                .has_credential(model.provider, &|name| std::env::var(name).ok())
-            {
-                // Ordinary key acquisition retains its detailed missing-source
-                // diagnostic. Function providers never read stored origins.
-                if matches!(
-                    model.provider.credential_from,
-                    config::CredentialFrom::Stored { .. }
-                ) {
-                    crate::credential::session_credential(
-                        &config,
-                        model.provider,
-                        Some(&label),
-                        &run,
-                    )?;
-                }
-                return Err(crate::credential::no_label(
-                    &model.provider.name,
-                    &label,
-                    &config.credentials().labels(model.provider),
-                ));
+    let lua_providers::Access { key, signer, .. } = scripted::access(model.provider, || {
+        if !config
+            .credentials()
+            .has_credential(model.provider, &|name| std::env::var(name).ok())
+        {
+            // Ordinary key acquisition retains its detailed missing-source
+            // diagnostic. Function providers never read stored origins.
+            if matches!(
+                model.provider.credential_from,
+                config::CredentialFrom::Stored { .. }
+            ) {
+                crate::credential::session_credential(&config, model.provider, Some(&label), &run)?;
             }
-            lua_providers::session_credential(lua, model.provider, &label, || {
-                if let Some(asked) = labels.asked {
-                    let listed = config.credentials().labels(model.provider);
-                    if !listed.iter().any(|label| label == asked) {
-                        return Err(crate::credential::no_label(
-                            &model.provider.name,
-                            asked,
-                            &listed,
-                        ));
-                    }
+            return Err(crate::credential::no_label(
+                &model.provider.name,
+                &label,
+                &config.credentials().labels(model.provider),
+            ));
+        }
+        lua_providers::session_credential(lua, model.provider, &label, || {
+            if let Some(asked) = labels.asked {
+                let listed = config.credentials().labels(model.provider);
+                if !listed.iter().any(|label| label == asked) {
+                    return Err(crate::credential::no_label(
+                        &model.provider.name,
+                        asked,
+                        &listed,
+                    ));
                 }
-                crate::credential::session_credential(&config, model.provider, Some(&label), &run)
-                    .map(|(_, key)| key)
-            })
-            .map(|read| lua_providers::Access::new(lua, read))
-        }),
-        &extensions,
-        &launch,
-    )?;
+            }
+            crate::credential::session_credential(&config, model.provider, Some(&label), &run)
+                .map(|(_, key)| key)
+        })
+        .map(|read| lua_providers::Access::new(lua, read))
+    })?;
     let session_credential = (key.clone(), signer.clone());
     let here = Here {
         workspace: workspace.clone(),
@@ -791,17 +691,13 @@ fn parts_inner(
         cache_diagnostics: config.flag("cache.diagnostics", None).unwrap_or_default(),
         databricks_request_tags: config.databricks_request_tags().cloned(),
     };
-    let (provider, observe) = settle(
-        connect_observed(
-            model,
-            key,
-            signer,
-            lua.map(|lua| (lua, label.as_str())),
-            &here,
-            &diagnostics(&diag),
-        ),
-        &extensions,
-        &launch,
+    let (provider, observe) = connect_observed(
+        model,
+        key,
+        signer,
+        lua.map(|lua| (lua, label.as_str())),
+        &here,
+        &diagnostics(&diag),
     )?;
     // The provider crate knows no account, so the session names the
     // credential label on a call that could not connect
@@ -901,19 +797,15 @@ fn parts_inner(
         &model.reference(),
         &mut startup_notices,
     );
-    let thinking = settle(
-        settings::thinking(
-            model.thinking,
-            recorded_thinking,
-            &config,
-            model.model,
-            &model.reference(),
-            &mut startup_notices,
-        )
-        .map_err(|e| failed(e.code, e.message)),
-        &extensions,
-        &launch,
-    )?;
+    let thinking = settings::thinking(
+        model.thinking,
+        recorded_thinking,
+        &config,
+        model.model,
+        &model.reference(),
+        &mut startup_notices,
+    )
+    .map_err(|e| failed(e.code, e.message))?;
     let loader = switch::Loader {
         extensions: Arc::clone(&extensions),
         clock: Arc::clone(&clock),
@@ -930,7 +822,8 @@ fn parts_inner(
         loader,
         reads,
     )
-    .deprecations(Arc::clone(&model_deprecations));
+    .deprecations(Arc::clone(&model_deprecations))
+    .guesses(model_guesses);
     // The model's provider file loads at its credential read; other
     // provider files wait for their own first use.
     // The session log's path is set by the caller, which mints the session
@@ -982,7 +875,7 @@ fn parts_inner(
     let sandbox = std::sync::Arc::new(std::sync::Mutex::new(sandbox_settings));
     let mut mcp = match preloaded_mcp {
         Some(mcp) => mcp,
-        None => settle(mcp_servers::specs(&config), &extensions, &launch)?,
+        None => mcp_servers::specs(&config)?,
     };
     mcp.notices.splice(0..0, startup_notices);
     Ok(Parts {

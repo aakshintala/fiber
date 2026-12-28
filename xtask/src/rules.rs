@@ -6,8 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
+use crate::durations::{is_ident, is_punct};
 use crate::select::is_test_file;
 
 const LINE_CAP: usize = 800;
@@ -699,7 +700,7 @@ pub(crate) fn spawn_sites(files: &[RustFile]) -> Vec<String> {
         }
         match direct_starts(file) {
             Ok(starts) => failures.extend(starts),
-            Err(stalled) => failures.push(stalled_cursor_diagnostic(file, stalled)),
+            Err(failure) => failures.push(failure),
         }
     }
     failures
@@ -750,9 +751,9 @@ fn creates_descriptor(tokens: &[SourceToken], i: usize) -> bool {
 }
 
 /// The direct starts in one file's production code.
-fn direct_starts(file: &RustFile) -> Result<Vec<String>, StalledCursor> {
-    let mut tokens = source_tokens(&file.source)?;
-    let tests = test_only_tokens(&tokens)?;
+fn direct_starts(file: &RustFile) -> Result<Vec<String>, String> {
+    let mut tokens = file_tokens(file)?;
+    let tests = test_only_tokens(&tokens);
     let mut tests = tests.into_iter();
     tokens.retain(|_| !tests.next().unwrap_or(false));
     let names = |word: &str| (0..tokens.len()).any(|i| ident(tokens.get(i), word));
@@ -1170,14 +1171,6 @@ fn signal_at(trees: &[TokenTree], i: usize) -> Option<&'static str> {
     }
 }
 
-fn is_punct(tree: Option<&TokenTree>, ch: char) -> bool {
-    matches!(tree, Some(TokenTree::Punct(punct)) if punct.as_char() == ch)
-}
-
-fn is_ident(tree: Option<&TokenTree>, word: &str) -> bool {
-    matches!(tree, Some(TokenTree::Ident(ident)) if ident == word)
-}
-
 /// Whether `tree` is the `"kill"` argument: the command's name on its
 /// own, not a longer string that merely mentions it.
 fn is_kill_literal(tree: Option<&TokenTree>) -> bool {
@@ -1474,319 +1467,107 @@ const HOME_COMPONENTS: &[&str] = &[
     "skills",
 ];
 
-const MAX_HOME_JOIN_WORK: usize = 16_384;
-const MAX_HOME_JOIN_CONTEXT_BYTES: usize = 1_048_576;
-
-#[derive(Debug, PartialEq, Eq)]
-struct StalledCursor {
-    line: usize,
-}
-
-/// Keep every scanner collection within the input that produced its entries.
-/// `checked_sub` makes the cap independent of a comparison whose mutation could
-/// turn a fail-closed bound into an unbounded push.
-fn push_bounded<T>(
-    values: &mut Vec<T>,
-    value: T,
-    input_len: usize,
-    line: usize,
-) -> Result<(), StalledCursor> {
-    input_len
-        .checked_sub(values.len())
-        .and_then(|remaining| remaining.checked_sub(1))
-        .ok_or(StalledCursor { line })?;
-    values.push(value);
-    Ok(())
-}
-
-struct HomeJoinBudget {
-    steps: usize,
-    bytes: usize,
-}
-
-impl HomeJoinBudget {
-    fn new(steps: usize, bytes: usize) -> Self {
-        Self { steps, bytes }
-    }
-
-    fn spend_steps(&mut self, amount: usize, line: usize) -> Result<(), StalledCursor> {
-        let remaining = self
-            .steps
-            .checked_sub(amount)
-            .ok_or(StalledCursor { line })?;
-        if remaining == 0 {
-            return Err(StalledCursor { line });
-        }
-        self.steps = remaining;
-        Ok(())
-    }
-
-    fn spend_bytes(&mut self, amount: usize, line: usize) -> Result<(), StalledCursor> {
-        let remaining = self
-            .bytes
-            .checked_sub(amount)
-            .ok_or(StalledCursor { line })?;
-        if remaining == 0 {
-            return Err(StalledCursor { line });
-        }
-        self.bytes = remaining;
-        Ok(())
-    }
-}
-
-struct SourceCursor<'a> {
-    source: &'a str,
-    chars: std::iter::Peekable<std::str::CharIndices<'a>>,
-    line: usize,
-}
-
-impl<'a> SourceCursor<'a> {
-    fn new(source: &'a str) -> Self {
-        Self {
-            source,
-            chars: source.char_indices().peekable(),
-            line: 1,
-        }
-    }
-
-    fn peek(&mut self) -> Option<(usize, char)> {
-        self.chars.peek().copied()
-    }
-
-    fn offset(&mut self) -> usize {
-        self.peek().map_or(self.source.len(), |(offset, _)| offset)
-    }
-
-    fn starts_with(&mut self, text: &str) -> bool {
-        self.source
-            .get(self.offset()..)
-            .is_some_and(|remaining| remaining.starts_with(text))
-    }
-
-    fn next(&mut self) -> Option<(usize, char)> {
-        let next = self.chars.next();
-        if next.is_some_and(|(_, character)| character == '\n') {
-            self.line += 1;
-        }
-        next
-    }
-
-    fn advance(&mut self) -> Result<(usize, char), StalledCursor> {
-        // Inspect the iterator directly: a stalled `peek` must not hide EOF.
-        let before = self.chars.peek().map(|(offset, _)| *offset);
-        let next = self.next();
-        let after = self.chars.peek().map(|(offset, _)| *offset);
-        if before == after {
-            return Err(StalledCursor { line: self.line });
-        }
-        next.ok_or(StalledCursor { line: self.line })
-    }
-
-    fn consume_to(&mut self, end: usize) -> Result<(), StalledCursor> {
-        while self.offset() < end {
-            self.advance()?;
-        }
-        Ok(())
-    }
-
-    fn consume(&mut self, text: &str) -> Result<(), StalledCursor> {
-        for expected in text.chars() {
-            let (_, actual) = self.advance()?;
-            debug_assert_eq!(actual, expected);
-        }
-        Ok(())
-    }
-}
-
-/// Rust tokens needed by the source gates. Comments disappear, while string
-/// literals remain available as path and identity values.
-fn source_tokens(source: &str) -> Result<Vec<SourceToken>, StalledCursor> {
-    let bytes = source.as_bytes();
-    let mut cursor = SourceCursor::new(source);
+/// Rust tokens needed by the source gates: proc-macro2's tree, flattened.
+/// Comments and character literals disappear, while string literals remain
+/// available, as written between their quotes, as path and identity values.
+fn source_tokens(source: &str) -> Result<Vec<SourceToken>, proc_macro2::LexError> {
     let mut tokens = Vec::new();
-    while let Some((at, character)) = cursor.peek() {
-        if character.is_ascii_whitespace() {
-            cursor.advance()?;
-            continue;
-        }
-        if cursor.starts_with("//") {
-            cursor.consume("//")?;
-            while cursor
-                .peek()
-                .is_some_and(|(_, character)| character != '\n')
-            {
-                cursor.advance()?;
-            }
-            continue;
-        }
-        if cursor.starts_with("/*") {
-            cursor.consume("/*")?;
-            let mut nesting = vec![()];
-            while !nesting.is_empty() {
-                if cursor.starts_with("/*") {
-                    cursor.consume("/*")?;
-                    push_bounded(&mut nesting, (), bytes.len(), cursor.line)?;
-                } else if cursor.starts_with("*/") {
-                    cursor.consume("*/")?;
-                    nesting.pop();
-                } else if cursor.chars.peek().is_none() {
-                    break;
-                } else {
-                    cursor.advance()?;
-                }
-            }
-            continue;
-        }
-        if let Some(end) = char_literal_end(source, at) {
-            cursor.consume_to(end)?;
-            continue;
-        }
-        if let Some((quote, raw, hashes)) = string_start(bytes, at) {
-            let token_line = cursor.line;
-            cursor.consume_to(quote.saturating_add(1))?;
-            let content_start = cursor.offset();
-            if raw {
-                let closing = format!("\"{}", "#".repeat(hashes));
-                while cursor.peek().is_some() && !cursor.starts_with(&closing) {
-                    cursor.advance()?;
-                }
-            } else {
-                let mut escaped = false;
-                while let Some((_, character)) = cursor.peek() {
-                    if character == '"' && !escaped {
-                        break;
-                    }
-                    cursor.advance()?;
-                    escaped = character == '\\' && !escaped;
-                }
-            }
-            let content_end = cursor.offset();
-            let value = source
-                .get(content_start..content_end)
-                .unwrap_or_default()
-                .to_owned();
-            push_bounded(
-                &mut tokens,
-                SourceToken {
-                    kind: SourceKind::String(value),
-                    line: token_line,
-                },
-                bytes.len(),
-                token_line,
-            )?;
-            if cursor.peek().is_some_and(|(_, character)| character == '"') {
-                cursor.advance()?;
-                if raw {
-                    for _ in 0..hashes {
-                        cursor.advance()?;
-                    }
-                }
-            }
-            continue;
-        }
-        let token_line = cursor.line;
-        if character.is_ascii_alphabetic() || character == '_' {
-            let start = at;
-            while cursor
-                .peek()
-                .is_some_and(|(_, next)| next.is_ascii_alphanumeric() || next == '_')
-            {
-                cursor.advance()?;
-            }
-            let value = source
-                .get(start..cursor.offset())
-                .unwrap_or_default()
-                .to_owned();
-            push_bounded(
-                &mut tokens,
-                SourceToken {
-                    kind: SourceKind::Ident(value),
-                    line: token_line,
-                },
-                bytes.len(),
-                token_line,
-            )?;
-        } else {
-            cursor.advance()?;
-            push_bounded(
-                &mut tokens,
-                SourceToken {
-                    kind: SourceKind::Punct(character),
-                    line: token_line,
-                },
-                bytes.len(),
-                token_line,
-            )?;
-        }
-    }
+    flatten(source.parse()?, &mut tokens);
     Ok(tokens)
 }
 
-fn char_literal_end(source: &str, at: usize) -> Option<usize> {
-    let mut chars = source.get(at..)?.char_indices().peekable();
-    if chars.next()?.1 != '\'' {
-        return None;
-    }
-    let first = chars.next()?.1;
-    if first == '\\' {
-        match chars.next()?.1 {
-            'u' if chars.peek().is_some_and(|(_, character)| *character == '{') => {
-                chars.next();
-                let mut closed = false;
-                for (_, character) in chars.by_ref() {
-                    if character == '}' {
-                        closed = true;
-                        break;
-                    }
-                }
-                if !closed {
-                    return None;
-                }
-            }
-            'x' => {
-                chars.next()?;
-                chars.next()?;
-            }
-            _ => {}
-        }
-    } else if matches!(first, '\'' | '\n') {
-        return None;
-    }
-    let (closing, character) = chars.next()?;
-    if character != '\'' {
-        return None;
-    }
-    at.checked_add(closing)?.checked_add(character.len_utf8())
+/// The tokens of one file, or the failure naming it: a file that does not
+/// tokenise could hide anything, so it fails the check.
+fn file_tokens(file: &RustFile) -> Result<Vec<SourceToken>, String> {
+    source_tokens(&file.source)
+        .map_err(|e| format!("{}: does not tokenise as Rust: {e}", file.path))
 }
 
-/// Start of a normal or raw Rust string; `quote` is the opening quote offset.
-fn string_start(bytes: &[u8], at: usize) -> Option<(usize, bool, usize)> {
-    for prefix in [b"br".as_slice(), b"cr", b"r", b"b", b"c", b""] {
-        if !bytes
-            .get(at..)
-            .is_some_and(|remaining| remaining.starts_with(prefix))
-        {
-            continue;
-        }
-        let Some(prefix_end) = at.checked_add(prefix.len()) else {
-            continue;
-        };
-        let Some(suffix) = bytes.get(prefix_end..) else {
-            continue;
-        };
-        if prefix.ends_with(b"r") {
-            let hashes = suffix.iter().take_while(|&&byte| byte == b'#').count();
-            let Some(quote) = prefix_end.checked_add(hashes) else {
-                continue;
-            };
-            if bytes.get(quote) == Some(&b'"') {
-                return Some((quote, true, hashes));
+fn flatten(stream: TokenStream, tokens: &mut Vec<SourceToken>) {
+    let mut trees = stream.into_iter().peekable();
+    while let Some(tree) = trees.next() {
+        let line = tree.span().start().line;
+        match tree {
+            TokenTree::Group(group) => {
+                let (open, close) = match group.delimiter() {
+                    Delimiter::Parenthesis => (Some('('), Some(')')),
+                    Delimiter::Brace => (Some('{'), Some('}')),
+                    Delimiter::Bracket => (Some('['), Some(']')),
+                    Delimiter::None => (None, None),
+                };
+                let punct = |ch, line| SourceToken {
+                    kind: SourceKind::Punct(ch),
+                    line,
+                };
+                tokens.extend(open.map(|ch| punct(ch, group.span_open().start().line)));
+                flatten(group.stream(), tokens);
+                tokens.extend(close.map(|ch| punct(ch, group.span_close().start().line)));
             }
-        } else if suffix.first() == Some(&b'"') {
-            return Some((prefix_end, false, 0));
+            TokenTree::Punct(punct) => {
+                // A doc comment arrives as `#`, `!` when inner, and a
+                // `[doc = ..]` group, each spanning the comment's own text.
+                if punct.as_char() == '#'
+                    && punct
+                        .span()
+                        .source_text()
+                        .is_some_and(|text| text.starts_with('/'))
+                {
+                    trees.next_if(
+                        |next| matches!(next, TokenTree::Punct(bang) if bang.as_char() == '!'),
+                    );
+                    trees.next();
+                    continue;
+                }
+                tokens.push(SourceToken {
+                    kind: SourceKind::Punct(punct.as_char()),
+                    line,
+                });
+            }
+            TokenTree::Ident(ident) => words(&ident.to_string(), line, tokens),
+            TokenTree::Literal(literal) => {
+                let text = literal.to_string();
+                if let Some(value) = string_value(&text) {
+                    tokens.push(SourceToken {
+                        kind: SourceKind::String(value.to_owned()),
+                        line,
+                    });
+                } else if text.starts_with("b'") {
+                    words("b", line, tokens);
+                } else if !text.starts_with('\'') {
+                    words(&text, line, tokens);
+                }
+            }
         }
     }
-    None
+}
+
+/// What a string literal of any prefix holds between its quotes, escapes
+/// unprocessed; `None` for any other literal.
+fn string_value(literal: &str) -> Option<&str> {
+    let quoted = literal
+        .trim_start_matches(['b', 'c', 'r'])
+        .trim_start_matches('#');
+    let (value, _suffix) = quoted.strip_prefix('"')?.rsplit_once('"')?;
+    Some(value)
+}
+
+/// A number or identifier as the gates read it: each run that starts with a
+/// letter or `_` is one identifier, every other character a punctuation mark.
+fn words(text: &str, line: usize, tokens: &mut Vec<SourceToken>) {
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let (kind, len) = if first.is_ascii_alphabetic() || first == '_' {
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let word = rest.get(..len).unwrap_or_default();
+            (SourceKind::Ident(word.to_owned()), len)
+        } else {
+            (SourceKind::Punct(first), first.len_utf8())
+        };
+        tokens.push(SourceToken { kind, line });
+        rest = rest.get(len..).unwrap_or_default();
+    }
 }
 
 fn ident(token: Option<&SourceToken>, word: &str) -> bool {
@@ -1853,49 +1634,24 @@ fn struct_body(tokens: &[SourceToken], at: usize) -> bool {
     })
 }
 
-fn test_item_end(
-    tokens: &[SourceToken],
-    start: usize,
-    field: bool,
-) -> Result<usize, StalledCursor> {
+fn test_item_end(tokens: &[SourceToken], start: usize, field: bool) -> usize {
     let mut groups = Vec::new();
     for i in start..tokens.len() {
         if groups.is_empty() {
             if punct(tokens.get(i), ';') || (field && punct(tokens.get(i), ',')) {
-                return Ok(i);
+                return i;
             }
             if field && punct(tokens.get(i), '}') {
-                return Ok(i.saturating_sub(1));
+                return i.saturating_sub(1);
             }
             if punct(tokens.get(i), '{') {
-                return Ok(matching(tokens, i, '{', '}').unwrap_or(tokens.len() - 1));
+                return matching(tokens, i, '{', '}').unwrap_or(tokens.len() - 1);
             }
         }
         match tokens.get(i).map(|token| &token.kind) {
-            Some(SourceKind::Punct('(')) => {
-                push_bounded(
-                    &mut groups,
-                    ')',
-                    tokens.len(),
-                    tokens.get(i).map_or(1, |token| token.line),
-                )?;
-            }
-            Some(SourceKind::Punct('[')) => {
-                push_bounded(
-                    &mut groups,
-                    ']',
-                    tokens.len(),
-                    tokens.get(i).map_or(1, |token| token.line),
-                )?;
-            }
-            Some(SourceKind::Punct('<')) if field => {
-                push_bounded(
-                    &mut groups,
-                    '>',
-                    tokens.len(),
-                    tokens.get(i).map_or(1, |token| token.line),
-                )?;
-            }
+            Some(SourceKind::Punct('(')) => groups.push(')'),
+            Some(SourceKind::Punct('[')) => groups.push(']'),
+            Some(SourceKind::Punct('<')) if field => groups.push('>'),
             Some(SourceKind::Punct(close @ (')' | ']'))) if groups.last() == Some(close) => {
                 groups.pop();
             }
@@ -1905,7 +1661,7 @@ fn test_item_end(
             _ => {}
         }
     }
-    Ok(tokens.len().saturating_sub(1))
+    tokens.len().saturating_sub(1)
 }
 
 fn crate_root_cfg_test(tokens: &[SourceToken]) -> bool {
@@ -1925,11 +1681,11 @@ fn crate_root_cfg_test(tokens: &[SourceToken]) -> bool {
 }
 
 /// Marks cfg(test)-guarded items, including inline modules and file modules.
-fn test_only_tokens(tokens: &[SourceToken]) -> Result<Vec<bool>, StalledCursor> {
+fn test_only_tokens(tokens: &[SourceToken]) -> Vec<bool> {
     let mut marked = vec![false; tokens.len()];
     if crate_root_cfg_test(tokens) {
         marked.fill(true);
-        return Ok(marked);
+        return marked;
     }
     for (i, token) in tokens.iter().enumerate() {
         if !punct(Some(token), '#') {
@@ -1948,7 +1704,7 @@ fn test_only_tokens(tokens: &[SourceToken]) -> Result<Vec<bool>, StalledCursor> 
             continue;
         }
         let item = attr_end.saturating_add(1);
-        let end = test_item_end(tokens, item, struct_body(tokens, i))?;
+        let end = test_item_end(tokens, item, struct_body(tokens, i));
         for marked_token in marked
             .iter_mut()
             .take(end.saturating_add(1).min(tokens.len()))
@@ -1957,7 +1713,7 @@ fn test_only_tokens(tokens: &[SourceToken]) -> Result<Vec<bool>, StalledCursor> 
             *marked_token = true;
         }
     }
-    Ok(marked)
+    marked
 }
 
 fn module_target(
@@ -1993,19 +1749,8 @@ fn module_target(
     Some(format!("{}/{normalized}", root.trim_end_matches('/')))
 }
 
-fn stalled_cursor_diagnostic(file: &RustFile, stalled: StalledCursor) -> String {
-    format!(
-        "{}:{}: source cursor stopped advancing",
-        file.path, stalled.line
-    )
-}
-
 /// Production source files under crate `src/`, excluding conventional tests,
 /// cfg(test) items and files referenced only from cfg(test) modules.
-fn production_file<'a>(candidates: &[&'a RustFile], path: &str) -> Option<&'a RustFile> {
-    candidates.iter().copied().find(|file| file.path == path)
-}
-
 fn production_files(files: &[RustFile]) -> Result<Vec<&RustFile>, String> {
     let candidates: Vec<&RustFile> = files
         .iter()
@@ -2013,15 +1758,9 @@ fn production_files(files: &[RustFile]) -> Result<Vec<&RustFile>, String> {
         .collect();
     let paths: BTreeSet<&str> = candidates.iter().map(|f| f.path.as_str()).collect();
     let mut edges = Vec::new();
-    let mut token_budget = 0usize;
     for file in &candidates {
-        let tokens = source_tokens(&file.source)
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
-        let tests = test_only_tokens(&tokens)
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
-        token_budget = token_budget
-            .checked_add(tokens.len())
-            .ok_or_else(|| stalled_cursor_diagnostic(file, StalledCursor { line: 1 }))?;
+        let tokens = file_tokens(file)?;
+        let tests = test_only_tokens(&tokens);
         for i in 0..tokens.len().saturating_sub(2) {
             if !ident(tokens.get(i), "mod") || !punct(tokens.get(i + 2), ';') {
                 continue;
@@ -2035,17 +1774,11 @@ fn production_files(files: &[RustFile]) -> Result<Vec<&RustFile>, String> {
             if let Some(target) = module_target(file, name, &tokens, i)
                 && paths.contains(target.as_str())
             {
-                push_bounded(
-                    &mut edges,
-                    (
-                        file.path.as_str(),
-                        target,
-                        tests.get(i).copied().unwrap_or(false),
-                    ),
-                    token_budget,
-                    tokens.get(i).map_or(1, |token| token.line),
-                )
-                .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+                edges.push((
+                    file.path.as_str(),
+                    target,
+                    tests.get(i).copied().unwrap_or(false),
+                ));
             }
         }
     }
@@ -2054,42 +1787,16 @@ fn production_files(files: &[RustFile]) -> Result<Vec<&RustFile>, String> {
     for file in &candidates {
         let has_parent = edges.iter().any(|(_, target, _)| target == &file.path);
         if !has_parent && production.insert(file.path.as_str()) {
-            push_bounded(&mut pending, file.path.as_str(), candidates.len(), 1)
-                .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+            pending.push(file.path.as_str());
         }
     }
-    // Each candidate is enqueued once; cap both visits and queued paths if that invariant breaks.
-    for _ in 0..=candidates.len() {
-        let Some(parent) = pending.pop() else {
-            break;
-        };
+    // The set admits each file once, so a module cycle ends.
+    while let Some(parent) = pending.pop() {
         for (source, target, test_edge) in &edges {
-            if *source != parent {
-                continue;
-            }
-            if *test_edge {
-                continue;
-            }
-            if production.insert(target.as_str()) {
-                let file = production_file(&candidates, parent);
-                let line = 1;
-                push_bounded(&mut pending, target.as_str(), candidates.len(), line).map_err(
-                    |stalled| {
-                        if let Some(file) = file {
-                            stalled_cursor_diagnostic(file, stalled)
-                        } else {
-                            format!("{parent}:{}: source cursor stopped advancing", stalled.line)
-                        }
-                    },
-                )?;
+            if *source == parent && !*test_edge && production.insert(target.as_str()) {
+                pending.push(target.as_str());
             }
         }
-    }
-    if let Some(parent) = pending.last().copied() {
-        if let Some(file) = production_file(&candidates, parent) {
-            return Err(stalled_cursor_diagnostic(file, StalledCursor { line: 1 }));
-        }
-        return Err(format!("{parent}:1: source cursor stopped advancing"));
     }
     Ok(candidates
         .into_iter()
@@ -2195,28 +1902,6 @@ fn home_scope_context(
     }
 }
 
-fn push_source_site(
-    file: &RustFile,
-    tokens: &[SourceToken],
-    sites: &mut Vec<SourceSite>,
-    site: SourceSite,
-) -> Result<(), String> {
-    let line = site.line;
-    push_bounded(sites, site, tokens.len(), line)
-        .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))
-}
-
-fn push_source_failure(
-    file: &RustFile,
-    input_tokens: usize,
-    failures: &mut Vec<String>,
-    line: usize,
-    failure: String,
-) -> Result<(), String> {
-    push_bounded(failures, failure, input_tokens, line)
-        .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))
-}
-
 fn joined_literal(tokens: &[SourceToken], at: usize) -> bool {
     at >= 3
         && punct(tokens.get(at - 3), '.')
@@ -2224,33 +1909,13 @@ fn joined_literal(tokens: &[SourceToken], at: usize) -> bool {
         && punct(tokens.get(at - 1), '(')
 }
 
-#[cfg(test)]
-fn home_join_context(
-    tokens: &[SourceToken],
-    join_dot: usize,
-) -> Result<Option<String>, StalledCursor> {
-    home_join_context_with_budget(
-        tokens,
-        join_dot,
-        &mut HomeJoinBudget::new(MAX_HOME_JOIN_WORK, MAX_HOME_JOIN_CONTEXT_BYTES),
-    )
-}
-
-fn home_join_context_with_budget(
-    tokens: &[SourceToken],
-    join_dot: usize,
-    budget: &mut HomeJoinBudget,
-) -> Result<Option<String>, StalledCursor> {
-    let line = tokens.get(join_dot).map_or(1, |token| token.line);
+fn home_join_context(tokens: &[SourceToken], join_dot: usize) -> Option<String> {
     let mut join_dot = join_dot;
     let mut segments: Vec<String> = Vec::new();
-    for _ in 0..=tokens.len() {
-        budget.spend_steps(1, line)?;
-        let Some(end) = join_dot.checked_sub(1) else {
-            return Ok(None);
-        };
+    loop {
+        let end = join_dot.checked_sub(1)?;
         if ident(tokens.get(end), "home") {
-            let owner = if previous_punct(tokens, end, 1, '.') {
+            let mut context = if previous_punct(tokens, end, 1, '.') {
                 match end.checked_sub(2).and_then(|index| tokens.get(index)) {
                     Some(SourceToken {
                         kind: SourceKind::Ident(owner),
@@ -2258,27 +1923,23 @@ fn home_join_context_with_budget(
                     }) if matches!(owner.as_str(), "self" | "hub" | "inputs") => {
                         format!("{owner}.home")
                     }
-                    _ => return Ok(None),
+                    _ => return None,
                 }
             } else {
                 "home".to_owned()
             };
-            let mut context = owner;
-            budget.spend_bytes(context.len(), line)?;
             for segment in segments.iter().rev() {
-                budget.spend_bytes(segment.len().saturating_add(1), line)?;
                 context.push('/');
                 context.push_str(segment);
             }
-            return Ok(Some(context));
+            return Some(context);
         }
         if !punct(tokens.get(end), ')') {
-            return Ok(None);
+            return None;
         }
         let mut depth = 0usize;
         let mut open = None;
         for i in (0..=end).rev() {
-            budget.spend_steps(1, line)?;
             if punct(tokens.get(i), ')') {
                 depth = depth.saturating_add(1);
             }
@@ -2290,18 +1951,14 @@ fn home_join_context_with_budget(
                 }
             }
         }
-        let Some(open) = open else {
-            return Ok(None);
-        };
-        let Some(previous_dot) = open.checked_sub(2) else {
-            return Ok(None);
-        };
+        let open = open?;
+        let previous_dot = open.checked_sub(2)?;
         if !open
             .checked_sub(1)
             .is_some_and(|index| ident(tokens.get(index), "join"))
             || !punct(tokens.get(previous_dot), '.')
         {
-            return Ok(None);
+            return None;
         }
         let segment = open
             .checked_add(1)
@@ -2313,37 +1970,14 @@ fn home_join_context_with_budget(
                 })
             })
             .unwrap_or("*");
-        budget.spend_bytes(segment.len(), line)?;
-        push_bounded(&mut segments, segment.to_owned(), tokens.len(), line)?;
-        if previous_dot >= join_dot {
-            return Err(StalledCursor { line });
-        }
+        segments.push(segment.to_owned());
         join_dot = previous_dot;
     }
-    Err(StalledCursor { line })
 }
 
-#[cfg(test)]
-fn fiber_home_join(
-    tokens: &[SourceToken],
-    join_dot: usize,
-) -> Result<Option<String>, StalledCursor> {
-    fiber_home_join_with_budget(
-        tokens,
-        join_dot,
-        &mut HomeJoinBudget::new(MAX_HOME_JOIN_WORK, MAX_HOME_JOIN_CONTEXT_BYTES),
-    )
-}
-
-fn fiber_home_join_with_budget(
-    tokens: &[SourceToken],
-    join_dot: usize,
-    budget: &mut HomeJoinBudget,
-) -> Result<Option<String>, StalledCursor> {
-    let Some(context) = home_join_context_with_budget(tokens, join_dot, budget)? else {
-        return Ok(None);
-    };
-    Ok((!context.contains("/.agents") && !context.contains("/.config")).then_some(context))
+fn fiber_home_join(tokens: &[SourceToken], join_dot: usize) -> Option<String> {
+    home_join_context(tokens, join_dot)
+        .filter(|context| !context.contains("/.agents") && !context.contains("/.config"))
 }
 
 fn path_segment(value: &str, wanted: &str) -> bool {
@@ -2386,15 +2020,11 @@ fn file_operation_near(tokens: &[SourceToken], at: usize) -> bool {
     false
 }
 
-fn session_sites_with_tokens(
-    file: &RustFile,
-    tokens: &[SourceToken],
-) -> Result<Vec<SourceSite>, String> {
-    let test_only =
-        test_only_tokens(tokens).map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+fn session_sites_with_tokens(file: &RustFile, tokens: &[SourceToken]) -> Vec<SourceSite> {
+    let test_only = test_only_tokens(tokens);
     let mut sites = Vec::new();
     if file.krate == "log" {
-        return Ok(sites);
+        return sites;
     }
     for (i, token) in tokens.iter().enumerate() {
         if test_only.get(i).copied().unwrap_or(false) {
@@ -2418,20 +2048,15 @@ fn session_sites_with_tokens(
             None
         };
         if let Some(operation) = operation {
-            push_source_site(
-                file,
-                tokens,
-                &mut sites,
-                SourceSite {
-                    path: file.path.clone(),
-                    line: token.line,
-                    context: function_context(tokens, i),
-                    operation: operation.to_owned(),
-                },
-            )?;
+            sites.push(SourceSite {
+                path: file.path.clone(),
+                line: token.line,
+                context: function_context(tokens, i),
+                operation: operation.to_owned(),
+            });
         }
     }
-    Ok(sites)
+    sites
 }
 
 fn prompt_literal(value: &str) -> bool {
@@ -2440,21 +2065,14 @@ fn prompt_literal(value: &str) -> bool {
 
 #[cfg(test)]
 fn home_sites(file: &RustFile) -> Result<Vec<SourceSite>, String> {
-    let tokens =
-        source_tokens(&file.source).map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
-    home_sites_with_tokens(file, &tokens)
+    Ok(home_sites_with_tokens(file, &file_tokens(file)?))
 }
 
-fn home_sites_with_tokens(
-    file: &RustFile,
-    tokens: &[SourceToken],
-) -> Result<Vec<SourceSite>, String> {
-    let test_only =
-        test_only_tokens(tokens).map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+fn home_sites_with_tokens(file: &RustFile, tokens: &[SourceToken]) -> Vec<SourceSite> {
+    let test_only = test_only_tokens(tokens);
     let mut sites = Vec::new();
-    let mut join_budget = HomeJoinBudget::new(MAX_HOME_JOIN_WORK, MAX_HOME_JOIN_CONTEXT_BYTES);
     if file.krate == "config" {
-        return Ok(sites);
+        return sites;
     }
     for (i, token) in tokens.iter().enumerate() {
         if test_only.get(i).copied().unwrap_or(false) {
@@ -2468,8 +2086,7 @@ fn home_sites_with_tokens(
         let home_component = HOME_COMPONENTS.contains(&first);
         let prompt_candidate = prompt_literal(value);
         let home_context = if join && (home_component || prompt_candidate) {
-            fiber_home_join_with_budget(tokens, i - 3, &mut join_budget)
-                .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?
+            fiber_home_join(tokens, i - 3)
         } else {
             None
         };
@@ -2493,17 +2110,12 @@ fn home_sites_with_tokens(
                 |root| format!("{}|root:{root}", function_context(tokens, i)),
             );
             let context = home_scope_context(file, tokens, i, context, &operation);
-            push_source_site(
-                file,
-                tokens,
-                &mut sites,
-                SourceSite {
-                    path: file.path.clone(),
-                    line: token.line,
-                    context,
-                    operation,
-                },
-            )?;
+            sites.push(SourceSite {
+                path: file.path.clone(),
+                line: token.line,
+                context,
+                operation,
+            });
         }
     }
     for (i, (window, test_window)) in tokens.windows(5).zip(test_only.windows(5)).enumerate() {
@@ -2517,9 +2129,7 @@ fn home_sites_with_tokens(
         {
             continue;
         }
-        let Some(root) = fiber_home_join_with_budget(tokens, i, &mut join_budget)
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?
-        else {
+        let Some(root) = fiber_home_join(tokens, i) else {
             continue;
         };
         let Some(token) = window.get(3) else {
@@ -2533,19 +2143,14 @@ fn home_sites_with_tokens(
             format!("fn read_one|root:{root}"),
             operation,
         );
-        push_source_site(
-            file,
-            tokens,
-            &mut sites,
-            SourceSite {
-                path: file.path.clone(),
-                line: token.line,
-                context,
-                operation: operation.to_owned(),
-            },
-        )?;
+        sites.push(SourceSite {
+            path: file.path.clone(),
+            line: token.line,
+            context,
+            operation: operation.to_owned(),
+        });
     }
-    Ok(sites)
+    sites
 }
 
 fn consume_next_allowance(
@@ -2577,35 +2182,19 @@ fn consume_allowance(allowances: &[SourceAllowance], site: &SourceSite) -> bool 
 fn source_failures(files: &[RustFile], allowances: &[SourceAllowance], home: bool) -> Vec<String> {
     let mut remaining = allowances.to_vec();
     let mut failures = Vec::new();
-    let mut token_budget = 0usize;
     let production = match production_files(files) {
         Ok(production) => production,
         Err(failure) => return vec![failure],
     };
     for file in production {
-        let tokens = match source_tokens(&file.source) {
+        let tokens = match file_tokens(file) {
             Ok(tokens) => tokens,
-            Err(stalled) => return vec![stalled_cursor_diagnostic(file, stalled)],
+            Err(failure) => return vec![failure],
         };
-        token_budget = match token_budget.checked_add(tokens.len()) {
-            Some(budget) => budget,
-            None => return vec![stalled_cursor_diagnostic(file, StalledCursor { line: 1 })],
-        };
-        let scan = if home {
+        let sites = if home {
             home_sites_with_tokens(file, &tokens)
         } else {
             session_sites_with_tokens(file, &tokens)
-        };
-        let sites = match scan {
-            Ok(sites) => sites,
-            Err(failure) => {
-                if let Err(stalled) =
-                    push_source_failure(file, token_budget, &mut failures, 1, failure)
-                {
-                    return vec![stalled];
-                }
-                continue;
-            }
         };
         for site in sites {
             if !consume_next_allowance(&mut remaining, &mut std::iter::once(site.clone())) {
@@ -2614,15 +2203,10 @@ fn source_failures(files: &[RustFile], allowances: &[SourceAllowance], home: boo
                 } else {
                     "session path outside log"
                 };
-                if let Err(stalled) = push_source_failure(
-                    file,
-                    token_budget,
-                    &mut failures,
-                    site.line,
-                    format!("{}:{}: {}: {message}", site.path, site.line, site.context),
-                ) {
-                    return vec![stalled];
-                }
+                failures.push(format!(
+                    "{}:{}: {}: {message}",
+                    site.path, site.line, site.context
+                ));
             }
         }
     }
@@ -2672,30 +2256,18 @@ fn unrecognized_tool_definition(tokens: &[SourceToken], i: usize) -> bool {
 
 fn derived_tool_names(files: &[RustFile]) -> Result<BTreeSet<String>, String> {
     let mut names = Vec::new();
-    let mut token_budget = 0usize;
     for file in production_files(files)?
         .into_iter()
         .filter(|file| matches!(file.krate.as_str(), "tools" | "jobs"))
     {
-        let tokens = source_tokens(&file.source)
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
-        token_budget = token_budget
-            .checked_add(tokens.len())
-            .ok_or_else(|| stalled_cursor_diagnostic(file, StalledCursor { line: 1 }))?;
-        let test_only = test_only_tokens(&tokens)
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+        let tokens = file_tokens(file)?;
+        let test_only = test_only_tokens(&tokens);
         for i in 0..tokens.len() {
             if test_only.get(i).copied().unwrap_or(false) {
                 continue;
             }
             if let Some(name) = owned_tool_definition(&tokens, i) {
-                push_bounded(
-                    &mut names,
-                    name,
-                    token_budget,
-                    tokens.get(i).map_or(1, |token| token.line),
-                )
-                .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+                names.push(name);
             }
         }
     }
@@ -2794,18 +2366,15 @@ fn loop_sites(
     file: &RustFile,
     names: &BTreeSet<String>,
 ) -> Result<(Vec<SourceSite>, Vec<String>), String> {
-    let tokens =
-        source_tokens(&file.source).map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
-    loop_sites_with_tokens(file, &tokens, names)
+    Ok(loop_sites_with_tokens(file, &file_tokens(file)?, names))
 }
 
 fn loop_sites_with_tokens(
     file: &RustFile,
     tokens: &[SourceToken],
     names: &BTreeSet<String>,
-) -> Result<(Vec<SourceSite>, Vec<String>), String> {
-    let test_only =
-        test_only_tokens(tokens).map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+) -> (Vec<SourceSite>, Vec<String>) {
+    let test_only = test_only_tokens(tokens);
     let mut label_allowances = LABEL_ALLOWANCES.to_vec();
     let mut sites = Vec::new();
     let mut failures = Vec::new();
@@ -2816,16 +2385,10 @@ fn loop_sites_with_tokens(
         if matches!(file.krate.as_str(), "tools" | "jobs")
             && unrecognized_tool_definition(tokens, i)
         {
-            push_bounded(
-                &mut failures,
-                format!(
-                    "{}:{}: unrecognized owned tool-name definition",
-                    file.path, token.line
-                ),
-                tokens.len(),
-                token.line,
-            )
-            .map_err(|stalled| stalled_cursor_diagnostic(file, stalled))?;
+            failures.push(format!(
+                "{}:{}: unrecognized owned tool-name definition",
+                file.path, token.line
+            ));
         }
         if file.krate != "loop" {
             continue;
@@ -2865,19 +2428,14 @@ fn loop_sites_with_tokens(
             }
             context = format!("{context} | {reason}");
         }
-        push_source_site(
-            file,
-            tokens,
-            &mut sites,
-            SourceSite {
-                path: file.path.clone(),
-                line: token.line,
-                context,
-                operation: format!("tool:{name}"),
-            },
-        )?;
+        sites.push(SourceSite {
+            path: file.path.clone(),
+            line: token.line,
+            context,
+            operation: format!("tool:{name}"),
+        });
     }
-    Ok((sites, failures))
+    (sites, failures)
 }
 
 /// Built-in tool identities named by loop production source.
@@ -2891,50 +2449,21 @@ pub(crate) fn loop_tool_names(files: &[RustFile]) -> Vec<String> {
         Err(failure) => return vec![failure],
     };
     let mut failures = Vec::new();
-    let mut token_budget = 0usize;
     for file in production {
-        let tokens = match source_tokens(&file.source) {
+        let tokens = match file_tokens(file) {
             Ok(tokens) => tokens,
-            Err(stalled) => return vec![stalled_cursor_diagnostic(file, stalled)],
+            Err(failure) => return vec![failure],
         };
-        token_budget = match token_budget.checked_add(tokens.len()) {
-            Some(budget) => budget,
-            None => return vec![stalled_cursor_diagnostic(file, StalledCursor { line: 1 })],
-        };
-        let (sites, definitions) = match loop_sites_with_tokens(file, &tokens, &names) {
-            Ok(result) => result,
-            Err(failure) => {
-                if let Err(stalled) =
-                    push_source_failure(file, token_budget, &mut failures, 1, failure)
-                {
-                    return vec![stalled];
-                }
-                continue;
-            }
-        };
-        for definition in definitions {
-            if let Err(stalled) =
-                push_source_failure(file, token_budget, &mut failures, 1, definition)
-            {
-                return vec![stalled];
-            }
-        }
-        for site in sites {
-            if let Err(stalled) = push_source_failure(
-                file,
-                token_budget,
-                &mut failures,
+        let (sites, definitions) = loop_sites_with_tokens(file, &tokens, &names);
+        failures.extend(definitions);
+        failures.extend(sites.into_iter().map(|site| {
+            format!(
+                "{}:{}: built-in tool name {}",
+                site.path,
                 site.line,
-                format!(
-                    "{}:{}: built-in tool name {}",
-                    site.path,
-                    site.line,
-                    site.operation.trim_start_matches("tool:")
-                ),
-            ) {
-                return vec![stalled];
-            }
-        }
+                site.operation.trim_start_matches("tool:")
+            )
+        }));
     }
     failures
 }

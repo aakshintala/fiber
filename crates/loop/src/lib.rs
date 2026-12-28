@@ -117,7 +117,7 @@ pub use permission::Permissions;
 pub use process::{
     Exited, Ran, Summary, extensions_loaded, fiber_exited, fiber_started, mcp_servers_started,
 };
-pub use prompt::{Deferrals, DisabledReader, DocsPlace, PromptInputs, ToolModes};
+pub use prompt::{Deferrals, DisabledReader, DocsPlace, PromptInputs, ToolMode, ToolModes};
 pub use quota_notice::QuotaRead;
 pub use reload::{
     PrepareReload, PromptPatch, ReconnectServer, Reconnected, ReloadPrepared, ReloadRoute,
@@ -500,9 +500,13 @@ struct Preamble {
     /// without deferral, `Some(D)` otherwise, with D empty when nothing
     /// defers (`docs/tools.md`, "Tool search").
     deferred: Option<BTreeSet<String>>,
-    /// The registered names this preamble leaves out (`docs/tools.md`,
+    /// The names this preamble never lets anything call (`docs/tools.md`,
     /// "Which tools the model sees"): a call to one never starts.
     off: BTreeSet<String>,
+    /// The names this preamble leaves undeclared that a script may call.
+    script_only: BTreeSet<String>,
+    /// Whether a declared tool runs scripts.
+    script_runner: bool,
     /// The tools as the parent session sent them: a rewound session's
     /// first request sends these verbatim, so it matches its parent's
     /// bytes (`docs/events.md`, "Rewind"). `None` sends what `tools`

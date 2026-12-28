@@ -3,6 +3,11 @@
 # from a directory whose path contains $FAKE_CARGO_FAIL_IN fails; successful
 # builds record their target and commit, keep one crate marker per target,
 # and embed the marker in the fake binary so tests can identify linked output.
+if [ "${1:-}" = run ]; then
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+  shift
+  exec "${RELEASE_SWITCH_XTASK:?}" "$@"
+fi
 case $PWD in
   *"${FAKE_CARGO_FAIL_IN:?}"*) echo "error: could not compile fiber" >&2; exit 101 ;;
 esac

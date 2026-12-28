@@ -636,11 +636,12 @@ fn an_unreadable_answer_ends_the_walk_with_the_error() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
     let lines = open(&mut app, &clock);
-    // The answer carries no lines: the walk ends with the error, and a
-    // late answer for the dropped id folds nowhere.
+    // A valid answer for another command carries no history lines: the
+    // walk ends with the error, and a late answer for the dropped id
+    // folds nowhere.
     let done = app.on_line(session_line(
         "command_accepted",
-        json!({"command_id": lines[0]["id"], "result": {}}),
+        json!({"command_id": lines[0]["id"], "result": {"tools": []}}),
     ));
     // The chain pages as one history, one request on the wire (`docs/tui.md`, "History and paging").
     assert!(done.is_empty());
@@ -5137,4 +5138,40 @@ fn rewinding_from_turn_two_survives_moving_to_the_button() {
             "cut_turns_visible": [false, false, false],
         })
     );
+}
+
+#[test]
+fn a_fork_draws_its_rewind_line_once() {
+    // `docs/tui.md`, "Rewind": the cut conversation ends in one ⟲ line.
+    let mut app = attached();
+    app.set_size(80, 24);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let request = sent(enter(&mut app, "/fork"));
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": 6,
+            "from_session_id": null, "summary": null}),
+    )));
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": request[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "session_started",
+        0,
+        None,
+        None,
+        rewound_started(SESSION, 6),
+    )));
+
+    let screen = rendered_screen(&app);
+    assert_eq!(screen.matches('⟲').count(), 1, "one marker:\n{screen}");
+    assert!(screen.contains("first"), "{screen}");
 }

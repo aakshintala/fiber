@@ -769,6 +769,24 @@ fn pairing_code_devices_and_revoke_reject_wrong_args() {
 }
 
 #[test]
+fn an_expired_pairing_code_is_refused() {
+    let setup = Setup::new();
+    let code = setup.mint("phone", &Who::Local);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "direct redeem calls do not wait on the clock"
+    )]
+    setup.clock.advance(CODE_LIFETIME + Duration::from_secs(1));
+    assert!(matches!(
+        setup
+            .hub
+            .pairing
+            .redeem(&setup.hub, 1, &args(json!({"code":code}))),
+        Err(Refused::Pairing)
+    ));
+}
+
+#[test]
 fn pair_attempt_cap_sixty_per_sixty_seconds() {
     let under_cap = Setup::new();
     let code = under_cap.mint("phone", &Who::Local);

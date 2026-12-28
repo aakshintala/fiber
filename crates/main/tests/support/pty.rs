@@ -1195,7 +1195,15 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, None, args, env, false)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            false,
+        )
     }
 
     /// Spawns with seeding import receipts: every other test's
@@ -1208,7 +1216,35 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, None, args, env, true)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            true,
+        )
+    }
+
+    /// Uses the debug build for tests that drive its clock.
+    #[track_caller]
+    pub(crate) fn spawn_debug_build(
+        setup: &Setup,
+        cols: u16,
+        rows: u16,
+        args: &[&str],
+        env: &[(&str, &str)],
+    ) -> Self {
+        Self::spawn_inner(
+            &super::fiber_debug_binary(),
+            setup,
+            (cols, rows),
+            None,
+            args,
+            env,
+            true,
+        )
     }
 
     /// Spawns with seeding import receipts on a terminal reporting
@@ -1225,7 +1261,15 @@ impl Run {
         args: &[&str],
         env: &[(&str, &str)],
     ) -> Self {
-        Self::spawn_inner(setup, cols, rows, Some((xpixel, ypixel)), args, env, true)
+        Self::spawn_inner(
+            &fiber_release_binary(),
+            setup,
+            (cols, rows),
+            Some((xpixel, ypixel)),
+            args,
+            env,
+            true,
+        )
     }
 
     /// Spawns the binary at `bin` with `args` on a `cols` by `rows` pty:
@@ -1303,14 +1347,15 @@ impl Run {
     /// graphics probe; `None` keeps the ordinary pty capability set.
     #[track_caller]
     fn spawn_inner(
+        binary: &std::path::Path,
         setup: &Setup,
-        cols: u16,
-        rows: u16,
+        size: (u16, u16),
         pixel_size: Option<(u16, u16)>,
         args: &[&str],
         env: &[(&str, &str)],
         seed_receipts: bool,
     ) -> Self {
+        let (cols, rows) = size;
         // A seeded pty run starts with the import already done: the
         // first-run offer would cover the pinned frames these tests
         // assert. The files are empty, so a run that really imports
@@ -1327,7 +1372,7 @@ impl Run {
         let pixels = pixel_size.unwrap_or((0, 0));
         let terminal = open_with_pixels(cols, rows, pixels.0, pixels.1);
         let sessions = Watchdog::matching(setup.workspace().to_str().unwrap());
-        let mut command = Command::new(fiber_release_binary());
+        let mut command = Command::new(binary);
         command
             .current_dir(setup.workspace())
             .env_clear()
@@ -2057,7 +2102,9 @@ impl Drop for Run {
     /// Stops the reader without waiting past the deadline, then kills the
     /// child's group and reaps the child on a detached thread, so a
     /// panic mid-test leaves nothing behind. A run with no child reaps
-    /// nothing; the watchdogs kill the hub and its sessions as ever.
+    /// nothing. The sessions watchdog's kill is over on return: it matches
+    /// by workspace, so a late one would kill the sessions of a run the
+    /// test starts next.
     fn drop(&mut self) {
         if let Some(reader) = self.reader.take() {
             reader.stop();
@@ -2070,6 +2117,9 @@ impl Drop for Run {
             match reaped {
                 Ok(_) | Err(_) => {}
             }
+        }
+        if let Some((sessions, _)) = self.sessions.take() {
+            sessions.fire(self.deadline.cleanup_phase());
         }
     }
 }

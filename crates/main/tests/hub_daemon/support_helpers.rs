@@ -2703,13 +2703,14 @@ mod fiber_binary_tests {
         include_str!("../commands/feedback.rs"),
         include_str!("../commands/import.rs"),
         include_str!("../commands/install_script.rs"),
-        include_str!("../commands/main.rs"),
+        include_str!("../commands/mod.rs"),
         include_str!("../commands/name_session.rs"),
         include_str!("../commands/prune.rs"),
         include_str!("../commands/pwd.rs"),
         include_str!("../commands/release_install.rs"),
         include_str!("../commands/release_notes.rs"),
         include_str!("../commands/release_pack.rs"),
+        include_str!("../commands/release_switch.rs"),
         include_str!("../commands/resume.rs"),
         include_str!("../commands/setup.rs"),
         include_str!("../commands/slash_aliases.rs"),
@@ -2723,7 +2724,7 @@ mod fiber_binary_tests {
         include_str!("../delegation/delegate_final_message.rs"),
         include_str!("../delegation/delegate_provider_message.rs"),
         include_str!("../delegation/delegates.rs"),
-        include_str!("../delegation/main.rs"),
+        include_str!("../delegation/mod.rs"),
         include_str!("../delegation/supervised.rs"),
         include_str!("../extension_harness/mod.rs"),
         include_str!("../extension_host/damaged_extension.rs"),
@@ -2748,10 +2749,9 @@ mod fiber_binary_tests {
         include_str!("../extension_host/hooks_entries.rs"),
         include_str!("../extension_host/hooks_offer.rs"),
         include_str!("../extension_host/import_offer.rs"),
-        include_str!("../extension_host/main.rs"),
+        include_str!("../extension_host/mod.rs"),
         include_str!("../extension_host/memory.rs"),
         include_str!("../extension_host/opening.rs"),
-        include_str!("../extension_host/process_extensions.rs"),
         include_str!("../extension_host/propose_notes.rs"),
         include_str!("../extension_host/repository_hooks.rs"),
         include_str!("../extension_host/repository_load.rs"),
@@ -2781,22 +2781,24 @@ mod fiber_binary_tests {
         include_str!("hub_resume_ack.rs"),
         include_str!("hub_start_overrides.rs"),
         include_str!("hub_start_worktree.rs"),
+        include_str!("moved_clock.rs"),
+        include_str!("../screens/resume_bind_timeout.rs"),
         include_str!("hub_status.rs"),
         include_str!("hub_stream_closed.rs"),
         include_str!("hub_version.rs"),
         include_str!("keeper.rs"),
         include_str!("keeper_version.rs"),
-        include_str!("main.rs"),
+        include_str!("mod.rs"),
         include_str!("shutdown.rs"),
         include_str!("socket.rs"),
         include_str!("stop_cross_version.rs"),
         include_str!("stream_closed_notice.rs"),
         include_str!("subscribe_read_error.rs"),
         include_str!("tmp_home_reuse.rs"),
-        include_str!("../hub_service.rs"),
-        include_str!("../leak_probe.rs"),
-        include_str!("../look_diff.rs"),
-        include_str!("../loop_job_cancel.rs"),
+        include_str!("../integration/hub_service.rs"),
+        include_str!("../integration/leak_probe.rs"),
+        include_str!("../integration/look_diff.rs"),
+        include_str!("../integration/loop_job_cancel.rs"),
         include_str!("../main_journeys/delegate_steering.rs"),
         include_str!("../main_journeys.rs"),
         include_str!("../providers/bedrock.rs"),
@@ -2810,7 +2812,7 @@ mod fiber_binary_tests {
         include_str!("../providers/live_opencode.rs"),
         include_str!("../providers/live_openrouter.rs"),
         include_str!("../providers/login.rs"),
-        include_str!("../providers/main.rs"),
+        include_str!("../providers/mod.rs"),
         include_str!("../providers/model_picker_keys.rs"),
         include_str!("../providers/model_picker_name.rs"),
         include_str!("../providers/model_switch.rs"),
@@ -2836,7 +2838,7 @@ mod fiber_binary_tests {
         include_str!("../screen_looks/link_look.rs"),
         include_str!("../screen_looks/look.rs"),
         include_str!("../screen_looks/look_markdown.rs"),
-        include_str!("../screen_looks/main.rs"),
+        include_str!("../screen_looks/mod.rs"),
         include_str!("../screen_looks/opened_call_look.rs"),
         include_str!("../screen_looks/panel_look.rs"),
         include_str!("../screen_looks/rail_look.rs"),
@@ -2855,7 +2857,7 @@ mod fiber_binary_tests {
         include_str!("../screens/inline_images.rs"),
         include_str!("../screens/journeys.rs"),
         include_str!("../screens/line_start_end.rs"),
-        include_str!("../screens/main.rs"),
+        include_str!("../screens/mod.rs"),
         include_str!("../screens/overlay_scroll.rs"),
         include_str!("../screens/pinned_call_row.rs"),
         include_str!("../screens/placeholders_picker.rs"),
@@ -2878,7 +2880,7 @@ mod fiber_binary_tests {
         include_str!("../session_turns/from_session.rs"),
         include_str!("../session_turns/history_page_failed.rs"),
         include_str!("../session_turns/keeper_missing.rs"),
-        include_str!("../session_turns/main.rs"),
+        include_str!("../session_turns/mod.rs"),
         include_str!("../session_turns/quit_after_completed.rs"),
         include_str!("../session_turns/reload.rs"),
         include_str!("../session_turns/resume.rs"),
@@ -2904,7 +2906,7 @@ mod fiber_binary_tests {
         include_str!("../timings/jobs_timing.rs"),
         include_str!("../timings/log_search_timing.rs"),
         include_str!("../timings/loop_timing.rs"),
-        include_str!("../timings/main.rs"),
+        include_str!("../timings/mod.rs"),
         include_str!("../timings/mcp_timing.rs"),
         include_str!("../timings/picture_timing.rs"),
         include_str!("../timings/startup_timing.rs"),
@@ -2917,7 +2919,7 @@ mod fiber_binary_tests {
         include_str!("../tool_calls/driver_shell_spill.rs"),
         include_str!("../tool_calls/failed_tool_result_text.rs"),
         include_str!("../tool_calls/jobs_wait_output_tail.rs"),
-        include_str!("../tool_calls/main.rs"),
+        include_str!("../tool_calls/mod.rs"),
         include_str!("../tool_calls/mcp.rs"),
         include_str!("../tool_calls/mcp_commands.rs"),
         include_str!("../tool_calls/mcp_elicit.rs"),
@@ -2961,7 +2963,7 @@ mod fiber_binary_tests {
         let binary_selector = ["env!(\"", "CARGO_BIN_EXE_fiber", "\")"].concat();
         let keeper_bound = [".env(\"", "FIBER_KEEPER_BOUND_MS", "\""].concat();
         let fallback = "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));";
-        let debug_build = "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)";
+        let debug_selector = ["PathBuf::from(", &binary_selector, ")"].concat();
 
         let support = include_str!("../support/mod.rs");
         let support_selectors: Vec<_> = support
@@ -2969,7 +2971,7 @@ mod fiber_binary_tests {
             .filter(|line| line.contains(&binary_selector))
             .map(str::trim)
             .collect();
-        assert_eq!(support_selectors, [fallback, debug_build]);
+        assert_eq!(support_selectors, [debug_selector]);
 
         let selector_tests = include_str!("support_helpers.rs");
         let selector_test_lines: Vec<_> = selector_tests
@@ -2980,6 +2982,17 @@ mod fiber_binary_tests {
         assert_eq!(selector_test_lines, [fallback]);
 
         for (index, source) in TEST_SOURCES.iter().enumerate() {
+            if source.contains("MovedClock::new(") {
+                assert!(
+                    source.contains(".fiber_debug_build(")
+                        || source.contains("::spawn_debug_build("),
+                    "moved-clock test source {index} must select the debug binary"
+                );
+                assert!(
+                    !source.contains("setup.fiber(") && !source.contains("::Run::spawn("),
+                    "moved-clock test source {index} must not select the release binary"
+                );
+            }
             let selectors: Vec<_> = source
                 .lines()
                 .filter(|line| line.contains(&binary_selector))

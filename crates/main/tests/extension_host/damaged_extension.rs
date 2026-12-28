@@ -52,7 +52,18 @@ const ASK_TEXT_REPLY: &[&str] = &[
 ];
 const ASK_KINDS_SEGMENTS: &[&[&str]] = &[ASK_SESSION_START, ASK_TEXT_REPLY];
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_sources() -> Self;
+    fn broken_dir(&self) -> PathBuf;
+    fn damaged_extension_source(&self, dir: &str, name: &str);
+    fn src(&self, dir: &str) -> String;
+    fn data_provider(&self, dir: &str, name: &str, provider: &str, model: &str);
+    fn damaged_extension_extension(&self, args: &[&str]) -> Output;
+    fn damaged_extension_ask(&self, args: &[&str]) -> (Option<i32>, Vec<Value>, String);
+    fn run_with_input(&self, args: &[&str], input: &str) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_sources() -> Self {
         let deadline = Deadline::start();
         let setup = Self {
