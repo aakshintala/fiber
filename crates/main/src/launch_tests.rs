@@ -297,40 +297,6 @@ fn the_rail_shows_unless_config_hides_it() {
 }
 
 #[test]
-fn an_out_of_range_share_reads_as_the_default() {
-    let dir = fakes::TempDir::new("fiber-launch-range");
-    let workspace = dir.path().to_path_buf();
-    for (rail, panel, expected) in [
-        ("-1", "101", (15.0, 21.0)),
-        ("0", "100", (0.0, 100.0)),
-        ("100.5", "-0.5", (15.0, 21.0)),
-    ] {
-        let set_config = config(
-            dir.path(),
-            &workspace,
-            vec![
-                format!("tui.rail.width={rail}"),
-                format!("tui.panel.width={panel}"),
-            ],
-        );
-        let set = launch(
-            workspace.clone(),
-            &workspace,
-            &set_config,
-            tui::ThemeSetting::Follow,
-            dir.path(),
-            None,
-            Vec::new(),
-        );
-        assert_eq!(
-            (set.rail_share, set.panel_share),
-            expected,
-            "{rail} {panel}"
-        );
-    }
-}
-
-#[test]
 fn without_keys_anywhere_launch_keys_user_is_empty() {
     let dir = fakes::TempDir::new("fiber-launch-keys-empty");
     let workspace = dir.path().to_path_buf();

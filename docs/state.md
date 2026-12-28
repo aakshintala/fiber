@@ -40,6 +40,8 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   credentials/<name>              one file per extension secret, mode 0600
   credentials/hubs/<name>         one device token per hub this client paired with, mode 0600
   locks/hub-list/<name>.lock      persistent lock for a client-side hub entry
+  locks/credentials/<name>/<label>.lock
+                                  persistent lock for a stored credential, and for one `mcp add` at a time
   credentials/mcp/<url-hash>      one OAuth token per remote MCP server URL, mode 0600
   hub/devices/<device>            one record per device paired with this hub: name, when, token hash
   run/<session_id>                one local socket per running session
@@ -759,6 +761,9 @@ read, changed and written back — the config default, standing rules — takes 
 file first. The client hub list uses `locks/hub-list/<name>.lock` for add,
 remove and default changes. The lock sits outside `credentials/hubs/`, and
 Fiber never unlinks it because another process may still hold that inode.
+A stored credential's lock is `locks/credentials/<name>/<label>.lock`, outside
+`credentials/` for the same reason. Where an older Fiber left
+`credentials/<name>/<label>.lock`, both are held.
 Appends (`history.jsonl`, `events.jsonl`) are one line per single
 write. Readers never lock.
 

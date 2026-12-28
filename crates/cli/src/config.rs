@@ -332,21 +332,17 @@ pub(crate) fn check_model(
     let (providers, loading) = workspace_providers(home, workspace, project, credentials)?;
     let mut notices = loading;
     // Without a cached list the reference is accepted unchecked: one
-    // naming a provider that is not installed, or one installed with an
-    // empty list, and a bare id when every installed list is empty. This
-    // runs on the unfilled load, so a provider whose every model is
-    // unconfigured still counts as cached.
+    // naming a provider installed with an empty list, and any other when
+    // every installed list is empty. This runs on the unfilled load, so a
+    // provider whose every model is unconfigured still counts as cached.
     let (base, _) = Providers::split_thinking(typed);
-    let uncached = match base.split_once('/') {
-        Some((name, _)) => providers
+    let empty = |name: &str| {
+        providers
             .get(name)
-            .is_none_or(|provider| provider.models.is_empty()),
-        None => providers.names().all(|name| {
-            providers
-                .get(name)
-                .is_some_and(|provider| provider.models.is_empty())
-        }),
+            .is_some_and(|provider| provider.models.is_empty())
     };
+    let uncached =
+        base.split_once('/').is_some_and(|(name, _)| empty(name)) || providers.names().all(empty);
     if uncached {
         // No cached list to check against, so no strict load happens on
         // this path: one lenient load still surfaces this command's
@@ -372,9 +368,11 @@ pub(crate) fn check_model(
             writeln!(err, "fiber: {e}").unwrap_or(());
             Ok(notices)
         }
-        Err(extensions::Error::UnknownModel { .. } | extensions::Error::ModelMissing { .. }) => {
-            Err(no_model(&providers, &config, typed))
-        }
+        Err(
+            extensions::Error::UnknownModel { .. }
+            | extensions::Error::ModelMissing { .. }
+            | extensions::Error::ProviderMissing { .. },
+        ) => Err(no_model(&providers, &config, typed)),
         Err(e @ extensions::Error::Ambiguous { .. }) => Err(CliError::ModelAmbiguous(e)),
         Err(e) => Err(CliError::from(e)),
     }

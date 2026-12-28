@@ -75,7 +75,25 @@ fn the_file_is_0600_in_0700_directories() {
     assert_eq!(mode(&dir), 0o700);
     assert_eq!(mode(&dir.join("acme")), 0o700);
     assert_eq!(mode(&dir.join("acme/default")), 0o600);
-    assert_eq!(mode(&dir.join("acme/default.lock")), 0o600);
+    assert!(!dir.join("acme/default.lock").exists());
+    let locks = home.path().join("locks/credentials/acme");
+    assert_eq!(mode(&locks.join("default.lock")), 0o600);
+}
+
+#[test]
+fn a_lock_an_older_fiber_left_is_held_too() {
+    let home = TempDir::new("cred-file-older");
+    let older = home.path().join("credentials/acme/default.lock");
+    fs::create_dir_all(older.parent().unwrap()).unwrap();
+    let held = fs::File::create(&older).unwrap();
+    held.lock().unwrap();
+
+    assert!(open(home.path()).try_lock().unwrap().is_none());
+
+    held.unlock().unwrap();
+    let guard = open(home.path()).try_lock().unwrap().unwrap();
+    assert!(held.try_lock().is_err(), "the older lock is held");
+    drop(guard);
 }
 
 #[test]

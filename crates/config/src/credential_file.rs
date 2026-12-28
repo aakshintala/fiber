@@ -38,7 +38,10 @@ impl CredentialFile {
         let lock_path = if provider == "hubs" {
             home.join("locks").join("hub-list").join(label)
         } else {
-            path.clone()
+            home.join("locks")
+                .join("credentials")
+                .join(provider)
+                .join(label)
         };
         Ok(Self { path, lock_path })
     }
@@ -66,23 +69,52 @@ impl CredentialFile {
 
     /// Takes the lock without waiting. `None` when another holder has it.
     /// Checks both the credential and lock directories for symbolic links;
-    /// the lock's parent is created mode 0700 when absent. Hub-list locks
-    /// persist under `locks/hub-list/`, separate from device tokens.
+    /// the lock's parent is created mode 0700 when absent. Locks persist
+    /// under `locks/`, outside `credentials/`, and are never unlinked.
+    ///
+    /// An older Fiber locked `credentials/<provider>/<label>.lock`. Where
+    /// that file is already there it is held too, so a session still running
+    /// that version is excluded; it is never created.
     pub fn try_lock(&self) -> Result<Option<CredentialLock>, ConfigError> {
         check_directories(&self.path)?;
         check_directories(&self.lock_path)?;
-        let file = open_lock(&self.lock_path, LOCK_MODE)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(CredentialLock {
-                _lock: file,
-                path: self.path.clone(),
-            })),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(source)) => Err(ConfigError::Io {
-                file: self.lock_path.clone(),
-                source,
-            }),
+        // `locks/` itself, one level above what that checks for a
+        // credential's lock.
+        if let Some(locks) = self.lock_path.ancestors().nth(3) {
+            plain(locks, true)?;
         }
+        let Some(file) = held(&self.lock_path)? else {
+            return Ok(None);
+        };
+        let mut beside = self.path.as_os_str().to_owned();
+        beside.push(".lock");
+        let older = if plain(Path::new(&beside), false)? {
+            let Some(older) = held(&self.path)? else {
+                return Ok(None);
+            };
+            Some(older)
+        } else {
+            None
+        };
+        Ok(Some(CredentialLock {
+            _lock: file,
+            _older: older,
+            path: self.path.clone(),
+        }))
+    }
+}
+
+/// `file.lock`, opened and locked without waiting; `None` when another
+/// holder has it.
+fn held(file: &Path) -> Result<Option<File>, ConfigError> {
+    let lock = open_lock(file, LOCK_MODE)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(source)) => Err(ConfigError::Io {
+            file: file.to_path_buf(),
+            source,
+        }),
     }
 }
 
@@ -124,6 +156,7 @@ fn check_directories(file: &Path) -> Result<(), ConfigError> {
 #[derive(Debug)]
 pub struct CredentialLock {
     _lock: File,
+    _older: Option<File>,
     path: PathBuf,
 }
 

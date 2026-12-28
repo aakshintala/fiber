@@ -1458,10 +1458,10 @@ fn fit_row(row: &str, text: usize) -> String {
 fn session_card_rows_are_cut_with_an_ellipsis() {
     // `docs/tui.md` "Layout": the panel is `tui.panel.width` percent
     // of the screen, kept from 30 to 60 columns. The terminal stays at
-    // 160 by 48; 10.0% (16 columns) lands the panel on its 30-column
-    // floor and 50.0% (80 columns) on its 60-column ceiling, beside a
+    // 160 by 48; 15.0% (24 columns) lands the panel on its 30-column
+    // floor and 45.0% (72 columns) on its 60-column ceiling, beside a
     // conversation of at least 84 either way.
-    for (panel, share) in [(30u16, 10.0), (60u16, 50.0)] {
+    for (panel, share) in [(30u16, 15.0), (60u16, 45.0)] {
         session_card_cut_with_an_ellipsis(panel, share);
     }
 }

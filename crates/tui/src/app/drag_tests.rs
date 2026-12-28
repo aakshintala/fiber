@@ -558,6 +558,16 @@ fn a_panel_drag_saves_tui_panel_width() {
 }
 
 #[test]
+fn a_drag_saves_no_share_outside_its_keys_range() {
+    // On 300 columns the rail's 22-column floor is under 10%.
+    let mut app = two(300, 40);
+    app.on_drag(&press(44, 20));
+    app.on_drag(&drag(21, 20));
+    app.on_drag(&release());
+    assert_eq!(app.take_saves(), vec![("tui.rail.width", "10".to_owned())]);
+}
+
+#[test]
 fn a_press_and_release_without_moving_saves_nothing() {
     let mut app = two(200, 40);
     app.on_drag(&press(29, 20));

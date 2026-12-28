@@ -263,7 +263,8 @@ command that already does that job:
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
-   the line is already there.
+   the line is already there. It prints one line naming the file it added the line to,
+   or that already held it.
 5. whether to register the hub as a login service, default no. Yes runs
    `fiber hub install` without `--port`; a hub already registered is named,
    not asked.
@@ -308,7 +309,7 @@ prints each such notice.
 
 | Command | What it does |
 |---|---|
-| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. |
+| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. A url that is not an `http://` or `https://` address with a host is a usage error, and nothing is written. |
 | `mcp add [--project \| --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` | Declares a stdio server. `--secret KEY` reads the value from a hidden prompt, or stdin without a terminal, stores it at `credentials/mcp.<name>.<KEY>`, and writes `{ "secret": "mcp.<name>.<KEY>" }` as the variable's value. |
 | `mcp remove [--project \| --repo] <name>` | Removes a server's declaration. |
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |

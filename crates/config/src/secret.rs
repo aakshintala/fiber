@@ -227,9 +227,8 @@ pub fn store_credential(
 /// Deletes `credentials/<name>/<label>` (`fiber logout`) under the label's
 /// [`CredentialFile`] lock, so it never races a login. `true` when a
 /// credential was removed. A lock held elsewhere is an error. The stable
-/// lock file stays at its provider-specific path: ordinary providers keep it
-/// beside the credential, while provider `hubs` uses
-/// `locks/hub-list/<label>.lock`. The lock's identity must not change while
+/// lock file stays under `locks/`: `locks/credentials/<name>/<label>.lock`,
+/// and `locks/hub-list/<label>.lock` for provider `hubs`. The lock's identity must not change while
 /// anyone may hold it. The same name, label and symbolic link checks as
 /// [`store_credential`] apply.
 pub fn delete_credential(home: &Path, name: &str, label: &str) -> Result<bool, ConfigError> {

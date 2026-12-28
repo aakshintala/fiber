@@ -77,7 +77,7 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
     // The hub unlinks its socket at exit (`docs/state.md`, "What each part holds"), so check sockets only after it exits.
     let hub = hub.lock().unwrap().take().expect("the starter ran");
@@ -233,7 +233,7 @@ fn stop_with_a_dead_hub_starts_one_to_stop_the_orphaned_session() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
     // The stop's print proves its exchange closed (`docs/invocation.md`,
     // "Commands and flags"), so the socket is asserted at once: the print
@@ -520,7 +520,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions, 1 keeper and the hub.\n"
+        "Stopped 1 session, 1 keeper and the hub.\n"
     );
     assert!(
         UnixStream::connect(setup.session_socket(&live_id)).is_err(),
@@ -627,7 +627,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions, 1 keeper and the hub.\n"
+        "Stopped 1 session, 1 keeper and the hub.\n"
     );
     assert!(
         UnixStream::connect(setup.session_socket(&live_id)).is_err(),
