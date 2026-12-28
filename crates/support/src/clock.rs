@@ -6,6 +6,30 @@
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(debug_assertions)]
+mod moved;
+
+/// A guard naming a limit on the current thread for a debug clock driver.
+#[cfg(debug_assertions)]
+pub use moved::Waiting;
+
+/// An inert limit guard in a release build.
+#[cfg(not(debug_assertions))]
+pub struct Waiting;
+
+/// Names a limit while its actual wait is in scope. Debug clock drivers see
+/// it only once the thread commits to waiting, not merely when it is named.
+pub fn waiting(_name: &'static str, _until: Instant) -> Waiting {
+    #[cfg(debug_assertions)]
+    {
+        moved::waiting(_name, _until)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Waiting
+    }
+}
+
 /// A source of time. The real clock and a fake both implement it; callers
 /// take `Arc<dyn Clock>` or `&dyn Clock` and never read the process clock
 /// themselves.
@@ -28,8 +52,8 @@ pub trait Clock: Send + Sync {
     /// a fake. `until == None`: `None` on both.
     fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>));
 
-    /// Registers a waiter to wake whenever this clock's time moves. The real
-    /// clock ignores it.
+    /// Registers a waiter to wake whenever this clock's time moves. The
+    /// operating system clock ignores it unless a debug clock driver is on.
     fn subscribe(&self, waker: Weak<dyn Wake>);
 }
 
@@ -49,7 +73,12 @@ impl Clock for System {
         reason = "the process clock behind contract::clock::Clock::now"
     )]
     fn now(&self) -> Instant {
-        Instant::now()
+        let now = Instant::now();
+        #[cfg(debug_assertions)]
+        if let Some(clock) = moved::active() {
+            return now + clock.offset();
+        }
+        now
     }
 
     #[expect(
@@ -57,28 +86,54 @@ impl Clock for System {
         reason = "the process clock behind contract::clock::Clock::wall"
     )]
     fn wall(&self) -> SystemTime {
-        SystemTime::now()
+        let wall = SystemTime::now();
+        #[cfg(debug_assertions)]
+        if let Some(clock) = moved::active() {
+            return wall + clock.offset();
+        }
+        wall
     }
 
-    // A wall-clock sleep; `docs/testing.md`, "Values that change every run",
-    // permits only main's real-clock sleep test.
+    // Without a debug driver this is the real clock's own sleep seam.
     #[cfg_attr(false, mutants::skip)]
     #[expect(
         clippy::disallowed_methods,
         reason = "the process clock behind contract::clock::Clock::sleep"
     )]
     fn sleep(&self, d: Duration) {
+        #[cfg(debug_assertions)]
+        if moved::active().is_some() {
+            return moved::sleep(d);
+        }
         std::thread::sleep(d);
     }
 
     fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
         // `saturating_duration_since` is zero when `until` is at or before now,
         // so that branch needs no separate arm.
+        #[cfg(debug_assertions)]
+        if let Some(clock) = moved::active() {
+            let offset = clock.offset();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "one offset snapshot supplies both the wait bound and its record"
+            )]
+            let now = Instant::now() + offset;
+            clock.arm(now, offset);
+            wait(until.map(|until| until.saturating_duration_since(now)));
+            moved::disarm();
+            return;
+        }
         let bound = until.map(|until| until.saturating_duration_since(self.now()));
         wait(bound);
     }
 
-    fn subscribe(&self, _waker: Weak<dyn Wake>) {}
+    fn subscribe(&self, _waker: Weak<dyn Wake>) {
+        #[cfg(debug_assertions)]
+        if let Some(clock) = moved::active() {
+            clock.subscribe(_waker);
+        }
+    }
 }
 
 /// Parks the caller on `changed` until `done` holds, handing back the guard
@@ -110,6 +165,8 @@ pub fn park<'a, T>(
             slot = Some(guard);
             return;
         }
+        #[cfg(debug_assertions)]
+        moved::record();
         let guard = match bounded(bound, poll) {
             Some(limit) => {
                 changed
