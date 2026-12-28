@@ -5228,6 +5228,41 @@ fn register_worktree_with_fiber_state(repo: &Path, name: &str) -> PathBuf {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn an_outside_worktree_added_during_a_linked_call_survives_finish() {
+    // A private boundary gives the outside git process a deterministic pause
+    // between begin and finish; losing another job's registration is real harm.
+    let repo = fakes::git::repo("fiber-outside-worktree");
+    let active = linked(repo.path(), "active");
+    let home = protected_home(&repo);
+    let handle = open_on_fake_clock(&home, &active);
+    let begin = begin_on_fake_clock(&handle, &active);
+    let added = register_worktree_with_fiber_state(repo.path(), "outside");
+    let before = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&added)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("outside worktree can be queried");
+    assert!(before.status.success(), "outside registration starts valid");
+
+    let report = begin.guard.finish();
+
+    let after = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&added)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("outside worktree can be queried after finish");
+    assert!(after.status.success(), "outside git status: {after:?}; {report:?}");
+    assert_eq!(
+        after.stdout, before.stdout,
+        "finish must leave the outside worktree registered; {report:?}"
+    );
+    assert!(added.join(".fiber/state").is_file(), "outside state survives; {report:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn a_worktree_registered_mid_call_has_its_fiber_state_removed_at_finish() {
     let repo = fakes::git::repo("fiber-registry-red-worktree");
     let home = protected_home(&repo);
