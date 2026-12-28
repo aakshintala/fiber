@@ -11,7 +11,9 @@ use contract::tool::Cancel;
 use rustix::process::Signal;
 use support::group::Listing;
 
-use crate::registry::{STOPPING, after_late_reap, before_lock, before_spawn, lock};
+use crate::registry::{
+    STOPPING, after_late_reap, after_spawn, before_lock, before_spawn, lock,
+};
 use crate::server::{StartError, shutting_down};
 use crate::wait::{CancelBridge, Shared, park};
 
@@ -51,6 +53,7 @@ pub(crate) fn spawn_by(
         .spawn(move || {
             before_spawn();
             let spawned = support::group::spawn(&mut command);
+            after_spawn();
             let mut slot = lock(&theirs);
             if matches!(*slot, Slot::GivenUp) {
                 drop(slot);
