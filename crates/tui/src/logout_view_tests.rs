@@ -66,16 +66,16 @@ fn wheel_keeps_a_visible_focus_and_shifts_the_window_three() {
     let fake = fake_with(many_targets());
     let context = ctx_h(&fake, 24);
     let mut logout = Logout::open(&context);
-    assert_eq!(logout.selected, 1);
+    assert_eq!(logout.list.selected, 1);
     for _ in 0..5 {
         logout.key(&Key::Down, &context);
     }
-    assert_eq!(logout.selected, 6);
-    assert_eq!(logout.top, 0);
+    assert_eq!(logout.list.selected, 6);
+    assert_eq!(logout.list.top, 0);
     assert!(matches!(logout.wheel(false, &context), Act::Stay));
-    assert_eq!(logout.top, 3);
+    assert_eq!(logout.list.top, 3);
     assert_eq!(
-        logout.selected, 6,
+        logout.list.selected, 6,
         "a focus still on screen stays where it was"
     );
 }
@@ -89,11 +89,11 @@ fn wheel_clamps_a_leaving_focus_to_the_window() {
     let fake = fake_with(many_targets());
     let context = ctx_h(&fake, 24);
     let mut logout = Logout::open(&context);
-    assert_eq!(logout.selected, 1);
+    assert_eq!(logout.list.selected, 1);
     assert!(matches!(logout.wheel(false, &context), Act::Stay));
-    assert_eq!(logout.top, 3);
+    assert_eq!(logout.list.top, 3);
     assert_eq!(
-        logout.selected, 3,
+        logout.list.selected, 3,
         "the focus clamps to the nearest shown target row"
     );
 }
@@ -106,12 +106,12 @@ fn arrows_wrap_between_target_rows() {
     let mut logout = Logout::open(&context);
     logout.key(&Key::Up, &context);
     assert_eq!(
-        logout.selected, 30,
+        logout.list.selected, 30,
         "Up from the first target wraps to last"
     );
     logout.key(&Key::Down, &context);
     assert_eq!(
-        logout.selected, 1,
+        logout.list.selected, 1,
         "Down from the last target wraps to first"
     );
 }
@@ -124,11 +124,11 @@ fn keyboard_navigation_after_wheel_keeps_its_one_target_step() {
     let context = ctx_h(&fake, 24);
     let mut logout = Logout::open(&context);
     logout.wheel(false, &context);
-    assert_eq!((logout.top, logout.selected), (3, 3));
+    assert_eq!((logout.list.top, logout.list.selected), (3, 3));
     logout.key(&Key::Down, &context);
-    assert_eq!((logout.top, logout.selected), (3, 4));
+    assert_eq!((logout.list.top, logout.list.selected), (3, 4));
     logout.key(&Key::Up, &context);
-    assert_eq!((logout.top, logout.selected), (3, 3));
+    assert_eq!((logout.list.top, logout.list.selected), (3, 3));
 }
 
 /// The wheel up from the top row moves nothing, and the confirm takes
@@ -140,16 +140,16 @@ fn wheel_up_at_the_top_and_over_the_confirm_moves_nothing() {
     let context = ctx_h(&fake, 24);
     let mut logout = Logout::open(&context);
     assert!(matches!(logout.wheel(true, &context), Act::Stay));
-    assert_eq!((logout.top, logout.selected), (0, 1));
+    assert_eq!((logout.list.top, logout.list.selected), (0, 1));
     for _ in 0..3 {
         logout.key(&Key::Down, &context);
     }
-    assert_eq!(logout.selected, 4);
+    assert_eq!(logout.list.selected, 4);
     assert!(matches!(logout.key(&Key::Enter, &context), Act::Stay));
     assert!(matches!(logout.wheel(false, &context), Act::Stay));
     assert!(matches!(logout.wheel(true, &context), Act::Stay));
     assert_eq!(
-        logout.selected, 4,
+        logout.list.selected, 4,
         "the wheel over the confirm keeps the confirmed row"
     );
 }
@@ -164,7 +164,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     for _ in 0..15 {
         logout.key(&Key::Down, &context);
     }
-    let (stored, selected) = (logout.top, logout.selected);
+    let (stored, selected) = (logout.list.top, logout.list.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
     let footer = crate::login_logout_view::list_footer_for_width(false, 80);
     let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log out", &footer);
@@ -175,7 +175,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     assert_ne!(rendered, stored, "the focus left the stored window");
     assert!(matches!(logout.wheel(false, &context), Act::Stay));
     assert_eq!(
-        logout.top,
+        logout.list.top,
         rendered.saturating_add(3).min(end),
         "one step down moves three rows from what was visible"
     );
@@ -209,7 +209,7 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let mut context = ctx_h(&fake, 12);
     context.width = 26;
     let mut logout = Logout::open(&context);
-    logout.selected = 3;
+    logout.list.selected = 3;
     let area = Rect::new(0, 0, 26, 12);
     let footer = crate::login_logout_view::list_footer_for_view(false, area.width);
 
@@ -283,7 +283,7 @@ fn space_and_click_on_deletable_rows_open_the_enter_confirmation() {
     let fake = fake_with(many_targets());
     let context = ctx_h(&fake, 24);
     let mut by_click = Logout::open(&context);
-    let selected = by_click.selected;
+    let selected = by_click.list.selected;
     assert!(matches!(
         by_click.click(Spot::Row(selected), &context),
         Act::Stay
@@ -322,11 +322,12 @@ fn space_and_click_on_a_dim_row_do_nothing() {
     let context = ctx_h(&fake, 24);
     let mut logout = Logout::open(&context);
     let dim = logout
+        .list
         .items
         .iter()
         .position(|item| *item == crate::login_logout_view::Item::Target(0))
         .expect("dim row");
-    logout.selected = dim;
+    logout.list.selected = dim;
     assert!(matches!(logout.key(&Key::Char(' '), &context), Act::Stay));
     assert!(matches!(logout.mode, super::Mode::Rows));
     assert!(matches!(logout.click(Spot::Row(dim), &context), Act::Stay));
@@ -335,12 +336,13 @@ fn space_and_click_on_a_dim_row_do_nothing() {
 
     // The row index in Item::Target(1) is not the item's displayed index.
     // Space must still open confirmation for the focused deletable row.
-    logout.selected = logout
+    logout.list.selected = logout
+        .list
         .items
         .iter()
         .position(|item| *item == crate::login_logout_view::Item::Target(1))
         .expect("deletable row");
-    assert_ne!(logout.selected, 1);
+    assert_ne!(logout.list.selected, 1);
     assert!(matches!(logout.key(&Key::Char(' '), &context), Act::Stay));
     assert!(matches!(logout.mode, super::Mode::Confirm { target: 1 }));
     assert!(fake.deletes.lock().expect("deletes").is_empty());
