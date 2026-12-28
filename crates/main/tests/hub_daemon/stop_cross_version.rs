@@ -379,7 +379,7 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         String::from_utf8_lossy(&output.stderr)
     );
     let output = String::from_utf8_lossy(&output.stdout);
-    for category in ["sessions", "keeper", "hub"] {
+    for category in ["1 session", "keeper", "hub"] {
         assert!(output.contains(category), "missing {category} in {output}");
     }
     wait_for_path_gone(
