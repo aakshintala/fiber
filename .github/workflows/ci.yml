@@ -2177,7 +2177,8 @@ jobs:
     name: Journey suite on the release binary
     needs: [select, lint, test_linux, test, release]
     if: >-
-      github.event_name == 'push'
+      !cancelled()
+      && github.event_name == 'push'
       && needs.lint.result == 'success'
       && needs.test_linux.result == 'success'
       && needs.test.result == 'success'

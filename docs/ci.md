@@ -393,11 +393,23 @@ nextest or its leak probe, for the parallel `platform_checks` job.
 The archive artifact is already zstd-compressed, so upload compression is
 disabled. Each part downloads it, and the collector downloads it for ignored
 tests; its retention is one day. This trades one upload and three downloads
-against compiling the selected test binaries on each test machine. Transfer
-cost versus recompilation, and two start-to-last-Linux-test timings, require
-hosted runs: no measurements of this workflow are available yet. The
-15-minute target is not a measured result. Do not increase the two parts to
-meet it; report the times and remaining cost if it is missed.
+against compiling the selected test binaries on each test machine. The
+904 MB archive took 5 s to upload and 10 to 63 s to download on the three
+jobs, against 4m47s for the step that builds it; transfer is cheaper than
+recompiling.
+
+Two hosted runs measured from run start:
+
+| Run | Commit | Last test part | Collector finished | Result |
+|---|---|---|---|---|
+| 52234711933 | `9ed6e653` | 12m01s | 14m30s | Green |
+| 52200068264 | `6f04e83c` | 12m33s | 23m52s | Failed tests rerun on the base |
+
+Both runs held at most four Linux machines at once (lint, archive, platform
+checks and arm64 launch). Both finished the test parts within 15 minutes;
+the base rerun took the second run's collector beyond that target. Do not
+increase the two parts to meet it; report the times and remaining cost if
+it is missed.
 
 - `scripts/check --archive FILE [--base REV]` builds the selected crates'
   tests and writes them to a nextest archive (`FILE` ends in `.tar.zst`),

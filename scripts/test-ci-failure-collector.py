@@ -14,6 +14,13 @@ class CollectorTests(unittest.TestCase):
         condition = next(line.strip() for line in collector.splitlines() if line.startswith('    if:'))
         self.assertEqual(condition, "if: ${{ !cancelled() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_linux && (github.event_name != 'pull_request' || needs.test_archive.result == 'success') }}")
 
+    def test_journey_scheduling_guard(self):
+        workflow = Path('.github/workflows/ci.yml').read_text()
+        journey = workflow.split('\n  journey:\n', 1)[1]
+        condition = journey.split('    if: >-\n', 1)[1].split('    runs-on:', 1)[0]
+        self.assertIn('!cancelled()', condition)
+        self.assertIn("&& needs.test_linux.result == 'success'", condition)
+
     def test_partition_package_install_timeout(self):
         workflow = Path('.github/workflows/ci.yml').read_text()
         step = workflow.split('      - name: Enable timeout stack traces\n', 1)[1].split('      - name:', 1)[0]
