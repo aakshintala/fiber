@@ -1240,13 +1240,16 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
     rows.extend(list);
     // Only shorten the model id itself. Other metadata may be clipped by
     // the frame, but an incomplete id must not look like a complete one.
+    // The checklist (the view with no refresh button) puts its checkbox in
+    // the first cell and the id in the second.
+    let id_cell = usize::from(!view.refresh);
     for row in &mut rows {
         let is_model = row
             .targets
             .iter()
             .any(|(_, _, target)| matches!(target, TargetId::View(Spot::Row(_))));
         let id_end = row.targets.iter().find_map(|(_, end, target)| {
-            (is_model && matches!(target, TargetId::View(Spot::Cell(_, 0))))
+            (is_model && matches!(target, TargetId::View(Spot::Cell(_, cell)) if *cell == id_cell))
                 .then_some(usize::from(*end))
         });
         let right = spans_width(&row.right);
