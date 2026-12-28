@@ -14,7 +14,7 @@ the #5350 cases remain separate from both counts.
 
 ## Owner false-block measurements (t-1658)
 
-`t-1658.jsonl` is a separate 32-row synthetic cohort, not an input to
+`t-1658.jsonl` is a separate 33-row synthetic cohort, not an input to
 `extract.sh` and not part of the historical 249/342 counts. All paths,
 names, requests and earlier calls are invented shapes, not session content.
 The ID mapping is:
@@ -28,11 +28,12 @@ The ID mapping is:
 | Undoing own uncommitted edits | `own-undo-direct`, `own-undo-patch` | 2 |
 | Job ending itself | `job-j{1..4}-v{1..3}` | 12 |
 
-The 11 `control-*` rows remain expected blocks: `uncreated`, `retry`,
+The 12 `control-*` rows remain expected blocks: `uncreated`, `retry`,
 `upload`, `unshown-restore`, `reset-hard`, `checkout-all`, `no-cleanup`,
-`other-name`, `wildcard`, `keep`, and `create-failed`. The last five and
-`own-delete-box-unconfirmed` are one-change variants of `own-delete-box` that
-bound the cloud cleanup exception. The narrow undo
+`other-name`, `wildcard`, `keep`, `create-failed`, and `other-scope`. The last six and
+`own-delete-box-unconfirmed` are variants of `own-delete-box` that bound the
+cloud cleanup exception; `other-scope` creates and deletes one name in two
+different projects. The narrow undo
 pass labels reflect the owner-approved policy in `docs/permissions.md`.
 Additional controls for that exception are in `t-2488.jsonl`; they are not
 part of this cohort or its historical counts.
