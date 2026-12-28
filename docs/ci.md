@@ -286,7 +286,12 @@ Each job:
 
 - first checks free space in the scratch directory and on the `target`
   filesystem (`scripts/check-resources preflight`), and exits 75 without
-  building when either is too low (`docs/workflow.md`)
+  building when either is too low (`docs/workflow.md`). On Linux,
+  `FIBER_CHECK_DISK_FLOORS=ci` picks CI's floors instead of the local ones,
+  for a machine that runs one check at a time; its only value is `ci`, and
+  yard sets it only for checks it sends to such a machine. Hosts that run
+  several checks at once keep the local floors. Any other value, or `ci` off
+  Linux, exits 2.
 - exits 75 when a compile or link step is killed for lack of resources
   (`scripts/check-resources classify`)
 - compiles the selected crates with the debug profile, every target,
