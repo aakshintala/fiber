@@ -28,7 +28,11 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::{Deadline, KillGroup, Setup, function_call, hello_item_done, stream};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn start(&self, args: &[&str], stdin: Stdio) -> Fiber;
+}
+
+impl SetupExt for Setup {
     /// Starts `fiber` with `args` in its own process group, its stdout read
     /// line by line, and a watchdog that kills the group if this process
     /// dies first.

@@ -25,7 +25,12 @@ use support::{Deadline, Output, Setup, spawn_watched};
 /// The version the binary under test was built as.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_without_dirs() -> Self;
+    fn run_in_root(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_without_dirs() -> Self {
         let deadline = Deadline::start();
         Self {

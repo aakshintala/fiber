@@ -26,7 +26,12 @@ use fakes::ustar::{archive, gzip, header, sha256};
 use serde_json::json;
 use support::{Deadline, KillGroup, Output, Setup, git, is_status, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn fiber_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Output;
+    fn extension_update_all_run(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` and the extra environment `env`, stdin
     /// closed, in its own process group under the test's deadline.
     #[track_caller]

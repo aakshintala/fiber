@@ -63,7 +63,18 @@ const MEMORY_EXPECTED_SEGMENTS: &[&[&str]] =
 /// "What each part holds").
 const SLUG: &str = "memory";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn memory_new_with_fm_root() -> Self;
+    fn memory(&self);
+    fn key(&self) -> String;
+    fn memory_machine_file(&self, name: &str, content: &str) -> PathBuf;
+    fn project_file(&self, name: &str, content: &str) -> PathBuf;
+    fn memory_run(&self, args: &[&str]) -> StdoutRun;
+    fn memory_remove_in_terminal(&self) -> String;
+    fn memory_ask(&self, responses: Vec<Response>) -> (StdoutRun, ProviderServer);
+}
+
+impl SetupExt for Setup {
     fn memory_new_with_fm_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fm");

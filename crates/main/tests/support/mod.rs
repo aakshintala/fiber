@@ -2888,6 +2888,14 @@ pub(crate) const HELLO_KINDS: [&str; 15] = {
     kinds
 };
 
+/// [`HELLO_KINDS`] on a model Fiber doesn't know, which adds its
+/// `model_guessed` notice.
+pub(crate) fn new_model_hello_kinds() -> Vec<&'static str> {
+    let mut kinds: Vec<&str> = HELLO_KINDS.into();
+    kinds.insert(3, "notice");
+    kinds
+}
+
 /// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
 /// for byte (as in `tests/tool_calls/tools.rs`).
 pub(crate) const PIXEL: [u8; 69] = [
@@ -3244,6 +3252,63 @@ pub(crate) struct KillGroup(pub(crate) u32);
 impl Drop for KillGroup {
     fn drop(&mut self) {
         drop(fakes::kill_group(self.0, "KILL"));
+    }
+}
+
+/// A program that is not Fiber's: the same command line Fiber's own
+/// commands run, in a process group of its own.
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) struct Bystander {
+    child: Child,
+    watchdog: Option<Watchdog>,
+}
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+impl Bystander {
+    pub(crate) fn start() -> Self {
+        let mut command = Command::new("sleep");
+        command
+            .arg("600")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(fakes::child_env());
+        let (child, watchdog) = spawn_watched(&mut command);
+        Self {
+            child,
+            watchdog: Some(watchdog),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_running(&mut self, after: &str) {
+        let status = self.child.try_wait().unwrap();
+        assert!(status.is_none(), "{after} ended it: {status:?}");
+    }
+
+    /// Ends it, and checks that nothing had signalled it first: an
+    /// earlier signal still on its way would be the one it reports.
+    #[track_caller]
+    pub(crate) fn assert_untouched(mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        self.assert_running("the journey");
+        self.child.kill().unwrap();
+        assert_eq!(self.child.wait().unwrap().signal(), Some(9));
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        }
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 
