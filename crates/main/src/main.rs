@@ -304,10 +304,11 @@ fn run() -> i32 {
             cli::ExtensionCommands::Install {
                 name_or_path,
                 project,
-            } => ::cli::extension_install(
+            } => ::cli::extension_install_with_commit(
                 &name_or_path,
                 project,
                 env!("CARGO_PKG_VERSION"),
+                option_env!("FIBER_COMMIT"),
                 clock.as_ref(),
             ),
             cli::ExtensionCommands::Update {

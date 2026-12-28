@@ -126,6 +126,7 @@ pub(crate) fn carries(dir: &Path, manifest: &Manifest) -> Vec<String> {
 /// lock over `extensions/`. Dropping it installs nothing and removes what
 /// was fetched.
 pub struct Plan<'c> {
+    release_commit: Option<String>,
     root: String,
     /// Every member a batch plan updates: reachability and resolution
     /// walk from all of them, where a personal plan walks from its root
@@ -352,6 +353,7 @@ fn empty<'c>(home: &Path, clock: &'c dyn Clock) -> Result<Plan<'c>, Error> {
     let scratch = Scratch::in_fetch_dir(home, "fiber-fetch")?;
     let lock = lock(home, clock)?;
     Ok(Plan {
+        release_commit: None,
         root: String::new(),
         roots: BTreeSet::new(),
         seed: None,
@@ -409,6 +411,19 @@ pub fn plan<'c>(
     origin: &Origin,
     clock: &'c dyn Clock,
 ) -> Result<Plan<'c>, Error> {
+    plan_with_release_commit(home, request, fiber_version, None, origin, clock)
+}
+
+/// Plans an install with the running published release's expected commit.
+/// Only a first-party short name selecting that release's own tag uses it.
+pub fn plan_with_release_commit<'c>(
+    home: &Path,
+    request: &Request,
+    fiber_version: &str,
+    release_commit: Option<&str>,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+) -> Result<Plan<'c>, Error> {
     let mut plan = empty(home, clock)?;
     let listing = read(home)?;
     plan.damaged = listing.damaged;
@@ -437,7 +452,13 @@ pub fn plan<'c>(
             } else {
                 None
             };
+            if tag.as_deref() == Some(format!("v{fiber_version}").as_str())
+                && name != typed.as_str()
+            {
+                plan.release_commit = release_commit.map(str::to_owned);
+            }
             ctx.add_git(&mut plan, &name, tag, true, None, false)?;
+            plan.release_commit = None;
             name
         }
         Request::Update(typed) => {
@@ -958,6 +979,15 @@ impl Ctx<'_, '_> {
                     });
                 let history = (asked || update_all) && old.is_some();
                 let commit = self.origin.clone(repo, &tag, history, &clone, self.clock)?;
+                if let Some(expected) = &plan.release_commit
+                    && expected != &commit
+                {
+                    return Err(Error::ReleaseCommitMismatch {
+                        tag: tag.clone(),
+                        expected: expected.clone(),
+                        actual: commit,
+                    });
+                }
                 let changes = old
                     .filter(|_| history)
                     .map(|old| self.origin.changes(&clone, old, dir, self.clock))

@@ -118,7 +118,7 @@ pub use lua_provider::{
     CredentialPair, LoggedIn, LoginMethod, LuaProvider, ModelsArg, Quota, QuotaEntry,
     REFRESH_BEFORE, StoredLogin, Window, WindowUse,
 };
-pub use manage::{Item, Plan, Request, plan};
+pub use manage::{Item, Plan, Request, plan, plan_with_release_commit};
 pub use oauth::{Browser, SystemBrowser};
 pub use package::{Package, PackageOptions};
 pub use prepare::{Observe, platform};
@@ -353,6 +353,18 @@ pub enum Error {
     NoTag {
         /// The name.
         name: String,
+    },
+    /// A first-party release tag does not name the running release's code.
+    #[error(
+        "Tag `{tag}` names commit {actual}, but this Fiber release was built from {expected}. Nothing was installed."
+    )]
+    ReleaseCommitMismatch {
+        /// The selected release tag.
+        tag: String,
+        /// The running release's commit.
+        expected: String,
+        /// The cloned commit.
+        actual: String,
     },
     /// The repository holds no release tag asked for.
     #[error("`{repo}` does not have the tag `{tag}`.")]
@@ -710,6 +722,7 @@ impl Error {
             Self::Busy
             | Self::BadRecord { .. }
             | Self::InstallStep { .. }
+            | Self::ReleaseCommitMismatch { .. }
             | Self::BinaryChecksum { .. }
             | Self::ArchiveChecksum { .. }
             | Self::BadArchive { .. }

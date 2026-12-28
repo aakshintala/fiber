@@ -19,6 +19,40 @@ use fakes::Deadline;
 
 const NAME: &str = "github.com/aakshintala/fiber/providers/openai";
 
+#[test]
+fn configure_provider_enforces_release_identity_before_installing() {
+    fakes::within("provider release identity", Deadline::start(), || {
+        for checked in [true, false] {
+            let rig = Rig::new("provider-release-identity");
+            let repo = repository();
+            let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+            fakes::git::git(repo.path(), &["tag", "-f", &tag]);
+            let actual = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let mut seam = Seam::with_origin(rig.home.clone(), origin(repo.path()));
+            seam.release_commit =
+                checked.then(|| "0000000000000000000000000000000000000000".into());
+            if checked {
+                let error = seam
+                    .install_provider(&rig.workspace, "openai", fakes::clock::FakeClock::new())
+                    .unwrap_err();
+                for text in [&tag, &actual, seam.release_commit.as_ref().unwrap()] {
+                    assert!(error.message.contains(text));
+                }
+                assert!(!rig.home.join("extensions/openai").exists());
+                seam.release_commit = Some(actual.clone());
+            }
+            seam.install_provider(&rig.workspace, "openai", fakes::clock::FakeClock::new())
+                .unwrap();
+            let listing =
+                extensions::list(&rig.home, fakes::clock::FakeClock::new().as_ref()).unwrap();
+            assert_eq!(
+                listing.installed[0].provenance,
+                extensions::Provenance::Git { commit: actual }
+            );
+        }
+    });
+}
+
 fn repository() -> fakes::TempDir {
     let repo = fakes::git::repo("fiber-configure-install-source");
     let dir = repo.path().join("providers/openai");
