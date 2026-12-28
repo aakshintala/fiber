@@ -1089,7 +1089,9 @@ fn with_skill_off_the_model_is_told_of_no_skill_and_the_name_still_resolves() {
     let place = tree.top().join(".agents/skills");
     let first = skill(&place, "a", "a", "d");
     let mut off = tree.inputs();
-    off.modes.tools.insert("skill".to_owned(), false);
+    off.modes
+        .tools
+        .insert("skill".to_owned(), crate::ToolMode::Off);
     let collected = crate::opening::collect(&off, &tree.top());
     assert!(collected.message.skills.is_empty());
     let opening = crate::opening::render(&collected.message);
