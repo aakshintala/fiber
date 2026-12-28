@@ -3,7 +3,7 @@
 //! guard, the poison-ignoring `lock`, the admission lock, the stoppable read, the line
 //! framing, the counted body reader, lowercase hex and SHA-256, the `mint` id,
 //! the atomic file write, the scrubbed `git`
-//! command builder, and the one-at-a-time process start
+//! command builder, and the one-at-a-time process start and descriptor creation
 //! (`docs/architecture.md`, "The modules").
 
 #[cfg(test)]
@@ -55,8 +55,8 @@ pub mod git;
 /// A new id from random bytes, such as a session's or a command's.
 pub mod id;
 
-/// Starting child processes one at a time (`docs/ci.md`, the
-/// `spawn-sites` check).
+/// Starting child processes and making their descriptors one at a time
+/// (`docs/ci.md`, the `spawn-sites` check).
 pub mod spawn;
 
 /// The pacing rule for streamed output: the interval a delta costs and the

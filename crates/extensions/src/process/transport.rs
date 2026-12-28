@@ -216,7 +216,7 @@ struct PipeStop {
 
 impl PipeStop {
     fn pipe() -> io::Result<(io::PipeReader, Self)> {
-        let (read, write) = io::pipe()?;
+        let (read, write) = support::spawn::pipe()?;
         Ok((
             read,
             Self {
