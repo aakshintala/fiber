@@ -1302,7 +1302,18 @@ fn a_server_handed_over_after_the_grace_is_killed_without_another_stop() {
     }));
     let (handed, handed_over) = mpsc::channel();
     *super::lock(&AFTER_HAND_OVER) = Some(Box::new(move || handed.send(()).unwrap_or(())));
-    held.setup.fake.advance(support::group::GRACE);
+    let grace = held
+        .setup
+        .fake
+        .now()
+        .checked_add(support::group::GRACE)
+        .expect("grace");
+    held.setup.fake.advance_when_parked(
+        Some(grace),
+        None,
+        support::group::GRACE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&claim)
         .expect("the start is about to look for its server");
