@@ -207,13 +207,12 @@ fn on(config: &Config, key: &str) -> bool {
 }
 
 /// A share of the screen's width, in percent, from `key`; `default` when
-/// it is absent or outside 0 to 100. The terminal keeps the columns
-/// between their floor and ceiling whatever the share.
+/// it is absent. Loading has refused a share outside the key's range. The
+/// terminal keeps the columns between their floor and ceiling.
 fn share(config: &Config, key: &str, default: f64) -> f64 {
     config
         .get(key, None)
         .and_then(|(value, _)| value.as_f64())
-        .filter(|share| (0.0..=100.0).contains(share))
         .unwrap_or(default)
 }
 

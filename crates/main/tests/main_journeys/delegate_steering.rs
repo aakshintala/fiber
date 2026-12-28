@@ -182,6 +182,7 @@ fn queued_delegate_steering_journey() {
                 .copied()
                 .chain([("FIBER_TEST_FAKE_KEY", "sk-test")])
                 .collect();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 160, 48, &bin, &[], &env);
             // Owned after the run, so a failure drops the server first:
             // its drop releases the held response before the teardown.

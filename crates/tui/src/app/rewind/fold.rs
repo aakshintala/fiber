@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use contract::commands::HistoryArgs;
 use contract::events::{InputItem, ToolCallRequested, ToolCallStarted, TurnStarted};
-use contract::shapes::{ContentPart, Origin, Point};
-use contract::{ActionId, Envelope, Seq, SessionId};
+use contract::shapes::{ContentPart, Origin};
+use contract::{ActionId, Envelope, SessionId};
 use serde_json::Value;
 
-use super::super::history_args;
+use super::super::chain::ChainRun;
 use crate::app::read;
 
 /// How long a `history` wait holds for its answer before ending as a
@@ -125,18 +125,8 @@ pub(super) struct Fold {
     /// The session the view opened on: every `history` goes to it, and
     /// it answers from its own read of the chain.
     serving: Option<SessionId>,
-    /// The lines read so far, oldest first and contiguous within each
-    /// segment, ancestors before the session.
-    lines: Vec<Envelope>,
-    /// Whether an answer held no line, or the held run reached its
-    /// segment's first line: the current segment ended.
-    start: bool,
-    /// Whether the held run already followed its oldest segment's
-    /// parent and the answer came back empty: the parent is unknown,
-    /// so the walk stops instead of asking again.
-    crossed: bool,
-    /// Whether the walk ended: refused, failed, or rejected.
-    ended: bool,
+    /// The lines read so far and where the walk stands.
+    run: ChainRun,
     /// The `history` request on the wire, if any.
     pending: Option<Pending>,
     /// The folded turns, oldest first.
@@ -200,111 +190,28 @@ impl Fold {
     /// ends, and the view shows the message.
     pub(super) fn fail_walk(&mut self, message: String) {
         self.pending = None;
-        self.ended = true;
+        self.run.end();
         self.error = Some(message);
     }
 
     /// Marks a refused page: the walk ends with the turns read so far.
     pub(super) fn mark_ended(&mut self) {
-        self.ended = true;
+        self.run.end();
     }
 
-    /// Puts `older` before the held lines. Refuses a line carrying no
-    /// seq, an answer that leaves a gap within the segment (its last
-    /// seq is not one below the first held line), or a new segment
-    /// across the seam that the held run does not name, that names
-    /// another session, or that reaches above the named point. Cut-off
-    /// turns past each successor's point never fold, because the walk
-    /// never asks past them and refuses them here.
+    /// Puts `older` before the held lines, unless it does not join them.
     pub(super) fn prepend(&mut self, older: Vec<Envelope>) -> Result<(), ()> {
-        if older.is_empty() {
-            self.start = true;
-            if self.forked_from().is_some() {
-                self.crossed = true;
-            }
-            return Ok(());
-        }
-        if older.iter().any(|line| line.seq.is_none()) {
-            return Err(());
-        }
-        let crossed_seam = match (self.lines.first(), older.last()) {
-            (Some(first), Some(newest)) => first.session_id != newest.session_id,
-            _ => false,
-        };
-        if crossed_seam {
-            let Some(forked) = self.forked_from() else {
-                return Err(());
-            };
-            let newest = older.last().and_then(|line| line.seq);
-            if newest.is_some_and(|seq| seq > forked.seq)
-                || older
-                    .iter()
-                    .any(|line| line.session_id != forked.session_id)
-            {
-                return Err(());
-            }
-            self.start = false;
-            self.crossed = false;
-        } else if let (Some(first), Some(last)) = (
-            self.lines.first().and_then(|line| line.seq),
-            older.last().and_then(|line| line.seq),
-        ) && last.0.saturating_add(1) != first.0
-        {
-            return Err(());
-        }
-        self.lines.splice(..0, older);
-        if self.lines.first().and_then(|line| line.seq) == Some(Seq(0)) {
-            self.start = true;
-        }
-        Ok(())
+        self.run.prepend(older)
     }
 
-    /// The parent the held run continues from, when it reached its
-    /// segment's first line: the `forked_from` of the held
-    /// `session_started`; `None` at the chain root or without one.
-    fn forked_from(&self) -> Option<Point> {
-        let first = self.lines.first()?;
-        if first.kind() != EventKind::SessionStarted || first.seq != Some(Seq(0)) {
-            return None;
-        }
-        first
-            .payload
-            .get("forked_from")
-            .and_then(|forked| serde_json::from_value(forked.clone()).ok())
-    }
-
-    /// Whether the walk reached the chain root: the read ended, or a
-    /// segment ended with no onward parent.
+    /// Whether the walk reached the chain root.
     pub(super) fn chain_done(&self) -> bool {
-        self.ended || (self.start && (self.crossed || self.forked_from().is_none()))
+        self.run.chain_done()
     }
 
-    /// The args of the next read: `to_seq` just below the first held
-    /// line, or the parent the held run continues from when it reached
-    /// its segment's first line. Past the seam every window names its
-    /// segment. `None` with nothing held.
+    /// The args of the next read; `None` with nothing held.
     pub(super) fn next_args(&self) -> Option<HistoryArgs> {
-        let first = self.lines.first()?;
-        let Some(serving) = &self.serving else {
-            return None;
-        };
-        let first_seq = first.seq?.0;
-        if first_seq == 0
-            && let Some(forked) = self.forked_from().filter(|_| !self.crossed)
-        {
-            return Some(history_args(
-                serving,
-                &forked.session_id,
-                None,
-                Some(forked.seq),
-            ));
-        }
-        Some(history_args(
-            serving,
-            &first.session_id,
-            None,
-            Some(contract::Seq(first_seq.saturating_sub(1))),
-        ))
+        self.run.next_args(self.serving.as_ref()?)
     }
 
     /// Folds every held line into turns again: each `turn_started` one
@@ -319,7 +226,7 @@ impl Fold {
         let mut completed: Vec<(SessionId, Option<contract::ActionId>, u64)> = Vec::new();
         self.calls.clear();
         self.names.clear();
-        for line in &self.lines {
+        for line in &self.run.lines {
             let seq = line.seq.map(|seq| seq.0).unwrap_or(u64::MAX);
             match line.kind() {
                 EventKind::TurnStarted => {
@@ -530,7 +437,7 @@ impl Fold {
         let Some(next) = end.checked_add(1) else {
             return false;
         };
-        self.lines.iter().any(|line| {
+        self.run.lines.iter().any(|line| {
             line.session_id == building.session
                 && line.seq.is_some_and(|seq| seq.0 == next)
                 && matches!(line.kind(), EventKind::TurnStarted | EventKind::StepStarted)
@@ -554,6 +461,7 @@ impl Fold {
         // turn (`docs/events.md`, "Session and turn"). Process lines may
         // follow the completion, but no later boundary start can.
         let last = self
+            .run
             .lines
             .iter()
             .rev()
@@ -622,7 +530,7 @@ impl Fold {
         let mut after: Vec<&Envelope> = Vec::new();
         let mut passed_session = false;
         let mut past = false;
-        for line in &self.lines {
+        for line in &self.run.lines {
             if !past {
                 if line.session_id == *session {
                     passed_session = true;

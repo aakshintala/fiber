@@ -192,8 +192,8 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"); a `"-<extension>/<widget>"` entry hides that widget even when it is installed. The input box's status line, shown while the panel is not, follows the same order. |
 | `tui.rail.shown` | `true` | no | Whether the terminal's rail shows; ⌥R and `/rail` write it (`docs/tui.md`, "The rail"). |
-| `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |
-| `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, kept from 30 to 60 columns; dragging its edge writes it. |
+| `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, from 10 to 40, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |
+| `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, from 15 to 45, kept from 30 to 60 columns; dragging its edge writes it. |
 | `tui.theme` | none | no | The theme's name: `auto`, `dark`, `light` or the name of a theme file in Fiber home's `themes/` or an installed, enabled extension's `themes/`. A switched-off extension's themes are not listed, and naming one reads as a missing file. With none or `auto`, the theme follows the terminal's light or dark appearance (`docs/tui.md`, "Themes"). |
 | `tui.editor` | none | no | The command Ctrl+G and "Open in editor" run, such as `nvim` or `code --wait`; with none, `$VISUAL`, then `$EDITOR` (`docs/tui.md`, "The editor"). |
 | `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #686) (`docs/tui.md`, "Reduced motion"). |
@@ -503,12 +503,15 @@ order is lost on the first write.
 came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
-it writes anything.
+it writes anything. It refuses `keys."<action>"` for an action id that is not
+in `docs/tui.md`, "Bindings". A negative number is read as the value, not as a
+flag.
 
 `fiber config set model <ref>` also checks the reference against the cached
 model list, by the rules in `docs/model-routing.md`, "Naming a model". A
 reference that matches nothing fails with `no_model` and names the closest
-matches. With no cached list, the value is accepted. A reference to a model
+matches, one that names a provider that is not installed included. With no
+cached list, the value is accepted. A reference to a model
 left out with `model_unconfigured` (`docs/model-routing.md`,
 "A per-account host") is written: Fiber prints that notice on stderr as one
 line, `fiber: ` and its message, and exits 0, so the person can set the host
@@ -768,7 +771,9 @@ declares") lists:
 once (`docs/invocation.md`, "Commands and flags"). It reads `~/.claude`
 (Claude Code) or `~/.codex` (Codex) and copies what maps into Fiber's own
 configuration; it never reads the other harness again, and it imports no
-past conversations. Every pinned source path is optional: a missing file,
+past conversations. The command always says what it did: with nothing to
+import it prints "nothing to import from" the source directory, and with a
+completed receipt "already imported from" it. Every pinned source path is optional: a missing file,
 table or directory means nothing to import from it, never an error.
 `~/.claude.json` is state and caches, not configuration, and the import
 never reads it.

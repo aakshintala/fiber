@@ -387,6 +387,55 @@ fn calls_echo_hi() -> Response {
 }
 
 #[test]
+fn a_refused_shell_command_does_not_create_its_marker() {
+    let setup = support::Setup::new();
+    let marker = setup.workspace().join("refused-marker");
+    let command = format!("touch '{}'", marker.display());
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_refused", "call_id": "refused", "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_refused", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    let server = ProviderServer::start([Response::stream(body), hello()]).unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "ask", "tool": "shell", "prefix": command})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    let prompt = run.write(b"run it\r");
+    run.wait_screen(prompt, "the approval choices", |grid| {
+        grid.contents.contains("Deny")
+    });
+    run.wait_bytes(prompt, WAITING_TITLE, "the waiting turn");
+    let denied = run.write(b"\x1b[B\r");
+    run.wait_screen(denied, "the finished turn", |grid| {
+        grid.contents.contains("completed")
+    });
+    assert!(!marker.exists(), "the refused command created its marker");
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+#[test]
 fn a_standing_ask_opens_the_approval_panel_and_allow_once_runs_the_call() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([calls_echo_hi(), hello()]).unwrap();
@@ -1458,10 +1507,10 @@ fn fit_row(row: &str, text: usize) -> String {
 fn session_card_rows_are_cut_with_an_ellipsis() {
     // `docs/tui.md` "Layout": the panel is `tui.panel.width` percent
     // of the screen, kept from 30 to 60 columns. The terminal stays at
-    // 160 by 48; 10.0% (16 columns) lands the panel on its 30-column
-    // floor and 50.0% (80 columns) on its 60-column ceiling, beside a
+    // 160 by 48; 15.0% (24 columns) lands the panel on its 30-column
+    // floor and 45.0% (72 columns) on its 60-column ceiling, beside a
     // conversation of at least 84 either way.
-    for (panel, share) in [(30u16, 10.0), (60u16, 50.0)] {
+    for (panel, share) in [(30u16, 15.0), (60u16, 45.0)] {
         session_card_cut_with_an_ellipsis(panel, share);
     }
 }
@@ -4324,6 +4373,7 @@ fn remote_login_list_omits_function_credential_providers() {
     provider(&hub, &server);
     install_function_provider(&hub, "bedrock");
     install_function_provider(&hub, "vertex");
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4457,6 +4507,7 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
     let hub = support::Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&hub, &server);
+    hub.seed_claude_dir();
     let served = installed_hub(&hub);
     let client = paired_client(&hub, &served, false);
     let mut run = terminal(
@@ -4466,9 +4517,9 @@ fn first_run_remote_esc_on_login_draws_no_client_blocker() {
         &["--hub", "box"],
         &[("FIBER_TEST_FAKE_KEY", "")],
     );
-    // The remote reads the hub's import receipts, which the seeded
-    // client home does not cover, so the first-run import offer opens:
-    // say not now.
+    // The remote reads the hub's import receipts and source directories,
+    // which the seeded client home does not cover, so the first-run
+    // import offer opens: say not now.
     run.wait_screen_any("the first-run import offer", |grid| {
         grid.contents.contains("Import settings")
     });
@@ -4554,4 +4605,209 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     assert!(!grid.contents.contains("Log in"), "{grid:?}");
     let __pty_mark_232 = run.write(b"/quit\r");
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// Two old sessions, then a person searches for words from the older one's
+/// answer and opens the session the search names (`docs/invocation.md`,
+/// "Commands and flags": `sessions search`, `resume`).
+#[test]
+fn journey_search_text_then_open_that_old_session() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        reply("The marmalade ledger balances."),
+        reply("The copper kettle shines."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    for prompt in ["first question", "second question"] {
+        let mut command = setup.fiber(&["ask", prompt]);
+        command
+            .current_dir(setup.workspace())
+            .env("FIBER_TEST_FAKE_KEY", "sk-test");
+        let asked = support::run_to_exit(setup.deadline, "`fiber ask`", command);
+        assert_eq!(
+            asked.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
+    let found = ask(&setup, &["sessions", "search", "MARMALADE"]);
+    assert_eq!(found.status.code(), Some(0));
+    let found = String::from_utf8(found.stdout).unwrap();
+    let id = found
+        .split_once("session ")
+        .and_then(|(_, rest)| rest.split([' ', ',']).next())
+        .unwrap_or_else(|| panic!("the search names no session: {found}"));
+    let mut run = terminal(&setup, 120, 32, &["resume", id], &[]);
+    run.wait_screen_any("the old session the search named", |grid| {
+        grid.alternate_screen && grid.contents.contains("The marmalade ledger balances.")
+    });
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A reply that calls `name` with `arguments` as call `id`.
+fn calls(id: &str, name: &str, arguments: &Value) -> Response {
+    support::stream(&[support::function_call(id, name, arguments)])
+}
+
+/// Quits an idle or just-finished terminal and waits for its exit.
+fn leave(mut run: support::pty::Run) {
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the primary screen with the resume line", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// A command a standing rule blocks: opening its row says why
+/// (`docs/tui.md`, "Tool groups and the ledger").
+#[test]
+fn a_blocked_command_shows_why_when_opened() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        calls(
+            "call_1",
+            "shell",
+            &json!({"command": "touch blocked-marker"}),
+        ),
+        text_reply("Understood."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "deny", "tool": "shell", "prefix": "touch"})
+        ),
+    )
+    .unwrap();
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.ready();
+    let prompt = run.write(b"make the marker\r");
+    run.turn_finished(prompt);
+    run.click_where("the turn's collapsed commands", |grid| {
+        // settled: `grid` is the frame `click_where` clicks in.
+        (0u16..).zip(&grid.rows).find_map(|(y, row)| {
+            let at = row.find("Ran 1 command")?;
+            row.contains('▸')
+                .then(|| Some((u16::try_from(row[..at].chars().count()).ok()?, y)))?
+        })
+    });
+    let row = run.click_where("the denied call's row", |grid| {
+        (0u16..)
+            // settled: `grid` is the frame `click_where` clicks in.
+            .zip(&grid.rows)
+            .find(|(_, row)| row.contains("touch blocked-marker") && row.contains("denied"))
+            .and_then(|(y, row)| {
+                let at = row.find("shell")?;
+                Some((u16::try_from(row[..at].chars().count()).ok()?, y))
+            })
+    });
+    run.wait_screen(row, "why the command was blocked", |grid| {
+        grid.contents
+            .contains("A standing rule refuses this call. It did not run.")
+    });
+    assert!(!setup.workspace().join("blocked-marker").exists());
+    leave(run);
+}
+
+/// A session made in the terminal is exported there with `/export`, as a
+/// Markdown transcript, and then from the command line with
+/// `fiber sessions export`, as its log.
+#[test]
+fn a_new_session_exports_from_the_terminal_and_the_command_line() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([text_reply("The exported answer.")]).unwrap();
+    provider(&setup, &server);
+    support::install_with_retry(
+        &setup.home(),
+        setup.deadline.start_wait(),
+        &extensions::Request::Path(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/export"),
+        ),
+        "0.0.0",
+        None,
+    );
+    let mut run = terminal(&setup, 160, 48, &[], &[]);
+    run.ready();
+    let prompt = run.write(b"the exported question\r");
+    run.turn_finished(prompt);
+    let id = only_session(&setup);
+    run.write(b"/export notes.md\r");
+    // The terminal shows no extension status, so the written file is the
+    // only signal (`docs/extensions.md`, "Commands and screens").
+    let expected = format!("# Session {id}\n\n> the exported question\n\nThe exported answer.\n\n");
+    let notes = setup.workspace().join("notes.md");
+    let wait = setup.deadline.start_wait();
+    loop {
+        let transcript = fs::read_to_string(&notes).unwrap_or_default();
+        if transcript == expected {
+            break;
+        }
+        assert!(
+            !wait.left().is_zero(),
+            "waited until the deadline for the transcript; got {transcript:?}"
+        );
+        thread::yield_now();
+    }
+    leave(run);
+
+    let exported = ask(&setup, &["sessions", "export", &id, "copy"]);
+    assert_eq!(exported.status.code(), Some(0), "{exported:?}");
+    let log = fs::read_to_string(setup.workspace().join("copy/events.jsonl")).unwrap();
+    assert!(log.contains("the exported question"), "{log}");
+    assert!(log.contains("The exported answer."), "{log}");
+}
+
+/// A file chosen with `@` goes into the prompt as its path, the model
+/// reads it, and its text reaches the model (`docs/tui.md`, "Rules").
+#[test]
+fn a_file_attached_with_at_reaches_the_model() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([
+        calls("call_1", "read", &json!({"path": "attached-notes.txt"})),
+        text_reply("Read it."),
+    ])
+    .unwrap();
+    provider(&setup, &server);
+    let workspace = setup.workspace();
+    fs::write(
+        workspace.join("attached-notes.txt"),
+        "the secret word is heron\n",
+    )
+    .unwrap();
+    for args in [&["init", "-q"][..], &["add", "attached-notes.txt"]] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&workspace)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}: {status}");
+    }
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.ready();
+    let search = run.write(b"summarise @notes");
+    run.wait_screen(search, "the matching file", |grid| {
+        grid.contents.contains("attached-notes.txt")
+    });
+    let chosen = run.write(b"\r");
+    run.wait_screen(chosen, "the path in the draft", |grid| {
+        grid.contents.contains("summarise attached-notes.txt")
+    });
+    let prompt = run.write(b"\r");
+    run.turn_finished(prompt);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    let first = String::from_utf8_lossy(&requests[0].body);
+    assert!(first.contains("summarise attached-notes.txt"), "{first}");
+    let second = String::from_utf8_lossy(&requests[1].body);
+    assert!(second.contains("the secret word is heron"), "{second}");
+    leave(run);
 }

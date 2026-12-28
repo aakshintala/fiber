@@ -253,7 +253,9 @@ command that already does that job:
    "Logging in").
 2. whether to import Claude Code's or Codex's configuration, offered for each
    source whose directory exists and has no completed receipt. Yes runs
-   `fiber import` for it (`docs/configuration.md`, "Importing").
+   `fiber import` for it (`docs/configuration.md`, "Importing"). A source with
+   a completed receipt is shown as already imported, and nothing is said to be
+   skipped unless a source still waits for its import.
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.
@@ -263,7 +265,8 @@ command that already does that job:
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
-   the line is already there.
+   the line is already there. It prints one line naming the file it added the line to,
+   or that already held it.
 5. whether to register the hub as a login service, default no. Yes runs
    `fiber hub install` without `--port`; a hub already registered is named,
    not asked.
@@ -308,7 +311,7 @@ prints each such notice.
 
 | Command | What it does |
 |---|---|
-| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. |
+| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. A url that is not an `http://` or `https://` address with a host is a usage error, and nothing is written. |
 | `mcp add [--project \| --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` | Declares a stdio server. `--secret KEY` reads the value from a hidden prompt, or stdin without a terminal, stores it at `credentials/mcp.<name>.<KEY>`, and writes `{ "secret": "mcp.<name>.<KEY>" }` as the variable's value. |
 | `mcp remove [--project \| --repo] <name>` | Removes a server's declaration. |
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
@@ -1094,7 +1097,9 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   "Calls"); a pending elicitation goes with its call. Then each stdio
   server's stdin is closed. Each server runs in its own process session and
   process group, and its process group gets SIGTERM, then SIGKILL 800 ms
-  later.
+  later. A server still starting gets the same if Fiber has its process back
+  from the start within 800 ms of the stop. After that Fiber gives the start
+  up, and kills a process that comes back later without SIGTERM.
 - A credential command a `model` or `credential` switch is reading gets SIGKILL, and the
   switch is rejected `closing`. On a foreground entry path (`fiber models`,
   `fiber refresh-model-lists`, the terminal picker) it gets SIGKILL again until its

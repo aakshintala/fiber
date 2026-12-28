@@ -12,6 +12,7 @@ use contract::events::{CommandAccepted, CommandResult};
 use contract::{Envelope, Seq, SessionId};
 use serde_json::Value;
 
+use super::chain::ChainRun;
 use super::notices::Notices;
 use super::overlay::Overlay;
 use super::{App, Pass, overlay, read};
@@ -106,7 +107,7 @@ impl App {
         if full && !past_seam {
             return None;
         }
-        Some(tail.next_args())
+        Some(tail.tail_args())
     }
 
     /// Folds one tail answer into the open's read: an answer that
@@ -134,7 +135,7 @@ impl App {
     /// Ends one tail read over its cursor: failed with the notice,
     /// abandoned or lost without one. Both the pre-frame tail and the
     /// post-frame count share it, so neither duplicates the end.
-    fn end_read(tail: Option<&mut overlay::Tail>, notice: Option<&str>, notices: &mut Notices) {
+    fn end_read(tail: Option<&mut ChainRun>, notice: Option<&str>, notices: &mut Notices) {
         if let Some(tail) = tail {
             tail.end();
         }
@@ -227,7 +228,7 @@ impl App {
         if tail.chain_done() {
             return None;
         }
-        Some(tail.next_args())
+        Some(tail.tail_args())
     }
 
     /// Folds one count answer into the retained read: an answer that

@@ -144,8 +144,9 @@ impl Recorder {
     }
 }
 
-/// The first-run import offer's title: fresh bench homes hold no
-/// receipts, so a bare home terminal always opens it over the prompt.
+/// The first-run import offer's title: a bare home terminal opens it over
+/// the prompt when no import receipt exists and `~/.claude` or `~/.codex`
+/// does.
 pub(crate) const OFFER_NEEDLE: &str = "Import settings";
 /// The home prompt marker, drawn once the offer is gone.
 const PROMPT_NEEDLE: &str = "\u{203a}";
@@ -325,8 +326,7 @@ impl Terminal {
 
     /// Dismisses the first-run import offer the way a person does: waits
     /// until the offer draws and sends Esc, or returns at once when the
-    /// prompt is already there. Fresh bench homes hold no receipts, so
-    /// the offer always opens; Esc on a plain home is a no-op in the
+    /// prompt is already there; Esc on a plain home is a no-op in the
     /// harness, so the dismissal never disturbs a terminal with nothing
     /// to dismiss.
     pub(crate) fn dismiss_first_run_offer(

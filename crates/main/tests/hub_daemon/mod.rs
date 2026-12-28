@@ -17,6 +17,7 @@ mod hub_login;
 mod hub_pairing;
 mod hub_prune;
 mod hub_remote_config;
+mod hub_remote_refusal;
 mod hub_remote_terminal;
 mod hub_restart_feed;
 mod hub_resume;

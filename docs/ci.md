@@ -148,7 +148,8 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 without building workspace crates other than xtask and its dependencies. It
 accepts `--base REV` and optional `scan:<name>` arguments to run only named
 scans. It runs all selected scans even after a failure and reports their names
-on one `scripts/check: failed:` line. The full check uses the same list for
+on one `scripts/check: failed:` line. Each selected scan prints its elapsed
+whole seconds, including when it fails. The full check uses the same list for
 code changes, as does `--rules-by-path`. The shared-only check skips
 `unsafe-table` and `dependency-list`, which CI's selection job runs instead.
 ShellCheck and cargo-about remain in the full check because they require
@@ -338,8 +339,9 @@ The unsplit platform check:
 - prints each phase's seconds as `== time: <phase> <n>s`, and all of them
   again before the pass or fail line, on success and on failure; the test
   build and the test run are separate phases
-- runs the extension tests with the `fiber` the test build made when the
-  selection includes `main`
+- runs the extension tests with the `fiber` and sibling `fiber-keeper` the
+  test build made when the selection includes `main`; otherwise, or in the
+  checks-only job, builds both before running the cases
 
 When the pull request's diff touches a file containing `target_os`, a second
 job (`clippy_macos`) lints the xtask-selected crates on the macOS arm64
@@ -1417,6 +1419,11 @@ raised in its workflow. The release gates (`release-gate`, `nightly-gate` and `c
 bound macOS at 56 minutes because a macOS cold build plus the full suite
 measures 24-26 minutes (runs 39679547149/39660697905), twice that per the
 cold-cache rule, plus 6 minutes for a Part 1 binary cache miss as in the test job; Linux is 33, because the Linux gate measures 17-20 minutes (runs 40487347149/40677917738/40865045602, the last cancelled by the earlier bound of 20), bounded at 30, plus 3 for the Part 1 cache miss.
+
+The Selection job's checkout is bounded at 2 minutes and tried once more when
+the first attempt fails or runs out of time, so a stalled fetch does not cancel
+the job; a second failure fails it. The job's limit is its 5 minutes plus both
+attempts, rounded up to 10.
 
 Every `apt-get` step sets a 5-minute `timeout-minutes` and passes the workflow's
 `APT_OPTS` (three retries, 20-second HTTP and HTTPS timeouts), so a silent mirror

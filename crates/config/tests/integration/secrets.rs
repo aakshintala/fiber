@@ -266,7 +266,7 @@ fn a_label_that_is_not_one_plain_file_name_is_refused() {
     // Only the suffix is refused.
     store_credential(&setup.home(), "acme", "lock.x", &Secret::new(VALUE.into())).unwrap();
     store_credential(&setup.home(), "acme", "tmp", &Secret::new(VALUE.into())).unwrap();
-    assert!(!setup.home().join("credentials/acme/default.lock").exists());
+    assert!(!setup.home().join("locks").exists());
 }
 
 #[test]
@@ -317,7 +317,12 @@ fn deleting_a_credential_keeps_its_lock_file_and_directory() {
     drop(lock);
     assert!(delete_credential(&setup.home(), "acme", "default").unwrap());
     assert!(!setup.home().join("credentials/acme/default").exists());
-    assert!(setup.home().join("credentials/acme/default.lock").exists());
+    assert!(
+        setup
+            .home()
+            .join("locks/credentials/acme/default.lock")
+            .exists()
+    );
 }
 
 #[test]
@@ -329,11 +334,21 @@ fn deleting_while_a_login_holds_the_lock_is_refused_and_removes_nothing() {
     let e = delete_credential(&setup.home(), "acme", "default").unwrap_err();
     assert_eq!(e.code(), ErrorCode::IoFailed);
     assert!(setup.home().join("credentials/acme/default").exists());
-    assert!(setup.home().join("credentials/acme/default.lock").exists());
+    assert!(
+        setup
+            .home()
+            .join("locks/credentials/acme/default.lock")
+            .exists()
+    );
     // The holder itself may remove it, and the lock file is still there.
     assert!(delete_credential_held(&setup.home(), "acme", "default", &lock).unwrap());
     assert!(!setup.home().join("credentials/acme/default").exists());
-    assert!(setup.home().join("credentials/acme/default.lock").exists());
+    assert!(
+        setup
+            .home()
+            .join("locks/credentials/acme/default.lock")
+            .exists()
+    );
     assert!(!delete_credential_held(&setup.home(), "acme", "default", &lock).unwrap());
     drop(lock);
     // The next login takes the same lock file.

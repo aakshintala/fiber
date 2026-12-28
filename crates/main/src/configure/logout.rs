@@ -24,10 +24,18 @@ fn describe(origin: &Origin) -> String {
     }
 }
 
+/// Reads an environment variable; tests answer for it.
+type Env<'a> = &'a dyn Fn(&str) -> Option<std::ffi::OsString>;
+
 /// One provider's rows: one per label it has, stored or configured, the
 /// selected label first and the rest sorted. A label whose file vanished
 /// between the listing and the check lists nothing.
-fn provider_rows(config: &Config, providers: &extensions::Providers, name: &str) -> Vec<LogoutRow> {
+fn provider_rows(
+    config: &Config,
+    providers: &extensions::Providers,
+    name: &str,
+    env: Env<'_>,
+) -> Vec<LogoutRow> {
     let Some(data) = providers.get(name) else {
         return Vec::new();
     };
@@ -59,6 +67,11 @@ fn provider_rows(config: &Config, providers: &extensions::Providers, name: &str)
     });
     labels
         .into_iter()
+        // A variable that is unset or empty is no credential
+        // (`docs/invocation.md`), so it lists nothing to log out of.
+        .filter(|(_, origin)| {
+            !matches!(origin, Ok(Origin::Env(var)) if env(var).is_none_or(|v| v.is_empty()))
+        })
         .filter_map(|(label, origin)| match origin {
             Ok(Origin::Stored) => Some(LogoutRow::Provider {
                 name: name.to_owned(),
@@ -99,10 +112,15 @@ fn secret_row(home: &Path, name: &str) -> Result<LogoutRow, ConfigureError> {
 /// writes the selected label to the global layer, so the default mark
 /// reads it there, with Fiber home standing in for the workspace.
 pub(super) fn rows(home: &Path, config: &Config) -> Result<Vec<LogoutRow>, ConfigureError> {
+    rows_in(home, config, &|var| std::env::var_os(var))
+}
+
+/// [`rows`] with the environment given.
+fn rows_in(home: &Path, config: &Config, env: Env<'_>) -> Result<Vec<LogoutRow>, ConfigureError> {
     let providers = ::cli::providers_in(home).map_err(|e| from_failure(Failure::from(e)))?;
     let mut rows = Vec::new();
     for name in providers.names() {
-        rows.extend(provider_rows(config, &providers, name));
+        rows.extend(provider_rows(config, &providers, name, env));
     }
     for name in providers
         .secrets()
@@ -424,7 +442,12 @@ mod tests {
             setup.write_config(&json!({"providers": {"acme": {"credentials": {
                 "work": source,
             }}}}));
-            let rows = setup.seam().logout_rows().unwrap();
+            let seam = setup.seam();
+            let config = seam.load(&setup.home()).unwrap();
+            let rows = super::rows_in(&setup.home(), &config, &|var| {
+                (var == "ACME_KEY").then(|| "sk".into())
+            })
+            .unwrap();
             assert_eq!(
                 rows.iter()
                     .map(|row| match row {
@@ -447,6 +470,21 @@ mod tests {
                 }),
                 "{rows:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_unset_or_empty_environment_variable_lists_no_row() {
+        let setup = Setup::new();
+        setup.install("acme", None);
+        setup.write_config(&json!({"providers": {"acme": {"credentials": {
+            "work": {"env": "ACME_KEY"},
+        }}}}));
+        let seam = setup.seam();
+        let config = seam.load(&setup.home()).unwrap();
+        for value in [None, Some("")] {
+            let rows = super::rows_in(&setup.home(), &config, &|_| value.map(Into::into)).unwrap();
+            assert!(rows.is_empty(), "{value:?}: {rows:?}");
         }
     }
 

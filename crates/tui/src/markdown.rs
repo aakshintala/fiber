@@ -90,32 +90,7 @@ pub(crate) fn render_prompt(text: &str, width: u16) -> Rendered {
 }
 
 fn render_mode(text: &str, width: u16, prompt: bool) -> Rendered {
-    let mut writer = Writer {
-        width,
-        out: Rendered::default(),
-        inline: Vec::new(),
-        link_stack: Vec::new(),
-        inline_links: Vec::new(),
-        heading: false,
-        prompt,
-        strong: 0,
-        emphasis: 0,
-        strike: 0,
-        link: 0,
-        quote: 0,
-        lists: Vec::new(),
-        marker: None,
-        code: None,
-        table: None,
-        separator: None,
-        track: text::Track::default(),
-        count_only: false,
-        counted_rows: 0,
-        count_targets: Vec::new(),
-        over_width: false,
-        counted_line: String::new(),
-        count_widths: Vec::new(),
-    };
+    let mut writer = Writer::new(width, prompt, false);
     let options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
     for event in Parser::new_ext(text, options) {
         writer.event(event);
@@ -143,32 +118,7 @@ fn render_count_mode(text: &str, width: u16, prompt: bool) -> Counted {
             over_width: false,
         };
     }
-    let mut writer = Writer {
-        width,
-        out: Rendered::default(),
-        inline: Vec::new(),
-        link_stack: Vec::new(),
-        inline_links: Vec::new(),
-        heading: false,
-        prompt,
-        strong: 0,
-        emphasis: 0,
-        strike: 0,
-        link: 0,
-        quote: 0,
-        lists: Vec::new(),
-        marker: None,
-        code: None,
-        table: None,
-        separator: None,
-        track: text::Track::default(),
-        count_only: true,
-        counted_rows: 0,
-        count_targets: Vec::new(),
-        over_width: false,
-        counted_line: String::new(),
-        count_widths: Vec::new(),
-    };
+    let mut writer = Writer::new(width, prompt, true);
     let options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
     for event in Parser::new_ext(text, options) {
         writer.event(event);
@@ -268,6 +218,37 @@ struct Writer {
 }
 
 impl Writer {
+    /// A writer with nothing gathered yet; `count_only` counts rows
+    /// without building lines.
+    fn new(width: u16, prompt: bool, count_only: bool) -> Self {
+        Self {
+            width,
+            out: Rendered::default(),
+            inline: Vec::new(),
+            link_stack: Vec::new(),
+            inline_links: Vec::new(),
+            heading: false,
+            prompt,
+            strong: 0,
+            emphasis: 0,
+            strike: 0,
+            link: 0,
+            quote: 0,
+            lists: Vec::new(),
+            marker: None,
+            code: None,
+            table: None,
+            separator: None,
+            track: text::Track::default(),
+            count_only,
+            counted_rows: 0,
+            count_targets: Vec::new(),
+            over_width: false,
+            counted_line: String::new(),
+            count_widths: Vec::new(),
+        }
+    }
+
     fn event(&mut self, event: Event<'_>) {
         match event {
             Event::Start(tag) => self.start(tag),

@@ -81,7 +81,7 @@ starts with the session (`docs/mcp.md`, "Starting servers"), and the working
 line says so: "Connecting 2 MCP servers…".
 
 On the first interactive run, with no import receipt yet
-(`docs/configuration.md`, "Importing"), home offers a one-time import of
+(`docs/configuration.md`, "Importing") and `~/.claude` or `~/.codex` present, home offers a one-time import of
 another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
@@ -418,7 +418,8 @@ a floor and a ceiling: the rail 15%, from 22 to 48 columns, and the panel 21%,
 from 30 to 60. Dragging the edge between either and the conversation resizes
 it, and saves the new share as `tui.rail.width` or `tui.panel.width`, so one
 setting suits a laptop and a 4K screen alike. A drag stops where the
-conversation would fall below its minimum width. Each draggable edge shows a
+conversation would fall below its minimum width, and the saved share stays in
+the key's range: 10–40% for the rail, 15–45% for the panel. Each draggable edge shows a
 dim grip, `⋮` on three rows at mid-height; under the pointer, and while
 dragging, the whole edge column takes the `rule` tint, the grip turns bold in
 the accent colour, and the pointer becomes a resize arrow (OSC 22, where the
@@ -3263,6 +3264,8 @@ opens an overlay ("Look", "Overlays") titled "Log out" with a ✕: the providers
 then the extension credentials under "Secrets", the first deletable row focused.
 A row whose key comes from an environment variable, a file or a command is dim
 with its source, and Enter on it does nothing, as on a heading or the note.
+A label whose only source is an environment variable that is unset or empty
+has no row.
 
 Enter on a deletable row asks for confirmation, naming the provider and the label,
 and, when other providers read the same stored directory, naming them: "Delete

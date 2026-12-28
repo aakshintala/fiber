@@ -31,6 +31,34 @@ pub(crate) fn duration(ms: u64) -> String {
     }
 }
 
+/// Adds one bold key with its dim label, after a dim ` · ` separator past
+/// the first, as a foot hint reads (`docs/tui.md`, "Steering").
+pub(crate) fn hint_key(spans: &mut Vec<Span<'static>>, key: &str, label: &str) {
+    if !spans.is_empty() {
+        spans.push(Span::styled(
+            " · ",
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+    }
+    spans.push(Span::styled(
+        key.to_owned(),
+        Style::new().add_modifier(Modifier::BOLD),
+    ));
+    spans.push(Span::styled(
+        format!(" {label}"),
+        Style::new().add_modifier(Modifier::DIM),
+    ));
+}
+
+/// A [`tokens`] count without its trailing unit word.
+pub(crate) fn tokens_figure(n: u64) -> String {
+    let text = tokens(n);
+    text.strip_suffix(" tokens")
+        .or_else(|| text.strip_suffix(" token"))
+        .unwrap_or(&text)
+        .to_owned()
+}
+
 /// A token count: exact under 1,000, then thousands and millions to one
 /// decimal, rounded half up. A count that rounds to 1000.0k reads `1.0M`.
 pub(crate) fn tokens(n: u64) -> String {
