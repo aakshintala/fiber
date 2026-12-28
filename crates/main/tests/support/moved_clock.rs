@@ -65,6 +65,7 @@ impl MovedClock {
         }
     }
 
+    #[track_caller]
     pub(crate) fn wait_parked(&self, mark: Mark, deadline: Deadline) -> Record {
         use ::support::clock::Clock;
         let path = self.directory.join("limits");
@@ -85,12 +86,13 @@ impl MovedClock {
                 ::support::clock::System.sleep(Duration::from_millis(5));
             }
         });
-        deadline.recv(&received).unwrap_or_else(|error| {
-            panic!(
+        match deadline.recv(&received) {
+            Ok(record) => record,
+            Err(error) => panic!(
                 "waiting for a new {name} clock record: {error}; limits:\n{}",
                 fs::read_to_string(path).unwrap_or_default()
-            )
-        })
+            ),
+        }
     }
 
     pub(crate) fn advance(&self, records: &[&Record], duration: Duration) {

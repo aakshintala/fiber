@@ -2,7 +2,7 @@
 # The gate (`docs/workflow.md`, "The gate"). Runs the checks `docs/ci.md`,
 # "Selection", chooses for the diff.
 #
-# Usage: scripts/check [--base REV] [--platform-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
+# Usage: scripts/check [--base REV] [--platform-only | --platform-checks-only | --shared-only | --rules-by-path | --scans] [scan:<name>...]
 #        scripts/check --release-publish-reachability [WORKFLOW]
 #        scripts/check --archive FILE [--base REV]
 #        scripts/check --partition N/M --archive-file FILE --results DIR
@@ -14,6 +14,9 @@
 #   --rules-by-path  only the "Rules by path" checks (`docs/workflow.md`)
 #   --platform-only  only clippy, nextest and doc-tests: what CI runs on
 #                    every platform
+#   --platform-checks-only
+#                    platform checks without nextest or the leak probe; CI's
+#                    archive and partition jobs cover those separately
 #   --shared-only    only the platform-independent checks: what CI runs on
 #                    Linux x86_64 alone. The unsafe table and dependency list
 #                    are not among them: CI's selection job runs those.
@@ -111,6 +114,7 @@ cd "$repo_root"
 
 base=origin/main
 scope=all
+platform_checks_only=0
 rules=0
 scans_only=0
 requested_scans=()
@@ -121,7 +125,7 @@ partition=
 archive_in=
 results=
 merge=
-usage() { sed -n '5,30p' "$script_dir/check" >&2; exit 2; }
+usage() { sed -n '5,33p' "$script_dir/check" >&2; exit 2; }
 caller_dir=$OLDPWD
 # The absolute form of path $1, which the caller gave relative to its own
 # directory.
@@ -130,6 +134,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --base) base=$2; shift 2 ;;
     --platform-only) scope=platform; shift ;;
+    --platform-checks-only) scope=platform; platform_checks_only=1; shift ;;
     --shared-only) scope=shared; shift ;;
     --rules-by-path) rules=1; shift ;;
     --archive) [ -n "${2-}" ] || usage; archive_out=$(from_caller "$2"); shift 2 ;;
@@ -500,6 +505,9 @@ run_partition() {
   echo "== unpack and list $archive_in"
   if cargo nextest list --archive-file "$archive_in" --extract-to "$repo_root" --extract-overwrite \
     --workspace-remap "$repo_root" --message-format json >"$dir/list.json" 2>"$log"; then :; else step_rc=$?; cat "$log" >&2; step_failed "$step_rc"; fi
+  # Cargo creates this directory for CARGO_TARGET_TMPDIR, but the archive
+  # carries files, not empty directories. Tests put hard links here.
+  mkdir -p "$repo_root/target/tmp"
   : >"$log"
   selected=$(scripts/partition-results selected "$dir/list.json")
   rm -f "$dir/list.json"
@@ -821,29 +829,36 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   start_leak_scan
-  set_nextest_args
-  phase "test build"
-  echo "== cargo nextest run --no-run"
-  build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
-  phase "test run"
-  echo "== cargo nextest run"
-  if cargo nextest run "${nextest_args[@]}" --cargo-quiet "${package_spec_args[@]}" 2>&1 | tee "$log"; then :; else step_rc=$?; step_failed "$step_rc"; fi
-  nextest=$(count '[0-9]+ tests? run')
-  : > "$log"
-  case " $packages " in
-    *" main "*)
-      phase "leak probe"
-      echo "== leak probe"
-      scripts/test-leak-probe "${package_spec_args[@]}"
-      ;;
-  esac
+  nextest=0
+  if [ "$platform_checks_only" = 0 ]; then
+    set_nextest_args
+    phase "test build"
+    echo "== cargo nextest run --no-run"
+    build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
+    phase "test run"
+    echo "== cargo nextest run"
+    if cargo nextest run "${nextest_args[@]}" --cargo-quiet "${package_spec_args[@]}" 2>&1 | tee "$log"; then :; else step_rc=$?; step_failed "$step_rc"; fi
+    nextest=$(count '[0-9]+ tests? run')
+    : > "$log"
+    case " $packages " in
+      *" main "*)
+        phase "leak probe"
+        echo "== leak probe"
+        scripts/test-leak-probe "${package_spec_args[@]}"
+        ;;
+    esac
+  fi
   if [ -n "$extension_packages" ]; then
     phase "extension build and tests"
     # A selection with main has built the binary with its tests, and a
     # `--bin` build would compile it again without their features. Otherwise
     # it builds here, wrapped so a killed link fails 75.
     case " $packages " in
-      *" main "*) ;;
+      *" main "*)
+        if [ "$platform_checks_only" = 1 ]; then
+          build_step cargo build -q -p main --bin fiber
+        fi
+        ;;
       *)
         echo "== fiber extension build"
         build_step cargo build -q -p main --bin fiber
