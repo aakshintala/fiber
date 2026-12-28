@@ -621,12 +621,16 @@ const MAIN_TEST_AREAS: &[&str] = &[
     "tool_calls",
 ];
 
+/// The packages whose integration tests are one `integration` binary, keyed
+/// per module.
+const MERGED_TEST_PACKAGES: &[&str] = &["config", "extensions", "provider"];
+
 /// The issue title for one flake line: an area binary of
 /// `crates/main/tests/` (`main::<area>`) is keyed by its first test-module
 /// segment, the file the test lives in. Consolidated non-main binaries,
-/// including `extensions::integration`, use their first module segment as
-/// the original test-program name. A root-level test falls back to its binary
-/// title. Any other binary id containing `::`, such as the
+/// including the `integration` binaries of [`MERGED_TEST_PACKAGES`], use their
+/// first module segment as the original test-program name. A root-level test
+/// falls back to its binary title. Any other binary id containing `::`, such as the
 /// single-file `main::hub_service`, keeps its binary title. A unit-test
 /// binary is keyed by its module path without the test name or one trailing
 /// `tests` module, appended to the binary id; root-level tests use the binary
@@ -661,11 +665,12 @@ fn flake_title(binary: &str, test: &str) -> String {
     {
         return format!("Flaky tests: main::{first}");
     }
-    if binary == "extensions::integration"
+    if let Some(package) = binary.strip_suffix("::integration")
+        && MERGED_TEST_PACKAGES.contains(&package)
         && let Some((first, _)) = test.split_once("::")
         && !first.is_empty()
     {
-        return format!("Flaky tests: extensions::{first}");
+        return format!("Flaky tests: {package}::{first}");
     }
     if binary.contains("::") {
         return format!("Flaky tests: {binary}");

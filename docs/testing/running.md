@@ -175,7 +175,8 @@ binary retains its file key after consolidation, so
 `main::integration extension_host::reviewer_setup::the_setup_saves` files
 `Flaky tests: main::reviewer_setup`. A root-level test in an area module falls
 back to its area title, as in `Flaky tests: main::extension_host`. Old binary
-ids keep matching these same titles. Consolidated non-main binaries are keyed
+ids keep matching these same titles. Consolidated non-main binaries, including
+the `integration` binaries of `config`, `extensions` and `provider`, are keyed
 by file module under the package: `extensions::integration lua::case` gives
 `Flaky tests: extensions::lua`. A unit-test id
 is its module path without the test name or a trailing `tests` module,
