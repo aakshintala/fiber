@@ -233,9 +233,15 @@ The selector has its own tests.
 A pull request's mutation testing blocks a merge only for the files where a
 fault is dangerous: permissions and the command reviewer, saved sessions,
 crashes, cancelling and processes, and secrets. `xtask/mutants-paths.txt` lists
-them as `cargo mutants --file` globs, and `scripts/mutants-file-args` hands the
-same list to Selection and to every mutants shard. In a listed file a missed or
-timed-out mutant fails `CI`. A diff that touches none of them starts no shard.
+them as `cargo mutants --file` globs, with `!` introducing an `--exclude`
+glob, and `scripts/mutants-file-args` hands the same list to Selection and to
+every mutants shard. `crates/tools/src/shell/guard.rs` is excluded: it only
+adds a reviewer note, and its small plain and `sudo` note tests remain in the
+suite, including when the test cut reaches them. The rest of the shell tree,
+including new files, remains listed. In a listed file a missed mutant fails
+`CI`; a timed-out mutant is named in the job summary but does not fail it,
+even when another mutant is missed (which still fails). Other failures, such
+as out of memory or disk, still fail. A diff that touches none of them starts no shard.
 The scheduled run still mutates all code over its rotation and reports
 survivors elsewhere without asking for a test. An `xtask` test fails when a
 pattern matches no file. Taking a path off the list weakens a check and needs a
@@ -405,7 +411,9 @@ issue for the test's file, or comments on the open one
 is keyed by its first test-module segment, the file the test lives in, as in
 `Flaky tests: main::reviewer_setup` for
 `main::extension_host reviewer_setup::the_setup_saves`; a root-level test in
-an area binary falls back to `Flaky tests: main::<area>`, while a unit-test
+an area binary falls back to `Flaky tests: main::<area>`.
+`extensions::integration` is keyed per module, so
+`extensions::integration lua::case` gives `Flaky tests: extensions::lua`. A unit-test
 binary is keyed per file, as in `Flaky tests: extensions::host::exec`, and a
 single-file integration binary keeps `Flaky tests: <binary>`. The retry is nextest's `ci` profile over
 the `crates/main/tests` binaries, and two report jobs file the issue. The
