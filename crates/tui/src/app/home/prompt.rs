@@ -492,6 +492,17 @@ impl App {
         if !self.outbox.is_up() {
             return Effect::None;
         }
+        // The question stays up until the hub answers. Confirmation is
+        // one-shot even after the discovery continuation has finished.
+        if self
+            .home
+            .questions
+            .asks
+            .values()
+            .any(|ask| matches!(ask, Ask::Delete { id: pending, .. } if pending == &id))
+        {
+            return Effect::None;
+        }
         let sent = delete_line(&id, expect.as_deref());
         let sessions = expect.clone().unwrap_or_else(|| vec![id.clone()]);
         self.note_removing(&sessions);
