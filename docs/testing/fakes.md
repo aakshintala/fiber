@@ -88,6 +88,19 @@ is a real child session process, because it is Fiber. The fakes are:
   separately; `advance_marked` marks each thread's latest park, so
   `await_parked_since` waits for that thread's next park after the advance
   even when an event woke it out of its park before the advance
+- `MovedClock` in `crates/main/tests/support/moved_clock.rs`, for limits
+  inside the real program. It gives only debug child processes
+  `FIBER_TEST_CLOCK`, naming a shared directory whose atomic `offset` file
+  adds nanoseconds to monotonic and wall time. Hub, session and keeper share
+  it, including processes started after a move. Mark the named limit before
+  the action, `wait_parked` for its new record, then `advance` with that
+  record; stale records are refused. A move wakes subscribed waiters. A new
+  limit with no name needs `support::clock::waiting` around its actual wait,
+  and that wait must subscribe to the clock. The existing names are
+  `hub.bind`, `hub.idle` and `session.retry`. The test's own deadline stays
+  real, as do kernel timeouts and other programs' time. Use a debug-build
+  spawn, never the release selector: the hook is compiled only under
+  `debug_assertions`, and shipped artifacts are checked for its absence.
 - a counting allocator, which counts the blocks of 1 MiB or more a thread
   holds at once, and the bytes it allocated and has not freed, from the
   scope's start and never below 0; each block of 64 KiB or more takes a
