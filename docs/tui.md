@@ -911,7 +911,9 @@ under `scoped_models`, or "4 of 12 models" while a query is typed), then "[show 
 while every model shows, and "⟳ refresh all" dim at the right end. These
 counts include models only, not logged-out or not-installed provider rows.
 Each provider is a section, a blank row between them: the provider's name dim,
-then "· updated 2m ago" dim, or "⟳ refreshing" and a spinner in
+then "· updated 2m ago" dim (nothing for a list never fetched, such as
+`opencode-go`'s and `opencode-zen`'s, whose packages list no models live and
+so have no age), or "⟳ refreshing" and a spinner in
 `attention` while its list refreshes. In the choosing picker, a provider
 with models left out for a placeholder with no value shows one count row
 after its heading and before its models, indented four columns and
@@ -944,7 +946,9 @@ thinking" dim for a model with none. On the focused model the levels are in
 `attention`, its saved level bold, and the chosen chip bold in brackets
 ("[high]"); elsewhere they are dim. ← and → move between the focused
 model's chips. A model chosen for this session only gets a third row,
-"ⓢ this session only · nothing saved" dim. While a query is typed, the
+"ⓢ this session only · nothing saved" dim. Within a provider, a dated "· new"
+row (an id ending `-YYYY-MM-DD` or `-YYYYMMDD`) comes after a row Fiber knows
+that has the same id without the date. While a query is typed, the
 characters of each id it matched are underlined and bold. If no model, count
 row, logged-out row or not-installed row matches, the picker shows one dim line,
 "No models match", and no provider sections. Its footer names the active
@@ -994,7 +998,8 @@ While it installs the row reads " ⟳ installing" and the spinner in
 picker does not stop it. A failed install keeps the row, still marked not
 installed, and adds a row under it, indented four columns, "✗ " and the
 error in `error`, its first line cut at 80 columns; choosing the row again
-tries again. A successful install drops the row, asks one model refresh so
+tries again. A successful install drops the row, ends the "No models. Install a provider"
+line until the terminal exits, asks one model refresh so
 the provider's models list, and draws under the list, until the picker closes
 and indented four columns: "✓ " in `success` and "installed <name>", the
 lines of the install summary dim ("What an install shows",

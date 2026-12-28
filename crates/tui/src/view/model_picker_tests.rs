@@ -218,6 +218,36 @@ fn choosing(width: u16, height: u16) -> App {
     app
 }
 
+#[test]
+fn an_overwide_bedrock_model_id_has_an_ellipsis() {
+    let mut app = attached(80, 24);
+    let mut models = catalogue();
+    models.models.truncate(1);
+    let model = &mut models.models[0];
+    model.provider = "bedrock".to_owned();
+    model.id = "us.anthropic.claude-sonnet-4-5-20250929-v1:0-with-a-long-inference-profile-name"
+        .to_owned();
+    model.reference = format!("bedrock/{}", model.id);
+    app.on_models(Ok(models.clone()));
+    open(&mut app);
+    let shown = screen(&app, 80, 24);
+    let (_, row) = find_row(&shown, "us.anthropic");
+    assert!(
+        row.contains('…'),
+        "truncated model row needs an ellipsis:\n{shown}"
+    );
+
+    let mut app = attached(80, 24);
+    app.on_models(Ok(models));
+    assert_eq!(app.scoped_models_command(), Effect::None);
+    let shown = screen(&app, 80, 24);
+    let (_, row) = find_row(&shown, "us.anthropic");
+    assert!(
+        row.contains('…'),
+        "truncated checklist row needs an ellipsis:\n{shown}"
+    );
+}
+
 /// An open picker whose session model is the supplied catalogue entry.
 fn choosing_current(reference: &str) -> PickerView {
     let mut app = attached(80, 24);
