@@ -986,7 +986,7 @@ fn calls_shell(command: &str) -> Response {
 
 /// A paired client on its way to a session in the hub's workspace, whose
 /// model removes `first` and then `second`: two commands that are reviewed
-/// even when confined (`docs/permissions.md`, "Confinement and review").
+/// even when confined (`docs/permissions.md`, "The destructive-command guard").
 fn remote_removals() -> (World, Run, SessionGuard) {
     let world = world_replying(
         true,
@@ -1016,14 +1016,6 @@ fn remote_removals() -> (World, Run, SessionGuard) {
     (world, run, guard)
 }
 
-/// Whether the session status on screen names `mode`.
-fn status_mode(screen: &Grid, mode: &str) -> bool {
-    screen
-        .rows
-        .iter()
-        .any(|row| row.contains("Session status") && row.contains(mode))
-}
-
 /// Leaves the live session running, stops the client and reaps the world.
 fn leave(world: World, mut run: Run, guard: SessionGuard) {
     let mark = run.write(b"\x03\x03\r");
@@ -1044,7 +1036,10 @@ fn a_remote_allow_once_runs_only_the_chosen_command_in_auto_mode() {
     run.wait_screen(mark, "the first approval, in auto mode", |screen| {
         shows(screen, "shell rm -r first")
             && shows(screen, "▸ 1 Allow once")
-            && status_mode(screen, "auto")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("auto"))
     });
     assert!(first.exists(), "nothing runs before the answer");
     // The one allow answers the one request: the next command asks again.
@@ -1087,7 +1082,11 @@ fn a_remote_yolo_choice_is_the_mode_shown_and_in_force() {
     let mark = run.write(b"remove them\r");
     // No request reaches a person: the turn finishes on its own.
     run.wait_screen(mark, "the finished turn, in yolo mode", |screen| {
-        shows(screen, "Hello.") && status_mode(screen, "yolo")
+        shows(screen, "Hello.")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("yolo"))
     });
     run.turn_finished(mark);
     for dir in ["first", "second"] {
