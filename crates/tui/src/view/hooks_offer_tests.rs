@@ -413,11 +413,12 @@ fn the_open_offer_excludes_its_refusal_from_both_layout_counts() {
     let conversation_open = app.conversation_overlay_rows(24);
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(Key::Esc, now), Effect::None);
-    assert_eq!(app.below_rows_at(80), below_open + 1);
-    assert_eq!(app.conversation_overlay_rows(24), conversation_open + 1);
+    // Home writes the refusal above the box, so no notice row repeats it.
+    assert_eq!(app.below_rows_at(80), below_open);
+    assert_eq!(app.conversation_overlay_rows(24), conversation_open);
 }
 
-/// The hooks refusal stays visible after Esc, then hides behind the next offer.
+/// The hooks refusal shows once after Esc, then hides behind the next offer.
 #[test]
 fn missing_hooks_line_is_only_shown_after_esc() {
     let (mut app, _) = home(80, 24);
@@ -431,7 +432,11 @@ fn missing_hooks_line_is_only_shown_after_esc() {
     crate::view::render(&app, area, &mut buf, None);
     let first_decline = crate::view::text(&buf);
     assert!(!first_decline.contains("Install hooks?"), "{first_decline}");
-    assert!(first_decline.contains(MISSING), "{first_decline}");
+    assert_eq!(first_decline.matches(MISSING).count(), 1, "{first_decline}");
+    assert!(
+        !first_decline.contains("extension_missing"),
+        "{first_decline}"
+    );
 
     // The previous refusal stays as a notice while a new start is offered;
     // the new refusal also stays as the home blocker.
@@ -507,12 +512,11 @@ fn missing_hooks_line_is_only_shown_after_esc() {
     let targets = crate::view::render(&app, area, &mut buf, None);
     let declined = crate::view::text(&buf);
     assert!(!declined.contains("Install hooks?"), "{declined}");
-    assert!(declined.contains(MISSING), "{declined}");
-    assert!(declined.contains("+2 more"), "{declined}");
+    assert_eq!(declined.matches(MISSING).count(), 1, "{declined}");
     assert!(
-        targets
+        !targets
             .iter()
             .any(|target| target.id == TargetId::Notice(hooks_notice_id)),
-        "the hooks refusal is a drawn notice after Esc"
+        "home's blocker line is the one copy of the refusal"
     );
 }

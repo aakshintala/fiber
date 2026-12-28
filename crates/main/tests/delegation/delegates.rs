@@ -12093,6 +12093,7 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
             &Event::FiberStarted(FiberStarted {
                 version: "0.0.0".into(),
                 resumed: false,
+                gone: Vec::new(),
             }),
             None,
             None,

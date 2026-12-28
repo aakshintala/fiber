@@ -124,7 +124,9 @@ wholly with the first identity that claims it, because its files have no
 recorded identity.
 Distinct keys keep future project data separate. Session selectors and history
 lookup retain legacy reachability only through derived candidate directories
-and recorded workspace/repository checks; they do not scan other projects.
+and recorded workspace/repository checks; they do not scan other projects,
+except to word the error when a selector matches nothing here: it says where
+the one matching session is, and nothing acts on it.
 Doctor and a startup that fails before its first session write never write
 `layout` or migrate a project; writing layout and migrating happen only at the
 first session write under `projects/`. `session_started` records the exact
@@ -390,10 +392,7 @@ What is recorded:
   tool, watcher, search, effects or delegate target, or the entry
   script — it records one `http_request` line with `purpose` `extension`
   and the extension's registered name in `extension`, with the same
-  attempt, timing and byte rules and no `host` or `path`. The rule
-  applies to process extensions alike: a process extension's `host.http`
-  is treated as made inside that request's callback, so it records the
-  callback's purpose. `sign()` makes no request and writes none.
+  attempt, timing and byte rules and no `host` or `path`. `sign()` makes no request and writes none.
 - **At `debug`, what `web_fetch` fetched:** one `http_request` line per
   actual HTTP request, each redirect hop included, with `purpose`
   `web_fetch`. `data` holds `status` when a response came, `attempt`

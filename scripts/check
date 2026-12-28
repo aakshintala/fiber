@@ -329,8 +329,6 @@ crates/extensions/src/host.rs 2
 crates/extensions/src/host/failure.rs 1
 crates/extensions/src/host/script.rs 1
 crates/extensions/src/oauth/mod.rs 2
-crates/extensions/src/process/context.rs 1
-crates/extensions/src/process/context/native/oauth.rs 1
 crates/extensions/src/repository/store.rs 1
 crates/fakes/src/oauth_server.rs 1
 crates/hub/src/attention.rs 1
@@ -646,22 +644,15 @@ if [ "$rules" = 1 ]; then
     if [ "$step_rc" -ne 0 ]; then step_failed "$step_rc"; fi
     : >"$log"
 
-    process_fixture_tests=0
     main_tests=0
     while IFS=$'\t' read -r spec filter; do
       [ -n "$spec" ] || continue
       [ -n "$filter" ] || { echo "scripts/check: empty nextest filter for $spec" >&2; exit 2; }
       case "$spec" in
-        main|main@*) process_fixture_tests=1; main_tests=1 ;;
-        extensions|extensions@*|fakes|fakes@*|cli|cli@*) process_fixture_tests=1 ;;
+        main|main@*) main_tests=1 ;;
       esac
     done <<<"$test_selection"
     phase "example build"
-    if [ "$process_fixture_tests" = 1 ]; then
-      # ProcessFixture tests require the process-extension example.
-      echo "== build fakes process-extension example"
-      build_step cargo build -p fakes --example process-extension
-    fi
     if [ "$main_tests" = 1 ]; then
       # `main`'s tests run jigs, whose examples must be newer than their sources.
       echo "== build main examples"
@@ -738,7 +729,6 @@ if [ -n "$archive_out" ]; then
     exit 0
   fi
   echo "== build the tests and examples"
-  build_step cargo build -q -p fakes --example process-extension
   build_step cargo nextest run --no-run --cargo-quiet "${package_spec_args[@]}"
   # nextest archives test binaries and the programs they start by
   # CARGO_BIN_EXE_*, but no example, so the jigs are named to it: each built
@@ -839,12 +829,6 @@ if [ "$scope" != shared ] && [ ${#package_args[@]} -gt 0 ]; then
   echo "== cargo clippy -q --keep-going --all-targets -- -D warnings"
   build_step cargo clippy -q --keep-going --all-targets "${package_spec_args[@]}" -- -D warnings
   start_leak_scan
-  # nextest builds the fakes library as a dev dependency but not its
-  # example; ProcessFixture::example_path starts that example, so build
-  # it for every selection, since any crate's tests may use ProcessFixture.
-  phase "example build"
-  echo "== build the process-extension example"
-  build_step cargo build -q -p fakes --example process-extension
   nextest=0
   if [ "$platform_checks_only" = 0 ]; then
     set_nextest_args

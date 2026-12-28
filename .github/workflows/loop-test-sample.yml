@@ -140,8 +140,6 @@ jobs:
           SET: ${{ matrix.set }}
         run: |
           cd "$RUNNER_TEMP/$SET"
-          cargo build -q -p fakes --example process-extension
-          cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
           start=$(date +%s)
           cargo nextest run -p loop --no-run
           built=$(date +%s)
@@ -176,15 +174,10 @@ jobs:
       - *trees
       - *toolchain
       - *tools
-      - name: Prepare the fakes and the memory cap
+      - name: Prepare the memory cap
         id: prepare
         timeout-minutes: 30
         run: |
-          for tree in original smaller; do
-            (cd "$RUNNER_TEMP/$tree" \
-              && cargo build -q -p fakes --example process-extension \
-              && cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)')
-          done
           sudo loginctl enable-linger "$USER"
           XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export XDG_RUNTIME_DIR

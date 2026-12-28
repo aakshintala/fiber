@@ -614,7 +614,6 @@ fn required_fields_only_read_every_default() {
     let manifest = read_manifest(&dir).unwrap();
     assert!(manifest.depends.is_empty());
     assert!(manifest.binaries.is_empty());
-    assert_eq!(manifest.process, None);
     assert_eq!(manifest.install, None);
     assert_eq!(manifest.prompt, None);
     assert_eq!(manifest.memory_mib, None);
@@ -624,7 +623,7 @@ fn required_fields_only_read_every_default() {
     assert!(manifest.secrets.is_empty());
     setup.write(
         &dir.join("extension.json"),
-        &format!(r#"{BASE}, "memory_mib": null, "opening": {{}}, "process": {{"program": "x", "exit_timeout_ms": 0}}}}"#),
+        &format!(r#"{BASE}, "memory_mib": null, "opening": {{}}}}"#),
     );
     let manifest = read_manifest(&dir).unwrap();
     assert_eq!(manifest.memory_mib, None);
@@ -632,7 +631,6 @@ fn required_fields_only_read_every_default() {
     assert!(opening.machine.is_empty());
     assert!(opening.project.is_empty());
     assert_eq!(opening.budget_bytes, None);
-    assert!(manifest.process.unwrap().args.is_empty());
 }
 
 #[test]

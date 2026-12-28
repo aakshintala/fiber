@@ -14,7 +14,6 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::lua::LuaExtension;
-use crate::runtime::{FunctionRef, Runtime};
 
 /// One installed search backend, running in its extension's VM.
 pub(crate) struct LuaSearch {
@@ -22,35 +21,10 @@ pub(crate) struct LuaSearch {
     name: String,
 }
 
-/// One installed process search backend, running behind the session's
-/// runtime.
-pub(crate) struct ProcessSearch {
-    /// The session's runtime, holding the backend's reference.
-    runtime: Runtime,
-    /// The extension that registered the backend.
-    owner: String,
-    /// The backend's name.
-    name: String,
-    /// Its `run` behind the runtime.
-    run: FunctionRef,
-}
-
 impl LuaSearch {
     /// The backend `name` of `extension`.
     pub(crate) fn new(extension: Arc<LuaExtension>, name: String) -> Self {
         Self { extension, name }
-    }
-}
-
-impl ProcessSearch {
-    /// The backend `name` of `owner` behind `runtime`, running `run`.
-    pub(crate) fn new(runtime: Runtime, owner: String, name: String, run: FunctionRef) -> Self {
-        Self {
-            runtime,
-            owner,
-            name,
-            run,
-        }
     }
 }
 
@@ -111,22 +85,6 @@ impl SearchBackend for LuaSearch {
     }
 }
 
-impl SearchBackend for ProcessSearch {
-    /// Runs the backend's `run` behind the runtime on the query and the
-    /// domain filter, in the backend's order.
-    fn search(
-        &self,
-        query: &str,
-        domains: &Domains,
-        cancel: &dyn Cancel,
-    ) -> Result<Option<Vec<SearchResult>>, Failure> {
-        let returned = self
-            .runtime
-            .search_run(&self.run, search_arg(query, domains), None, cancel);
-        search_outcome(&self.name, &self.owner, returned)
-    }
-}
-
 /// Why a search failed, worded for the model and the log.
 fn failure(code: ErrorCode, message: String) -> Failure {
     Failure {
@@ -173,35 +131,14 @@ pub(crate) type Choice = (Option<Arc<dyn SearchBackend>>, Vec<Notice>);
 type Selection = (Option<usize>, Vec<Notice>);
 
 /// One installed search backend, in load order: its extension, its name,
-/// and how it runs.
+/// and the VM that runs it.
 pub(crate) struct SearchSource {
     /// The extension that registered the backend.
     pub(crate) extension: String,
     /// The backend's name.
     pub(crate) name: String,
-    /// How the backend runs.
-    pub(crate) backend: SearchBackendKind,
-}
-
-/// How an installed search backend runs: in its VM, or behind the
-/// session's runtime.
-#[derive(Clone)]
-pub(crate) enum SearchBackendKind {
-    /// A Lua backend, running in its extension's VM.
-    Lua(Arc<LuaExtension>),
-    /// A process backend, running behind the session's runtime.
-    Process(ProcessSearchBackend),
-}
-
-/// A process backend's run: the runtime and reference behind it.
-#[derive(Clone)]
-pub(crate) struct ProcessSearchBackend {
-    /// The session's runtime, holding the backend's reference.
-    pub(crate) runtime: Runtime,
-    /// The extension that registered the backend.
-    pub(crate) owner: String,
-    /// Its `run` behind the runtime.
-    pub(crate) run: FunctionRef,
+    /// The VM that runs it.
+    pub(crate) lua: Arc<LuaExtension>,
 }
 
 /// Chooses the backend Fiber's own `web_search` runs: `backends` holds the
@@ -218,18 +155,10 @@ pub(crate) fn choose(backends: Vec<SearchSource>, setting: Option<&str>) -> Choi
     let (chosen, notices) = select(&pairs, setting);
     let backend = chosen.and_then(|index| {
         let source = backends.get(index)?;
-        match &source.backend {
-            SearchBackendKind::Lua(handle) => Some(Arc::new(LuaSearch::new(
-                Arc::clone(handle),
-                source.name.clone(),
-            )) as Arc<dyn SearchBackend>),
-            SearchBackendKind::Process(process) => Some(Arc::new(ProcessSearch::new(
-                process.runtime.clone(),
-                process.owner.clone(),
-                source.name.clone(),
-                process.run.clone(),
-            )) as Arc<dyn SearchBackend>),
-        }
+        Some(
+            Arc::new(LuaSearch::new(Arc::clone(&source.lua), source.name.clone()))
+                as Arc<dyn SearchBackend>,
+        )
     });
     (backend, notices)
 }

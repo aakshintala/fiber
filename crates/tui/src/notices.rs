@@ -56,6 +56,7 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::LoginUrl, Kind::Condition),
     (ErrorCode::Malformed, Kind::Event),
     (ErrorCode::ModelDeprecated, Kind::Event),
+    (ErrorCode::ModelGuessed, Kind::Event),
     (ErrorCode::ModelInvalid, Kind::Event),
     (ErrorCode::ModelOmitted, Kind::Event),
     (ErrorCode::ModelUnconfigured, Kind::Event),
@@ -144,7 +145,8 @@ pub(crate) struct Notices {
     held_visible: Vec<usize>,
     /// Every `(code, full text)` shown in this terminal run: a notice
     /// matching one never stacks again, so a notice shown once does not
-    /// show again as sessions open and reload (`docs/tui.md`, "Notices").
+    /// show again as sessions open and reload, `model_guessed` excepted
+    /// (`docs/tui.md`, "Notices").
     /// Marked only on first display, never on push: an undrawn notice
     /// cleared before display suppresses nothing.
     seen: HashSet<(String, String)>,
@@ -171,9 +173,10 @@ impl Notices {
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside
     /// an identical choice, so each push stacks its own row; an identical
-    /// choice shown before still shows no row again.
+    /// choice shown before still shows no row again. Each `model_guessed`
+    /// is one session process's report, so every push stacks and shows.
     pub(crate) fn push(&mut self, code: ErrorCode, text: String) {
-        let identity = if code == ErrorCode::SwitchPending {
+        let identity = if matches!(code, ErrorCode::SwitchPending | ErrorCode::ModelGuessed) {
             format!("{}#{}", text, self.next)
         } else {
             text.clone()
@@ -186,9 +189,11 @@ impl Notices {
     /// code and full text the run already showed: the session id for
     /// `stream_closed`, the full text otherwise, so a second message
     /// with another identity stacks beside the first, but a repeat of a
-    /// shown notice never does.
+    /// shown notice never does, unless it is `model_guessed`.
     pub(crate) fn push_identified(&mut self, code: ErrorCode, identity: String, text: String) {
-        if self.seen.contains(&(code.name().to_owned(), text.clone())) {
+        if code != ErrorCode::ModelGuessed
+            && self.seen.contains(&(code.name().to_owned(), text.clone()))
+        {
             return;
         }
         if self

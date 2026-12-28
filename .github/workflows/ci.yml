@@ -1323,7 +1323,7 @@ jobs:
               fi
             done <<<"$packages"
             # Fail a missing filter config or stress output whose iteration/test counts differ from the plan.
-            if { cargo build -q -p fakes --example process-extension && cargo nextest run --profile stress "${package_args[@]}" --tool-config-file "fiber-stress:$filter_file" --stress-count "$count" --no-tests=fail; } 2>&1 | tee "$run_log"; then
+            if cargo nextest run --profile stress "${package_args[@]}" --tool-config-file "fiber-stress:$filter_file" --stress-count "$count" --no-tests=fail 2>&1 | tee "$run_log"; then
               :
             else
               status=$?
@@ -1725,8 +1725,6 @@ jobs:
             exit 0
           fi
           cat "$mutant_list"
-          cargo build -q -p fakes --example process-extension
-          cargo nextest run -p fakes -E 'test(=process_extension::tests::startup_captures_each_json_line_exactly)'
           # The Linux x86_64 tests passed on this head before the shard
           # started, so the baseline run adds nothing (docs/ci.md).
           sudo loginctl enable-linger "$USER"

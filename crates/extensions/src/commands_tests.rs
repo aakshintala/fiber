@@ -23,7 +23,7 @@ use fakes::clock::FakeClock;
 use serde_json::json;
 
 use super::SessionCommands;
-use crate::commands::{CommandRunner, CommandSource};
+use crate::commands::CommandSource;
 use crate::lua::LuaExtension;
 use crate::{Origin, Request, plan};
 use fakes::FakeLock;
@@ -80,7 +80,7 @@ fn sources(home: &std::path::Path, items: &[Source<'_>]) -> Vec<CommandSource> {
             extension: (*name).to_owned(),
             replaces: replaces.clone(),
             commands: commands.clone(),
-            runner: CommandRunner::Lua(extension(name, dir, home)),
+            lua: extension(name, dir, home),
         })
         .collect()
 }
@@ -569,9 +569,8 @@ fn run_return_values_are_ignored() {
         );
         let recorder = Arc::new(fakes::EventLog::default());
         for src in &all {
-            if let CommandRunner::Lua(lua) = &src.runner {
-                lua.set_emit(Arc::clone(&recorder) as Arc<dyn contract::emit::Emit>);
-            }
+            src.lua
+                .set_emit(Arc::clone(&recorder) as Arc<dyn contract::emit::Emit>);
         }
         let built = SessionCommands::build(&all, &config_with(&home, &[]));
         let admitted = built

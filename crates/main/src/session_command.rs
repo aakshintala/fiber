@@ -693,12 +693,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: if start.how.is_fork() {
-                        contract::events::ExtensionReason::Fork
-                    } else {
-                        contract::events::ExtensionReason::Rewind
-                    },
-                    event_cursor: 0,
                     env: Vec::new(),
                 },
                 fiber_path.clone(),
@@ -724,8 +718,6 @@ pub(crate) fn run_new(
                 crate::session_extensions::RepositoryScope::default(),
                 crate::parts::SessionLaunch {
                     id: id.clone(),
-                    reason: contract::events::ExtensionReason::New,
-                    event_cursor: 0,
                     env: env.clone(),
                 },
                 fiber_path.clone(),
@@ -1135,6 +1127,8 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // An opener on a resume means the worktree was rebuilt from `HEAD`.
+    let rebuilt = opened.is_some();
     // A resumed process keeps the mode in the session's initial events. A
     // continuation loop writes its inherited preamble itself, so it records
     // a disabled mode before that preamble rather than here after construction.
@@ -1221,7 +1215,6 @@ pub(crate) fn assemble_session(
     let pending_mcp = match pending_mcp {
         Some(pending) => pending,
         None => {
-            let _ = extensions.finish_processes(&support::cancel::Token::new());
             return Err(failed(ErrorCode::IoFailed, "MCP startup was not prepared"));
         }
     };
@@ -1259,7 +1252,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(joined) => joined,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1291,7 +1283,6 @@ pub(crate) fn assemble_session(
             ) {
                 Ok(pending) => pending,
                 Err(failure) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failure);
                 }
             };
@@ -1359,7 +1350,6 @@ pub(crate) fn assemble_session(
             let log = match Log::create(&sessions, id.clone(), Arc::clone(&clock)) {
                 Ok(log) => Arc::new(log),
                 Err(e) => {
-                    let _ = extensions.finish_processes(&support::cancel::Token::new());
                     return Err(failed(e.code(), e));
                 }
             };
@@ -1395,8 +1385,6 @@ pub(crate) fn assemble_session(
         Err(error) => {
             if let Some((_, _, _, servers)) = &joined {
                 servers.servers.stop();
-            } else {
-                let _ = extensions.finish_processes(&support::cancel::Token::new());
             }
             return Err(Failure::from(error));
         }
@@ -1478,9 +1466,6 @@ pub(crate) fn assemble_session(
                 ErrorCode::Closing,
                 "The session closed before MCP startup finished.",
             ));
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Ok(code);
         }
@@ -1641,7 +1626,7 @@ pub(crate) fn assemble_session(
                     };
                     started.and_then(|looped| {
                         identity_start.start();
-                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
+                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false, Vec::new())?;
                         crate::session_extensions::written(&log, &current.get())?;
                         let notices =
                             crate::session_extensions::unwritten(mcp.notices, &current.get());
@@ -1722,9 +1707,6 @@ pub(crate) fn assemble_session(
             }
         }
         if let Some(failure) = startup_failure {
-            let _ = current
-                .get()
-                .finish_processes(&support::cancel::Token::new());
             startup_flights.clear();
             provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
             return Err(failure);
@@ -1901,8 +1883,13 @@ pub(crate) fn assemble_session(
     }
     // A resume writes its opening before the turn: the loop it
     // continues was built by the earlier process.
+    let gone = if rebuilt {
+        crate::resume::gone_changes(dir.path(), &workspace)
+    } else {
+        Vec::new()
+    };
     match signals.commit(|| {
-        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true)
+        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true, gone)
             .and_then(|()| crate::session_extensions::written(&log, &current.get()))
             .and_then(|()| {
                 // The providers load reports the same shadow the

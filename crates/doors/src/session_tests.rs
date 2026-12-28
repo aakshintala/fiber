@@ -4634,6 +4634,7 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     assert!(
@@ -4689,6 +4690,7 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     assert!(
@@ -4726,6 +4728,7 @@ fn close_keeps_an_unprompted_session_ending_moved() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     let moved = Event::Moved(Moved {
