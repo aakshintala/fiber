@@ -291,7 +291,7 @@ fn resume_finds_session_in_deleted_external_worktree() {
 const SESSION_1_1_1: &str = include_str!("../fixtures/session_1.1.1/events.jsonl");
 
 /// An update must not leave old sessions unopenable
-/// (`docs/testing/journeys.md`, "Update Fiber").
+/// (`docs/testing/journeys.md`, "Real harm if it breaks").
 #[test]
 fn a_session_from_an_earlier_release_opens_with_its_messages_and_answers() {
     let setup = support::Setup::new();
