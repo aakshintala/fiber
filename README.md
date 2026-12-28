@@ -15,7 +15,7 @@ for.
   script of your own ([`docs/invocation.md`](docs/invocation.md)).
 - You can swap out any part. Your extensions plug in where Fiber's own tools,
   providers and hooks do. Register a tool called `read`, and yours is the one
-  the model uses. Write extensions in Lua, or as a program in any language
+  the model uses. Write extensions in Lua
   ([`docs/extensions.md`](docs/extensions.md)).
 - It stays small and fast. Memory, start-up time and idle CPU each have a
   hard limit, and CI fails any change that crosses one
