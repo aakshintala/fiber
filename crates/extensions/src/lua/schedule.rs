@@ -697,6 +697,7 @@ fn settle(
         host::Request::Http(_) => super::http_observation(hub, &target, &start.name),
         host::Request::Ask(_)
         | host::Request::Tool(_)
+        | host::Request::ToolInfo(_)
         | host::Request::Drive(_)
         | host::Request::Model(_)
         | host::Request::Delegate { .. }

@@ -14,8 +14,8 @@ use contract::JobId;
 use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FileChange,
-    JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
+    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FiberStarted,
+    FileChange, JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
     PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
     UsageRecorded,
 };
@@ -426,7 +426,15 @@ impl PanelState {
     /// Folds one envelope of the attached session into the panel's data.
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {
+            contract::events::Section::ProcessBoundary(kind) => {
+                // A rebuilt worktree lacks these: they leave Changed files.
+                if kind == contract::events::ProcessBoundaryKind::FiberStarted
+                    && let Some(started) = super::read!(envelope, FiberStarted)
+                {
+                    for path in &started.gone {
+                        self.changes.remove(path);
+                    }
+                }
                 fold_session_figures(&mut self.figures, envelope);
             }
             contract::events::Section::SessionAndTurn(kind) => match kind {
@@ -533,9 +541,7 @@ impl PanelState {
                 | contract::events::ExtensionKind::ExtensionStateUnset
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
-                | contract::events::ExtensionKind::ExtensionExec
-                | contract::events::ExtensionKind::ExtensionHello
-                | contract::events::ExtensionKind::ExtensionRequest => {}
+                | contract::events::ExtensionKind::ExtensionExec => {}
             },
             contract::events::Section::Jobs(kind) => match kind {
                 contract::events::section_kinds::JobKind::JobStarted => {

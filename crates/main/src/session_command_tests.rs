@@ -1280,8 +1280,8 @@ fn a_rewinds_early_tools_list_is_its_parents() {
         (names, built_in_off)
     };
     let off = r#loop::ToolModes {
-        tools: [("read".to_owned(), false)].into(),
-        default_off: false,
+        tools: [("read".to_owned(), r#loop::ToolMode::Off)].into(),
+        ..Default::default()
     };
     let on = r#loop::ToolModes::default();
     let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();

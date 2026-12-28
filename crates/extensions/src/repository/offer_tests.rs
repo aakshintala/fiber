@@ -63,7 +63,6 @@ fn an_extension_summary_shows_what_an_install_shows_and_where_it_is() {
         &json!({
             "replaces": ["shell", "web_search"],
             "install": ["npm", "ci"],
-            "process": {"program": "node", "args": ["server.js"], "exit_timeout_ms": 0},
             "prompt": "prompt.md",
             "providers": {"acme": ["https://api.acme.dev/v1", "https://eu.acme.dev/v1"]},
         }),
@@ -96,7 +95,6 @@ fn an_extension_summary_shows_what_an_install_shows_and_where_it_is() {
         "replaces `shell`",
         "replaces `web_search`",
         "registers provider `acme` at `https://api.acme.dev/v1`, `https://eu.acme.dev/v1`",
-        "runs the program: node server.js",
         "install step: npm ci, which runs its dependencies' own install scripts too",
         "skills: deploy",
         "themes: dark.json",

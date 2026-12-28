@@ -831,6 +831,10 @@ impl Loop {
                             | log::Error::Poisoned { .. }
                             | log::Error::Ended { .. }
                             | log::Error::NotFound(_)
+                            | log::Error::SelectorNotFound(_)
+                            | log::Error::Delegate { .. }
+                            | log::Error::OtherProject { .. }
+                            | log::Error::ProjectGone { .. }
                             | log::Error::Ambiguous { .. }
                             | log::Error::Exists(_)
                             | log::Error::Pointer { .. }

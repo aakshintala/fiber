@@ -183,10 +183,9 @@ impl Remote {
         };
         let model: Option<String> =
             text("model").and_then(|text| serde_json::from_str::<String>(&text).ok());
-        let thinking: Option<String> = model.as_deref().and_then(|model| {
-            text(&crate::app::model_picker::canonical_thinking_key(model))
-                .and_then(|text| serde_json::from_str::<String>(&text).ok())
-        });
+        let thinking: Option<String> = model
+            .as_deref()
+            .and_then(|model| crate::app::model_picker::effective_thinking(&rows, model));
         let reviewer_enabled = text("reviewer.enabled")
             .and_then(|text| serde_json::from_str::<bool>(&text).ok())
             .ok_or_else(|| decode::io_error("settings"))?;

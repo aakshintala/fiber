@@ -62,7 +62,7 @@ fn tools() -> Vec<(String, Option<String>, bool)> {
 
 #[test]
 fn system_prompt_orders_all_five_parts() {
-    let prompt = system_prompt(&full_inputs(), "fake/model-1", true, &tools());
+    let prompt = system_prompt(&full_inputs(), "fake/model-1", true, &tools(), &[]);
     let custom = prompt.find("Custom system.").unwrap();
     let tools_at = prompt.find("# Tools").unwrap();
     let session = prompt.find("# Session").unwrap();
@@ -78,7 +78,7 @@ fn system_prompt_orders_all_five_parts() {
 
 #[test]
 fn system_md_replaces_fibers_text_and_keeps_the_rest() {
-    let prompt = system_prompt(&full_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&full_inputs(), "m", false, &[], &[]);
     assert!(prompt.contains("Custom system."));
     assert!(!prompt.contains("operating inside Fiber"));
     assert!(prompt.contains("# Session"));
@@ -86,7 +86,7 @@ fn system_md_replaces_fibers_text_and_keeps_the_rest() {
 
 #[test]
 fn default_inputs_use_fibers_text() {
-    let prompt = system_prompt(&empty_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&empty_inputs(), "m", false, &[], &[]);
     assert!(prompt.contains("operating inside Fiber"));
 }
 
@@ -96,24 +96,24 @@ fn deferred_tools_leave_their_guidelines_out() {
         ("read".into(), Some("Read guide.".into()), true),
         ("write".into(), Some("Write guide.".into()), false),
     ];
-    let prompt = system_prompt(&empty_inputs(), "m", false, &tools);
+    let prompt = system_prompt(&empty_inputs(), "m", false, &tools, &[]);
     assert!(!prompt.contains("Read guide."));
     assert!(prompt.contains("Write guide."));
 }
 
 #[test]
 fn unattended_line_only_when_unattended() {
-    let plain = system_prompt(&empty_inputs(), "m", false, &[]);
+    let plain = system_prompt(&empty_inputs(), "m", false, &[], &[]);
     assert!(!plain.contains("Nobody is present"));
     assert!(!plain.contains("`ask_user`"));
-    let away = system_prompt(&empty_inputs(), "m", true, &[]);
+    let away = system_prompt(&empty_inputs(), "m", true, &[], &[]);
     assert!(away.contains("Nobody is present"));
     assert!(away.contains("Ask with `ask_user` only when you cannot go on"));
 }
 
 #[test]
 fn empty_parts_leave_no_blank_line() {
-    let prompt = system_prompt(&empty_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&empty_inputs(), "m", false, &[], &[]);
     assert!(!prompt.contains("\n\n\n"));
     assert!(!prompt.contains("# Tools"));
     assert!(!prompt.contains("Appendix"));
@@ -123,14 +123,14 @@ fn empty_parts_leave_no_blank_line() {
     inputs.append = Some("\n".into());
     inputs.addendum = Some("  ".into());
     inputs.extensions = vec![("e".into(), "  ".into())];
-    let prompt = system_prompt(&inputs, "m", false, &[]);
+    let prompt = system_prompt(&inputs, "m", false, &[], &[]);
     assert!(prompt.contains("operating inside Fiber"));
     assert!(!prompt.contains("# Tools"));
 }
 
 #[test]
 fn installed_docs_line_follows_the_model_line() {
-    let prompt = system_prompt(&installed_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&installed_inputs(), "m", false, &[], &[]);
     let at = prompt.find("# Session").unwrap();
     assert_eq!(
         &prompt[at..],
@@ -140,7 +140,7 @@ fn installed_docs_line_follows_the_model_line() {
 
 #[test]
 fn website_docs_line_names_the_url() {
-    let prompt = system_prompt(&website_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&website_inputs(), "m", false, &[], &[]);
     let at = prompt.find("# Session").unwrap();
     assert_eq!(
         &prompt[at..],
@@ -150,7 +150,7 @@ fn website_docs_line_names_the_url() {
 
 #[test]
 fn docs_line_precedes_the_unattended_line() {
-    let prompt = system_prompt(&installed_inputs(), "m", true, &[]);
+    let prompt = system_prompt(&installed_inputs(), "m", true, &[], &[]);
     let docs_at = prompt.find("Fiber's own documentation").unwrap();
     let away_at = prompt.find("Nobody is present").unwrap();
     let session_at = prompt.find("# Session").unwrap();
@@ -159,7 +159,7 @@ fn docs_line_precedes_the_unattended_line() {
 
 #[test]
 fn no_docs_place_keeps_todays_bytes() {
-    let prompt = system_prompt(&empty_inputs(), "m", false, &[]);
+    let prompt = system_prompt(&empty_inputs(), "m", false, &[], &[]);
     assert!(!prompt.contains("Fiber's own documentation"));
     let at = prompt.find("# Session").unwrap();
     assert_eq!(&prompt[at..], "# Session\n\nYou are running as m.");
@@ -168,12 +168,12 @@ fn no_docs_place_keeps_todays_bytes() {
 #[test]
 fn same_docs_inputs_give_equal_strings_twice() {
     assert_eq!(
-        system_prompt(&installed_inputs(), "m", true, &tools()),
-        system_prompt(&installed_inputs(), "m", true, &tools())
+        system_prompt(&installed_inputs(), "m", true, &tools(), &[]),
+        system_prompt(&installed_inputs(), "m", true, &tools(), &[])
     );
     assert_eq!(
-        system_prompt(&website_inputs(), "m", true, &tools()),
-        system_prompt(&website_inputs(), "m", true, &tools())
+        system_prompt(&website_inputs(), "m", true, &tools(), &[]),
+        system_prompt(&website_inputs(), "m", true, &tools(), &[])
     );
 }
 
@@ -182,8 +182,8 @@ fn same_inputs_give_equal_strings_twice() {
     let inputs = full_inputs();
     let tools = tools();
     assert_eq!(
-        system_prompt(&inputs, "m", true, &tools),
-        system_prompt(&inputs, "m", true, &tools)
+        system_prompt(&inputs, "m", true, &tools, &[]),
+        system_prompt(&inputs, "m", true, &tools, &[])
     );
 }
 
@@ -231,8 +231,8 @@ fn opening_md_bytes_are_pinned() {
 fn messages_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/messages.md"),
-        7535,
-        0xc468083a607aa1cc,
+        7733,
+        0xbe44cd02f0b1a9f8,
     );
 }
 
@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        17_558,
-        0x49ec6dea3cdd48ae,
+        17_939,
+        0x4978327ed5d35f52,
     );
 }
 
@@ -430,6 +430,7 @@ fn sent(name: &str, by: &str, deferred: bool, pad: usize) -> contract::events::S
 fn built(window: u64, tools: Vec<contract::events::SentTool>) -> contract::events::PreambleBuilt {
     contract::events::PreambleBuilt {
         built_in_off: false,
+        script_only: Vec::new(),
         reason: contract::events::PreambleReason::Start,
         model: "m".into(),
         context_window: window,
@@ -1128,9 +1129,12 @@ fn build_leaves_hosted_tools_out_of_the_catalogue() {
 #[test]
 fn the_unattended_line_leaves_out_ask_user_when_it_is_off() {
     let mut inputs = empty_inputs();
-    let on = system_prompt(&inputs, "m", true, &[]);
-    inputs.modes.tools.insert("ask_user".to_owned(), false);
-    let off = system_prompt(&inputs, "m", true, &[]);
+    let on = system_prompt(&inputs, "m", true, &[], &[]);
+    inputs
+        .modes
+        .tools
+        .insert("ask_user".to_owned(), crate::ToolMode::Off);
+    let off = system_prompt(&inputs, "m", true, &[], &[]);
     assert!(
         on.contains("in your final reply. Ask with `ask_user`"),
         "{on}"
