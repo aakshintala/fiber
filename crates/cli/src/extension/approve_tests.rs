@@ -20,7 +20,6 @@ fn summary() -> InstallSummary {
         version: "v1.2.0".into(),
         changes: None,
         replaces: Vec::new(),
-        process: None,
         install_step: None,
         carries: Vec::new(),
         staged: PathBuf::from("/nonexistent-staged"),
@@ -146,9 +145,8 @@ fn a_summary_of_several_extensions_asks_once_and_an_update_shows_its_changes() {
 }
 
 #[test]
-fn a_summary_shows_the_program_the_install_step_and_what_the_package_carries() {
+fn a_summary_shows_the_install_step_and_what_the_package_carries() {
     let full = InstallSummary {
-        process: Some("node dist/main.js".into()),
         install_step: Some("npm ci".into()),
         carries: vec!["skills: plan, review".into(), "themes: dark.json".into()],
         ..summary()
@@ -157,7 +155,6 @@ fn a_summary_shows_the_program_the_install_step_and_what_the_package_carries() {
     install_approved(&[full], true, &mut "n\n".as_bytes(), &mut out).unwrap();
     let text = String::from_utf8(out).unwrap();
     for line in [
-        "Runs the program: node dist/main.js\n",
         "Install step, run now and at every update: npm ci\n",
         "Its dependencies' own install scripts run too.\n",
         "Carries skills: plan, review\n",

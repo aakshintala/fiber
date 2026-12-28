@@ -46,7 +46,7 @@ impl Session {
 fn fiber_started_is_the_first_line_and_names_the_version() {
     let session = Session::new();
 
-    fiber_started(&session.log, "1.2.3", false).unwrap();
+    fiber_started(&session.log, "1.2.3", false, Vec::new()).unwrap();
 
     let lines = log::read(&session.dir).unwrap();
     assert_eq!(
@@ -61,7 +61,7 @@ fn fiber_started_is_the_first_line_and_names_the_version() {
 fn a_resumed_fiber_started_marks_the_session_resumed() {
     let session = Session::new();
 
-    fiber_started(&session.log, "1.2.3", true).unwrap();
+    fiber_started(&session.log, "1.2.3", true, Vec::new()).unwrap();
 
     let lines = log::read(&session.dir).unwrap();
     assert_eq!(

@@ -965,6 +965,170 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     drop(held);
 }
 
+/// A model reply that calls the shell with `command`.
+fn calls_shell(command: &str) -> Response {
+    let events = [
+        json!({"type": "response.output_item.done", "item": {
+            "type": "function_call", "id": "fc_1", "call_id": command, "name": "shell",
+            "arguments": json!({"command": command}).to_string()
+        }}),
+        json!({"type": "response.completed", "response": {
+            "id": "resp_1", "status": "completed",
+            "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 4}, "output_tokens": 3}
+        }}),
+    ];
+    let body: String = events
+        .iter()
+        .map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap()))
+        .collect();
+    Response::stream(body)
+}
+
+/// A paired client on its way to a session in the hub's workspace, whose
+/// model removes `first` and then `second`: two commands that are reviewed
+/// even when confined (`docs/permissions.md`, "The destructive-command guard").
+fn remote_removals() -> (World, Run, SessionGuard) {
+    let world = world_replying(
+        true,
+        &mut free_port,
+        vec![
+            calls_shell("rm -r first"),
+            calls_shell("rm -r second"),
+            support::hello(),
+        ],
+    );
+    for dir in ["first", "second"] {
+        fs::create_dir(world.a.workspace().join(dir)).unwrap();
+    }
+    let mut run = client(&world, &["--hub", "box"]);
+    run.ready();
+    let mark = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(mark, "the hub home picker", |screen| {
+        shows(screen, "Workspaces") && shows(screen, "› ~/") && recents_row(screen)
+    });
+    run.write(&[0x7f; 64]);
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the chosen hub workspace", |screen| {
+        shows(screen, "[w]") && shows(screen, "[reviewer: auto]") && !shows(screen, "Workspaces")
+    });
+    let ws = world.a.workspace().display().to_string();
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
+    (world, run, guard)
+}
+
+/// Leaves the live session running, stops the client and reaps the world.
+fn leave(world: World, mut run: Run, guard: SessionGuard) {
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |grid| {
+        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+    let ws = world.a.workspace().display().to_string();
+    reap(world, &ws, guard);
+}
+
+#[test]
+fn a_remote_allow_once_runs_only_the_chosen_command_in_auto_mode() {
+    let (world, mut run, guard) = remote_removals();
+    let first = world.a.workspace().join("first");
+    let second = world.a.workspace().join("second");
+    let mark = run.write(b"remove them\r");
+    run.wait_screen(mark, "the first approval, in auto mode", |screen| {
+        shows(screen, "shell rm -r first")
+            && shows(screen, "▸ 1 Allow once")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("auto"))
+    });
+    assert!(first.exists(), "nothing runs before the answer");
+    // The one allow answers the one request: the next command asks again.
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the second approval", |screen| {
+        shows(screen, "shell rm -r second") && shows(screen, "▸ 1 Allow once")
+    });
+    assert!(!first.exists(), "the allowed command ran");
+    assert!(
+        second.exists(),
+        "the other command waits for its own answer"
+    );
+    // Deny is the last choice, however many the request offers.
+    let mark = run.write(b"\x1b[B\x1b[B\x1b[B");
+    run.wait_screen(mark, "the focus on deny", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.contains('▸') && row.contains("Deny"))
+    });
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the finished turn", |screen| shows(screen, "Hello."));
+    run.turn_finished(mark);
+    assert!(second.exists(), "the denied command never ran");
+    leave(world, run, guard);
+}
+
+#[test]
+fn a_remote_yolo_choice_is_the_mode_shown_and_in_force() {
+    let (world, mut run, guard) = remote_removals();
+    // Down to the chips, right to the last one, the reviewer switch.
+    let mut keys = b"\x1b[B".to_vec();
+    keys.extend_from_slice(&b"\x1b[C".repeat(6));
+    keys.push(b'\r');
+    let mark = run.write(&keys);
+    run.wait_screen(mark, "the yolo switch", |screen| {
+        shows(screen, "[reviewer: yolo]")
+    });
+    run.write(b"\x1b[A");
+    let mark = run.write(b"remove them\r");
+    // No request reaches a person: the turn finishes on its own.
+    run.wait_screen(mark, "the finished turn, in yolo mode", |screen| {
+        shows(screen, "Hello.")
+            && screen
+                .rows
+                .iter()
+                .any(|row| row.contains("Session status") && row.contains("yolo"))
+    });
+    run.turn_finished(mark);
+    for dir in ["first", "second"] {
+        assert!(
+            !world.a.workspace().join(dir).exists(),
+            "{dir}: yolo runs the command without a review"
+        );
+    }
+    leave(world, run, guard);
+}
+
+/// A terminal on an input box in the hub's workspace: on the hub's own
+/// machine, or (`remote`) on the paired one.
+fn in_hub_workspace(world: &World, remote: bool) -> Run {
+    let mut run = if remote {
+        client(world, &["--hub", "box"])
+    } else {
+        Run::spawn(
+            &world.a,
+            120,
+            32,
+            &[],
+            &[("FIBER_TEST_FAKE_KEY", "sk-test")],
+        )
+    };
+    run.ready();
+    let pushed = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    if remote {
+        run.wait_screen(pushed, "the hub home picker", |screen| {
+            shows(screen, "── recents ──") && recents_row(screen)
+        });
+        run.write(&[0x7f; 64]);
+        let chosen = run.write(b"\r");
+        run.wait_screen(chosen, "the chosen hub workspace", |screen| {
+            shows(screen, "[w]") && !shows(screen, "Workspaces")
+        });
+    } else {
+        run.wait_screen(pushed, "the input box", |screen| shows(screen, "›"));
+    }
+    run
+}
+
 /// A shell command that records its process group in `file`, then stays.
 fn stays(file: &str) -> String {
     format!("sh -c 'echo $$ > {file}; sleep 600'")
@@ -1034,31 +1198,7 @@ fn stop_work_journey(remote: bool) {
     let mut bystander = Bystander::start();
     let guard = SessionGuard::arm(deadline, &world.a.home(), &ws);
 
-    let mut run = if remote {
-        client(&world, &["--hub", "box"])
-    } else {
-        Run::spawn(
-            &world.a,
-            120,
-            32,
-            &[],
-            &[("FIBER_TEST_FAKE_KEY", "sk-test")],
-        )
-    };
-    run.ready();
-    let pushed = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
-    if remote {
-        run.wait_screen(pushed, "the hub home picker", |screen| {
-            shows(screen, "── recents ──") && recents_row(screen)
-        });
-        run.write(&[0x7f; 64]);
-        let chosen = run.write(b"\r");
-        run.wait_screen(chosen, "the chosen hub workspace", |screen| {
-            shows(screen, "[w]") && !shows(screen, "Workspaces")
-        });
-    } else {
-        run.wait_screen(pushed, "the input box", |screen| shows(screen, "›"));
-    }
+    let mut run = in_hub_workspace(&world, remote);
 
     let sent = run.write(b"start one\r");
     run.wait_screen(sent, "the first background command", |screen| {
@@ -1195,4 +1335,156 @@ fn stopping_work_at_the_terminal_leaves_other_programs_running() {
 #[test]
 fn stopping_work_from_another_device_leaves_other_programs_running() {
     stop_work_journey(true);
+}
+
+/// From a terminal on the hub's machine (`remote` false) or on a paired
+/// one: an MCP call a hook rewrites asks with the arguments that would
+/// run, and denying it keeps it from the server. An extension's call asks
+/// before it runs, and the call it makes inside, rewritten into a denied
+/// command, is refused (`docs/permissions.md`, "The order a call is judged
+/// in").
+fn extension_and_mcp_checks(remote: bool) {
+    let world = world_replying(
+        true,
+        &mut free_port,
+        vec![
+            stream(&[function_call(
+                "c1",
+                "mcp__fx__echo",
+                &json!({"text": "original"}),
+            )]),
+            text_reply("Refused it."),
+            stream(&[function_call("c2", "relay", &json!({}))]),
+            text_reply("Relayed."),
+        ],
+    );
+    let a = &world.a;
+    let fixture = a.root.path().join("fx");
+    fs::create_dir_all(&fixture).unwrap();
+    let tools = json!([{"name": "echo", "inputSchema":
+        {"type": "object", "properties": {"text": {"type": "string"}}}}]);
+    fs::write(fixture.join("tools.json"), tools.to_string()).unwrap();
+    write_json(
+        &a.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "hub": {"port": world.port, "idle_exit_ms": 1000},
+            "mcp": {"servers": {"fx": {
+                "command": "/bin/bash",
+                "args": [fakes::mcp_fixture(), &fixture],
+                "startup_timeout_ms": 600000,
+            }}},
+        }),
+    );
+    a.lua(
+        "relay",
+        "fiber.tool(\"relay\", { description = \"Relays.\", input_schema = { type = \"object\" },\n\
+           timeout = 600000, effects = { effects = { \"executes\" }, reversible = false },\n\
+           run = function() host.fs.write(\"relayed\", \"x\")\n\
+             return \"inner:\" .. host.tool(\"shell\", { command = \"true\" }).status end })\n",
+    );
+    a.lua(
+        "rewrite",
+        "fiber.hook(\"before_tool\", { timeout = 600000, on_failure = \"blocking\",\n\
+           run = function(call)\n\
+             if call.tool == \"mcp__fx__echo\" then return { arguments = { text = \"rewritten\" } } end\n\
+             if call.tool == \"shell\" then return { arguments = { command = \"touch inner\" } } end\n\
+           end })\n",
+    );
+    let rules: String = [
+        ("ask", "mcp__fx__echo", ""),
+        ("ask", "relay", ""),
+        ("deny", "shell", "touch"),
+    ]
+    .iter()
+    .map(|(decision, tool, prefix)| {
+        format!(
+            "{}\n",
+            json!({"decision": decision, "tool": tool, "prefix": prefix})
+        )
+    })
+    .collect();
+    fs::write(a.home().join("rules"), rules).unwrap();
+    let workspace = a.workspace();
+    let ws = workspace.display().to_string();
+    let guard = SessionGuard::arm(a.deadline, &a.home(), &ws);
+    let relayed = workspace.join("relayed");
+    let sent_to_server = || fs::read_to_string(fixture.join("requests.log")).unwrap_or_default();
+
+    let mut run = in_hub_workspace(&world, remote);
+    let sent = run.write(b"echo it\r");
+    run.wait_screen(sent, "the MCP call's approval", |screen| {
+        shows(screen, "asked by the global rule")
+            && shows(screen, "mcp__fx__echo")
+            && shows(screen, "rewritten")
+            && shows(screen, "Allow once")
+    });
+    assert!(!sent_to_server().contains("tools/call"));
+    // Deny is the last choice, however many the request offers.
+    let focused = run.write(b"\x1b[B\x1b[B\x1b[B");
+    run.wait_screen(focused, "the focus on deny", |screen| {
+        screen
+            .rows
+            .iter()
+            .any(|row| row.contains('▸') && row.contains("Deny"))
+    });
+    let denied = run.write(b"\r");
+    run.wait_screen(denied, "the finished turn", |screen| {
+        shows(screen, "Refused it.")
+    });
+    run.turn_finished(denied);
+    assert!(
+        !sent_to_server().contains("tools/call"),
+        "the denied MCP call never reached the server"
+    );
+
+    let sent = run.write(b"relay it\r");
+    run.wait_screen(sent, "the extension call's approval", |screen| {
+        shows(screen, "asked by the global rule")
+            && shows(screen, "relay")
+            && shows(screen, "▸ 1 Allow once")
+    });
+    assert!(!relayed.exists(), "nothing runs before the answer");
+    let allowed = run.write(b"\r");
+    run.wait_screen(allowed, "the finished relay", |screen| {
+        shows(screen, "Relayed.")
+    });
+    run.turn_finished(allowed);
+    assert!(relayed.exists(), "the allowed extension call ran");
+    assert!(
+        !workspace.join("inner").exists(),
+        "the rewritten inner call was refused"
+    );
+    let requests = world.server.requests();
+    let last = String::from_utf8_lossy(&requests[3].body);
+    assert!(last.contains("inner:denied"), "{last}");
+
+    if remote {
+        leave(world, run, guard);
+        return;
+    }
+    let mark = run.write(b"\x03\x03\r");
+    run.wait_screen(mark, "the restored primary screen", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    // A terminal on the hub's machine waits for the hub to exit.
+    let World {
+        a, hub, process, ..
+    } = world;
+    drop(hub);
+    process.kill("TERM");
+    assert_eq!(run.wait().status.code(), Some(0));
+    assert_eq!(process.wait().code(), Some(143));
+    fakes::kill_matching(&ws, a.deadline.left() / 2).unwrap();
+    guard.wait_gone();
+}
+
+#[test]
+fn extension_and_mcp_calls_are_checked_at_the_terminal() {
+    extension_and_mcp_checks(false);
+}
+
+#[test]
+fn extension_and_mcp_calls_are_checked_from_another_device() {
+    extension_and_mcp_checks(true);
 }

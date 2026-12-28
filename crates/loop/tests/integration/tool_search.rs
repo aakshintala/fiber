@@ -571,7 +571,7 @@ impl Harness {
     /// again, so the resumed request renders against the rebuilt preamble.
     fn resume(&mut self, tools: Vec<(String, Arc<dyn Tool>)>) {
         let folded = r#loop::resumed(&self.dir).unwrap();
-        r#loop::fiber_started(&self.log, "0.0.1", true).unwrap();
+        r#loop::fiber_started(&self.log, "0.0.1", true, Vec::new()).unwrap();
         let (inbox, rx) = mpsc::channel();
         self.inbox = inbox;
         self.lines = Some(self.log.watch());
@@ -1339,7 +1339,7 @@ fn rows_follow_declared_states_and_search_loads_only_deferred_names() {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -2022,7 +2022,7 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,
@@ -2286,7 +2286,7 @@ fn a_switch_off_and_back_renders_each_way() {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,

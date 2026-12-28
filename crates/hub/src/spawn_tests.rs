@@ -940,6 +940,28 @@ fn starter_with(exe: PathBuf, source: VariablesSource, root: &fakes::TempDir) ->
     )
 }
 
+/// A session shares only the clock explicitly selected by the hub.
+#[cfg(debug_assertions)]
+#[test]
+fn apply_forwards_only_the_selected_test_clock() {
+    for directory in [None, Some(std::ffi::OsStr::new("clock-directory"))] {
+        let mut command = Command::new("fiber");
+        apply(
+            &mut command,
+            &Environment {
+                vars: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+            directory,
+        );
+        let clock = command
+            .get_envs()
+            .find(|(key, _)| *key == "FIBER_TEST_CLOCK")
+            .and_then(|(_, value)| value);
+        assert_eq!(clock, directory);
+    }
+}
+
 /// The marker rides beside the snapshot it marks, with the names-only
 /// value `1`, so the session keys its fixed startup environment off it
 /// instead of querying the hub again.
@@ -960,6 +982,8 @@ fn apply_marks_the_session_for_the_startup_snapshot() {
             ],
             source: VariablesSource::Inherited,
         },
+        #[cfg(debug_assertions)]
+        None,
     );
     apply_session_id(&mut command, &id);
     let env: Vec<_> = command

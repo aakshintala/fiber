@@ -111,7 +111,7 @@ impl From<ProviderPurpose> for Purpose {
 impl Purpose {
     /// The eligible purpose of a provider `function` name (`models`,
     /// `quota`, `credential` or `cost`): `sign` and anything else records
-    /// nothing, as the Lua and process adapters' silence shows.
+    /// nothing.
     pub fn for_provider_function(function: &str) -> Option<ProviderPurpose> {
         match function {
             "models" => Some(ProviderPurpose::ModelList),

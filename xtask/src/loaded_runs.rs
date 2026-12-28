@@ -169,8 +169,7 @@ fn loaded_runs<F: Fn() + Clone + Send + 'static>(
 ) -> Result<bool, String> {
     let (package, filter) = (inputs.package.as_str(), inputs.filter.as_str());
     // Binary-level tests start these examples, which nextest does not build.
-    let builds: [&[&str]; 3] = [
-        &["build", "-p", "fakes", "--example", "process-extension"],
+    let builds: [&[&str]; 2] = [
         &["build", "-p", package, "--examples"],
         &["nextest", "list", "-p", package, "-E", filter],
     ];

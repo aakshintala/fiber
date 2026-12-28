@@ -305,7 +305,7 @@ fn responses_model_completes_a_turn_on_the_codex_route() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/codex/v1/responses");
 }
@@ -328,7 +328,7 @@ fn completions_model_completes_a_turn_on_the_mlflow_route() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/mlflow/v1/chat/completions");
 }
@@ -391,7 +391,7 @@ fn the_setting_wins_over_the_environment() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/mlflow/v1/chat/completions");
 }
@@ -625,7 +625,13 @@ fn request_tags_ask_accepts_native_objects() {
     for (model, reply, path) in routes {
         let (run, requests) = tagged_ask(model, reply, r#"{"run":"r1"}"#);
         assert_eq!(run.code, Some(0), "{model}: {}", run.stderr);
-        assert_eq!(run.kinds(), HELLO_KINDS, "{model}");
+        // Only Claude Opus is a model the package's table names.
+        let kinds = if model.ends_with("claude-opus-5") {
+            support::HELLO_KINDS.to_vec()
+        } else {
+            support::new_model_hello_kinds()
+        };
+        assert_eq!(run.kinds(), kinds, "{model}");
         assert_tagged_turn(&requests, path, &json!({"source": "fiber", "run": "r1"}));
     }
     // A `source` in the value never replaces `fiber`.
@@ -653,7 +659,7 @@ fn request_tags_invalid_value_uses_default() {
     let notices: Vec<&Value> = run
         .lines
         .iter()
-        .filter(|line| line["kind"] == "notice")
+        .filter(|line| line["kind"] == "notice" && line["payload"]["code"] != "model_guessed")
         .collect();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0]["payload"]["code"], "config_invalid");
@@ -877,7 +883,13 @@ fn service_without_an_endpoint_is_listed_with_stable_id() {
         .filter(|line| line["kind"] != "extension_log")
         .cloned()
         .collect();
-    support::assert_kinds_multiset(&stream, &HELLO_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &stream,
+        &support::new_model_hello_kinds(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_eq!(ask.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/codex/v1/responses");
 
@@ -1000,7 +1012,10 @@ fn a_warm_cache_keeps_endpointless_service_usable() {
     );
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     assert!(
-        first.lines.iter().all(|line| line["kind"] != "notice"),
+        first
+            .lines
+            .iter()
+            .all(|line| line["kind"] != "notice" || line["payload"]["code"] == "model_guessed"),
         "{:?}",
         first.lines
     );
@@ -1012,7 +1027,9 @@ fn a_warm_cache_keeps_endpointless_service_usable() {
     );
     assert_eq!(ask.code, Some(0), "stderr: {}", ask.stderr);
     assert!(
-        ask.lines.iter().all(|line| line["kind"] != "notice"),
+        ask.lines
+            .iter()
+            .all(|line| line["kind"] != "notice" || line["payload"]["code"] == "model_guessed"),
         "{:?}",
         ask.lines
     );
@@ -1022,7 +1039,13 @@ fn a_warm_cache_keeps_endpointless_service_usable() {
         .filter(|line| line["kind"] != "extension_log")
         .cloned()
         .collect();
-    support::assert_kinds_multiset(&stream, &HELLO_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &stream,
+        &support::new_model_hello_kinds(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_eq!(ask.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/codex/v1/responses");
 
@@ -1037,19 +1060,14 @@ fn a_warm_cache_keeps_endpointless_service_usable() {
     assert!(endpointless_logs.is_empty(), "{lines:?}");
 }
 
-/// A disabled process package has no Lua discovery path, but its warm cache
-/// still reports the marked service during load (`docs/model-routing.md`, "Model discovery").
+/// A disabled package's warm cache reports the marked service once, during
+/// load, and no discovery runs (`docs/model-routing.md`, "Model discovery").
 #[test]
-fn a_disabled_process_package_warm_cache_names_the_omission_once() {
+fn a_disabled_package_warm_cache_names_the_omission_once() {
     let setup = Setup::new();
     let server = ProviderServer::start([hello()]).unwrap();
     let to = setup.root.path().join("pkg-databricks-disabled");
     support::package::copy_package("databricks", &to, "https://", "http://");
-    let manifest_path = to.join("extension.json");
-    let mut manifest: Value =
-        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["process"] = json!({"program": "run", "exit_timeout_ms": 0});
-    std::fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
     support::install_with_retry(
         &setup.home(),
         setup.deadline.start_wait(),
@@ -1081,7 +1099,7 @@ fn a_disabled_process_package_warm_cache_names_the_omission_once() {
     let notices: Vec<_> = ask
         .lines
         .iter()
-        .filter(|line| line["kind"] == "notice")
+        .filter(|line| line["kind"] == "notice" && line["payload"]["code"] != "model_guessed")
         .collect();
     // The load emits one notice per marked entry (`docs/model-routing.md`, "Model discovery").
     assert_eq!(notices.len(), 1, "{notices:?}");
@@ -1136,7 +1154,13 @@ fn all_services_backed_logs_no_omission() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    support::assert_kinds_multiset(&run.lines, &HELLO_KINDS, &[], None, COUNT_DOC);
+    support::assert_kinds_multiset(
+        &run.lines,
+        &support::new_model_hello_kinds(),
+        &[],
+        None,
+        COUNT_DOC,
+    );
     assert_eq!(run.text_completed(), "Hello.");
     assert_turn(&server.requests(), "/ai-gateway/mlflow/v1/chat/completions");
     let lines = log_lines(&setup);
@@ -1207,7 +1231,7 @@ fn gemini_4_argon_takes_thinking_levels() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.text_completed(), "Hello.");
     let requests = server.requests();
     assert_turn(&requests, "/ai-gateway/mlflow/v1/responses");
@@ -1325,7 +1349,7 @@ fn claude_opus_4_1_sends_budget_thinking() {
     );
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.kinds(), HELLO_KINDS);
+    assert_eq!(run.kinds(), support::new_model_hello_kinds());
     assert_eq!(run.text_completed(), "Hello.");
     let requests = server.requests();
     assert_turn(&requests, "/ai-gateway/anthropic/v1/messages");
@@ -1647,7 +1671,7 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
             assert_eq!(failure["payload"]["error"]["code"], "rate_limited");
         } else {
             assert_eq!(result.code, Some(0), "stderr: {}", result.stderr);
-            assert_eq!(result.kinds(), HELLO_KINDS);
+            assert_eq!(result.kinds(), support::new_model_hello_kinds());
             let usage = result
                 .lines
                 .iter()
@@ -1736,7 +1760,7 @@ fn gateway_only_claude_chat_fallback_drops_claude_route_flags() {
             &credentials(&host),
         );
         assert_eq!(result.code, Some(0), "stderr: {}", result.stderr);
-        assert_eq!(result.kinds(), HELLO_KINDS);
+        assert_eq!(result.kinds(), support::new_model_hello_kinds());
         let requests = server.requests();
         let request = requests.last().expect("chat model request was sent");
         assert_eq!(request.path, "/ai-gateway/mlflow/v1/chat/completions");

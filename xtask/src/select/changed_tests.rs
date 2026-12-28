@@ -330,7 +330,8 @@ fn resolve(
 
 /// The module path for an integration member. A file beside `main.rs` uses
 /// its stem; an area retained as `mod.rs` under the consolidated integration
-/// root uses `<area>::<stem>`. Helpers outside either layout have none.
+/// root uses `<area>::<stem>`, or `<area>` for its `mod.rs`. Helpers outside
+/// either layout have none.
 fn member_module(path: &str, sources: &[RustFile]) -> Option<String> {
     let (dir, file) = path.rsplit_once('/')?;
     let stem = file.strip_suffix(".rs").filter(|stem| *stem != "main")?;
@@ -346,7 +347,13 @@ fn member_module(path: &str, sources: &[RustFile]) -> Option<String> {
     let integration = format!("{tests}/integration/main.rs");
     (sources.iter().any(|source| source.path == module)
         && sources.iter().any(|source| source.path == integration))
-    .then(|| format!("{area}::{stem}"))
+    .then(|| {
+        if stem == "mod" {
+            area.to_owned()
+        } else {
+            format!("{area}::{stem}")
+        }
+    })
 }
 
 /// Whether the nextest test name `test` is the function `function`: exactly,
@@ -368,7 +375,7 @@ fn test_name_matches(test: &str, function: &str, module: Option<&str>) -> bool {
 }
 
 /// The test ids the linked flake issue names, one per marker line outside
-/// any fenced block, normalised past the binary prefix and de-duplicated
+/// any fenced block, normalised to the current test name and de-duplicated
 /// in first-sighting order. A marker line starts with "The test `" and
 /// names the span to the next backtick on that line; every other line,
 /// and every line inside a fence, names nothing.
@@ -393,12 +400,24 @@ pub(crate) fn issue_test_names(bodies: &str) -> Vec<String> {
         if id.is_empty() {
             continue;
         }
-        let compared = match id.find(' ') {
-            Some(space) => &id[space + 1..],
-            None => id,
+        let compared = match id.split_once(' ') {
+            Some((binary, name)) => match binary.split_once("::") {
+                Some((package, program))
+                    if matches!(
+                        package,
+                        "main" | "doors" | "log" | "xtask" | "tools" | "fakes" | "tui"
+                    ) && program != "integration"
+                        && !program.contains("::")
+                        && !program.contains('/') =>
+                {
+                    format!("{program}::{name}")
+                }
+                _ => name.to_owned(),
+            },
+            None => id.to_owned(),
         };
-        if !names.iter().any(|name| name == compared) {
-            names.push(compared.to_owned());
+        if !names.contains(&compared) {
+            names.push(compared);
         }
     }
     names
