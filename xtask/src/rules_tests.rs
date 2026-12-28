@@ -326,6 +326,45 @@ fn start_at(line: usize, method: &str) -> String {
 }
 
 #[test]
+fn production_has_no_direct_descriptor_creation() {
+    std::env::set_current_dir(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap(),
+    )
+    .unwrap();
+    let members = crate::workspace_members().expect("workspace members");
+    let files = crate::rust_files(&members).expect("Rust sources");
+    let failures = spawn_sites(&files);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn descriptor_at(line: usize) -> String {
+    format!(
+        "crates/log/src/lib.rs:{line}: direct descriptor creation: \
+         use `support::spawn`"
+    )
+}
+
+#[test]
+fn spawn_sites_reports_each_direct_descriptor_creation() {
+    let source = "fn f() {\n    std::io::pipe();\n    make(io::pipe);\n    pipe();\n    \
+                  UnixStream::pair();\n    UnixDatagram::pair();\n    openpt(f);\n    \
+                  rustix::pipe::pipe_with(f);\n    libc::socketpair(a);\n}\n";
+    assert_eq!(
+        starts_in("log", "src/lib.rs", source),
+        [2, 3, 4, 5, 6, 7, 8, 9].map(descriptor_at)
+    );
+}
+
+#[test]
+fn spawn_sites_ignores_what_makes_no_descriptor_itself() {
+    let source = "fn pipe() {}\nfn f(s: S) {\n    spawn::pipe();\n    spawn::openpt();\n    \
+                  PipeStop::pipe();\n    s.pipe();\n    spawn::socket_pair();\n}\n";
+    assert_eq!(starts_in("log", "src/lib.rs", source), Vec::<String>::new());
+}
+
+#[test]
 fn spawn_sites_reports_a_spawn_with_no_argument() {
     // No file needs to name a command: a thread's spawn takes a closure.
     assert_eq!(
