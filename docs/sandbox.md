@@ -169,8 +169,12 @@ and Git data folders granted by `prepare`. Each call adds its exact grants
 under the baseline lock before spawning; a failed write refuses the call.
 A fresh snapshot starts the list again only after the exclusive active-lock
 probe succeeds. Confined descendants inherit the active hold, so a leftover
-process, including one surviving keeper death, keeps the old baseline and
-its folders in use. Approved Fiber writes keep the list. A baseline without
+process that keeps the inherited active lock, including one surviving keeper
+death, keeps the old baseline and its folders in use. That covers only
+leftovers that keep the lock. A leftover that leaves its process group and
+closes that file is not seen: a new snapshot can forget its folders, and a
+later call may leave its change alone. This is an accepted limit, so do not
+rely on every leftover process keeping the old baseline. Approved Fiber writes keep the list. A baseline without
 this optional field retains full restoration. macOS is unchanged; these
 rules rely on Linux Landlock's namespace restrictions.
 
