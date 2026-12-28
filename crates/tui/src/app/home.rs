@@ -714,7 +714,7 @@ impl App {
                         .map(|(model, level)| (Some(model), level))
                         .unwrap_or((None, None))
                 } else {
-                    (home.launch.model.clone(), home.launch.thinking.clone())
+                    (home.launch.model.clone(), self.home_chip_thinking())
                 };
                 chips.extend([
                     Chip {

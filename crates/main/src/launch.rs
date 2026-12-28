@@ -77,7 +77,21 @@ pub(crate) fn launch(
         })
         .next()
         .or_else(|| config.text("model", None));
-    let thinking = config.text("thinking", model.as_deref());
+    // A `:<level>` suffix on the reference outranks every configured level
+    // (`docs/model-routing.md`, "Thinking"): the chips name it apart.
+    let (model, suffix) = match model {
+        Some(typed) => {
+            let (reference, level) = extensions::Providers::split_thinking(&typed);
+            match level {
+                Some(level) if !names_a_model(home, config, &typed) => {
+                    (Some(reference.to_owned()), Some(level.as_str().to_owned()))
+                }
+                Some(_) | None => (Some(typed), None),
+            }
+        }
+        None => (None, None),
+    };
+    let thinking = suffix.or_else(|| config.text("thinking", model.as_deref()));
     // `scoped_models`, empty for every installed model
     // (`docs/configuration.md`, "Keys").
     let scoped_models = config.list("scoped_models", None);
@@ -174,6 +188,17 @@ fn override_value(value: &str) -> String {
     serde_json::from_str(value).unwrap_or_else(|_| value.to_owned())
 }
 
+/// Whether `typed`, whole, names an installed model: an exact reference
+/// outranks its reading as a `:<level>` suffix (`docs/model-routing.md`,
+/// "Naming a model"). Providers that fail to load name nothing.
+fn names_a_model(home: &Path, config: &Config, typed: &str) -> bool {
+    extensions::Providers::load_enabled(home, config).is_ok_and(|(providers, _)| {
+        providers
+            .resolve(typed)
+            .is_ok_and(|model| model.thinking.is_none())
+    })
+}
+
 /// The boolean at `key` (`docs/configuration.md`, "Keys"). Every key
 /// read here defaults to true in the config schema, so the fallback is
 /// unreachable.
@@ -198,17 +223,31 @@ fn share(config: &Config, key: &str, default: f64) -> f64 {
 /// own layer names it, while `thinking` and `scoped_models` are always
 /// cleared. Every other field rides untouched.
 pub(crate) fn remote(launch: tui::Launch, hub: &str) -> tui::Launch {
-    let flag_names_model = launch
+    let flag_model = launch
         .overrides
         .iter()
+        .rev()
         .filter_map(|entry| entry.split_once('='))
-        .any(|(key, _)| key == "model");
+        .find(|(key, _)| *key == "model");
+    let flag_names_model = flag_model.is_some();
+    // Only the flag's own suffix is the run's level: the client's files
+    // say nothing about the hub's.
+    let suffix = flag_model.and_then(|(_, value)| {
+        let typed = override_value(value);
+        // The launch kept a model whose own id ends in a level word whole.
+        if launch.model.as_deref() == Some(typed.as_str()) {
+            return None;
+        }
+        extensions::Providers::split_thinking(&typed)
+            .1
+            .map(|level| level.as_str().to_owned())
+    });
     tui::Launch {
         location: tui::LaunchLocation::Remote {
             hub: hub.to_owned(),
         },
         model: flag_names_model.then_some(()).and(launch.model),
-        thinking: None,
+        thinking: suffix,
         scoped_models: Vec::new(),
         ..launch
     }
