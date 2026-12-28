@@ -96,7 +96,7 @@ pub(crate) mod results;
 mod rewind;
 mod screen;
 mod select;
-pub(crate) mod session_view_slots;
+
 mod session_views;
 mod status_rows;
 mod switching;
@@ -614,6 +614,7 @@ impl App {
         // switch: the new session's fold answers only its own wait.
         self.pwd_pending = false;
         self.switch_session(&session);
+        self.switching.moved_to(Some(&session));
         // Another session's stale rows end with the attachment; the open
         // session's own notice stands until `stream_reopened` ends it.
         self.notices
@@ -1172,11 +1173,13 @@ impl App {
         self.drop_items();
         self.sessions_dropped();
         self.images_disconnected();
+        self.recent_disconnected();
         self.picker_disconnected();
         self.find_lost();
         self.call_view_lost();
         self.rewind_lost();
         self.switch_link_lost();
+        self.clear_link_lost();
         self.launch_link_lost();
         self.abandon_copy();
     }
@@ -1601,24 +1604,20 @@ impl App {
             + crate::view::working_line::count(self, width);
         // The notice rows draw above the working line, so their room is
         // what is left above it; the badge and hint draw above them.
-        let hooks_offer_open = self.hooks_offer_open();
+        let hidden = self.hides_hooks_notice();
         let notices = self
             .notices
-            .visible_drawn(|code, text| {
-                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
-            })
+            .visible_drawn(|code, text| !hidden || !App::is_missing_hooks_refusal(code, text))
             .min(room.saturating_sub(under));
         under + notices + usize::from(self.badge().is_some()) + usize::from(self.hint())
     }
 
     /// Rows drawn over the conversation region, limited by its height.
     pub(crate) fn conversation_overlay_rows(&self, room: usize) -> usize {
-        let hooks_offer_open = self.hooks_offer_open();
+        let hidden = self.hides_hooks_notice();
         let notices = self
             .notices
-            .visible_drawn(|code, text| {
-                !hooks_offer_open || !App::is_missing_hooks_refusal(code, text)
-            })
+            .visible_drawn(|code, text| !hidden || !App::is_missing_hooks_refusal(code, text))
             .min(room);
         let after_notices = room.saturating_sub(notices);
         let badge = usize::from(after_notices > 0 && self.badge().is_some());

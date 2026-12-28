@@ -67,13 +67,14 @@ pub(crate) fn system_run_bounded(
     args: &[String],
     clock: &dyn Clock,
 ) -> io::Result<Ran> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
+    let mut child = support::spawn::spawn(
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0),
+    )?;
     let deadline = clock.now() + MANAGER_WAIT;
     let group = child.id();
     let stdout = match spawn_drain(child.stdout.take(), "manager-stdout") {

@@ -135,6 +135,8 @@ fn changed(before: &str, after: &str, thinking: Option<&str>) -> Event {
 
 fn built(credential: Option<&str>) -> Event {
     Event::PreambleBuilt(PreambleBuilt {
+        built_in_off: false,
+        script_only: Vec::new(),
         reason: PreambleReason::Start,
         model: "fake/model-1".to_owned(),
         context_window: 200_000,
@@ -575,6 +577,7 @@ fn process_started() -> Event {
     Event::FiberStarted(contract::events::FiberStarted {
         version: "1.2.3".to_owned(),
         resumed: false,
+        gone: Vec::new(),
     })
 }
 
@@ -3390,6 +3393,21 @@ fn restored_block_consecutive_raise_counts() {
         &[requested_review("r_1", consecutive_blocks())],
     );
     assert_eq!(folded.session_blocks, 1);
+}
+
+#[test]
+fn restored_block_attribution_remembers_any_block_with_no_reviewer() {
+    use DecidedBy::{NoReviewer, Reviewer};
+    for (name, deciders, no_reviewer) in [
+        ("reviewer-blocks", [Reviewer, Reviewer], false),
+        ("no-reviewer-blocks", [NoReviewer, NoReviewer], true),
+        ("reviewer-first-blocks", [Reviewer, NoReviewer], true),
+        ("no-reviewer-first-blocks", [NoReviewer, Reviewer], true),
+    ] {
+        let folded = fold_own(name, &deciders.map(denied_by));
+        assert_eq!(folded.session_blocks, 2, "{name}");
+        assert_eq!(folded.no_reviewer_blocks, no_reviewer, "{name}");
+    }
 }
 
 #[test]

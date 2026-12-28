@@ -72,6 +72,7 @@ pub(crate) mod first_frame;
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;
+pub(crate) mod moved_clock;
 pub(crate) mod package;
 pub(crate) mod pty;
 pub(crate) mod repo_provider;
@@ -92,10 +93,15 @@ pub(crate) use fakes::wire::{
 )]
 pub(crate) use fakes::write_record;
 
+/// The debug test build, for controls deliberately absent from release artifacts.
+pub(crate) fn fiber_debug_binary() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fiber"))
+}
+
 /// Resolves the release-gate binary override, falling back to the debug
 /// binary unless it names an existing executable file.
 pub(crate) fn fiber_binary_for(release_bin: Option<&std::ffi::OsStr>) -> PathBuf {
-    let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let fallback = fiber_debug_binary();
     let Some(release_bin) = release_bin.filter(|path| !path.is_empty()) else {
         return fallback;
     };
@@ -525,7 +531,7 @@ impl Setup {
     /// debug-only `keeper_bound` from `FIBER_KEEPER_BOUND_MS`, which the
     /// release binary ignores.
     pub(crate) fn fiber_debug_build(&self, args: &[&str]) -> Command {
-        self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
+        self.fiber_at(&fiber_debug_binary(), args)
     }
 
     /// One invocation of an explicitly supplied Fiber executable, with the
@@ -2539,14 +2545,16 @@ where
 /// nothing behind.
 pub(crate) struct SessionGuard {
     pub(crate) workspace: String,
+    pub(crate) home: PathBuf,
     pub(crate) watchdog: Option<Watchdog>,
     pub(crate) deadline: Deadline,
 }
 
 impl SessionGuard {
-    pub(crate) fn arm(deadline: Deadline, workspace: &str) -> Self {
+    pub(crate) fn arm(deadline: Deadline, home: &Path, workspace: &str) -> Self {
         Self {
             workspace: workspace.to_owned(),
+            home: home.to_owned(),
             watchdog: Some(Watchdog::matching(workspace)),
             deadline,
         }
@@ -2569,11 +2577,29 @@ impl SessionGuard {
         match fakes::try_matching_exits(&self.workspace, self.deadline) {
             Ok(()) => {}
             Err(err) => panic!(
-                "waited until the deadline for every process holding the workspace path to exit: {err}"
+                "waited until the deadline for every process holding the workspace path to exit: {err}\n{}",
+                workspace_exit_diagnostics(&self.home, &self.workspace)
             ),
         }
         self.stand_down_watchdog();
     }
+}
+
+/// Captures the session logs and hub resumes alongside the process listing
+/// in a workspace-exit timeout. The listing supplies the remaining PIDs.
+pub(crate) fn workspace_exit_diagnostics(home: &Path, workspace: &str) -> String {
+    let workspace = Path::new(workspace);
+    let sessions = log::sessions_dir(home, &worktree::project(workspace));
+    let hub = fs::read_to_string(home.join("logs/hub.log")).unwrap_or_default();
+    let resumes = hub
+        .lines()
+        .filter(|line| line.contains("\"session_resumed\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "session log tails (last 20 lines):\n{}\nhub resumes:\n{resumes}",
+        session_logs_tail(&sessions)
+    )
 }
 
 impl Drop for SessionGuard {
@@ -2662,10 +2688,21 @@ pub(crate) fn close_subscribed_session(socket: &Socket) {
 pub(crate) fn run_to_exit(
     deadline: Deadline,
     what: &str,
+    command: Command,
+) -> std::process::Output {
+    run_to_exit_noting(deadline, what, command, |_| {})
+}
+
+/// [`run_to_exit`] that hands the child's process id to `spawned`.
+pub(crate) fn run_to_exit_noting(
+    deadline: Deadline,
+    what: &str,
     mut command: Command,
+    spawned: impl FnOnce(u32),
 ) -> std::process::Output {
     let child = command.spawn().unwrap();
     let group = child.id();
+    spawned(group);
     let watchdog = Watchdog::group(group);
     let (done, finished) = mpsc::channel();
     thread::spawn(move || done.send(child.wait_with_output()).unwrap());
@@ -2856,6 +2893,14 @@ pub(crate) const HELLO_KINDS: [&str; 15] = {
     }
     kinds
 };
+
+/// [`HELLO_KINDS`] on a model Fiber doesn't know, which adds its
+/// `model_guessed` notice.
+pub(crate) fn new_model_hello_kinds() -> Vec<&'static str> {
+    let mut kinds: Vec<&str> = HELLO_KINDS.into();
+    kinds.insert(3, "notice");
+    kinds
+}
 
 /// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
 /// for byte (as in `tests/tool_calls/tools.rs`).
@@ -3213,6 +3258,63 @@ pub(crate) struct KillGroup(pub(crate) u32);
 impl Drop for KillGroup {
     fn drop(&mut self) {
         drop(fakes::kill_group(self.0, "KILL"));
+    }
+}
+
+/// A program that is not Fiber's: the same command line Fiber's own
+/// commands run, in a process group of its own.
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+pub(crate) struct Bystander {
+    child: Child,
+    watchdog: Option<Watchdog>,
+}
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses its own subset of the helpers"
+)]
+impl Bystander {
+    pub(crate) fn start() -> Self {
+        let mut command = Command::new("sleep");
+        command
+            .arg("600")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(fakes::child_env());
+        let (child, watchdog) = spawn_watched(&mut command);
+        Self {
+            child,
+            watchdog: Some(watchdog),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_running(&mut self, after: &str) {
+        let status = self.child.try_wait().unwrap();
+        assert!(status.is_none(), "{after} ended it: {status:?}");
+    }
+
+    /// Ends it, and checks that nothing had signalled it first: an
+    /// earlier signal still on its way would be the one it reports.
+    #[track_caller]
+    pub(crate) fn assert_untouched(mut self) {
+        use std::os::unix::process::ExitStatusExt;
+        self.assert_running("the journey");
+        self.child.kill().unwrap();
+        assert_eq!(self.child.wait().unwrap().signal(), Some(9));
+        if let Some(watchdog) = self.watchdog.take() {
+            watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+        }
+    }
+}
+
+impl Drop for Bystander {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
     }
 }
 

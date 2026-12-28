@@ -41,7 +41,16 @@ fn first(id: &str, workspace: &Path) -> String {
 const SECOND: &str = "{\"seq\":1,\"kind\":\"b\"}\n";
 const TORN: &str = "{\"seq\":2,\"kin";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fiber_export_root() -> Self;
+    fn sessions_sessions(&self) -> PathBuf;
+    fn session(&self, id: &str);
+    fn first_line(&self, id: &str) -> String;
+    fn export(&self, args: &[&str]) -> Output;
+    fn sessions_run_in_workspace(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_fiber_export_root() -> Self {
         let deadline = Deadline::start();
         let setup = Self {
@@ -386,7 +395,7 @@ fn a_session_the_hub_started_and_left_idle_is_listed_first_as_idle() {
     let ack = support::recv_answer(&watch, "c_feed", "the feed acknowledgement");
     assert_eq!(ack["kind"], "command_accepted", "{ack}");
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = support::SessionGuard::arm(Deadline::start(), &workspace);
+    let guard = support::SessionGuard::arm(Deadline::start(), &setup.home(), &workspace);
     let live = support::start_session(&watch, &workspace, "two");
     // The full subscribe releases the held first prompt at once, instead
     // of waiting out the hub's 1 s hold.

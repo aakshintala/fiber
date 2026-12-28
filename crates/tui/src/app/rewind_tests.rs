@@ -2039,7 +2039,7 @@ fn the_opened_view_snapshot() {
         .flat_map(|row| row.iter())
         .find(|(text, _, _)| text == "Rewind")
         .expect("Rewind button control");
-    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(6, 0)));
+    assert_eq!(action.1, Some(crate::swapped::Spot::Cell(6, 1)));
     assert_eq!(
         action.2,
         crate::swapped::Ink::Bold(crate::theme::Role::Accent)
@@ -3603,7 +3603,7 @@ fn clicking_the_action_row_sends() {
     let at = app.rewind.row_count() - 1;
     // The click lands on the Rewind row's own cell.
     // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
-    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 0)));
+    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 1)));
     assert_eq!(out.len(), 1);
     assert_eq!(out[0]["command"], "rewind");
 }
@@ -3641,7 +3641,7 @@ fn clicking_the_retry_choice_sends_with_summary() {
     let at = rows(&app).len() - 3;
     // The click lands on the retry row's own cell.
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
-    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 0)));
+    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 2)));
     assert_eq!(out.len(), 1);
     assert_eq!(out[0]["args"]["summarise"], json!(true));
 }
@@ -3658,7 +3658,7 @@ fn clicking_without_summary_sends_without_it() {
     let at = rows(&app).len() - 2;
     // The click lands on the without-summary row's own cell.
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
-    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 0)));
+    let out = sent(app.session_view_click(crate::swapped::Spot::Cell(at, 3)));
     assert_eq!(out.len(), 1);
     assert_eq!(out[0]["args"]["summarise"], json!(false));
 }
@@ -3675,7 +3675,7 @@ fn clicking_cancel_clears_the_refusal() {
     let at = rows(&app).len() - 1;
     // The click lands on the cancel row's own cell.
     // The detail names files, calls, no-undo and stopping jobs (`docs/tui.md`, "Rewind").
-    app.session_view_click(crate::swapped::Spot::Cell(at, 0));
+    app.session_view_click(crate::swapped::Spot::Cell(at, 4));
     // Each turn is one row, with its step boundaries (`docs/tui.md`, "Rewind").
     assert_eq!(
         rows(&app),
@@ -4315,7 +4315,7 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
     assert_eq!(checkbox.x, 4);
     assert_eq!(checkbox.width, 3);
 
-    let action = target_rect(TargetId::View(Spot::Cell(action_row, 0)));
+    let action = target_rect(TargetId::View(Spot::Cell(action_row, 1)));
     assert_eq!(action.x, 4);
     assert_eq!(action.width, 5);
     assert_eq!(
@@ -4324,6 +4324,42 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
             .collect::<String>(),
         "Rewin"
     );
+}
+
+/// Two clicks in one read are both matched against the frame drawn before
+/// the first: opening a turn moves the Rewind row, and the click on the
+/// button still rewinds, from the turn the person opened.
+#[test]
+fn a_click_on_rewind_drawn_before_a_turn_opened_still_rewinds() {
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    accept(&mut app, &lines[0]["id"], segment_a());
+    let frame = app.session_view_screen(80).expect("the view is open");
+    let area = Rect::new(0, 0, 80, 24);
+    let mut shown = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut shown, &mut targets);
+    // The target under the first cell of the row holding `text`.
+    let under = |text: &str| {
+        let text_of = |y: u16| {
+            (0..area.width)
+                .map(|x| shown[(x, y)].symbol())
+                .collect::<String>()
+        };
+        let y = (0..area.height)
+            .find(|y| text_of(*y).trim().ends_with(text))
+            .unwrap_or_else(|| panic!("no row ends with {text:?}"));
+        crate::mouse::hit(&targets, 4, y).unwrap_or_else(|| panic!("no target on {text:?}"))
+    };
+    app.on_click(under("before: first"));
+    assert!(rows(&app).iter().any(|row| row.contains("start of turn")));
+    let out = sent(app.on_click(under(ACTION)));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0]["args"], json!({"seq": 0, "summarise": false}));
 }
 
 const QA_PARENT: &str = SESSION;
@@ -4605,21 +4641,20 @@ fn attached_child_at_end_ignores_larger_parent_sequences() {
         Some(contract::Seq(23))
     );
     let app = qa_view_with_segments(&clock, child, parent, 23);
-    let slot = app.rewind.slot_value(&[], false);
-    let child_turn = slot["turns"]
-        .as_array()
-        .expect("folded turns")
+    let child_turn = app
+        .rewind
+        .fold
+        .turns()
         .iter()
-        .find(|turn| turn["session"] == QA_CHILD)
+        .find(|turn| turn.session.0 == QA_CHILD)
         .expect("the attached child turn is folded");
-    let at_end = child_turn["bounds"]
-        .as_array()
-        .expect("child boundaries")
+    let at_end = child_turn
+        .bounds
         .last()
         .expect("the attached end-of-log point");
-    assert_eq!(at_end["kind"], json!({"kind": "at_end"}));
-    assert_eq!(at_end["seq"], 4);
-    assert_eq!(at_end["session"], QA_CHILD);
+    assert_eq!(at_end.kind, super::fold::BoundKind::AtEnd);
+    assert_eq!(at_end.seq, 4);
+    assert_eq!(at_end.session.0, QA_CHILD);
 }
 
 #[test]
@@ -4681,17 +4716,14 @@ fn ancestor_process_tail_does_not_become_attached_at_end() {
         ["session_started", "fiber_started"]
     );
     let app = qa_view_with_segments(&clock, child, parent, 25);
-    let slot = app.rewind.slot_value(&[], false);
     assert_eq!(
         app.rewind.turn_bounds(1),
         vec![(QA_PARENT.to_owned(), 14), (QA_PARENT.to_owned(), 15)]
     );
-    assert!(slot["turns"].as_array().unwrap().iter().all(|turn| {
-        turn["bounds"]
-            .as_array()
-            .unwrap()
+    assert!(app.rewind.fold.turns().iter().all(|turn| {
+        turn.bounds
             .iter()
-            .all(|bound| bound["kind"]["kind"] != "at_end")
+            .all(|bound| bound.kind != super::fold::BoundKind::AtEnd)
     }));
 }
 
@@ -4796,21 +4828,20 @@ fn continued_fork_child_offers_only_accepted_boundaries() {
 
         let end_row = rendered_row(&app, "end of log");
         goto(&mut app, &clock, end_row);
-        let slot = app.rewind.slot_value(&[], false);
-        let child_turn = slot["turns"]
-            .as_array()
-            .expect("folded turns")
+        let child_turn = app
+            .rewind
+            .fold
+            .turns()
             .iter()
-            .find(|turn| turn["session"] == QA_CHILD)
+            .find(|turn| turn.session.0 == QA_CHILD)
             .expect("the attached child turn is folded");
-        let at_end = child_turn["bounds"]
-            .as_array()
-            .expect("child boundaries")
+        let at_end = child_turn
+            .bounds
             .iter()
-            .find(|bound| bound["kind"]["kind"] == "at_end")
-            .expect("the attached end-of-log boundary is exposed through the test slot");
+            .find(|bound| bound.kind == super::fold::BoundKind::AtEnd)
+            .expect("the attached end-of-log boundary is folded");
         let at_end_seq = if process_tail { 29 } else { 28 };
-        assert_eq!(at_end["seq"], at_end_seq);
+        assert_eq!(at_end.seq, at_end_seq);
         // Choosing an end boundary sends immediately. Set the point through
         // the cursor seam so this mounted-view regression can inspect the
         // disabled checkbox before sending.
@@ -5106,4 +5137,40 @@ fn rewinding_from_turn_two_survives_moving_to_the_button() {
             "cut_turns_visible": [false, false, false],
         })
     );
+}
+
+#[test]
+fn a_fork_draws_its_rewind_line_once() {
+    // `docs/tui.md`, "Rewind": the cut conversation ends in one ⟲ line.
+    let mut app = attached();
+    app.set_size(80, 24);
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    let request = sent(enter(&mut app, "/fork"));
+    app.on_line(crate::link::Line::Session(history_line(
+        SESSION,
+        "rewound",
+        7,
+        None,
+        None,
+        json!({"new_session_id": NEW, "seq": 6,
+            "from_session_id": null, "summary": null}),
+    )));
+    app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": request[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "session_started",
+        0,
+        None,
+        None,
+        rewound_started(SESSION, 6),
+    )));
+
+    let screen = rendered_screen(&app);
+    assert_eq!(screen.matches('⟲').count(), 1, "one marker:\n{screen}");
+    assert!(screen.contains("first"), "{screen}");
 }

@@ -17,9 +17,9 @@ use rustix::process::{Pid, Signal};
 use super::{
     GONE_ARGS, MATCHING_PATTERN_VAR, MATCHING_WATCHDOG_SCRIPT, PS_TIMEOUT, WATCHDOG_SCRIPT, alive,
     bounded, group_alive, group_answer, group_empties, group_lives, group_probe_lives, kill_group,
-    kill_matching, kill_pid, listed_exit, lives, matching, matching_exits, pattern, pid_alive,
-    pids_exit, read_lookup, signal_group, signal_named, signal_pid, spawn_lookup,
-    try_matching_exits, wait_exits,
+    kill_matching, kill_pid, listed_exit, listed_exit_within, lives, matching, matching_exits,
+    pattern, pid_alive, pids_exit, read_lookup, signal_group, signal_named, signal_pid,
+    spawn_lookup, try_matching_exits, wait_exits,
 };
 use crate::deadline::Deadline;
 
@@ -924,8 +924,27 @@ fn the_matching_watchdog_script_bounds_its_lookup() {
     // shadowing the real one on the script's path only: the test's own
     // environment keeps the real `pgrep`.
     let fake = dir.path().join("pgrep");
-    std::fs::write(&fake, format!("#!/bin/sh\necho {group}\nexec sleep 30\n")).unwrap();
+    let listed = dir.path().join("listed");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho {group}\n: > '{}'\nexec sleep 30\n",
+            listed.display()
+        ),
+    )
+    .unwrap();
     crate::set_mode(&fake, 0o755);
+    // The script's timer, pinned above, fires once the lookup has listed
+    // the victim and hung, so the test need not sit out its three seconds.
+    let timer = format!("{bound} & timer=$!");
+    let script = MATCHING_WATCHDOG_SCRIPT.replace(
+        &timer,
+        &format!(
+            "(until [ -e '{}' ]; do sleep 0.01; done) & timer=$!",
+            listed.display()
+        ),
+    );
+    assert_ne!(script, MATCHING_WATCHDOG_SCRIPT, "no {timer:?} to replace");
     let path = format!(
         "{}:{}",
         dir.path().to_string_lossy(),
@@ -934,11 +953,11 @@ fn the_matching_watchdog_script_bounds_its_lookup() {
     // Null stdin is EOF, so the script reaches the lookup at once.
     let status = crate::within(
         "the watchdog script to exit past a hung lookup",
-        // The shared must-succeed bound: the script exits ~3 s past a hung lookup (WATCHDOG_LOOKUP_WITHIN), so 10 s keeps ~7 s margin and still bites if the lookup goes unbounded.
+        // The shared must-succeed bound: below the hung lookup's 30 s, so it still bites if the lookup goes unbounded.
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             Command::new("sh")
-                .args(["-c", MATCHING_WATCHDOG_SCRIPT, "watchdog"])
+                .args(["-c", &script, "watchdog"])
                 .env(MATCHING_PATTERN_VAR, pattern("watchdog-hung-lookup"))
                 .env("PATH", &path)
                 .stdin(Stdio::null())
@@ -975,7 +994,7 @@ fn the_matching_watchdog_kills_without_tmpdir() {
     // runs. No test touches its own process environment.
     let status = crate::within(
         "the watchdog script to kill without TMPDIR",
-        // The shared must-succeed bound: the script exits ~3 s past a hung lookup (WATCHDOG_LOOKUP_WITHIN), so 10 s keeps ~7 s margin and still bites if the lookup goes unbounded.
+        // The shared must-succeed bound: below the hung lookup's 30 s, so it still bites if the lookup goes unbounded.
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             Command::new("sh")
@@ -1476,10 +1495,11 @@ fn listed_exit_reports_expiry_with_no_listing_yet() {
     // A listing that never answers: the deadline expires with nothing
     // published, so the error names no holder.
     let (never, unanswered) = mpsc::channel::<()>();
-    let err = listed_exit(
+    let err = listed_exit_within(
         move || match unanswered.recv() {
             Ok(()) | Err(_) => Err::<Vec<u32>, _>(io::Error::other("the listing never answered")),
         },
+        Duration::from_millis(200),
         Duration::from_millis(200),
     )
     .unwrap_err();
@@ -1502,13 +1522,16 @@ fn a_stalled_first_listing_fails_naming_the_listing_inside_the_callers_wait() {
     let (never, unanswered) = mpsc::channel::<()>();
     let (answered, answer) = mpsc::channel();
     thread::spawn(move || {
-        let result = listed_exit(
+        let result = listed_exit_within(
             move || match unanswered.recv() {
                 Ok(()) | Err(_) => {
                     Err::<Vec<u32>, _>(io::Error::other("the listing never answered"))
                 }
             },
             MUST_SUCCEED_WITHIN,
+            // Stands for `LISTING_WITHIN`, whose place inside the caller's
+            // wait `listing_budgets_nest_by_halves` pins.
+            Duration::from_millis(200),
         );
         match answered.send(result) {
             Ok(()) | Err(_) => {}

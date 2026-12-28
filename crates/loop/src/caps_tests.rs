@@ -74,6 +74,7 @@ impl Tool for Fixed {
 
     fn effects(&self, _arguments: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: Vec::new(),
                 reversible: true,

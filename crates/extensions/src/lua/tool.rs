@@ -49,6 +49,8 @@ pub(crate) struct DeclaredTool {
     /// How many bytes of the start and of the end of a long result the
     /// model is sent (`docs/tools.md`, "Bounded results").
     pub(crate) keep: Bound,
+    /// Whether it runs scripts that call other tools.
+    pub(crate) runs_scripts: bool,
 }
 
 /// What `fiber.tool` registered: each tool's definition, and its `run` and
@@ -148,7 +150,7 @@ fn read(name: &LuaValue, spec: &LuaValue) -> Result<Functions, String> {
     }
     let LuaValue::Table(spec) = spec else {
         return Err(
-            "it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep`"
+            "it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep` and `runs_scripts`"
                 .to_owned(),
         );
     };
@@ -186,6 +188,11 @@ fn read(name: &LuaValue, spec: &LuaValue) -> Result<Functions, String> {
         return Err("`run` must be a function".to_owned());
     };
     let keep = self::keep(&field("keep")?)?;
+    let runs_scripts = field("runs_scripts")?;
+    if !runs_scripts.is_nil() && !runs_scripts.is_boolean() {
+        return Err("`runs_scripts` must be a boolean".to_owned());
+    }
+    let runs_scripts = runs_scripts.as_boolean().unwrap_or(false);
     Ok((
         DeclaredTool {
             name,
@@ -194,6 +201,7 @@ fn read(name: &LuaValue, spec: &LuaValue) -> Result<Functions, String> {
             effects,
             timeout,
             keep,
+            runs_scripts,
         },
         run,
         effects_fn,

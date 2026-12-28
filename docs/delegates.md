@@ -55,9 +55,9 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   other deadline: its shell commands carry their own `timeout_ms`.
 - The output path is the delegate's own `events.jsonl`.
 - A delegate's final message is in its own session's `artifacts/final.md`,
-  and the wake and `jobs wait` name that path.
+  and the wake and `jobs wait` name that path when the message is not empty.
 - If a delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
-- Every tool is declared from the first request of a session and never removed.
+- Every tool that is on is declared from the first request of a session and never removed.
   A tool that cannot be used, such as a delegate tool at the depth cap, fails
   its call with a stable code.
 
@@ -74,7 +74,9 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   on one line, up to 3 closest references nearest-first with ties in sorted
   order, and names `delegate_models` for the rest.
 - A thinking level the model does not take fails the same way, and its reason
-  names the levels that model takes before the roles line.
+  names the levels that model takes before the roles line. A suffix that is
+  not a level name is refused the same way when its prefix names a model on a
+  switched-on provider.
 - A model refusal names at most 3 suggested references and one model's
   thinking levels. Apart from the names it echoes, such as roles, the model
   asked for and suggested model ids, which print in full, it stays within 2 KB.
@@ -143,6 +145,8 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
   delegate the parent settles from its own log after a resume carries the
   same bounded final message, and its file is written then. The parent, or
   another delegate, reads the rest with the ordinary `read` tool on that path.
+  If the delegate wrote no final message, the wake and `jobs wait` say so
+  instead and do not name the final-message file.
 - `jobs wait` returns the final message as the delegate wrote it; the file holds it after the session's hooks, so the two can differ when a hook changed it.
 - A delegate that asks with `ask_user` ends its turn, and the wake carries its
   questions from `delegate_finished`. The parent answers with
@@ -233,8 +237,8 @@ final message, any questions, usage totals and worktree state. Their keys are
 - Depth is capped at 2: the root session is depth 0, its delegates depth 1,
   theirs depth 2. At depth 2, the delegate tools stay declared and fail with
   `depth_exceeded`.
-- A session runs at most 10 delegates at once. The eleventh start fails with a
-  message saying so; nothing is queued.
+- A session runs at most 10 delegates at once. The eleventh start fails with code
+  `tool_error` and a message saying so; nothing is queued.
 - Both limits are local. A delegate is told its depth when it starts, and each
   session counts only its own delegates, so no state is shared across the tree.
   The worst case for one root is 10 + 100 = 110 delegates.
@@ -280,7 +284,7 @@ final message, any questions, usage totals and worktree state. Their keys are
   the live sandbox snapshot last. A `/sandbox` change therefore beats a stale
   `sandbox.*` entry; forks and resumes also receive the parent's run layer.
 - After `fiber_exited`, the runner starts no further watch.
-- A delegate starts its own MCP servers and process extensions, as
+- A delegate starts its own MCP servers and extensions, as
   every session does (`docs/mcp.md`, "Where servers run"). It never raises a
   repository's offer: code its repository declares loads only if a person
   already approved that content, and is otherwise skipped, or fails the

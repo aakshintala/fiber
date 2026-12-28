@@ -129,6 +129,7 @@ pub struct Resumed {
     pub(crate) known_hosts: crate::known_hosts::KnownHosts,
     /// The reviewer's blocks this session.
     pub(crate) session_blocks: u64,
+    pub(crate) no_reviewer_blocks: bool,
     /// The own session's consecutive reviewer-block run.
     pub(crate) consecutive: u64,
     /// What the reviewer is shown: the latest `reviewer_kept`'s messages,
@@ -185,6 +186,22 @@ impl Resumed {
     /// declines the asks (`docs/invocation.md`, "Shutdown").
     pub fn exit_seed(&self) -> crate::Summary {
         self.exit.clone()
+    }
+
+    /// The latest build's `/tools` answer: whether a built-in was off, and
+    /// the names it declared. `None` before any build.
+    pub fn listed_tools(&self) -> Option<(bool, std::collections::BTreeSet<String>)> {
+        self.preamble.as_ref().map(|built| {
+            let names = built.tools.iter().map(|tool| tool.name.clone()).collect();
+            (built.built_in_off, names)
+        })
+    }
+
+    /// Whether the latest build declared a tool named `name`.
+    pub fn declares(&self, name: &str) -> bool {
+        self.preamble
+            .as_ref()
+            .is_some_and(|built| built.tools.iter().any(|tool| tool.name == name))
     }
 
     /// Every folded `directory_added` path, in log order: what a delegate
@@ -403,6 +420,7 @@ impl Loop {
             grants,
             known_hosts,
             session_blocks,
+            no_reviewer_blocks,
             consecutive,
             reviewed,
             orphans,
@@ -456,13 +474,7 @@ impl Loop {
         let (tools, replaced) = calls::register(std::mem::take(&mut session.tools));
         let preamble_baseline = preamble
             .filter(|built| built.model == session.model.reference)
-            .map(|built| {
-                let registry_definitions = tools
-                    .values()
-                    .map(|(_, _, definition)| definition.clone())
-                    .collect();
-                Preamble::logged(&built, registry_definitions)
-            });
+            .map(|built| Preamble::logged(&built, &tools));
         let workspace = PathBuf::from(&session.permissions.workspace);
         let workspace = workspace.canonicalize().unwrap_or(workspace);
         let credentials = crate::permission::resolved(session.permissions.credentials.clone());
@@ -519,6 +531,7 @@ impl Loop {
                 known_hosts,
                 reviewed,
                 session_blocks,
+                no_reviewer_blocks,
                 consecutive,
                 repository: crate::offer::State::resumed(offers),
                 naming,
@@ -1044,6 +1057,7 @@ impl Loop {
         if let Some(effects) = effects
             && let Some(why) = crate::permission::credential_why(
                 &effects.declared,
+                &effects.deny_paths,
                 &self.workspace,
                 &self.credentials,
                 &self.credential_files,

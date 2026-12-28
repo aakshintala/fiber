@@ -2,8 +2,9 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -297,17 +298,17 @@ fn lock(opts: &LuaValue) -> Result<bool, failure::Raise> {
 }
 
 /// What `stat` reports for a path that exists.
-pub(crate) struct Stat {
-    pub kind: &'static str,
-    pub size: i64,
-    pub modified_ms: i64,
+struct Stat {
+    kind: &'static str,
+    size: i64,
+    modified_ms: i64,
 }
 
 /// The files one extension reaches through `host.fs`: its workspace for
 /// relative paths, the session's lock when one is offered, its two data
 /// directories, created on first write, and the bound `read` refuses past.
 #[derive(Clone)]
-pub(crate) struct Fs {
+struct Fs {
     workspace: PathBuf,
     locks: Option<Arc<dyn PathLock>>,
     machine_dir: Option<PathBuf>,
@@ -315,31 +316,7 @@ pub(crate) struct Fs {
     memory_cap: usize,
 }
 
-/// What a process extension may read at once: the same 1 MiB the Lua
-/// half allows, so a base64 answer fits the wire framing with room to
-/// spare.
-pub(crate) const PROCESS_READ_CAP: usize = 1 << 20;
-
 impl Fs {
-    /// The `host.fs` handle for a process extension: the workspace its
-    /// paths resolve under, the folded data directories, the process
-    /// read bound, and the session's path locks for locked calls when
-    /// one is wired (`None` without a session holds no locks).
-    pub(crate) fn for_process(
-        workspace: PathBuf,
-        machine_dir: String,
-        project_dir: String,
-        locks: Option<Arc<dyn PathLock>>,
-    ) -> Self {
-        Self {
-            workspace,
-            locks,
-            machine_dir: Some(PathBuf::from(machine_dir)),
-            project_dir: Some(PathBuf::from(project_dir)),
-            memory_cap: PROCESS_READ_CAP,
-        }
-    }
-
     /// The absolute path `raw` names: a relative path joins the workspace,
     /// an absolute path is used as given, and `~` is not expanded.
     fn absolute(&self, raw: &[u8]) -> PathBuf {
@@ -347,7 +324,7 @@ impl Fs {
         self.workspace.join(Path::new(OsStr::from_bytes(raw)))
     }
 
-    pub(crate) fn read(&self, raw: &[u8]) -> Result<Vec<u8>, Failed> {
+    fn read(&self, raw: &[u8]) -> Result<Vec<u8>, Failed> {
         let path = self.absolute(raw);
         let cap = u64::try_from(self.memory_cap).unwrap_or(u64::MAX);
         // Refuse past the cap before allocating: the bytes would land in
@@ -367,14 +344,27 @@ impl Fs {
         Ok(data)
     }
 
-    pub(crate) fn write(&self, raw: &[u8], data: &[u8], with_lock: bool) -> Result<(), Failed> {
+    fn write(&self, raw: &[u8], data: &[u8], with_lock: bool) -> Result<(), Failed> {
         let path = self.absolute(raw);
         self.ensure_data_dir("write", &path)?;
-        let mut op = || fs::write(&path, data).map_err(|err| fail("write", &path, err));
+        let mut op = || {
+            if self.is_data_path(&path) {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .mode(0o600)
+                    .open(&path)
+                    .and_then(|mut file| file.write_all(data))
+            } else {
+                fs::write(&path, data)
+            }
+            .map_err(|err| fail("write", &path, err))
+        };
         self.locked(vec![path.clone()], with_lock, &mut op)
     }
 
-    pub(crate) fn list(&self, raw: &[u8]) -> Result<Vec<Vec<u8>>, Failed> {
+    fn list(&self, raw: &[u8]) -> Result<Vec<Vec<u8>>, Failed> {
         let path = self.absolute(raw);
         let entries = fs::read_dir(&path).map_err(|err| fail("list", &path, err))?;
         let mut names = Vec::new();
@@ -386,7 +376,7 @@ impl Fs {
         Ok(names)
     }
 
-    pub(crate) fn stat(&self, raw: &[u8]) -> Result<Option<Stat>, Failed> {
+    fn stat(&self, raw: &[u8]) -> Result<Option<Stat>, Failed> {
         let path = self.absolute(raw);
         let meta = match fs::symlink_metadata(&path) {
             Ok(meta) => meta,
@@ -416,14 +406,21 @@ impl Fs {
         }))
     }
 
-    pub(crate) fn mkdir(&self, raw: &[u8], with_lock: bool) -> Result<(), Failed> {
+    fn mkdir(&self, raw: &[u8], with_lock: bool) -> Result<(), Failed> {
         let path = self.absolute(raw);
         self.ensure_data_dir("mkdir", &path)?;
-        let mut op = || fs::create_dir_all(&path).map_err(|err| fail("mkdir", &path, err));
+        let mut op = || {
+            if self.is_data_path(&path) {
+                support::private_fs::create_private_dir(&path)
+            } else {
+                fs::create_dir_all(&path)
+            }
+            .map_err(|err| fail("mkdir", &path, err))
+        };
         self.locked(vec![path.clone()], with_lock, &mut op)
     }
 
-    pub(crate) fn remove(&self, raw: &[u8], with_lock: bool) -> Result<(), Failed> {
+    fn remove(&self, raw: &[u8], with_lock: bool) -> Result<(), Failed> {
         let path = self.absolute(raw);
         let mut op = || {
             let is_dir = fs::symlink_metadata(&path)
@@ -438,12 +435,7 @@ impl Fs {
         self.locked(vec![path.clone()], with_lock, &mut op)
     }
 
-    pub(crate) fn rename(
-        &self,
-        from_raw: &[u8],
-        to_raw: &[u8],
-        with_lock: bool,
-    ) -> Result<(), Failed> {
+    fn rename(&self, from_raw: &[u8], to_raw: &[u8], with_lock: bool) -> Result<(), Failed> {
         let from = self.absolute(from_raw);
         let to = self.absolute(to_raw);
         let mut op = || {
@@ -472,6 +464,14 @@ impl Fs {
         dir.ok_or_else(|| "host.data_dir: this extension has no session".into())
     }
 
+    fn is_data_path(&self, target: &Path) -> bool {
+        let normal = lexical(target);
+        [&self.machine_dir, &self.project_dir]
+            .into_iter()
+            .flatten()
+            .any(|dir| normal.starts_with(dir))
+    }
+
     /// Creates this extension's own data directory, and the `data/` above
     /// it, when `target` lies inside it and it is missing. A path anywhere
     /// else gets no directory created.
@@ -479,7 +479,8 @@ impl Fs {
         let normal = lexical(target);
         for dir in [&self.machine_dir, &self.project_dir].into_iter().flatten() {
             if normal.starts_with(dir) && !dir.exists() {
-                fs::create_dir_all(dir).map_err(|err| fail(op, target, err))?;
+                support::private_fs::create_private_dir(dir)
+                    .map_err(|err| fail(op, target, err))?;
             }
         }
         Ok(())

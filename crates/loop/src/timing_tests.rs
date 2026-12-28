@@ -229,6 +229,7 @@ impl Tool for ReadsTool {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -663,7 +664,7 @@ fn switcher_for(provider_b: Arc<TimingProvider>) -> crate::Prepare {
                 observe: None,
                 reviewer_observe: None,
                 web_search: crate::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
             })
@@ -2207,6 +2208,7 @@ impl Tool for ExecTool {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: true,

@@ -1,0 +1,54 @@
+---
+source: crates/main/tests/screens/call_view.rs
+assertion_line: 251
+expression: "snapshot_text(&setup, &grid, &[])"
+---
+  Shell  awk 'BEGIN { for (i = 1; i < 500; i++) print sprintf("%03d %220s", i, "x"); print "TA" "IL" }'
+                                                                                                                               ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+   ── the model's view resumes ──                                                                                                Session status            auto
+   464                                                                                                                           [workspace]/w
+   465
+   466                                                                                                                           scripted/s.json
+   467                                                                                                                           ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆│           —
+   468                                                                                                                           compacts at 400k             —
+   469                                                                                                                           tokens in / out          0 / 0
+   470                                                                                                                           cache hits                   —
+   471                                                                                                                           cache resets in     [duration]
+   472                                                                                                                           cost                   unknown
+   473                                                                                                                           cost on subscription     $0.00
+   474                                                                                                                           speed, last reply            —
+   475                                                                                                                           turns                        1
+   476                                                                                                                         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   477
+   478
+   479
+   480
+   481
+   482
+   483
+⋮  484                                                                                                                        ⋮
+⋮  485                                                                                                                        ⋮
+⋮  486                                                                                                                        ⋮
+   487
+   488
+   489
+   490
+   491
+   492
+   493
+   494
+   495
+   496
+   497
+   498
+   499
+   TAIL
+   Exit code 0.
+ ↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close
+   ⚠ no_model · No reviewer model is set, so every reviewed call goes to a person. Set reviewer.model.                       ✕
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ ▌ ›
+ ▌───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ [workspace]/w  │  auto scripted/s.json  │  ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+cursor=hidden

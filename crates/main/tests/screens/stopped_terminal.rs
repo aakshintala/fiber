@@ -8,6 +8,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+mod report;
+
 use crate::support;
 
 use std::fs;
@@ -15,6 +17,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use fakes::ProviderServer;
+use report::{Report, record_diagnostics};
 use serde_json::{Value, json};
 use support::Setup;
 use support::pty::Run;
@@ -48,16 +51,18 @@ fn only_session(setup: &Setup) -> String {
 }
 
 /// Starts the terminal and waits for its first usable frame.
-fn terminal(setup: &Setup) -> Run {
+fn terminal(setup: &Setup, report: &Report, name: &str) -> Run {
+    record_diagnostics(setup);
     let mut run = Run::spawn(setup, 120, 32, &[], &[]);
+    report.terminal(&run, name);
     run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     run
 }
 
 /// Runs `fiber stop` and checks its completed stop report.
-fn stop_fiber(setup: &Setup) {
-    let output = support::run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
+fn stop_fiber(setup: &Setup, report: &Report) {
+    let output = stop(setup, report);
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -68,6 +73,17 @@ fn stop_fiber(setup: &Setup) {
         String::from_utf8_lossy(&output.stdout),
         "Stopped 1 sessions and the hub.\n"
     );
+}
+
+/// Runs `fiber stop`, recording when and by which process.
+fn stop(setup: &Setup, report: &Report) -> std::process::Output {
+    report.stopping();
+    support::run_to_exit_noting(
+        setup.deadline,
+        "fiber stop",
+        setup.fiber(&["stop"]),
+        |pid| report.client(pid, "fiber stop"),
+    )
 }
 
 /// The completed session log's final event.
@@ -89,8 +105,8 @@ fn reap_hub(setup: &Setup, what: &str) {
 
 /// Stops whatever runs and reaps the hub: `fiber stop` must find the
 /// resumed session and the hub it started.
-fn stop_and_reap(setup: &Setup, what: &str) {
-    stop_fiber(setup);
+fn stop_and_reap(setup: &Setup, report: &Report, what: &str) {
+    stop_fiber(setup, report);
     reap_hub(setup, what);
 }
 
@@ -130,10 +146,15 @@ fn wait_for_process_runs(setup: &Setup, id: &str, count: usize) {
 }
 
 /// The state `fiber sessions` reports for `id` while an observer keeps the hub up.
-fn listed_state(setup: &Setup, id: &str) -> String {
+fn listed_state(setup: &Setup, report: &Report, id: &str) -> String {
     let mut command = setup.fiber(&["sessions", "--json", "--all"]);
     command.current_dir(setup.workspace());
-    let output = support::run_to_exit(setup.deadline, "fiber sessions --json --all", command);
+    let output = support::run_to_exit_noting(
+        setup.deadline,
+        "fiber sessions --json --all",
+        command,
+        |pid| report.client(pid, "fiber sessions"),
+    );
     assert_eq!(
         output.status.code(),
         Some(0),
@@ -190,8 +211,9 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
         &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
     );
     server.hold();
+    let report = Report::new(&setup);
 
-    let mut first = terminal(&setup);
+    let mut first = terminal(&setup, &report, "the first terminal");
     let first_prompt = first.write(b"work first\r");
     assert!(
         server.await_requests(1, setup.deadline),
@@ -202,7 +224,8 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
         grid.contents.contains("work first") && grid.contents.contains("Esc to interrupt")
     });
 
-    let mut second = terminal(&setup);
+    let mut second = terminal(&setup, &report, "the second terminal");
+    let _guard = report.guard();
     let second_prompt = second.write(b"work second\r");
     assert!(
         server.await_requests(2, setup.deadline),
@@ -234,7 +257,7 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
     );
     assert_exited(&setup, &first_id);
     assert_eq!(
-        listed_state(&setup, &first_id),
+        listed_state(&setup, &report, &first_id),
         "exited",
         "session {first_id}"
     );
@@ -246,7 +269,7 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
     );
     assert_exited(&setup, &second_id);
     assert_eq!(
-        listed_state(&setup, &second_id),
+        listed_state(&setup, &report, &second_id),
         "exited",
         "session {second_id}"
     );
@@ -259,7 +282,7 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
 
     // Nothing is left to stop: a session the terminals resumed after Close
     // all would be counted here. The hub may already have idled out.
-    let output = support::run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
+    let output = stop(&setup, &report);
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
@@ -283,7 +306,9 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
     .unwrap();
     setup.provider(&server);
     server.hold();
-    let mut run = terminal(&setup);
+    let report = Report::new(&setup);
+    let mut run = terminal(&setup, &report, "the terminal");
+    let _guard = report.guard();
 
     let first = run.write(b"first\r");
     assert!(
@@ -313,7 +338,7 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         grid.contents.contains("draft text")
     });
 
-    stop_fiber(&setup);
+    stop_fiber(&setup, &report);
     server.release_one();
     assert!(
         server.await_idle(setup.deadline),
@@ -362,7 +387,7 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
         UnixStream::connect(setup.session_socket(&id)).is_ok(),
         "the prompt resumes the same session"
     );
-    stop_and_reap(&setup, "the replacement hub to exit");
+    stop_and_reap(&setup, &report, "the replacement hub to exit");
 }
 
 /// `/delete`'s question open over the attached session closes when
@@ -373,7 +398,9 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
     let setup = Setup::new();
     let server = ProviderServer::start([support::text_reply("Finished.")]).unwrap();
     setup.provider(&server);
-    let mut run = terminal(&setup);
+    let report = Report::new(&setup);
+    let mut run = terminal(&setup, &report, "the terminal");
+    let _guard = report.guard();
     let prompt = run.write(b"first\r");
     assert!(
         server.await_requests(1, setup.deadline),
@@ -393,7 +420,7 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
         grid.contents.contains("permanently") && grid.contents.contains("Esc keep")
     });
 
-    stop_fiber(&setup);
+    stop_fiber(&setup, &report);
     run.wait_screen(delete, "the stop banner over the conversation", |grid| {
         grid.contents.contains(STOPPED)
             && grid.contents.contains("Finished.")
@@ -418,7 +445,9 @@ fn fiber_stop_with_a_delete_question_does_not_retry() {
 fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
     let setup = Setup::new();
     configure_approval(&setup);
-    let mut run = terminal(&setup);
+    let report = Report::new(&setup);
+    let mut run = terminal(&setup, &report, "the terminal");
+    let _guard = report.guard();
     let prompt = run.write(b"run it\r");
     let waiting = run.wait_bytes(prompt, support::pty::WAITING_TITLE, "the approval wait");
     run.wait_screen(waiting, "the open approval", |grid| {
@@ -426,7 +455,7 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
     });
     let id = only_session(&setup);
 
-    stop_fiber(&setup);
+    stop_fiber(&setup, &report);
     run.wait_screen(
         waiting,
         "the stopped terminal without an approval",
@@ -459,5 +488,5 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         UnixStream::connect(setup.session_socket(&id)).is_ok(),
         "the prompt resumes the same session"
     );
-    stop_and_reap(&setup, "the replacement hub to exit");
+    stop_and_reap(&setup, &report, "the replacement hub to exit");
 }

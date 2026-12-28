@@ -151,6 +151,7 @@ impl Tool for DelegateMessage {
         super::check_pair(arguments, "id", "message")
             .map_err(|error| EffectsError::Arguments(error.to_string()))?;
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,
@@ -181,7 +182,9 @@ impl Tool for DelegateMessage {
     ) -> Output {
         // Only the call's own action: the turn comes from the loop, which
         // writes the queued start under it. Nothing is ever asked.
-        self.body(arguments, Some(ask.action()), cancel, emit)
+        let mut output = self.body(arguments, Some(ask.action()), cancel, emit);
+        super::without_off_tools(&mut output, ask);
+        output
     }
 }
 
@@ -576,6 +579,7 @@ impl DelegateMessage {
             | ErrorCode::McpToolRemoved
             | ErrorCode::ModelAmbiguous
             | ErrorCode::ModelDeprecated
+            | ErrorCode::ModelGuessed
             | ErrorCode::ModelInvalid
             | ErrorCode::ModelOmitted
             | ErrorCode::ModelNotFound

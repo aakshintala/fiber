@@ -367,9 +367,15 @@ fn skills_screen_opens_shadowed_text_and_esc_returns_to_its_parent() {
     let shadow = screen(&skills, 110, 24);
     assert!(shadow.contains(personal_path), "{shadow}");
     assert!(shadow.contains("Esc back"), "{shadow}");
-    assert_eq!(skills.slot_value()["text"]["name"], "old-personal");
+    assert_eq!(
+        skills.infos[skills.text.as_ref().expect("open skill text").info_index].name,
+        "old-personal"
+    );
     assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Stay));
-    assert_eq!(skills.slot_value()["text"]["name"], "winner");
+    assert_eq!(
+        skills.infos[skills.text.as_ref().expect("open skill text").info_index].name,
+        "winner"
+    );
     assert!(screen(&skills, 110, 24).contains("Esc close"));
 }
 
@@ -2189,7 +2195,7 @@ fn filter_refresh_selects_the_first_result() {
         view.selected_info().map(|info| info.name.as_str()),
         Some("alpha")
     );
-    assert!(view.slot_value()["text"]["open"] == true);
+    assert!(view.text.is_some());
 }
 
 #[test]
@@ -2219,7 +2225,7 @@ fn filter_edit_clears_stale_text_before_the_new_selection_has_an_answer() {
         Some("beta")
     );
     assert!(
-        view.slot_value()["text"]["open"] == false,
+        view.text.is_none(),
         "selection change clears the pane until the new text answer arrives"
     );
     let changed = screen(&view, 110, 24);
@@ -2264,7 +2270,7 @@ fn shadow_focus_wraps_in_both_directions_and_cell_clicks_require_the_selected_ro
         Act::Stay
     ));
     assert_eq!(
-        view.slot_value()["text"]["name"],
+        view.infos[view.text.as_ref().expect("open skill text").info_index].name,
         "winner",
         "a cell on another row is inert"
     );
@@ -2273,7 +2279,10 @@ fn shadow_focus_wraps_in_both_directions_and_cell_clicks_require_the_selected_ro
         view.click(Spot::Cell(winner_row, 0), &ctx(&fake)),
         Act::Stay
     ));
-    assert_eq!(view.slot_value()["text"]["name"], "old-personal-a");
+    assert_eq!(
+        view.infos[view.text.as_ref().expect("open skill text").info_index].name,
+        "old-personal-a"
+    );
 
     view.key(&Key::Esc, &ctx(&fake));
     view.edit_key(&Edit::Right);
@@ -2310,7 +2319,10 @@ fn shadow_focus_wraps_in_both_directions_and_cell_clicks_require_the_selected_ro
         "{wrapped_up}"
     );
     view.key(&Key::Enter, &ctx(&fake));
-    assert_eq!(view.slot_value()["text"]["name"], "old-builtin");
+    assert_eq!(
+        view.infos[view.text.as_ref().expect("open skill text").info_index].name,
+        "old-builtin"
+    );
 }
 
 #[test]
@@ -2325,10 +2337,13 @@ fn rereading_shadow_text_keeps_the_child_open_and_switch_focus_blurs_the_row() {
     view.key(&Key::Enter, &ctx(&fake));
     view.edit_key(&Edit::Right);
     view.key(&Key::Enter, &ctx(&fake));
-    assert_eq!(view.slot_value()["text"]["name"], "old");
+    assert_eq!(
+        view.infos[view.text.as_ref().expect("open skill text").info_index].name,
+        "old"
+    );
     view.reread(&ctx(&fake));
     assert_eq!(
-        view.slot_value()["text"]["name"],
+        view.infos[view.text.as_ref().expect("open skill text").info_index].name,
         "old",
         "clamping must not replace open shadow text"
     );
@@ -2387,7 +2402,7 @@ fn scrolling_the_list_does_not_reread_matching_detail_text() {
     assert!(view.list.selected() < selected);
     view.click(Spot::Row(selected), &context);
     assert_eq!(view.list.top(), 0);
-    assert_eq!(view.slot_value()["text"]["open"], true);
+    assert!(view.text.is_some());
     let before = screen(&view, 110, 10);
     assert!(before.contains("detail body"), "{before}");
 
@@ -2405,7 +2420,7 @@ fn scrolling_the_list_does_not_reread_matching_detail_text() {
         3,
         "the list window moved without selection"
     );
-    assert_eq!(view.slot_value()["text"]["open"], true);
+    assert!(view.text.is_some());
     let after = screen(&view, 110, 10);
     assert!(after.contains("detail body"), "{after}");
     assert!(!after.contains("unexpected detail reread"), "{after}");

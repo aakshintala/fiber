@@ -848,8 +848,6 @@ pub(crate) enum SlotScript {
         /// The badge's cells, kept from the built-in's width.
         trim: u16,
     },
-    /// Appends this span to the built-in's first line, preserving its row count.
-    AppendFirst(String),
 }
 
 impl Default for SlotScript {
@@ -944,14 +942,6 @@ impl Renderer for SlotRenderer {
                     self.builtins.borrow_mut().push(at);
                     let mut lines = builtin(input, at);
                     lines.splice(0..0, badge);
-                    Ok(lines)
-                }
-                SlotScript::AppendFirst(text) => {
-                    self.builtins.borrow_mut().push(width);
-                    let mut lines = builtin(input, width);
-                    if let Some(first) = lines.first_mut() {
-                        first.push(raw(&text));
-                    }
                     Ok(lines)
                 }
             }
@@ -2250,7 +2240,8 @@ fn every_error_line_field_is_in_the_key() {
     // One leaked provider per case: the key only reads the fields.
     let failure = |name: &str, status: Option<u16>, message: &str| {
         &*Box::leak(Box::new(contract::shapes::ProviderFailure {
-            name: name.to_owned(),
+            code: None,
+            name: name.into(),
             status,
             message: message.to_owned(),
         }))

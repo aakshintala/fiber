@@ -2154,6 +2154,7 @@ mod window {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: true,
+            gone: Vec::new(),
         })
     }
 
@@ -2276,6 +2277,8 @@ mod window {
 
     fn preamble(system_prompt: &str, reason: PreambleReason) -> Event {
         Event::PreambleBuilt(PreambleBuilt {
+            built_in_off: false,
+            script_only: Vec::new(),
             reason,
             model: MODEL.into(),
             context_window: 200_000,
@@ -3215,6 +3218,8 @@ mod from_log {
 
     fn built(reason: PreambleReason, system_prompt: &str, tools: Vec<SentTool>) -> Event {
         Event::PreambleBuilt(PreambleBuilt {
+            built_in_off: false,
+            script_only: Vec::new(),
             reason,
             model: MODEL.into(),
             context_window: 200_000,
@@ -4910,6 +4915,7 @@ fn a_session_start_context_after_fiber_started_appends() {
             Event::FiberStarted(FiberStarted {
                 version: "0.0.1".into(),
                 resumed: true,
+                gone: Vec::new(),
             }),
         ),
         ("context_added", start_context("session_start", "late")),
@@ -5753,6 +5759,7 @@ fn a_resumed_log_holding_a_failed_empty_result_sends_its_error_message() {
             &Event::FiberStarted(FiberStarted {
                 version: "0.0.0".into(),
                 resumed: true,
+                gone: Vec::new(),
             }),
             None,
         ),

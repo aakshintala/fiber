@@ -57,17 +57,18 @@ pub(crate) fn run_bounded<S: AsRef<OsStr>>(
     let (wake_read, wake_write) = std::io::pipe()?;
     nonblocking(&wake_read);
     nonblocking(&wake_write);
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
+    let mut child = support::spawn::spawn(
+        Command::new(program)
+            .args(args)
+            .stdin(if stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0),
+    )?;
     let id = child.id();
     let mut feed = None;
     if let Some((text, stdin)) = stdin.zip(child.stdin.take()) {

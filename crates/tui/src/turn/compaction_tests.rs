@@ -313,6 +313,107 @@ fn a_call_note_opens_under_the_divider_only_when_named_live_and_replayed() {
     }
 }
 
+#[test]
+fn a_model_compact_call_keeps_its_note_without_a_started_event_live_and_replayed() {
+    // `docs/compaction.md`: the note can be expanded under the divider.
+    let mut missing = Vec::new();
+    for (source, replayed) in [("live", false), ("replayed", true)] {
+        let mut app = app();
+        let events = [
+            (
+                "turn_started",
+                None,
+                json!({"input": [{"type": "message", "source": "driver",
+                "content": [{"type": "text", "text": "go"}]}]}),
+            ),
+            (
+                "tool_call_requested",
+                Some("a_call"),
+                json!({"name": "compact", "arguments": {"note": "Keep this call note."}}),
+            ),
+            (
+                "tool_call_completed",
+                Some("a_call"),
+                json!({"status": "completed", "content": [],
+                    "control": {"compact": "Keep this call note."}}),
+            ),
+            (
+                "compaction_completed",
+                None,
+                json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 1_000}),
+            ),
+        ];
+        for (seq, (kind, action, payload)) in [1, 2, 3, 4].into_iter().zip(events) {
+            if replayed {
+                feed_replayed(&mut app, kind, action, seq, payload);
+            } else {
+                feed(&mut app, kind, action, payload);
+            }
+        }
+        assert!(band(&app).contains("the model compacted"));
+        let target = app
+            .targets()
+            .into_iter()
+            .find_map(|(_, target)| matches!(target, Target::Note(_)).then_some(target));
+        if let Some(target) = target {
+            app.open(target);
+            assert!(
+                texts(&app)
+                    .iter()
+                    .any(|line| line == "    Keep this call note.")
+            );
+        } else {
+            missing.push(source);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "model compaction has no expandable note: {missing:?}"
+    );
+}
+
+#[test]
+fn a_failed_model_compact_call_leaves_no_band_and_lends_no_note() {
+    let mut app = app();
+    start(&mut app);
+    feed(
+        &mut app,
+        "tool_call_requested",
+        Some("a_call"),
+        json!({"name": "compact", "arguments": {"note": "Failed note."}}),
+    );
+    feed(
+        &mut app,
+        "tool_call_completed",
+        Some("a_call"),
+        json!({"status": "completed", "content": [],
+            "control": {"compact": "Failed note."}}),
+    );
+    completed(
+        &mut app,
+        json!({"outcome": "failed", "note": ["a_call"], "tokens_before": 1_000,
+            "error": {"code": "io_failed", "message": "A hook refused the compaction."}}),
+    );
+    assert!(
+        texts(&app).iter().all(|line| !line.contains('⇄')),
+        "a failed compaction leaves no band"
+    );
+    // A later compaction that names the failed call's action must not
+    // take its note.
+    started(&mut app, "person");
+    completed(
+        &mut app,
+        json!({"outcome": "completed", "note": ["a_call"], "tokens_before": 2_000}),
+    );
+    assert!(!band(&app).is_empty(), "the later compaction has its band");
+    assert!(
+        app.targets()
+            .iter()
+            .all(|(_, target)| !matches!(target, Target::Note(_))),
+        "the failed call's note must not reach the next band"
+    );
+}
+
 fn call_note_app(completed_action: &str, named_action: &str, replayed: bool) -> App {
     let mut app = app();
     let events = [
@@ -482,6 +583,39 @@ fn a_call_that_reported_no_input_tokens_leaves_the_size_waiting() {
 }
 
 #[test]
+fn the_reviewers_compaction_call_leaves_the_size_waiting() {
+    let mut app = closed_auto();
+    // The loop writes the reviewer's selection call right after
+    // `compaction_completed`, under no action (`docs/events.md`,
+    // `usage_recorded`). It is not the request after the compaction.
+    feed(
+        &mut app,
+        "usage_recorded",
+        None,
+        json!({"generation_id": "g_review", "model": "fake/m",
+            "tokens": {"input": 701, "cache_read": 0, "cache_write": {}, "output": 5},
+            "input_bytes": 0, "cost": null, "reviewer": {"purpose": "compaction"}}),
+    );
+    assert_eq!(
+        band(&app),
+        full_row(
+            &app,
+            " ⇄ compaction · automatic at 400k",
+            "402k → … · 14:20 "
+        ),
+    );
+    usage(&mut app, "g_next", 29_000, json!({}));
+    assert_eq!(
+        band(&app),
+        full_row(
+            &app,
+            " ⇄ compaction · automatic at 400k",
+            "402k → 32k · 14:20 "
+        ),
+    );
+}
+
+#[test]
 fn a_failed_or_cancelled_compaction_leaves_the_context_unchanged() {
     let mut app = app();
     start(&mut app);
@@ -552,6 +686,64 @@ fn the_outcome_reads_in_attention() {
     // The failure's message stays in the log only: the band reads the
     // outcome word, never the message.
     assert!(!line.to_string().contains("The note request failed."));
+}
+
+#[test]
+fn a_failed_or_cancelled_compaction_shows_no_note() {
+    // `docs/compaction.md`: a note whose compaction fails shows nothing.
+    let ends = [
+        json!({"outcome": "failed", "tokens_before": 10_000,
+            "error": {"code": "io_failed", "message": "The note request failed."}}),
+        json!({"outcome": "cancelled", "tokens_before": 10_000}),
+    ];
+    for end in ends {
+        // Each kind of note the band could hold: streamed text, a checked
+        // call's note the completion names, and a hook's note.
+        for scenario in ["streamed", "call", "hook"] {
+            let mut app = app();
+            start(&mut app);
+            started(&mut app, "person");
+            let mut payload = end.clone();
+            let fields = payload.as_object_mut().expect("a completion object");
+            match scenario {
+                "streamed" => feed(
+                    &mut app,
+                    "assistant_message_delta",
+                    Some("a_n"),
+                    json!({"text": "Partial note"}),
+                ),
+                "call" => {
+                    feed(
+                        &mut app,
+                        "tool_call_completed",
+                        Some("a_call"),
+                        json!({"status": "completed", "content": [],
+                            "control": {"compact": "Call note."}}),
+                    );
+                    fields.insert("note".to_owned(), json!(["a_call"]));
+                }
+                _ => {
+                    fields.insert("note_text".to_owned(), json!("Hook note."));
+                    fields.insert("extension".to_owned(), json!("notes"));
+                }
+            }
+            completed(&mut app, payload);
+            assert!(
+                band(&app).contains("unchanged"),
+                "{scenario}: the band says so"
+            );
+            assert!(
+                texts(&app).iter().all(|line| line != "  ▸ note"),
+                "{scenario}: a failed or cancelled compaction shows no note"
+            );
+            assert!(
+                app.targets()
+                    .iter()
+                    .all(|(_, target)| !matches!(target, Target::Note(_))),
+                "{scenario}: a failed or cancelled compaction offers no note target"
+            );
+        }
+    }
 }
 
 #[test]

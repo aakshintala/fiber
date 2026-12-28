@@ -347,10 +347,12 @@ impl Live {
 }
 
 /// Spawns `cmd` and lists the child's group. The caller has already made the
-/// child a group leader, through `process_group(0)` or `setsid`. The lock is
-/// never held across the fork or the exec: the spawn runs with no lock held,
-/// then the new group is listed. A spawn failure is [`Error::Spawn`] and
-/// lists nothing.
+/// child a group leader, through `process_group(0)` or `setsid`. The live
+/// list's lock is never held across the fork or the exec: the spawn runs
+/// without it, then the new group is listed. The spawn does take the lock of
+/// [`crate::spawn`], a separate one, so a stuck spawn never delays
+/// [`kill_every_group`]. A spawn failure is [`Error::Spawn`] and lists
+/// nothing.
 ///
 /// A child listed after a shutdown already ran is SIGKILLed at its listing
 /// and still returned as `Ok`: the caller's run sees the child die and ends
@@ -361,7 +363,7 @@ impl Live {
 /// When the program cannot start, or the child's id is refused (never for a
 /// child the caller just spawned).
 pub fn spawn(cmd: &mut Command) -> Result<(Child, Listing), Error> {
-    let child = cmd.spawn().map_err(Error::Spawn)?;
+    let child = crate::spawn::spawn(cmd).map_err(Error::Spawn)?;
     let pgid = child.id();
     match live().list(pgid) {
         Some(listing) => Ok((child, listing)),

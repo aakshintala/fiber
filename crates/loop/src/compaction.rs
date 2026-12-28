@@ -757,7 +757,13 @@ impl Loop {
         // applied: a model switch updates the window `collect` sizes its
         // notices by, and the set's snapshot would keep the old one
         // (`docs/system-prompt.md`, "Size").
-        let inputs = self.skills.with_disabled(&self.prompt);
+        let mut inputs = self.skills.with_disabled(&self.prompt);
+        // A fork or rewind has its parent's `skill` mode, so say it in this
+        // copy. The loop's own modes stay as configured.
+        inputs.modes.tools.insert(
+            contract::tool::SKILL_LOADER.to_owned(),
+            crate::ToolMode::listed(self.lists_skills()),
+        );
         let collected =
             crate::opening::collect_with_added(&inputs, &self.workspace, self.changes.added());
         let crate::opening::Collected {
@@ -819,6 +825,7 @@ impl Loop {
     /// call. The name is empty: a resend is not a call of any tool.
     fn refuse(&self, target: &Path) -> Option<String> {
         let effects = Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

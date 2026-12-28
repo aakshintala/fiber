@@ -35,7 +35,8 @@ Built from these parts, in this order, joined by a blank line:
 
 1. Fiber's text, `crates/loop/prompt/system.md`, or the person's `SYSTEM.md`
    in its place.
-2. The guidelines of every tool declared in full, in tool-name order.
+2. The guidelines of every tool declared in full, in tool-name order, then the
+   script-only section ("Script-only tools").
 3. The session section: the model line, the docs line, the unattended line
    when nobody can answer, and the model's addendum from provider data, if it
    has one.
@@ -117,7 +118,8 @@ names a tool (`docs/architecture.md`), and an extension that replaces a
 built-in by name brings its own guidelines. The built-in tools' guidelines are
 `crates/tools/prompt/guidelines.md`, one `##` section per tool.
 
-The tool set is fixed per build, so the guidelines are too.
+The tool set and its guidelines are fixed when the preamble is built; tools
+that are off contribute no guidelines.
 
 ### Unattended sessions
 
@@ -128,6 +130,17 @@ own judgment, to state its assumptions in its final reply, and to ask with
 the run and the caller answers by resuming. A session a
 person or a driver can answer carries no such line. When a `fiber ask` session
 is later resumed in the terminal, the preamble is rebuilt without it.
+
+When `ask_user` is off or script-only, the unattended line drops its final
+sentence.
+
+### Script-only tools
+
+When at least one tool is script-only and a tool that runs scripts is declared
+(`docs/tools.md`, "Which tools the model sees"), one short section follows the
+tool guidelines: the script-only names, sorted and separated by commas, and how
+a script looks one up with `host.tool_info`. It holds names only, no
+descriptions. Its text without the names is at most 250 bytes.
 
 ### The model's addendum
 
@@ -274,6 +287,10 @@ rebuilt at a compaction lists the folded added folders in first-event order
 system prompt does not change.
 
 ### Skills listing
+
+The skills listing is omitted when `skill` is off, or script-only with no tool
+that runs scripts declared, as are added and removed skill lines. With `skill`
+script-only and a script tool declared, they stay. Skill discovery for `/name` still works.
 
 The skills listing comes after the extension sections and before any added
 folders. It has one entry per skill the model may load, which leaves out a
@@ -489,7 +506,7 @@ Every text Fiber sends the model is a Markdown file in the `loop`, `tools`,
 | `crates/loop/prompt/system.md` | Fiber's system prompt text |
 | `crates/tools/prompt/guidelines.md` | the built-in tools' guidelines, one `##` section per tool |
 | `crates/loop/prompt/opening.md` | the opening message |
-| `crates/loop/prompt/messages.md` | everything else, one `##` section each: the tools heading, the session section, docs line and unattended line, instruction file headers, the subdirectory stub, the extension section heading and budget line, the diff, deleted and date lines, the added and removed skill lines, the session message framing, the extension heading, the nudge, the compaction note request, the compaction jobs line, the moved-result line, the delegate's final message and its questions, the fork's task, the rewind summary request, the rewind note, the quota notice, and the cancelled search's result line |
+| `crates/loop/prompt/messages.md` | everything else, one `##` section each: the tools heading, the session section, docs line and unattended line, instruction file headers, the subdirectory stub, the extension section heading and budget line, the diff, deleted and date lines, the added and removed skill lines, the session message framing, the extension heading, the nudge, the compaction note request, the compaction jobs line, the moved-result line, the delegate's final message or that it wrote none, and its questions, the fork's task, the rewind summary request, the rewind note, the quota notice, and the cancelled search's result line |
 | `crates/loop/prompt/reviewer.md` | the reviewer's instructions: a `shared` section, then one `##` section per stage, `first-pass` and `second-pass`, the `compaction` section with the selection request at a compaction and the `compaction-reask` section with the re-ask note when a selection reply does not read (`docs/permissions.md`, "The reviewer") |
 
 In `messages.md`, a section's text runs from its `## name` line to the next

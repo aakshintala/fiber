@@ -851,6 +851,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
         };
         let model_data = ModelData {
             is_new: false,
+            guessed: Default::default(),
             id: "m".to_owned(),
             wire_model: None,
             name: None,
@@ -1532,7 +1533,8 @@ fn with_fix_leaves_a_failed_key_and_a_missing_provider() {
     setup.store("fake", "default", "   ");
     let mut failed = failure(ErrorCode::CredentialFailed, "session text");
     failed.provider = Some(contract::shapes::ProviderFailure {
-        name: "fake".to_owned(),
+        code: None,
+        name: "fake".into(),
         status: None,
         message: "the extension refused".to_owned(),
     });

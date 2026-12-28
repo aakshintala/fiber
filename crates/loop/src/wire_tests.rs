@@ -62,6 +62,7 @@ impl Tool for ExecTool {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: true,
@@ -850,7 +851,7 @@ fn prepared(rig: &SwitchRig) -> crate::Prepared {
         observe,
         reviewer_observe,
         web_search: crate::Hosted::Keep,
-        notice: None,
+        notices: Vec::new(),
         applied: None,
         credential_files: Vec::new(),
     }

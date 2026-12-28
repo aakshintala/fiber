@@ -106,6 +106,7 @@ impl Tool for Shell {
             .unwrap_or("")
             .to_owned();
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,

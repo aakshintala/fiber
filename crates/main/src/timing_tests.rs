@@ -144,6 +144,7 @@ fn install_stage_provider(home: &Path) {
         }),
         &[("acme", data)],
     );
+    config::store_credential(home, "acme", "default", &config::Secret::new("key".into())).unwrap();
 }
 
 /// Startup model-stage lines under the home's `logs/`, in file order.
@@ -295,6 +296,22 @@ fn debug_start_records_model_composition_stages_and_left_out_reasons() {
     assert_eq!(left_out.len(), 1);
     assert_eq!(left_out[0]["id"], "missing");
     assert_eq!(left_out[0]["reason"], "unmatched_placeholder_fill");
+}
+
+#[test]
+fn debug_start_omits_logged_out_provider_omission_ids() {
+    let reads = Arc::new(crate::switch::Reads::default());
+    let (root, _, started) = parts_with_setup("debug", "scripted/s.json", reads, |home| {
+        install_stage_provider(home);
+        config::delete_credential(home, "acme", "default").unwrap();
+    });
+    started.unwrap();
+    let lines = model_stage_lines(&root.path().join("home"));
+    let left_out = lines[0]["data"]["providers"]["acme"]["left_out"]
+        .as_array()
+        .unwrap();
+    assert!(!left_out.iter().any(|entry| entry["id"] == "omitted"));
+    assert!(left_out.iter().any(|entry| entry["id"] == "unlisted"));
 }
 
 #[test]

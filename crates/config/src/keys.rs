@@ -388,6 +388,9 @@ const fn untabbed(label: &'static str, description: &'static str) -> SettingsMet
 const YES: bool = true;
 const NO: bool = false;
 const LIFETIMES: &[&str] = &["5m", "1h"];
+/// What `tools_default` and `tools.*.mode` take (`docs/tools.md`,
+/// "Which tools the model sees").
+const TOOL_MODES: &[&str] = &["on", "script_only", "off"];
 const DIAGNOSTIC_LEVELS: &[&str] = &["info", "debug"];
 
 /// Every configuration key, in the order of "Keys".
@@ -756,6 +759,24 @@ pub const KEYS: &[Key] = &[
         ),
     ),
     key(
+        "tools_default",
+        OneOf(TOOL_MODES),
+        NO,
+        Some("\"on\""),
+        tabbed(
+            SettingsTab::Advanced,
+            "Built-in tools",
+            "Whether built-in tools without a mode of their own are on, script-only or off.",
+        ),
+    ),
+    key(
+        "tools.*.mode",
+        OneOf(TOOL_MODES),
+        NO,
+        None,
+        untabbed("Tool mode", "Whether one tool is on, script-only or off."),
+    ),
+    key(
         "tools.*.max_result_bytes",
         Count,
         YES,
@@ -985,10 +1006,7 @@ pub const KEYS: &[Key] = &[
         Count,
         YES,
         Some("5000"),
-        untabbed(
-            "Extension startup timeout",
-            "Milliseconds a process extension has to start.",
-        ),
+        untabbed("Extension startup timeout", "Nothing reads this setting."),
     ),
     key(
         "extensions.*.commands.*",

@@ -57,10 +57,10 @@ pub use credential_origin::{Origin, Presence};
 pub use editable::is_editable_config_path;
 pub use error::ConfigError;
 pub use extension::{
-    Binary, CredentialFrom, CredentialLabelSources, CredentialPath, DeclaredSettings, Login,
-    Manifest, ModelData, Opening, Placeholder, Process, Protocol, ProviderData,
-    declared_settings_in, has_manifest, host_shape, installed_dir, provider_files, read_manifest,
-    read_package_text, read_providers,
+    Binary, CredentialFrom, CredentialLabelSources, CredentialPath, DeclaredSettings, Guessed,
+    Login, Manifest, ModelData, Opening, Placeholder, Protocol, ProviderData, declared_settings_in,
+    has_manifest, host_shape, installed_dir, provider_files, read_manifest, read_package_text,
+    read_providers,
 };
 pub use extension::{ManifestCommand, SessionVersions, TuiManifest};
 pub use extension_settings::{ExtensionSettings, settings_key};
@@ -79,7 +79,7 @@ pub use layout::{
     project_protected_paths_dir, project_worktrees_dir, projects_dir, repository_config_file,
     run_dir, skills_dir,
 };
-pub use layout::{ensure_project_layout, project_servers_dir};
+pub use layout::{ensure_project_layout, normalize_startup_tree, project_servers_dir};
 pub use mcp_tokens::McpTokenFiles;
 pub use names::{SHORT_NAMES, dir_name, full_name, short_name};
 pub use prompt_files::{append_prompt, system_prompt};

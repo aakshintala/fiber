@@ -314,6 +314,151 @@ fn file(krate: &str, rel: &str, source: String) -> RustFile {
     }
 }
 
+fn starts_in(krate: &str, rel: &str, source: &str) -> Vec<String> {
+    spawn_sites(&[file(krate, rel, source.to_owned())])
+}
+
+fn start_at(line: usize, method: &str) -> String {
+    format!(
+        "crates/log/src/lib.rs:{line}: `.{method}()` starts a child process: \
+         use `support::spawn::spawn`"
+    )
+}
+
+#[test]
+fn spawn_sites_reports_a_spawn_with_no_argument() {
+    // No file needs to name a command: a thread's spawn takes a closure.
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run(c: &mut C) {\n    c\n        .spawn();\n}\n"
+        ),
+        [start_at(3, "spawn")]
+    );
+}
+
+#[test]
+fn spawn_sites_reports_output_and_status_in_a_file_naming_a_process_command() {
+    for method in ["output", "status"] {
+        let source =
+            format!("use std::process::Command;\nfn run(mut c: Command) {{ c.{method}(); }}\n");
+        assert_eq!(
+            starts_in("log", "src/lib.rs", &source),
+            [start_at(2, method)],
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_reports_output_on_a_git_command_in_a_file_naming_no_command_type() {
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run() { support::git::command(\"git\").output(); }\n"
+        ),
+        [start_at(1, "output")]
+    );
+}
+
+#[test]
+fn spawn_sites_reports_output_on_a_git_command_imported_by_name() {
+    // No `::` comes before `git` at the call: the two that follow it make
+    // the match.
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "use support::git;\nfn run() { git::command(\"git\").output(); }\n"
+        ),
+        [start_at(2, "output")]
+    );
+}
+
+#[test]
+fn spawn_sites_names_the_line_of_the_method_not_of_its_dot() {
+    assert_eq!(
+        starts_in(
+            "log",
+            "src/lib.rs",
+            "fn run(c: &mut C) {\n    c.\n    spawn();\n}\n"
+        ),
+        [start_at(3, "spawn")]
+    );
+}
+
+#[test]
+fn spawn_sites_ignores_output_and_status_without_both_process_and_command() {
+    for source in [
+        "fn run(r: Response) { r.status(); b.output(); }\n",
+        "use std::process;\nfn run(r: Response) { r.status(); }\n",
+        "struct Command;\nfn run(r: Response) { r.status(); }\n",
+        "fn run(r: Response) { git(); command.status(); }\n",
+        "fn run(r: Response) { git::config(); r.status(); }\n",
+        "fn run(r: Response) { other::command(); r.status(); }\n",
+        "#[cfg(test)]\nmod t { use std::process::Command; }\nfn run(r: Response) { r.status(); }\n",
+    ] {
+        assert_eq!(
+            starts_in("log", "src/lib.rs", source),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_ignores_calls_that_start_no_process() {
+    for source in [
+        "fn run() { thread::spawn(|| work()); }\n",
+        "fn run() { spawn(); }\n",
+        "fn run(c: C) { let x = c.spawn; }\n",
+        "fn run(s: &Scope) { s.spawn(move || work()); }\n",
+        "#[cfg(test)]\nfn run(c: &mut Command) { c.spawn(); }\n",
+        "// c.spawn()\nfn run() { let text = \"c.spawn()\"; }\n",
+    ] {
+        assert_eq!(
+            starts_in("log", "src/lib.rs", source),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_skips_the_owner_the_test_support_and_files_outside_the_crates() {
+    let source = "fn run(c: &mut C) { c.spawn(); }\n";
+    for (krate, rel) in [
+        ("support", "src/spawn.rs"),
+        ("log", "src/lib_tests.rs"),
+        ("log", "tests/support/mod.rs"),
+        ("fakes", "src/watchdog.rs"),
+        ("fakes-contract", "src/lib.rs"),
+        ("xtask", "src/main.rs"),
+    ] {
+        assert_eq!(
+            starts_in(krate, rel, source),
+            Vec::<String>::new(),
+            "{krate} {rel}"
+        );
+    }
+}
+
+#[test]
+fn spawn_sites_allows_the_status_fold_its_status_and_nothing_else() {
+    let source = "use std::process::Command;\nfn run(f: Fold) { f.status();\n    f.spawn();\n    f.output(); }\n";
+    assert_eq!(
+        starts_in("loop", "src/status.rs", source),
+        [
+            "crates/loop/src/status.rs:3: `.spawn()` starts a child process: \
+             use `support::spawn::spawn`",
+            "crates/loop/src/status.rs:4: `.output()` starts a child process: \
+             use `support::spawn::spawn`",
+        ]
+    );
+}
+
 #[test]
 fn the_line_cap_lists_a_source_file_over_800_lines() {
     let files = [
@@ -1576,8 +1721,6 @@ fn source_tokens_do_not_end_an_escaped_quote_string_early() {
 
 #[test]
 fn source_tokens_skip_escaped_and_unicode_character_literals() {
-    assert_eq!(char_literal_end("'''", 0), None);
-    assert_eq!(char_literal_end("'\n'", 0), None);
     for literal in [r"'x'", r"'\''", r"'\x41'", r"'\u{1F980}'", "'🦀'"] {
         let source = format!("fn f() {{ let c = {literal}; let _ = dir.join(\"sessions\"); }}");
         let expected =
@@ -1590,25 +1733,8 @@ fn source_tokens_skip_escaped_and_unicode_character_literals() {
             "{literal}"
         );
     }
-
-    let malformed_escape = r###"fn f() { let c = '\uX}'; let _ = dir.join("sessions"); }"###;
-    assert!(
-        source_tokens(malformed_escape)
-            .unwrap()
-            .iter()
-            .any(|token| { matches!(&token.kind, SourceKind::Ident(value) if value == "uX") })
-    );
-    assert_eq!(
-        session_paths(&[source_file(
-            "hub",
-            "src/malformed_char.rs",
-            malformed_escape
-        )]),
-        ["crates/hub/src/malformed_char.rs:1: module: session path outside log"]
-    );
 }
 
-const CURSOR_PROBE_ENV: &str = "XTASK_SOURCE_CURSOR_STALL_PROBE";
 const SCANNER_PROBE_ENV: &str = "XTASK_SOURCE_SCANNER_BOUND_PROBE";
 
 fn run_scanner_bound_probe(case: &str) {
@@ -1655,98 +1781,6 @@ fn joined_literal_requires_a_complete_join_call() {
 }
 
 #[test]
-fn loop_sites_allow_repetitions_up_to_their_input_token_count() {
-    let names = BTreeSet::from(["shell".to_owned()]);
-    let source = (0..1100).map(|_| "\"shell\";\n").collect::<String>();
-    let file = source_file("loop", "src/many_sites.rs", &source);
-    let tokens = source_tokens(&source).unwrap();
-    let (sites, definitions) = loop_sites(&file, &names).unwrap();
-    assert!(definitions.is_empty());
-    assert_eq!(sites.len(), 1100);
-    assert!(sites.len() <= tokens.len());
-}
-
-#[test]
-fn loop_definitions_allow_repetitions_up_to_their_input_token_count() {
-    let source = (0..1100)
-        .map(|_| "name: String::from(\"custom\");\n")
-        .collect::<String>();
-    let file = source_file("tools", "src/many_definitions.rs", &source);
-    let tokens = source_tokens(&source).unwrap();
-    let (_, definitions) = loop_sites(&file, &BTreeSet::new()).unwrap();
-    assert_eq!(definitions.len(), 1100);
-    assert!(definitions.len() <= tokens.len());
-}
-
-#[test]
-fn collected_outputs_fail_closed_at_the_input_token_count() {
-    let file = source_file("loop", "src/many_sites.rs", "");
-    let tokens = source_tokens("a b c").unwrap();
-    assert_eq!(tokens.len(), 3);
-
-    let mut sites = Vec::new();
-    for token in &tokens {
-        push_source_site(
-            &file,
-            &tokens,
-            &mut sites,
-            SourceSite {
-                path: file.path.clone(),
-                line: token.line,
-                context: "fn f".to_owned(),
-                operation: "tool:shell".to_owned(),
-            },
-        )
-        .unwrap();
-    }
-    assert_eq!(sites.len(), tokens.len());
-    assert_eq!(
-        push_source_site(
-            &file,
-            &tokens,
-            &mut sites,
-            SourceSite {
-                path: file.path.clone(),
-                line: 7,
-                context: "fn f".to_owned(),
-                operation: "tool:shell".to_owned(),
-            },
-        ),
-        Err("crates/loop/src/many_sites.rs:7: source cursor stopped advancing".to_owned())
-    );
-    assert_eq!(sites.len(), tokens.len());
-
-    let mut failures = Vec::new();
-    for token in &tokens {
-        push_source_failure(
-            &file,
-            tokens.len(),
-            &mut failures,
-            token.line,
-            "hit".to_owned(),
-        )
-        .unwrap();
-    }
-    assert_eq!(failures.len(), tokens.len());
-    assert_eq!(
-        push_source_failure(&file, tokens.len(), &mut failures, 7, "extra".to_owned()),
-        Err("crates/loop/src/many_sites.rs:7: source cursor stopped advancing".to_owned())
-    );
-    assert_eq!(failures.len(), tokens.len());
-
-    let mut names = Vec::new();
-    for token in &tokens {
-        push_bounded(&mut names, "shell".to_owned(), tokens.len(), token.line).unwrap();
-    }
-    assert_eq!(names.len(), tokens.len());
-    assert_eq!(
-        push_bounded(&mut names, "extra".to_owned(), tokens.len(), 7),
-        Err(StalledCursor { line: 7 })
-    );
-    assert_eq!(names.len(), tokens.len());
-}
-
-#[test]
 fn repeated_loop_sites_remain_bounded_and_exact() {
     run_scanner_bound_probe("loop-sites");
 }
@@ -1769,71 +1803,6 @@ fn adversarial_scanner_inputs_complete_with_exact_findings() {
 #[test]
 fn deep_home_join_chains_are_bounded_and_exact() {
     run_scanner_bound_probe("home-join");
-}
-
-#[test]
-fn home_join_budget_rejects_at_and_above_each_injected_cap() {
-    let limit = 4;
-    for (amount, succeeds) in [(limit - 1, true), (limit, false), (limit + 1, false)] {
-        let mut steps = HomeJoinBudget::new(limit, 8);
-        let result = steps.spend_steps(amount, 7);
-        assert_eq!(result.is_ok(), succeeds, "step amount: {amount}");
-        if !succeeds {
-            assert_eq!(result.unwrap_err(), StalledCursor { line: 7 });
-        }
-
-        let mut bytes = HomeJoinBudget::new(8, limit);
-        let result = bytes.spend_bytes(amount, 9);
-        assert_eq!(result.is_ok(), succeeds, "byte amount: {amount}");
-        if !succeeds {
-            assert_eq!(result.unwrap_err(), StalledCursor { line: 9 });
-        }
-    }
-}
-
-#[test]
-fn home_join_scanner_fails_closed_when_a_budget_is_exhausted() {
-    let tokens = source_tokens("home.join(\"a\").join(\"x\")").unwrap();
-    let join_dot = tokens
-        .iter()
-        .enumerate()
-        .filter_map(|(index, token)| {
-            (punct(Some(token), '.') && ident(tokens.get(index + 1), "join")).then_some(index)
-        })
-        .next_back()
-        .unwrap();
-
-    let mut steps_at_limit = HomeJoinBudget::new(5, 8);
-    assert_eq!(
-        home_join_context_with_budget(&tokens, join_dot, &mut steps_at_limit),
-        Err(StalledCursor { line: 1 })
-    );
-
-    let mut bytes_at_limit = HomeJoinBudget::new(6, 7);
-    assert_eq!(
-        home_join_context_with_budget(&tokens, join_dot, &mut bytes_at_limit),
-        Err(StalledCursor { line: 1 })
-    );
-
-    let mut just_under_both_limits = HomeJoinBudget::new(6, 8);
-    assert_eq!(
-        home_join_context_with_budget(&tokens, join_dot, &mut just_under_both_limits),
-        Ok(Some("home/a".to_owned()))
-    );
-}
-
-#[test]
-fn home_join_production_limits_stay_within_shard_safe_ceilings() {
-    const {
-        assert!(
-            MAX_HOME_JOIN_WORK <= 16_384,
-            "home-join work must stay within the shard-safe 16,384-step ceiling"
-        );
-        assert!(
-            MAX_HOME_JOIN_CONTEXT_BYTES <= 1_048_576,
-            "home-join context must stay within the shard-safe 1 MiB ceiling"
-        );
-    }
 }
 
 #[test]
@@ -2038,7 +2007,7 @@ fn scanner_bound_probe() {
                 })
                 .unwrap();
             let expected = format!("home{}", "/segment".repeat(511));
-            let actual = home_join_context(&tokens, join_dot).unwrap().unwrap();
+            let actual = home_join_context(&tokens, join_dot).unwrap();
             let first_difference = actual
                 .bytes()
                 .zip(expected.bytes())
@@ -2075,87 +2044,6 @@ fn scanner_bound_probe() {
         }
         other => panic!("unknown scanner probe {other}"),
     }
-}
-
-#[test]
-fn stalled_cursor_diagnostic_names_the_file_and_line() {
-    let source = source_file("hub", "src/stalled.rs", "\n\nfn f() {}\n");
-    assert_eq!(
-        stalled_cursor_diagnostic(&source, StalledCursor { line: 3 }),
-        "crates/hub/src/stalled.rs:3: source cursor stopped advancing"
-    );
-}
-
-fn run_cursor_stall_probe(case: &str) {
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "rules::tests::source_cursor_stall_probe",
-            "--nocapture",
-        ])
-        .env(CURSOR_PROBE_ENV, case)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let output = finished(
-        &format!("source cursor probe {case}"),
-        child,
-        &[],
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-    );
-    assert!(
-        output.status.success(),
-        "source cursor probe {case} failed:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn stalled_peek_at_offset_zero_is_bounded() {
-    run_cursor_stall_probe("peek-zero");
-}
-
-#[test]
-fn stalled_peek_at_offset_one_is_bounded() {
-    run_cursor_stall_probe("peek-one");
-}
-
-#[test]
-fn stalled_next_returning_none_is_bounded() {
-    run_cursor_stall_probe("next-none");
-}
-
-#[test]
-fn stalled_next_returning_zero_is_bounded() {
-    run_cursor_stall_probe("next-zero");
-}
-
-#[test]
-fn stalled_next_returning_one_is_bounded() {
-    run_cursor_stall_probe("next-one");
-}
-
-#[test]
-fn source_cursor_stall_probe() {
-    let Some(case) = std::env::var_os(CURSOR_PROBE_ENV) else {
-        return;
-    };
-    let source = match case.to_str().unwrap() {
-        "peek-zero" | "peek-one" => "",
-        "next-none" => " ",
-        "next-zero" | "next-one" => "f",
-        other => panic!("unknown cursor probe {other}"),
-    };
-    let files = [source_file("hub", "src/cursor_probe.rs", source)];
-    let failures = session_paths(&files);
-    assert!(
-        failures.is_empty(),
-        "cursor probe scanner failures: {failures:?}"
-    );
 }
 
 #[test]
@@ -2469,7 +2357,8 @@ fn struct_body_requires_a_matched_opening_brace_and_excludes_its_close() {
     assert!(!struct_body(&tokens, close));
     assert!(!struct_body(&tokens, function_cfg));
 
-    let unmatched = source_tokens("struct S { #[cfg(test)] field: u8").unwrap();
+    let mut unmatched = source_tokens("struct S { #[cfg(test)] field: u8 }").unwrap();
+    unmatched.pop();
     let cfg = unmatched
         .iter()
         .position(|token| ident(Some(token), "cfg"))
@@ -2487,10 +2376,7 @@ fn test_item_end_tracks_nested_delimiters_and_field_generics() {
         .filter_map(|(i, token)| punct(Some(token), ',').then_some(i))
         .collect::<Vec<_>>();
     assert_eq!(commas.len(), 2);
-    assert_eq!(
-        test_item_end(&function_type, callback, true).unwrap(),
-        commas[1]
-    );
+    assert_eq!(test_item_end(&function_type, callback, true), commas[1]);
 
     let generic = source_tokens("value: Map<A, B>, next: Path").unwrap();
     let value = token_with_ident(&generic, "value");
@@ -2499,19 +2385,27 @@ fn test_item_end_tracks_nested_delimiters_and_field_generics() {
         .enumerate()
         .filter_map(|(i, token)| punct(Some(token), ',').then_some(i))
         .collect::<Vec<_>>();
-    assert_eq!(test_item_end(&generic, value, true).unwrap(), commas[1]);
+    assert_eq!(test_item_end(&generic, value, true), commas[1]);
 }
 
 #[test]
 fn test_item_end_does_not_pop_a_mismatched_delimiter() {
-    let source = source_tokens("callback: fn(A], B), next: Path").unwrap();
+    let mut source = source_tokens("callback: fn(A, B), next: Path").unwrap();
+    let a = token_with_ident(&source, "A");
+    source.insert(
+        a + 1,
+        SourceToken {
+            kind: SourceKind::Punct(']'),
+            line: 1,
+        },
+    );
     let callback = token_with_ident(&source, "callback");
     let commas = source
         .iter()
         .enumerate()
         .filter_map(|(i, token)| punct(Some(token), ',').then_some(i))
         .collect::<Vec<_>>();
-    assert_eq!(test_item_end(&source, callback, true).unwrap(), commas[1]);
+    assert_eq!(test_item_end(&source, callback, true), commas[1]);
 
     let comparison = source_tokens("callback: fn(A > B, C), next: Path").unwrap();
     let callback = token_with_ident(&comparison, "callback");
@@ -2520,16 +2414,14 @@ fn test_item_end_does_not_pop_a_mismatched_delimiter() {
         .enumerate()
         .filter_map(|(i, token)| punct(Some(token), ',').then_some(i))
         .collect::<Vec<_>>();
-    assert_eq!(
-        test_item_end(&comparison, callback, true).unwrap(),
-        commas[1]
-    );
+    assert_eq!(test_item_end(&comparison, callback, true), commas[1]);
 }
 
 #[test]
 fn test_item_end_returns_the_last_token_for_an_unclosed_body() {
-    let tokens = source_tokens("item { body").unwrap();
-    assert_eq!(test_item_end(&tokens, 0, false).unwrap(), tokens.len() - 1);
+    let mut tokens = source_tokens("item { body }").unwrap();
+    tokens.pop();
+    assert_eq!(test_item_end(&tokens, 0, false), tokens.len() - 1);
 }
 
 #[test]
@@ -2540,11 +2432,11 @@ fn test_item_end_ignores_angle_comparisons_in_non_field_items() {
         .iter()
         .position(|token| punct(Some(token), ';'))
         .unwrap();
-    assert_eq!(test_item_end(&tokens, start, false).unwrap(), semicolon);
+    assert_eq!(test_item_end(&tokens, start, false), semicolon);
 
     let tokens =
         source_tokens("#[cfg(test)] const ONLY: bool = LEFT < RIGHT; fn production() {}").unwrap();
-    let marked = test_only_tokens(&tokens).unwrap();
+    let marked = test_only_tokens(&tokens);
     let production = token_with_ident(&tokens, "production");
     assert!(!marked[production]);
 }
@@ -2560,12 +2452,19 @@ fn cfg_test_attribute_requires_every_part_of_the_direct_attribute() {
     for source in [
         "cfg ( test ) extra", // The span has an extra token.
         "wrong ( test )",     // Not the cfg attribute.
-        "cfg wrong test )",   // No opening parenthesis.
         "cfg ( other )",      // The condition is not test.
-        "cfg ( test wrong",   // No closing parenthesis.
     ] {
         let tokens = source_tokens(source).unwrap();
         assert!(!cfg_test_attribute(&tokens, 0, tokens.len()), "{source}");
+    }
+    // No opening parenthesis, then no closing one: `wrong` in its place.
+    for parenthesis in [1, 3] {
+        let mut tokens = direct.clone();
+        tokens[parenthesis].kind = SourceKind::Ident("wrong".to_owned());
+        assert!(
+            !cfg_test_attribute(&tokens, 0, tokens.len()),
+            "{parenthesis}"
+        );
     }
 }
 
@@ -2575,7 +2474,7 @@ fn test_only_tokens_marks_direct_cfg_test_but_not_conditional_or_unattributed_cf
         "let production = 1; #[cfg(feature = \"x\")] fn feature() {} #[cfg_attr(test, cfg(test))] fn conditional() {} #[cfg_attr(test, cfg_attr(feature = \"x\", cfg(test)))] fn deeper() {} cfg(test); fn outside() {} #[cfg(test)] fn fixture() {} mod outer { #[cfg(test)] fn nested() {} }",
     )
     .unwrap();
-    let marked = test_only_tokens(&tokens).unwrap();
+    let marked = test_only_tokens(&tokens);
     for name in ["production", "feature", "conditional", "deeper", "outside"] {
         assert!(!marked[token_with_ident(&tokens, name)], "{name}");
     }
@@ -2702,23 +2601,6 @@ fn module_target_resolves_explicit_and_default_module_paths() {
 }
 
 #[test]
-fn production_file_lookup_tests_matching_and_nonmatching_paths() {
-    let files = [
-        source_file("hub", "src/lib.rs", "mod child;"),
-        source_file("hub", "src/child.rs", "fn child() {}"),
-    ];
-    let candidates = files.iter().collect::<Vec<_>>();
-    assert_eq!(
-        production_file(&candidates, "crates/hub/src/child.rs").map(|file| file.rel.as_str()),
-        Some("src/child.rs")
-    );
-    assert_eq!(
-        production_file(&candidates, "crates/hub/src/other.rs"),
-        None
-    );
-}
-
-#[test]
 fn production_files_does_not_treat_a_local_binding_as_a_module_edge() {
     let files = [
         source_file(
@@ -2777,22 +2659,16 @@ fn home_join_context_and_fiber_root_exclusion_cover_both_outcomes() {
             (punct(Some(token), '.') && ident(tokens.get(i + 1), "join")).then_some(i)
         })
         .collect::<Vec<_>>();
-    assert_eq!(
-        home_join_context(&tokens, dots[0]),
-        Ok(Some("home".to_owned()))
-    );
+    assert_eq!(home_join_context(&tokens, dots[0]), Some("home".to_owned()));
     assert_eq!(
         home_join_context(&tokens, dots[1]),
-        Ok(Some("home/projects".to_owned()))
+        Some("home/projects".to_owned())
     );
-    assert_eq!(
-        fiber_home_join(&tokens, dots[0]),
-        Ok(Some("home".to_owned()))
-    );
-    assert_eq!(fiber_home_join(&tokens, dots[3]), Ok(None));
-    assert_eq!(fiber_home_join(&tokens, dots[5]), Ok(None));
-    assert_eq!(home_join_context(&tokens, dots[6]), Ok(None));
-    assert_eq!(home_join_context(&tokens, dots[7]), Ok(None));
+    assert_eq!(fiber_home_join(&tokens, dots[0]), Some("home".to_owned()));
+    assert_eq!(fiber_home_join(&tokens, dots[3]), None);
+    assert_eq!(fiber_home_join(&tokens, dots[5]), None);
+    assert_eq!(home_join_context(&tokens, dots[6]), None);
+    assert_eq!(home_join_context(&tokens, dots[7]), None);
 }
 
 #[test]
@@ -2882,24 +2758,6 @@ fn prompt_name_detection_requires_a_join_call_in_read_one() {
 }
 
 #[test]
-fn stalled_cursor_consume_returns_a_bounded_error() {
-    let mut cursor = SourceCursor::new("");
-    assert!(matches!(
-        cursor.consume("/*"),
-        Err(StalledCursor { line: 1 })
-    ));
-}
-
-#[test]
-fn string_start_counts_raw_delimiter_hashes() {
-    assert_eq!(string_start(br###"r##"value"##"###, 0), Some((3, true, 2)));
-    assert_eq!(string_start(br##"r#"value"#"##, 0), Some((2, true, 1)));
-    assert_eq!(string_start(b"r\"value\"", 0), Some((1, true, 0)));
-    assert_eq!(string_start(b"cr###\"value\"###", 0), Some((5, true, 3)));
-    assert_eq!(string_start(b"r##missing-quote", 0), None);
-}
-
-#[test]
 fn each_label_context_requires_every_neighbour_token() {
     let cases = [
         (
@@ -2971,18 +2829,6 @@ fn each_label_context_requires_every_neighbour_token() {
             reject_label_after_change(&file, source, name, *offset, replacement.clone());
         }
     }
-}
-
-#[test]
-fn derived_tool_names_scale_with_the_input_token_count() {
-    let source = (0..1100)
-        .map(|index| format!("name: \"tool_{index}\".to_owned();\n"))
-        .collect::<String>();
-    let file = source_file("tools", "src/many_names.rs", &source);
-    let tokens = source_tokens(&source).unwrap();
-    let names = derived_tool_names(&[file]).unwrap();
-    assert_eq!(names.len(), 1100);
-    assert!(names.len() <= tokens.len());
 }
 
 #[test]
@@ -3679,4 +3525,21 @@ fn unrecognized_tool_names_reject_nearby_owned_string_spellings() {
     }
     let other = token_with_ident(&tokens, "other");
     assert!(!unrecognized_tool_definition(&tokens, other), "{source}");
+}
+
+#[test]
+fn source_gates_fail_closed_when_a_file_does_not_tokenise() {
+    let files = [source_file("hub", "src/broken.rs", "fn f() { \"open }")];
+    for failures in [
+        session_paths(&files),
+        fiber_home_paths(&files),
+        spawn_sites(&files),
+        loop_tool_names(&files),
+    ] {
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(
+            failures[0].starts_with("crates/hub/src/broken.rs: does not tokenise as Rust: "),
+            "{failures:?}"
+        );
+    }
 }

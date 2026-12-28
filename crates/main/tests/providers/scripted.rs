@@ -23,8 +23,15 @@ use support::{
     subscribe, until, until_after, write_json,
 };
 
-impl Run {
-    fn from(output: Output) -> Self {
+trait RunExt: Sized {
+    fn from_output(output: Output) -> Self;
+    fn durable(&self) -> Vec<&str>;
+    fn of(&self, kind: &str) -> Vec<&Value>;
+    fn scripted_last(&self) -> &Value;
+}
+
+impl RunExt for Run {
+    fn from_output(output: Output) -> Self {
         let stdout = String::from_utf8(output.stdout).unwrap();
         Self {
             code: output.status.code(),
@@ -74,7 +81,7 @@ fn reviewed_by_script(setup: &Setup, mut global: Value) {
 fn fiber(setup: &Setup, args: &[&str]) -> Run {
     let mut command = setup.fiber(args);
     command.current_dir(setup.workspace());
-    Run::from(run_to_exit(setup.deadline, "fiber", command))
+    Run::from_output(run_to_exit(setup.deadline, "fiber", command))
 }
 
 /// Installs `fiber.test/<short>` with entry script `init`.
@@ -858,7 +865,7 @@ fn the_credential_command_on_a_scripted_session_is_rejected() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(
         &json!({
             "id": "c_start",
@@ -945,7 +952,7 @@ fn a_live_scripted_resume_with_a_label_is_rejected() {
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(
         &json!({
             "id": "c_start",

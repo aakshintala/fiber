@@ -1371,6 +1371,16 @@ fn columns_leave_no_spare_column_at_the_exact_share_boundary() {
     assert_eq!(columns(&keys, 52), (7, 20, 17));
 }
 
+/// A key name stays whole while it is at most half of what the keys and
+/// the description share: at width 58 that is 15 of 30, the width of
+/// "Shift+Backspace"; a column narrower, the plain shares stand.
+#[test]
+fn the_keys_column_holds_the_widest_key_name() {
+    let keys = keys();
+    assert_eq!(columns(&keys, 58), (15, 20, 15));
+    assert_eq!(columns(&keys, 57), (8, 20, 21));
+}
+
 /// The natural column widths the share math rests on: longer label, id
 /// or description text moves the share boundaries below, including the
 /// dead-guard proof in `columns`.

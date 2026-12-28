@@ -1789,6 +1789,7 @@ impl Tool for Probe {
         _: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -3571,6 +3572,7 @@ impl Tool for Asking {
         _: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,

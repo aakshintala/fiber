@@ -619,7 +619,7 @@ fn models_lists_every_first_party_model_and_drops_none() {
         .expect("models --json names codex/gpt-6.1-terra");
     assert_eq!(
         terra.get("context_window").and_then(Value::as_u64),
-        Some(272000),
+        Some(500000),
         "codex/gpt-6.1-terra keeps the ChatGPT backend window"
     );
 }

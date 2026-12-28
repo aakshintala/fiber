@@ -234,12 +234,22 @@ fn masked(opcode: u8, payload: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&u64::try_from(payload.len()).unwrap().to_be_bytes());
     }
     out.extend_from_slice(&MASK);
-    out.extend(
-        payload
-            .iter()
-            .zip(MASK.iter().cycle())
-            .map(|(byte, mask)| byte ^ mask),
-    );
+    let start = out.len();
+    out.extend_from_slice(payload);
+    // Sixteen bytes at a time: a byte at a time takes seconds in an
+    // unoptimised build on a payload of `MAX_LINE`.
+    let mut wide = [0; 16];
+    for (byte, mask) in wide.iter_mut().zip(MASK.iter().cycle()) {
+        *byte = *mask;
+    }
+    let wide = u128::from_ne_bytes(wide);
+    let (chunks, rest) = out[start..].as_chunks_mut::<16>();
+    for chunk in chunks {
+        *chunk = (u128::from_ne_bytes(*chunk) ^ wide).to_ne_bytes();
+    }
+    for (byte, mask) in rest.iter_mut().zip(MASK.iter().cycle()) {
+        *byte ^= mask;
+    }
     out
 }
 

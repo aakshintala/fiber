@@ -18,12 +18,9 @@ use config::{Config, ProjectKey, Sources};
 use contract::ErrorCode;
 use contract::clock::Clock as _;
 use contract::events::{CallStatus, Notice};
-use contract::hook::{
-    AfterToolAnswer, AfterToolCall, AfterToolOutcome, BeforeToolCall, CheckOutcome, Hooks,
-    JobDelivery, Refusal,
-};
-use contract::shapes::{DeclaredEffects, Process};
-use contract::tool::{Bound, SpillFile};
+use contract::hook::{AfterToolAnswer, AfterToolCall, AfterToolOutcome, Hooks, JobDelivery};
+use contract::shapes::Process;
+use contract::tool::SpillFile;
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use serde_json::{Map, json};
@@ -1122,24 +1119,17 @@ fn hook_timeout_ms_overrides_the_declared_timeout() {
 }
 
 #[test]
-fn an_extension_for_another_api_starts_no_vm_while_a_process_extension_loads_without_one() {
+fn an_extension_for_another_api_stays_out() {
     let home = Home::new();
     home.install("old", Some(&tagging("old", "transform")), &[]);
-    home.install("proc", Some(&tagging("proc", "transform")), &[]);
     home.install("lua", Some(&tagging("lua", "transform")), &[]);
     home.edit_manifest("old", |m| m["api"] = json!(2));
-    home.edit_manifest("proc", |m| {
-        m["process"] = json!({"program": "true", "exit_timeout_ms": 0})
-    });
     let session = home.load(&[]);
-    // The wrong-API extension stays out; the process extension loads
-    // without a VM, admitting the package with no registrations yet. No
-    // doc promises the load order, so the test pins membership, not order.
     let loaded: Vec<String> = session.loaded().into_iter().map(|e| e.name).collect();
-    assert!(loaded.contains(&"fiber.test/proc".to_owned()), "{loaded:?}");
+    assert!(loaded.contains(&"fiber.test/lua".to_owned()), "{loaded:?}");
     assert!(!loaded.contains(&"fiber.test/old".to_owned()), "{loaded:?}");
     let dirs: Vec<String> = session.dirs().into_iter().map(|(name, _)| name).collect();
-    assert!(dirs.contains(&"fiber.test/proc".to_owned()), "{dirs:?}");
+    assert!(dirs.contains(&"fiber.test/lua".to_owned()), "{dirs:?}");
     assert!(!dirs.contains(&"fiber.test/old".to_owned()), "{dirs:?}");
     assert!(session.commands().is_empty());
     assert_eq!(changed_content(&after_tool(&session, "x")), Some("x|lua"));
@@ -2477,43 +2467,6 @@ fn an_undeclared_scripted_provider_fails_as_undeclared() {
 }
 
 #[test]
-fn a_hook_given_a_spilled_call_sees_its_path_and_size() {
-    let home = Home::new();
-    home.install(
-        "spill",
-        Some(&hook(
-            "blocking",
-            "return { content = call.path .. \"|\" .. tostring(call.size) }",
-        )),
-        &[],
-    );
-    let session = home.load(&[]);
-    let file = SpillFile {
-        path: "/s/s_1/artifacts/s_x.txt".into(),
-        size: 1_048_591,
-    };
-    let answer = bounded(move || {
-        let arguments = Map::new();
-        session.after_tool(&AfterToolCall {
-            tool: "shell",
-            arguments: &arguments,
-            status: CallStatus::Completed,
-            content: "cut",
-            details: None,
-            process: None,
-            spilled: Some(&file),
-
-            not_regular: false,
-            delivery: None,
-        })
-    });
-    assert_eq!(
-        changed_content(&answer),
-        Some("/s/s_1/artifacts/s_x.txt|1048591")
-    );
-}
-
-#[test]
 fn a_hook_given_a_call_without_a_file_sees_no_path_or_size() {
     let home = Home::new();
     home.install(
@@ -3193,6 +3146,133 @@ fn empty_log() -> (fakes::TempDir, Arc<log::Log>, PathBuf) {
         .unwrap(),
     );
     (root, log, sessions.join("s_0000000000000001"))
+}
+
+/// A covered live delivery timing out after sealing is reported once even
+/// without another subscribed event to replay. Healthy replay still runs.
+#[test]
+fn drain_collects_a_final_live_delivery_failure_without_replaying_it() {
+    use contract::extension::ExtensionDoor as _;
+
+    struct WorkerSignal(mpsc::Sender<thread::ThreadId>);
+    impl contract::emit::Emit for WorkerSignal {
+        fn emit(&self, event: &contract::events::Event) {
+            if matches!(event, contract::events::Event::ExtensionUi(_)) {
+                let _sent = self.0.send(thread::current().id());
+            }
+        }
+    }
+    let server = fakes::ProviderServer::start([fakes::Response::status(200, "ok")]).unwrap();
+    server.hold();
+    let home = Home::new();
+    let healthy = home.root.path().join("healthy-final-live");
+    let replayed = home.root.path().join("replayed-final-live");
+    home.install("final-live", Some(&format!(
+        "fiber.watch({{\"step_started\", \"fiber_exited\"}}, {{ timeout = 25, run = function(ev) if ev.kind == 'fiber_exited' then host.fs.write({replayed:?}, ev.kind) return end host.status('started') host.http({{ url = {:?} }}) end }})",
+        server.url(),
+    )), &[]);
+    home.install("healthy-final-live", Some(&format!(
+        "fiber.watch({{\"text_completed\"}}, {{ timeout = 5000, run = function() host.fs.write({healthy:?}, \"done\") end }})",
+    )), &[]);
+    let clock = FakeClock::new();
+    let session = home.load_with_clock(&[], Arc::clone(&clock));
+    let (worker_tx, worker_rx) = mpsc::channel();
+    session.emit_to(Arc::new(WorkerSignal(worker_tx)));
+    let (_logs, log, dir) = empty_log();
+    session.set_watermark(log.count());
+    log.append(&stepped(), None, None).unwrap();
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    let worker = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&worker_rx)
+        .unwrap();
+    assert!(server.await_requests(1, Deadline::after(fakes::MUST_SUCCEED_WITHIN)));
+    log.append(&texted("healthy"), None, None).unwrap();
+    let exited = contract::events::Event::FiberExited(contract::events::FiberExited {
+        exit_code: 0,
+        usage: Default::default(),
+        final_message: None,
+        error: None,
+        suspended_on: None,
+        questions: None,
+    });
+    log.append(&exited, None, None).unwrap();
+    session.seal();
+    let draining = Arc::clone(&session);
+    let (done, result) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(draining.drain_watchers(log.count(), &dir));
+    });
+    let deadline = clock.origin() + Duration::from_millis(25);
+    clock.advance_when_parked(
+        Some(deadline),
+        Some(worker),
+        Duration::from_millis(25),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let (errors, stopped) = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&result)
+        .unwrap();
+    server.release();
+    assert!(!stopped);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].extension, "fiber.test/final-live");
+    assert_eq!(errors[0].callback, "watcher:0");
+    assert!(errors[0].message.contains("25 ms timeout"), "{errors:?}");
+    assert_eq!(fs::read_to_string(healthy).unwrap(), "done");
+    assert_eq!(fs::read_to_string(replayed).unwrap(), "fiber_exited");
+}
+
+#[test]
+fn drain_does_not_report_an_abandoned_live_watcher_twice() {
+    use contract::extension::ExtensionDoor as _;
+
+    let home = Home::new();
+    let fifo = home.root.path().join("abandoned.fifo");
+    fakes::fifo(&fifo);
+    home.install("abandoned-live", Some(&format!(
+        "fiber.watch({{\"step_started\", \"fiber_exited\"}}, {{ timeout = 25, run = function() host.fs.read({fifo:?}) end }})"
+    )), &[]);
+    let clock = FakeClock::new();
+    let session = home.load_with_clock(&[], Arc::clone(&clock));
+    let (_logs, log, dir) = empty_log();
+    session.set_watermark(log.count());
+    log.append(&stepped(), None, None).unwrap();
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    let (opened, writer) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = opened.send(fs::OpenOptions::new().write(true).open(fifo).unwrap());
+    });
+    let writer = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&writer)
+        .unwrap();
+    log.append(
+        &contract::events::Event::FiberExited(contract::events::FiberExited {
+            exit_code: 0,
+            usage: Default::default(),
+            final_message: None,
+            error: None,
+            suspended_on: None,
+            questions: None,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    session.seal();
+    let abandon_at = clock.origin() + Duration::from_millis(25) + Duration::from_secs(1);
+    clock.advance_when_parked(
+        Some(abandon_at),
+        None,
+        abandon_at.duration_since(clock.now()),
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
+    let (errors, stopped) = session.drain_watchers(log.count(), &dir);
+    assert!(!stopped);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].extension, "fiber.test/abandoned-live");
+    assert_eq!(errors[0].callback, "watcher:0");
+    assert!(errors[0].message.contains("abandoned"), "{errors:?}");
+    drop(writer);
 }
 
 /// The drain replays each watcher's `(cursor, end]` range in log order on
@@ -3940,627 +4020,6 @@ fn unreadable_hooks_settings_skip_the_load_and_report_config_invalid() {
     assert_eq!(error.code(), ErrorCode::ConfigInvalid);
 }
 
-// ---------- Process package admission ----------
-//
-// A process package's registrations fold into the session's registries
-// through the same settle and notice paths Lua registrations take, with
-// the process references behind the session's runtime.
-
-use crate::package::{Package as ProcessPackage, PackageOptions as ProcessPackageOptions};
-use crate::process::RegisterOutcome as ProcessOutcome;
-use contract::CommandId as ProcessCommandId;
-use serde_json::Value as ProcessValue;
-use std::collections::BTreeSet as ProcessFoldSet;
-
-/// A process package directory holding `extra` merged over the base
-/// manifest for `fiber.test/proc`.
-fn process_dir(extra: serde_json::Value) -> fakes::TempDir {
-    let dir = fakes::TempDir::new("fiber-process-fold");
-    let mut manifest = json!({
-        "name": "fiber.test/proc",
-        "version": "v1.2.3",
-        "fiber": "0.1.0",
-        "api": 1,
-        "process": {"program": "proc", "exit_timeout_ms": 1000},
-    });
-    for (key, value) in extra.as_object().unwrap() {
-        manifest[key] = value.clone();
-    }
-    fs::write(dir.path().join("extension.json"), manifest.to_string()).unwrap();
-    dir
-}
-
-/// Loads the process package in `dir`.
-fn process_package(dir: &fakes::TempDir) -> Arc<ProcessPackage> {
-    ProcessPackage::load(ProcessPackageOptions {
-        dir: dir.path().to_path_buf(),
-        clock: FakeClock::new(),
-    })
-    .unwrap()
-}
-
-/// Answers one registration call through the package.
-fn process_register(
-    package: &ProcessPackage,
-    id: &str,
-    call: &str,
-    args: ProcessValue,
-) -> ProcessOutcome {
-    package.register(
-        ProcessCommandId(id.to_owned()),
-        call,
-        args.as_array().unwrap(),
-    )
-}
-
-/// A valid `fiber.tool` spec with `run`, as JSON.
-fn process_tool_spec() -> ProcessValue {
-    json!({
-        "description": "Does the thing.",
-        "input_schema": {"type": "object"},
-        "effects": {"effects": [], "reversible": true},
-        "timeout": 5000,
-        "run": true,
-    })
-}
-
-/// A valid `fiber.hook` spec with `run`, as JSON.
-fn process_hook_spec() -> ProcessValue {
-    json!({
-        "phase": "transform",
-        "timeout": 5000,
-        "on_failure": "blocking",
-        "run": true,
-    })
-}
-
-/// A valid `fiber.watch` spec with `run`, as JSON.
-fn process_watcher_spec() -> ProcessValue {
-    json!({"timeout": 5000, "run": true})
-}
-
-/// A valid `fiber.command` spec with `run`, as JSON.
-fn process_command_spec() -> ProcessValue {
-    json!({"timeout": 5000, "run": true, "description": "Runs it."})
-}
-
-/// A valid `fiber.search_backend` spec with `run`, as JSON.
-fn process_search_spec() -> ProcessValue {
-    json!({"timeout": 5000, "run": true})
-}
-
-/// Registers one of every session-facing family through the package.
-fn register_every_family(package: &ProcessPackage) {
-    for (id, call, args) in [
-        ("c1", "fiber.tool", json!(["t", process_tool_spec()])),
-        (
-            "c2",
-            "fiber.hook",
-            json!(["turn_start", process_hook_spec()]),
-        ),
-        (
-            "c3",
-            "fiber.hook",
-            json!(["after_tool", process_hook_spec()]),
-        ),
-        (
-            "c4",
-            "fiber.watch",
-            json!([["notice"], process_watcher_spec()]),
-        ),
-        (
-            "c5",
-            "fiber.command",
-            json!(["cmd", process_command_spec()]),
-        ),
-        (
-            "c6",
-            "fiber.search_backend",
-            json!(["web", process_search_spec()]),
-        ),
-    ] {
-        let outcome = process_register(package, id, call, args);
-        assert!(
-            matches!(outcome, ProcessOutcome::Accepted),
-            "{call}: {outcome:?}"
-        );
-    }
-}
-
-#[test]
-fn process_watcher_uses_the_session_clock() {
-    let home = Home::new();
-    let clock = Arc::new(FakeClock::new());
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "no code under test waits on the clock (ruling 6179406086)"
-    )]
-    clock.advance(Duration::from_secs(7));
-    let expected = clock.now();
-    let session = home.load_with_clock(&[], Arc::clone(&clock));
-    let runtime = &session.runtime;
-    runtime.register_owner("fiber.test/proc", None);
-    let watcher = runtime.install_process_handler(
-        "fiber.test/proc",
-        ProcessCommandId("register-watch".to_owned()),
-        "run",
-        Arc::new(|_args, _scope, _cancel, _inner_calls, _state_call| Ok((Some(json!(null)), None))),
-    );
-    let offered = runtime
-        .push_watcher(&watcher, json!({"kind": "notice"}), None)
-        .expect("the registered process watcher answers");
-    assert_eq!(offered.1, expected);
-}
-
-#[test]
-fn process_check_hook_refuses_the_tool() {
-    let dir = process_dir(json!({}));
-    let mut session = SessionExtensions::default();
-    let package = ProcessPackage::load_with_runtime(
-        ProcessPackageOptions {
-            dir: dir.path().to_path_buf(),
-            clock: FakeClock::new(),
-        },
-        session.runtime.clone(),
-    )
-    .unwrap();
-    let mut spec = process_hook_spec();
-    spec["phase"] = json!("check");
-    let outcome = process_register(&package, "c1", "fiber.hook", json!(["before_tool", spec]));
-    assert!(matches!(outcome, ProcessOutcome::Accepted), "{outcome:?}");
-    package.registry().unwrap().set_handler(
-        &ProcessCommandId("c1".to_owned()),
-        "run",
-        Arc::new(|_args, _scope, _cancel, _inner_calls, _state_call| {
-            Ok((Some(json!({"refuse": "process check refused"})), None))
-        }),
-    );
-    let mut chain = super::chain::Builder::default();
-    assert!(session.admit_process(
-        "fiber.test/proc",
-        &package,
-        &mut chain,
-        &ProcessFoldSet::new()
-    ));
-    let home = Home::new();
-    chain.fill(&home.config(&[]), &mut session);
-    let arguments = Map::new();
-    let declared = DeclaredEffects {
-        effects: Vec::new(),
-        reversible: true,
-        paths: None,
-        confined: false,
-    };
-    let answer = session.check_tool(&BeforeToolCall {
-        tool: "write",
-        arguments: &arguments,
-        declared: &declared,
-    });
-    assert_eq!(
-        answer.outcome,
-        CheckOutcome::Refused(Refusal {
-            extension: "fiber.test/proc".to_owned(),
-            reason: "process check refused".to_owned(),
-        })
-    );
-}
-
-#[test]
-fn process_tool_keep_uses_zero_for_an_omitted_or_null_side() {
-    let cases = [
-        (json!({"head": 7}), Bound { start: 7, end: 0 }),
-        (json!({"head": 7, "tail": null}), Bound { start: 7, end: 0 }),
-        (json!({"tail": 9}), Bound { start: 0, end: 9 }),
-        (json!({"head": null, "tail": 9}), Bound { start: 0, end: 9 }),
-    ];
-    for (keep, expected) in cases {
-        let dir = process_dir(json!({}));
-        let mut session = SessionExtensions::default();
-        let package = ProcessPackage::load_with_runtime(
-            ProcessPackageOptions {
-                dir: dir.path().to_path_buf(),
-                clock: FakeClock::new(),
-            },
-            session.runtime.clone(),
-        )
-        .unwrap();
-        let mut spec = process_tool_spec();
-        spec["keep"] = keep;
-        let outcome = process_register(&package, "c1", "fiber.tool", json!(["lookup", spec]));
-        assert!(matches!(outcome, ProcessOutcome::Accepted), "{outcome:?}");
-        let settled = ProcessFoldSet::from([("fiber.test/proc".to_owned(), "lookup".to_owned())]);
-        let mut chain = super::chain::Builder::default();
-        assert!(session.admit_process("fiber.test/proc", &package, &mut chain, &settled,));
-        let tools = session.tools();
-        let tool = tools
-            .iter()
-            .find(|(_, tool)| tool.definition().name == "lookup")
-            .expect("the registered `lookup` tool folds");
-        assert_eq!(tool.1.bound(), expected);
-    }
-}
-
-#[test]
-fn process_registrations_fold_into_the_session() {
-    let dir = process_dir(json!({}));
-    let package = process_package(&dir);
-    register_every_family(&package);
-    let mut session = SessionExtensions::default();
-    let mut chain = super::chain::Builder::default();
-    let settled: ProcessFoldSet<(String, String)> =
-        ProcessFoldSet::from([("fiber.test/proc".to_owned(), "t".to_owned())]);
-    assert!(
-        session.admit_process("fiber.test/proc", &package, &mut chain, &settled),
-        "a clean package folds"
-    );
-    assert!(session.notices().is_empty(), "{:?}", session.notices());
-    let tools = session.tools();
-    // One `fiber.tool` call registers one tool (`docs/extensions.md`,
-    // "Registering").
-    assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].0, "fiber.test/proc");
-    assert_eq!(tools[0].1.definition().name, "t");
-    assert!(session.has_hooks());
-    let home = Home::new();
-    chain.fill(&home.config(&[]), &mut session);
-    // One `fiber.hook` call registers one hook (`docs/extensions.md`,
-    // "Registering"): one per point here.
-    assert_eq!(session.lifecycle.turn_start.len(), 1);
-    assert_eq!(session.after_tool.len(), 1);
-    assert_eq!(
-        session.after_tool[0].hook.command,
-        ProcessCommandId("c3".to_owned())
-    );
-    let hook = &session.lifecycle.turn_start[0];
-    assert!(hook.blocking);
-    assert_eq!(hook.hook.command, ProcessCommandId("c2".to_owned()));
-    assert_eq!(hook.hook.key, "run");
-    // One `fiber.watch` call registers one watcher (`docs/extensions.md`,
-    // "Registering").
-    assert_eq!(session.watchers.len(), 1);
-    assert_eq!(session.watchers[0].name, "fiber.test/proc");
-    assert_eq!(session.watchers[0].kinds, vec!["notice".to_owned()]);
-    assert_eq!(
-        session.watchers[0].watcher.command,
-        ProcessCommandId("c4".to_owned())
-    );
-}
-
-#[test]
-fn process_package_problems_become_session_notices() {
-    let dir = process_dir(json!({}));
-    let package = process_package(&dir);
-    let refused = process_register(
-        &package,
-        "c1",
-        "fiber.tool",
-        json!(["t", {"description": "Does the thing.", "input_schema": {"type": "object"}, "effects": {"effects": [], "reversible": true}, "run": true}]),
-    );
-    assert!(
-        matches!(refused, ProcessOutcome::Rejected { .. }),
-        "{refused:?}"
-    );
-    let kept = process_register(
-        &package,
-        "c2",
-        "fiber.hook",
-        json!(["turn_end", process_hook_spec()]),
-    );
-    assert!(matches!(kept, ProcessOutcome::Accepted), "{kept:?}");
-    // An accepted tool the settle dropped stays out of the session.
-    let dropped = process_register(
-        &package,
-        "c3",
-        "fiber.tool",
-        json!(["u", process_tool_spec()]),
-    );
-    assert!(matches!(dropped, ProcessOutcome::Accepted), "{dropped:?}");
-    let mut session = SessionExtensions::default();
-    let mut chain = super::chain::Builder::default();
-    assert!(
-        session.admit_process(
-            "fiber.test/proc",
-            &package,
-            &mut chain,
-            &ProcessFoldSet::new()
-        ),
-        "a refusal keeps the package"
-    );
-    assert_eq!(
-        session.notices(),
-        vec![Notice {
-            code: ErrorCode::ExtensionFailed,
-            message: "`t` tool not registered: missing `timeout`".to_owned(),
-            extension: Some("fiber.test/proc".to_owned()),
-        }],
-    );
-    assert!(session.tools().is_empty());
-    assert!(session.has_hooks());
-}
-
-#[test]
-fn process_package_failure_fails_the_session_fold() {
-    let dir = process_dir(json!({}));
-    let package = process_package(&dir);
-    let fatal = process_register(
-        &package,
-        "c1",
-        "fiber.provider",
-        json!(["p", {"models": {"timeout": 1000, "run": true}}]),
-    );
-    assert!(
-        matches!(fatal, ProcessOutcome::FailedPackage { .. }),
-        "{fatal:?}"
-    );
-    let mut session = SessionExtensions::default();
-    let mut chain = super::chain::Builder::default();
-    assert!(
-        !session.admit_process(
-            "fiber.test/proc",
-            &package,
-            &mut chain,
-            &ProcessFoldSet::new()
-        ),
-        "a failed package does not fold"
-    );
-    assert_eq!(
-        session.notices(),
-        vec![Notice {
-            code: ErrorCode::ExtensionFailed,
-            message: "The extension `fiber.test/proc` registers the provider `p`, which its manifest does not declare under `providers`.".to_owned(),
-            extension: Some("fiber.test/proc".to_owned()),
-        }],
-    );
-    assert_eq!(session.rejected(), vec!["fiber.test/proc".to_owned()]);
-    assert!(session.tools().is_empty());
-    assert!(!session.has_hooks());
-}
-
-/// Installs `fiber.test/<short>` as a process package: a manifest with a
-/// process program and no entry script, merged over `extra`.
-fn install_process_with(home: &Home, short: &str, extra: serde_json::Value) {
-    let src = home.root.path().join("src").join(short);
-    fs::create_dir_all(&src).unwrap();
-    let mut manifest = json!({"name": format!("fiber.test/{short}"), "version": "v1.2.3", "fiber": "0.1.0", "api": 1, "process": {"program": "proc", "exit_timeout_ms": 1000}});
-    for (key, value) in extra.as_object().unwrap() {
-        manifest[key] = value.clone();
-    }
-    fs::write(src.join("extension.json"), manifest.to_string()).unwrap();
-    plan(
-        &home.home(),
-        &Request::Path(src),
-        "0.1.0",
-        &Origin::github(),
-        &*FakeClock::new(),
-    )
-    .unwrap()
-    .commit()
-    .unwrap();
-}
-
-#[test]
-fn process_package_loads_without_starting_a_vm() {
-    let home = Home::new();
-    install_process_with(&home, "proc", json!({}));
-    let session = home.load(&[]);
-    assert!(
-        session
-            .loaded_names()
-            .contains(&"fiber.test/proc".to_owned()),
-        "{:?}",
-        session.loaded_names()
-    );
-    assert!(session.tools().is_empty());
-    assert!(session.commands().is_empty());
-    assert!(session.lua_providers().is_empty());
-    assert!(session.lua.is_empty(), "a process package starts no VM");
-    assert!(
-        session
-            .notices()
-            .iter()
-            .all(|notice| notice.extension.as_deref() != Some("fiber.test/proc")),
-        "{:?}",
-        session.notices()
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn session_process_context_package_is_canonical_for_symlinked_directory() {
-    let home = Home::new();
-    let source = home.root.path().join("src/proc");
-    fs::create_dir_all(&source).unwrap();
-    let peer_plan = json!([
-        {"read": {}},
-        {"send": {"id": "ready", "command": "ready"}},
-        {"loop": [{"read": {}}]}
-    ]);
-    let (program, args) = fakes::ProcessFixture::command("peer", Some(&peer_plan));
-    let manifest = json!({
-        "name": "fiber.test/proc",
-        "version": "v1.2.3",
-        "fiber": "0.1.0",
-        "api": 1,
-        "process": {"program": program, "args": args, "exit_timeout_ms": 1000}
-    });
-    fs::write(source.join("extension.json"), manifest.to_string()).unwrap();
-    plan(
-        &home.home(),
-        &Request::Path(source),
-        "0.1.0",
-        &Origin::github(),
-        &*FakeClock::new(),
-    )
-    .unwrap()
-    .commit()
-    .unwrap();
-
-    let dir = home.home().join("extensions/fiber.test-proc");
-    let real = dir.with_file_name("fiber.test-proc-real");
-    fs::rename(&dir, &real).unwrap();
-    std::os::unix::fs::symlink(&real, &dir).unwrap();
-
-    let config = home.config(&[]);
-    let session = super::SessionExtensions::load_session_with_diagnostics(
-        &home.home(),
-        &config,
-        FakeClock::new(),
-        Arc::new(FakeLock::new()),
-        None,
-        contract::hook::StateSeed::new(),
-        crate::RepositorySet::default(),
-        super::StartContext {
-            session_id: contract::SessionId::parse("s_0000000000000042").expect("valid session ID"),
-            reason: contract::events::ExtensionReason::New,
-            workspace: home.root.path().join("workspace"),
-            data_dirs: super::DataDirBases {
-                home: home.home(),
-                project: ProjectKey::new("p").unwrap(),
-            },
-            drive: None,
-            event_cursor: 0,
-        },
-        Default::default(),
-        None,
-    );
-    let live = session
-        .processes
-        .iter()
-        .find(|live| live.name == "fiber.test/proc")
-        .unwrap();
-    let context_package = live.owner.shared().context_package();
-    assert_eq!(
-        context_package,
-        crate::package::canonicalize_package_dir(&dir).unwrap()
-    );
-    assert_ne!(context_package, dir);
-    session.finish_processes(&fakes::CancelToken::new());
-}
-
-#[test]
-fn process_package_with_undeclared_provider_file_fails_the_load() {
-    let home = Home::new();
-    install_process_with(&home, "proc", json!({}));
-    let installed = home.home().join("extensions").join("fiber.test-proc");
-    fs::create_dir_all(installed.join("providers")).unwrap();
-    fs::write(installed.join("providers").join("q.json"), "{}").unwrap();
-    let session = home.load(&[]);
-    assert!(
-        !session
-            .loaded_names()
-            .contains(&"fiber.test/proc".to_owned()),
-        "{:?}",
-        session.loaded_names()
-    );
-    assert!(
-        session.notices().iter().any(|notice| {
-            notice.code == ErrorCode::ExtensionFailed
-                && notice.extension.as_deref() == Some("fiber.test/proc")
-                && notice.message.contains("registers the provider `q`")
-        }),
-        "{:?}",
-        session.notices()
-    );
-}
-
-#[test]
-fn process_commands_and_search_join_session_sources() {
-    let dir = process_dir(json!({}));
-    let package = process_package(&dir);
-    for (id, call, args) in [
-        (
-            "c5",
-            "fiber.command",
-            json!(["cmd", process_command_spec()]),
-        ),
-        (
-            "c6",
-            "fiber.search_backend",
-            json!(["web", process_search_spec()]),
-        ),
-    ] {
-        let outcome = process_register(&package, id, call, args);
-        assert!(
-            matches!(outcome, ProcessOutcome::Accepted),
-            "{call}: {outcome:?}"
-        );
-    }
-    let runtime = crate::runtime::Runtime::new(FakeClock::new());
-    let started = super::Started {
-        name: "fiber.test/proc".to_owned(),
-        version: "v1.2.3".to_owned(),
-        slug: "fiber.test-proc".to_owned(),
-        dir: dir.path().to_path_buf(),
-        manifest: package.manifest().clone(),
-        prompt: None,
-        extension: None,
-        package: Some(Arc::clone(&package)),
-        declared: None,
-        commands: Vec::new(),
-        tools: Vec::new(),
-        backends: Vec::new(),
-        providers: Vec::new(),
-        lazy: None,
-    };
-    let meta = started.process_meta().unwrap();
-    assert_eq!(meta.extension, "fiber.test/proc");
-    assert_eq!(
-        meta.commands,
-        vec![("cmd".to_owned(), "Runs it.".to_owned())]
-    );
-    let source = started.process_command_source(&runtime).unwrap();
-    assert_eq!(source.extension, "fiber.test/proc");
-    let command = match &source.runner {
-        crate::commands::CommandRunner::Process(runner) => {
-            runner.commands.get("cmd").unwrap().command.clone()
-        }
-        crate::commands::CommandRunner::Lua(_) => {
-            panic!("a process command runs through its runtime reference")
-        }
-    };
-    assert_eq!(command, ProcessCommandId("c5".to_owned()));
-    let home = Home::new();
-    let commands = crate::commands::SessionCommands::build(&[source], &home.config(&[]));
-    let listed: Vec<String> = commands
-        .list()
-        .iter()
-        .map(|info| info.name.clone())
-        .collect();
-    assert_eq!(listed, vec!["cmd".to_owned()]);
-    let backends = started.process_search_sources(&runtime);
-    // One `fiber.search_backend` call registers one backend
-    // (`docs/extensions.md`, "Registering").
-    assert_eq!(backends.len(), 1);
-    assert_eq!(backends[0].name, "web");
-}
-
-/// A process package whose manifest declares a provider, with no provider
-/// file and no entry script, loads without starting a VM: its provider
-/// declarations wait for native registrations, as data providers do.
-#[test]
-fn process_package_with_declared_providers_loads_without_a_vm() {
-    let home = Home::new();
-    install_process_with(&home, "proc", json!({"providers": {"p": []}}));
-    let session = home.load(&[]);
-    assert!(
-        session
-            .loaded_names()
-            .contains(&"fiber.test/proc".to_owned()),
-        "{:?}",
-        session.loaded_names()
-    );
-    assert!(session.lua.is_empty(), "a process package starts no VM");
-    assert!(session.lua_providers().is_empty());
-    assert!(
-        session
-            .notices()
-            .iter()
-            .all(|notice| notice.extension.as_deref() != Some("fiber.test/proc")),
-        "{:?}",
-        session.notices()
-    );
-}
-
 /// Registrations list hooks in hook-point table order and run order, then
 /// watchers in registration order, with `entry` only for declared
 /// configuration rows and `phase` only when declared. An ordinary
@@ -4707,48 +4166,23 @@ fn registrations_list_hooks_in_point_and_run_order_then_watchers() {
     assert_eq!(seam.registrations(), rows, "{rows:?}");
 }
 
-/// Starting a process extension's provider fails without starting a VM:
-/// nothing registered the provider, and no Lua runs it.
+/// Starting a declared provider whose extension ships no script for it
+/// fails without starting a VM.
 #[test]
-fn start_provider_on_a_process_extension_starts_no_vm() {
-    use support::lock as process_lock;
+fn start_provider_with_no_script_starts_no_vm() {
     let home = Home::new();
-    install_process_with(&home, "proc", json!({"providers": {"p": []}}));
+    home.install("data", None, &[]);
+    home.edit_manifest("data", |m| m["providers"] = json!({"p": []}));
     let session = home.load(&[]);
-    let config = home.config(&[]);
-    let caller = Arc::clone(&session);
-    let result = bounded(move || {
-        caller.start_provider(
-            &config,
-            FakeClock::new(),
-            Arc::new(FakeLock::new()),
-            "fiber.test/proc",
-            "p",
-        )
-    });
-    let Err(crate::Error::Lua { extension, message }) = result else {
-        panic!("an unregistered process provider fails");
+    let Err(crate::Error::Lua { extension, message }) =
+        start(&home, &session, "fiber.test/data", "p")
+    else {
+        panic!("a provider with no script fails");
     };
-    assert_eq!(extension, "fiber.test/proc");
+    assert_eq!(extension, "fiber.test/data");
     assert!(message.contains("registers no provider `p`"), "{message}");
     assert!(
-        !process_lock(&session.provider_vms).contains_key("fiber.test/proc"),
-        "a failed process provider start keeps no VM"
-    );
-}
-
-/// Recording reason `call` changes nothing: `call` never starts a
-/// session, so the set keeps its last true reason instead of
-/// recording a contradictory one.
-#[test]
-fn recording_call_reason_changes_nothing() {
-    use contract::events::ExtensionReason;
-    let session = SessionExtensions::default();
-    assert_eq!(session.latest_reason(), ExtensionReason::New);
-    session.record_start_reason(ExtensionReason::Call);
-    assert_eq!(
-        session.latest_reason(),
-        ExtensionReason::New,
-        "a call reason records nothing"
+        !support::lock(&session.provider_vms).contains_key("fiber.test/data"),
+        "a failed provider start keeps no VM"
     );
 }

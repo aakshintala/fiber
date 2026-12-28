@@ -86,11 +86,15 @@ another harness's configuration: Claude Code's or Codex's.
 The offer runs the same shared import `fiber import` runs, and imported
 items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
-overlay ("Look", "Overlays") and adds no notices. A `1` or `2` pressed before the hub connects
-still imports once it does, so an early press is never lost. Over a
+overlay ("Look", "Overlays") and adds no notices. The offer waits until the
+input box is empty and home has no other question; keys typed into a nonempty
+box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+still imports once it does, so an early answer is never lost. Esc puts the offer
+aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
-import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
-`fiber import` first, writes the receipt, and the offer never shows again.
+import runs (`docs/configuration.md`, "Importing"). The offer shows on each
+launch until an import completes, from the offer or from `fiber import`; that
+writes the receipt, and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -147,7 +151,7 @@ the session starts in a new worktree of the workspace, by the same rules a
 delegate's worktree follows (`docs/invocation.md`, "Isolation"). Outside a git
 repository the switch is not shown.
 
-**The model and thinking chips** name the configured model and its thinking level, or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
+**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
 **The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
 `[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
@@ -197,7 +201,7 @@ the missing steps itself, in this order, each one only if it is not done:
    `docs/model-routing.md`). Once the login's last step saves, the overlay
    closes and the model picker opens ("The model picker"), with no row
    chosen for the person. Saving writes the config default.
-3. **The import offer** shows on home as above, once.
+3. **The import offer** shows on home as above, until an import completes.
 
 A login opened this way closes when its last step saves. A `/login` the
 person typed goes back to the provider list as described in "Logging in".
@@ -297,14 +301,16 @@ list is one row tall, it shows the focused row's first line.
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
 - **The project's exited sessions** follow under a dim "exited · N": up to
-  three, the most recent first, each one dim row: ○, the name, and at the
-  right the id, turns, spend and age ("3h ago"). A session that moved
+  three, youngest displayed status age first, each one dim row: ○, the name, and at the
+  right the id, turns, spend and age ("3h ago"). The age is time since the
+  last status change, not time since exit; rows without a status follow those
+  with one. Equal ages keep their recent order. A session that moved
   workspace appears like any other exited session. When there are more, a
   last row reads "… N more", and Enter or a click on it lists
   the rest of the project's exited sessions in place.
 - **The project's archived sessions** sit under a dim "archived · N" after
   its exited rows, folded. Enter or a click on that line lists them all in
-  place, paging the project's archived `recent`, the most recent first,
+  place, paging the project's archived `recent`, in the same age order,
   each drawn as an exited row, and again folds them.
   The line is left out when N is 0. An archived session is on neither the
   exited rows nor the rail ("Archiving" in `docs/invocation.md`).
@@ -325,7 +331,18 @@ Live sessions come from the hub's feed, across every project, grouped by the
 then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
-Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
+A crashed row accepts a status only from a process with a later `process_started`,
+regardless of its `since`: replay may restore a state older than the dead
+process's last retry. A late status from the crashed process does not clear
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -336,7 +353,7 @@ the path in `attention`. Long paths are cut from the left at a slash to keep
 the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run, with or without a draft in the box; the draft stays as it was. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named, stops every running one first, then
@@ -362,7 +379,10 @@ hub link is down.
 
 When the hub accepts the fork, the terminal opens the child. An accepted fork
 whose answer names no session shows a notice. While one fork waits for its
-answer, another pick sends nothing.
+answer, another pick sends nothing. The hub's `fork` is not resent: a dropped
+connection ends the wait with "No answer before the connection was lost.", and
+a child it made appears in the list. If the person has opened another session
+or gone home when the hub answers, the terminal does not switch.
 
 The fork picker reuses the workspace chip's recents and behavior, with the
 title "Fork to continue". Its typed path starts at the nearest ancestor of
@@ -1009,6 +1029,8 @@ install still running.
   empty list does nothing. A session-only choice adds no extra row.
 - **The usage view,** `/usage`: aligned tables group the session's `usage`
   (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
+  Unlike `/context`, which estimates its category breakdown, `/usage` sums
+  recorded usage across requests; it is not the size of the current context.
   The top row reads "Usage" bold and "/usage" dim. The first body row carries
   the session total on the right: "session total" dim, counts bold, and cost.
   Each section has a bold `accent` heading: "By turn", "By model" and, only
@@ -1193,7 +1215,8 @@ install still running.
 
   The top row is `Context` bold and `/context` dim, with no Esc label.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
-  chosen file's hunks. The hunks are the workspace's current diff against
+  chosen file's hunks. A file a resume's rebuilt worktree lacks leaves the
+  list (`docs/events.md`, `fiber_started`). The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
   not make; the row under the top row says "N files · diff against HEAD",
   dim.
@@ -1294,9 +1317,8 @@ install still running.
   switches, this project and everywhere, that write that source's
   `tools.enabled` and `tools.disabled` in the project's or the global file
   (`docs/configuration.md`). A change takes effect on reload, and the view
-  says what the reload's cache rebuild costs. Built-in tools have no switch:
-  they are always declared, so every session sends the same tool list, and
-  the view shows them as rows without a switch.
+  says what the reload's cache rebuild costs. Built-in tools have no switch
+  in this view; tools that are on appear as rows without a switch.
   Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
   notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
   then " · this project " and its switch and " · everywhere " and its switch.
@@ -1308,6 +1330,7 @@ install still running.
   and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
+  when any built-in is off, the first sentence is omitted.
   the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
@@ -1361,7 +1384,11 @@ install still running.
     Sessions, Advanced. The open tab is bold on an `accent` fill with the
     `background` colour for its text; the other tabs are dim. ←→ moves
     between tabs from any row, never changes a value, and wraps from the last tab to the first and back. The
-    view opens on Appearance.
+    view opens on Appearance. When the tabs are wider than the view, the row
+    wraps onto further rows, breaking only between tabs, so no tab is cut
+    across its width, and the list below gives up the rows. A frame too short
+    for every tab row and the list keeps the row with the open tab. An open
+    search keeps as many rows as the tabs, so the list does not move.
   - **Tabs:** each key with no `*` in its path belongs to exactly one tab,
     named in its `KEYS` entry, unless a screen row covers it: then that row
     draws it, and the key has no row of its own. Every `KEYS` entry has a
@@ -1764,7 +1791,8 @@ so a stalled hub can't freeze the screen or input.
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
   Text streamed before Esc interrupts the turn remains in the transcript and can
-  be reached by scrolling or PageUp. The conversation follows new output and
+  be reached by scrolling or PageUp, until the session is reopened
+  (`docs/events.md`). The conversation follows new output and
   pauses when the person scrolls up. The
   mouse wheel over the conversation scrolls it 3 rows a step, a starting
   point, not a measurement; PageUp and PageDown page it ("Keys"). The
@@ -2037,7 +2065,9 @@ conversation's width: " ⇄ " and "compaction" bold, both in `secondary`, then t
 trigger after " · ", dim; right-aligned, the sizes bold ("402k → 32k") and
 " · 14:20" dim. While the note is written the sizes read "writing the note…"
 dim; a failed or cancelled compaction reads "<outcome> · the context is
-unchanged" in `attention`.
+unchanged" in `attention`, and it shows no "▸ note". A compaction the model started with its tool writes
+no `compaction_started`, so its band opens at `compaction_completed`; if it
+failed, it leaves no band.
 
 ```
  ⇄ compaction · automatic at 400k                         402k → 32k · 14:20
@@ -2074,13 +2104,17 @@ Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
 right-aligned. A long path in a notice is cut from the left, then within its
-last component if it must be, so the rest stays whole when it fits. Clicking a
+last component if it must be, so the rest stays whole when it fits. A path
+with a space in it runs to the last ": " after it, so the reason after that
+stays whole. Clicking a
 notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and the
 first item and lists every item. In one terminal run, a notice whose code
-and text match one already shown does not show again.
+and text match one already shown does not show again. `model_guessed` is the
+exception: the terminal shows every one a session process raises, so it shows
+again when a session is reopened and in each new session.
 
 - At most 3 show, then "+N more", which lists them.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
@@ -2137,6 +2171,7 @@ and an expiry wakes the loop even with no input.
 | `io_failed` | event | Fades 10 s after it shows. |
 | `login_url` | condition | No automatic clear: finish the login in X, then dismiss with ✕. |
 | `malformed` | event | Fades 10 s after it shows. |
+| `model_guessed` | event | Fades 10 s after it shows. |
 | `model_invalid` | event | Fades 10 s after it shows. |
 | `model_omitted` | event | Fades 10 s after it shows. |
 | `model_unconfigured` | event | Fades 10 s after it shows. |
@@ -2252,13 +2287,15 @@ count. The terminal holds one and sends it as the new session's first `prompt`.
 same rules while they wait for their answer. The notice then says the new
 session is still opening, or the session is still moving. A repeated `/clear`
 or `/cd` is handled as it always is. `/clear`'s `start` is a hub command,
-which is not resent, so a dropped connection ends that wait. A resent `/cd`
-refused `duplicate_command` stays pending, since its first answer may have
-gone with the lost connection: a held message goes back in the box with a
-notice, and Enter holds and sends nothing until the move answers or the
-session leaves. When a session the person has since left answers `/fork` or
+which is not resent, so a dropped connection ends that wait with "No answer
+before the connection was lost.", and another `/clear` sends a new one. A resent
+`/fork` or `/cd` refused `duplicate_command` stays pending, since the first copy
+may still be running, or its answer may have gone with the lost connection: a
+held message goes back in the box with a notice, and Enter holds and sends
+nothing until the command answers or the session leaves. When a session the person has since left answers `/fork` or
 `/cd`, the terminal does not switch, and the held message goes back in the box
-with a notice. `/rewind` needs no such rule: its view takes every Enter until
+with a notice. A fork does not switch the terminal once the person has left its
+session, even if they have opened that session again. `/rewind` needs no such rule: its view takes every Enter until
 the answer.
 
 `fiber resume <id>` and `fiber continue` hold a message for the session they
@@ -2275,7 +2312,8 @@ never starts a session.
 - If the open is refused, the connection drops, the session opens read only or
   closes first, or the person leaves for home or another session, the held
   message is sent nowhere and goes back in the box by the rule above. After a
-  dropped connection the session opens again, and Enter holds again.
+  dropped connection the session opens again, and Enter holds again. A person
+  who leaves before the open goes out drops the open.
 - Text typed and not entered stays in the box when the session opens, or when
   its open is refused.
 
@@ -2296,6 +2334,23 @@ shows. A message sent before the switch is held for the new session ("Rewind").
 
 Approvals and questions waiting at the same time share one queue, "1 of N" in
 the order they arrived, each labelled with the session asking.
+
+A click answers only the request it was drawn for: one aimed at a request the
+panel no longer shows does nothing. For 500 ms after the shown request is
+answered, declined or withdrawn and the panel moves on to another, every click
+on the panel and Enter do nothing, so a double-click or a double press of Enter
+answers one request.
+
+- It does not matter who ended the request: the person here, another terminal,
+  or its session exiting. The end of a request that is not shown starts
+  nothing.
+- Every click on the panel means all its rows: the title row, choices,
+  options, tabs, the answer in words, the note, `Next →`, Submit and "Chat
+  about this". An ignored click changes nothing and does not restart the
+  500 ms.
+- Other keys, Esc and typing included, work at once.
+- Moving on by choice starts nothing: Esc putting an approval aside, Alt+A, a
+  click on the title row, or `/approvals`.
 
 ### An approval
 
@@ -2364,8 +2419,8 @@ A review that offers a rule shows the remembering choices:
   <names>", dim, naming the extensions that took attribution; a rewrite no
   extension took attribution for draws no mark. The summary is the arguments
   that will run, not the ones the model sent.
-- A request raised again keeps what the person typed, and shows the
-  arguments of the latest raise.
+- Resuming a session raises its waiting approval again. A request raised again
+  keeps what the person typed, and shows the arguments of the latest raise.
 - Then one dim facts line: the call's declared effects joined by ", ",
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
@@ -2701,7 +2756,8 @@ when set, else `$VISUAL` when set and not empty, else `$EDITOR`. The
 command runs on the person's terminal, so on a remote terminal it is the
 client's. With none of the three set, Ctrl+G opens nothing and shows the
 notice "No editor set. Choose one in /settings: Editor."; a click on it
-opens `/settings` with the Editor row focused.
+opens `/settings` with the Editor row focused. When the draft or a paste
+token comes back, the cursor is at the end of the draft.
 
 ### The input box
 
@@ -2726,7 +2782,9 @@ event order. `fiber_started` never changes it.
 Right-aligned, ending one column short of
 the slab's edge: the model in `accent` and the thinking level in
 `attention`, then "ctx" dim, an 8-cell context bar, the size and the share
-of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). Segments on each side are
+of the window dim ("ctx ▆▆▆▆▆▆▆▆ 268k · 26%"). After compaction,
+its size and share are `— · —` until the next qualifying request reports
+usage. Segments on each side are
 joined by a dim "  │  ", as in the status line ("The narrow layout"), and
 the two sides keep at least two columns between them. The row says nothing
 about compaction: the compaction point is in the Session status card and the
@@ -2845,6 +2903,9 @@ through the `input_status` slot ("Extension seams").
 | Refresh every model list in the model picker | `refresh_lists` | Ctrl+R | click "⟳ refresh all" |
 | Open the key map | `key_map` | F1 | `/?` or `/help` |
 
+The input box also moves by word with ⌥B and ⌥F; these alternatives are not
+listed in the key map's row.
+
 Every key bound to `delete_session` acts as Delete does. A rebound character key
 stops on home's list and types on a focused rail. `[]` unbinds it. Every key
 bound to `archive_session` acts as Backspace does on home's rows, and nowhere
@@ -2857,7 +2918,7 @@ so it does not redraw the screen as it does in some terminal programs.
 
 The key map docks at the bottom, full width, in the overlay frame ("Look",
 "Overlays"). Its title is "Key map" with a ✕, then two dim lines: "Every
-binding by area, with its other paths." and the counts ("40 actions, 28 with
+binding by area, with its other paths." and the counts (for example, "41 actions, 29 with
 other paths"). After a blank row comes a row of tabs, "All" and then each
 area, two columns apart: the chosen tab bold, drawn dark on white, the rest
 dim; ← and → move between them. When the tabs are wider than the overlay, the
@@ -2872,9 +2933,13 @@ Each binding is one row over three columns that start at the same cell on
 every row: the area dim, the action with any condition dim in parentheses
 after it, and the keys dim, alternatives comma-separated and other paths
 after " · ". Each column wraps inside its own width. The first row is
-focused. When rows hide below, a dim ↓ takes the last shown row's gutter; a
+focused. When rows hide below, a dim ↓ takes the last shown row's gutter. A
+focused last row keeps its "›": the ↓ goes in the gutter of its last shown
+line, or, when it is one line and nothing hides above, the last line reads
+"↓ N more" dim; with one row for bindings only the focused row shows. A
 screen too short for them scrolls, and its last line reads "↑ 4 more · ↓ 12
-more" dim. The footer is "↑↓ move · ←→ tabs · Esc close".
+more" dim, which marks the rows below without a second mark. The footer is
+"↑↓ move · ←→ tabs · Esc close".
 
 Hints that name a key, on home, name the action's
 bound key from this table, leaving the key out when the action is unbound.
@@ -3059,13 +3124,17 @@ each `extensions_loaded`, which an offer's approval writes with no `reloaded`
 fills the list from the answer to the latest one it sent; until that answer
 arrives, the list holds the commands above only. A skill, prompt template or MCP server's prompt named like a built-in or TUI command above is left out. An extension's command named like one, which the `commands` answer marks with `extension`, takes its row instead, with its own description and hint, and runs in its place; it loads only when its manifest names that command in `replaces` (`docs/extensions.md`, "What a package holds"). An extension's command named like an alias takes that name the same way: its own row shows, and the built-in row drops the alias. An extension's command named like a built-in's name takes that row's aliases with it: they run the extension's command and show on its row. An extension's commands run
 with the `command` driver command (`docs/extensions.md`, "Commands and
-screens").
+screens"). Session extension commands run only inside a session; TUI extension
+commands can also run on home without a session.
 
 An unrecognised `/name` is refused: the terminal keeps the text in the
 input box and shows the notice `Unknown command /<name>. Type / for the
 list.` A first word with another `/` in it, such as `/usr/bin/env`, is a
 path and is sent as a message. On home, the same rule applies against
-the built-in and TUI commands.
+the built-in and TUI commands. When the session rejects a sent command, the
+terminal shows its notice and returns the command's draft if the input box is
+still empty; it does not overwrite text already typed there. Not every notice
+keeps the draft: for example, `/name` with no session clears it.
 
 `/add-dir <path>` adds a folder to the session's boundary: it sends
 `add_directory` with the path (`docs/invocation.md`, "Driver commands").
@@ -3164,7 +3233,10 @@ widening it. Esc goes back to the provider list.
 
 ### Feedback report
 
-A successful `/feedback` opens a shared-frame overlay titled `Feedback`. A
+A successful `/feedback` writes `fiber-feedback-<time>.md` in its current
+directory (the workspace or terminal launch directory described in the
+command's row above; see also `docs/user/reporting.md`, "Where it goes"). It
+opens a shared-frame overlay titled `Feedback`. A
 second success refreshes the overlay with the latest result. It stacks above
 Notice and below Picker and ConfigView, and can remain open with ConfigView,
 Picker or Notice. The first line is
@@ -3199,11 +3271,14 @@ height and shares its width, so the overlay does not jump between the steps.
 Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
 body and footer. Esc goes back to the list deleting nothing.
 
-Confirming deletes the stored file only, leaving `providers."<name>".credential` as
-is, then re-lists the rows with the overlay still open: the deleted row is gone,
-and "Removed credentials/acme/work." shows below the list, with ", which beta also
-reads" when siblings share the stored directory. When a configured source covers
-the deleted label its dim row remains, and later sessions use that source. A
+Confirming deletes the stored file and clears the matching global
+`providers."<name>".credential` selection, leaving a project selection untouched.
+The overlay re-lists the rows with the deleted row gone, and "Removed
+credentials/acme/work." shows below the list, with ", which beta also reads" when
+siblings share the stored directory. If the global selection was cleared, stored
+labels remain, and no project selection applies, a separate message says to use
+`/credential` to choose one. When a configured source covers the deleted label
+its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
 list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc
@@ -3781,12 +3856,12 @@ around the slots stays the terminal's: paging, scrolling, selection, search and
 the panel's scrolling. So every extension keeps what "History and paging" and
 "Reading and copying" promise. A program that wants to draw the whole screen
 itself is a separate client of the hub, not a TUI extension. Notices, the
-approval panel, the question form and the offer of what a repository ships have
-no slot: Fiber always draws them itself ("Notices", "Approvals and questions",
-"Approving what a repository ships").
+approval panel, the question form, the offer of what a repository ships and
+Fiber's own swapped views have no slot: Fiber always draws them itself
+("Notices", "Approvals and questions", "Approving what a repository ships").
 
 ### The slots
-Built-in Buffer views are not built yet; they are deferred to part 6b-3.
+Built-in Buffer views are not offered.
 
 | Slot | What it draws |
 |---|---|
@@ -3809,7 +3884,7 @@ Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 | `input_box` | The input box |
 | `input_status` | The input box status row |
 | `status_rows` | The input box's status line |
-| `view:<name>` | A swapped view, built in or one an extension adds |
+| `view:<name>` | A swapped view an extension adds; a built-in view's name is refused |
 | `overlay:<name>` | An overlay an extension adds, drawn over the conversation |
 
 A slot receives what its built-in renderer receives. Most of it comes from the
@@ -3840,179 +3915,6 @@ on screen. Width is a separate argument. An animated slot also receives
 Opening a surface takes focus. Opening the same active slot again replaces its
 value without reopening it or moving focus. The active slot's own `on_key` or
 `on_click` can close it with `{ close = true }`.
-
-**Built-in swapped views**
-
-Each built-in swapped view has a `view:<name>` slot. It receives source values and may call `builtin(input, width)` to decorate the built-in body rows. A replacement must return the same number of lines in the same order as those rows. The frame chrome, below text, footer, whole-row targets and terminal selection stay built in. Search, paging, scrolling and panel scrolling stay terminal-owned. When a renderer calls `builtin`, those rows join its cache key; a replacement-only renderer is cached by its projected input and width. Countdown text can change in Rust without adding a clock to the input.
-
-`/theme` opens the theme choices inside the settings view and uses `view:theme`. `/settings` uses `view:settings`, including when the view changes mode. The slot name stays the one chosen by the command that opened the view. `/keys` uses `view:keys`; the key-map overlay does not use a view slot.
-
-**`view:settings`** draws `/settings`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Setting rows with their key, source value, layer, tab, label, description, control and write scope; screen rows with their label, description, tab and command |
-| `view` | The active source state: selected tab, field key and layer, choice key and names, page values, saved panel cards, or file-browser path and entries |
-
-**`view:theme`** draws `/theme` and its theme choices.
-
-| Field | What it holds |
-|---|---|
-| `rows` | The same source setting and screen rows as `view:settings` |
-| `view` | The active source state, including choice names and the current theme when choices are open |
-
-**`view:tools`** draws `/tools`.
-
-| Field | What it holds |
-|---|---|
-| `tools` | Tool source rows returned by the configure seam |
-| `switches` | Per-tool project and everywhere enabled and disabled names, grouped by extension or MCP server |
-| `unlisted` | Extension or MCP tools without a matching switch row |
-
-**`view:skills`** draws `/skills`.
-
-| Field | What it holds |
-|---|---|
-| `skills` | Skill source rows returned by the configure seam |
-| `disabled` | Project and everywhere disabled skill names |
-| `text` | The selected skill's source text, name and path, when available |
-
-**`view:rules`** draws `/rules`.
-
-| Field | What it holds |
-|---|---|
-| `global`, `project` | Each rule file and its source rows, including line, text and rule fields; an `added` timestamp remains epoch milliseconds |
-
-**`view:mcp`** draws `/mcp`.
-
-| Field | What it holds |
-|---|---|
-| `servers` | MCP server source rows returned by the configure seam |
-| `waiting` | Server names waiting for login |
-
-**`view:credential`** draws `/credentials`.
-
-| Field | What it holds |
-|---|---|
-| `credentials` | Sorted credential labels used to draw the rows; an unanswered request has an empty list |
-| `current` | The current credential label, only when the source answer includes one |
-
-**`view:doctor`** draws `/doctor`.
-
-| Field | What it holds |
-|---|---|
-| `version` | The report's Fiber version |
-| `ready` | Whether the report says a session can start |
-
-**`view:keys`** draws `/keys`.
-
-| Field | What it holds |
-|---|---|
-| `bindings` | Each action id, its effective key strokes and description |
-
-**`view:usage`** draws `/usage`.
-
-| Field | What it holds |
-|---|---|
-| `spend` | Usage records in source order, each with its source `line` and optional `turn` id |
-| `turns` | Turn ids in order |
-| `delegates` | Delegate `session` ids and labels |
-| `jobs` | Job ids and descriptions |
-| `budget` | The attached budget, when one is known |
-
-**`view:quota`** draws `/quota`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | The quota answer rows, ordered by provider and credential |
-| `notice_at` | The percent-used threshold for a low-quota notice |
-| `fetching` | Whether the quota answer is being fetched |
-
-**`view:context`** draws `/context`.
-
-| Field | What it holds |
-|---|---|
-| `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
-| `system_prompt` | The exact prompt sent in the latest preamble, when present |
-| `tool_definitions` | The latest preamble's raw `tools` records, in source order, including `name`, `registered_by`, `deferred` and `definition` |
-| `largest` | The five largest results, ordered by size with arrival order for ties, each with its tool, call summary, optional action id and text-byte count |
-| `results_history` | Every result since the latest completed compaction, in arrival order, with its tool, summary, optional action id, raw content parts and text-byte count |
-| `names`, `summaries` | Pending tool names and call summaries by action id; an absent call leaves its result without an action target |
-| `forked` | Whether the session was forked |
-| `rate` | `input_bytes` and `input_tokens` when known |
-| `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |
-
-**`view:status`** draws `/status`.
-
-| Field | What it holds |
-|---|---|
-| `session` | The attached session id, when available |
-| `status` | The source fields drawn: `name`, `workspace`, `model`, `calls`, `clients`, and `spend`, with `thinking`, `git.branch`, `context`, and `turns` when present |
-| `credential` | The known label, or `none` when the status is known to have no label |
-| `hub` | The remote hub name; absent on a local terminal |
-| `version` | The launched Fiber version, possibly empty |
-
-**`view:diff`** draws the Changed files view.
-
-| Field | What it holds |
-|---|---|
-| `changes` | The changed files from the panel, in source form |
-| `no_diff` | Paths known to have no diff |
-| `chosen` | When a file is open, its path and diff state (`reading`, `lines` with `lines` and optional `cut`, `empty` or `failed` with its message) |
-| `figures` | The answered numstat `raw` text and line counts, with `tracking` classes and counts when available |
-| `root`, `viewed` | The local workspace root and viewed workspace when known |
-
-**`view:release_notes`** draws `/release-notes`.
-
-| Field | What it holds |
-|---|---|
-| `changelog` | The embedded changelog source |
-| `version` | The launched Fiber version |
-
-**`view:running_delegates`** draws the running-delegates view.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Each running delegate's `started` (`job_id`, session id and model), description, optional `started_at`, and optional `status` with its `model`, `thinking`, calls, spend and context |
-
-**`view:jobs`** draws the running-jobs view.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Running job ids and descriptions, with source start times when available |
-
-**`view:delegates`** draws `/delegates`, including running and finished delegates.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Running and finished delegate source rows. A finished row has its outcome and optional `figures` (`calls`, `started_at`, `ended_at`) and `cost` (`billed` when known, `subscription`) |
-
-**`view:call`** draws a tool call's whole view.
-
-| Field | What it holds |
-|---|---|
-| `name`, `arguments`, `status` | The call's ledger-row source fields |
-| `changed_by`, `recipient`, `answer` | Present when the call carried these values |
-| `exit`, `duration_ms`, `lines`, `changes`, `error` | The call's source result fields; inapplicable result fields are absent, and `error.code` is absent when unknown |
-| `output` | The full source output, not the visible page |
-
-Search query, match movement, paging and scroll position are not input fields.
-
-**`view:rewind`** draws `/rewind`.
-
-| Field | What it holds |
-|---|---|
-| `turns` | Folded turn prompts and their step boundaries, in source order |
-| `jobs` | The jobs stopped by the rewind |
-| `expanded` | The turn whose boundaries are open, when one is open |
-| `send` | The summary checkbox, whether refusal choices show, and the action (`ready`, `disabled`, `sending` or `refusal` with its message) |
-| `error` | The fold error, when present |
-
-**`view:hooks`** draws `/hooks`.
-
-| Field | What it holds |
-|---|---|
-| `rows` | Hook rows returned by the source query |
 
 A replacement owns its rows whole: where the built-in row carries one target over the row, each replacement line keeps it. A target placed on part of a row goes away when the extension owns those rows. An `error_line` keeps its failed-login target on each line. A `steer` replacement drops image-line targets because it owns those lines. A `prompt` keeps the target for a single image on each replacement line and drops targets for several images. A writing `compaction_band` has no target, and `reply`, `turn_card` and `answers` remain without targets. A `steering_queue` replacement drops the per-message edit and drop targets, and a card replacement drops the panel targets that differ from row to row; keys still do everything the dropped targets did. The working line keeps its interrupt target, and a card keeps the one target shared by every row it draws, on each replacement line.
 

@@ -12,9 +12,13 @@ use crate::client;
 #[cfg_attr(false, mutants::skip)]
 pub(super) fn accept_loop(listener: UnixListener, gate: Arc<Gate>) {
     loop {
-        if gate.conns.stopped() {
+        // Quiescing stops readers, not acceptance: dropping the listener
+        // then would end backlog connections before the exit line exists.
+        if gate.conns.closed() {
             return;
         }
+        #[cfg(test)]
+        gate.note(super::tests::Probe::AcceptReady);
         match listener.accept() {
             Ok((stream, _)) => {
                 // The kernel peer decides the session-socket refusals, so
@@ -25,13 +29,13 @@ pub(super) fn accept_loop(listener: UnixListener, gate: Arc<Gate>) {
                 let (Ok(shutdown_stream), Ok(shut_stream)) =
                     (stream.try_clone(), stream.try_clone())
                 else {
-                    if gate.conns.stopped() {
+                    if gate.conns.closed() {
                         return;
                     }
                     continue;
                 };
                 let Ok((read, stop)) = support::stoppable::reader(stream) else {
-                    if gate.conns.stopped() {
+                    if gate.conns.closed() {
                         return;
                     }
                     continue;
@@ -44,16 +48,17 @@ pub(super) fn accept_loop(listener: UnixListener, gate: Arc<Gate>) {
                     };
                     client::serve(read, child, id, peer);
                 }) {
-                    // Atomic: `push_reader` checks the stop under the same
-                    // lock `mark_stopped`/`join_clients` share, so a reader
-                    // admitted after the stop is rejected instead of leaked:
-                    // its stream is already shut, dropping `tx` ends its
-                    // thread, and joining reaps it.
-                    match gate.conns.push_reader(
+                    // Publication and the reader stop share a lock. A late
+                    // socket is held unread until close; dropping `tx` ends
+                    // its unused thread without adding to the close waits.
+                    let decision = gate.conns.push_reader(
                         handle,
                         client::ender(shutdown_stream, stop),
                         shutter(shut_stream),
-                    ) {
+                    );
+                    #[cfg(test)]
+                    gate.note(super::tests::Probe::ReaderDecided);
+                    match decision {
                         Ok(id) => {
                             if tx.send(id).is_err() {
                                 gate.conns.finish(id);
@@ -62,20 +67,17 @@ pub(super) fn accept_loop(listener: UnixListener, gate: Arc<Gate>) {
                         Err(handle) => {
                             drop(tx);
                             join(handle);
-                            return;
                         }
                     }
                 }
             }
             // `Interrupted` is a stale wake. Any other error, such as too
-            // many open files, waits until a connection ends or the session
-            // stops, so the loop does not spin.
+            // many open files, waits until a connection ends or teardown
+            // starts, so the loop does not spin, even while quiesced.
             Err(error) => {
-                if gate.conns.stopped() {
+                if gate.conns.closed() {
                     return;
                 }
-                // `Interrupted` is a stale wake and is retried. Any other
-                // accept error waits so the loop does not spin.
                 if error.kind() != io::ErrorKind::Interrupted {
                     gate.conns.wait_for_room();
                 }

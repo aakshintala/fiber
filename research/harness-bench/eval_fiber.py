@@ -1,8 +1,9 @@
 """Fiber under each tool setup, through Fiber's own settings.
 
 All tools is a fresh install: every first-party extension of this tree
-(``docs/extensions.md``, "A fresh install"). The restricted setups are
-unsupported, because Fiber has no setting that turns off a built-in tool.
+(``docs/extensions.md``, "A fresh install"). The restricted setups add only
+tool modes to the global config (``docs/tools.md``, "Which tools the model
+sees").
 """
 
 from __future__ import annotations
@@ -41,10 +42,16 @@ from fiber_agent import (
 
 REPO = HERE.parents[1]
 KEY_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
-NO_SWITCH = (
-    "Fiber has no setting that turns off a built-in tool: docs/tui.md, the "
-    "/tools entry, 'Built-in tools have no switch: they are always declared'"
-)
+# The global config keys each setup adds. `tools_default` covers built-ins
+# only, so bash only switches the code mode extension's tool off by name.
+TOOL_SETTINGS: dict[str, dict] = {
+    "all-tools": {},
+    "bash-only": {
+        "tools_default": "off",
+        "tools": {"shell": {"mode": "on"}, "codemode": {"mode": "off"}},
+    },
+    "code-mode-only": {"tools_default": "script_only"},
+}
 _LUA_TOKEN = (
     r"""(?P<quoted>(["'])(?:\\.|(?!\2)[^\\\n])*\2)"""
     r"""|--\[(?P<c>=*)\[.*?\](?P=c)\]"""
@@ -70,6 +77,34 @@ def codex_login(env: Mapping[str, str]) -> tuple[str, Path]:
     if source.is_symlink() or not source.is_file():
         raise RuntimeError("Fiber has no Codex login: run `fiber login codex`")
     return label, source
+
+
+def package_reviewer(provider: str) -> str:
+    """The provider package's own ``reviewer_model``, with the provider prefix.
+
+    Read from the package, never copied: a session on this model would
+    otherwise select no reviewer (``docs/permissions.md``, "The reviewer").
+    Naming it in ``reviewer.model`` makes the reviewer explicit, so the
+    kit's runs have one even when the model under test is the same.
+    """
+    package = REPO / "providers" / provider / "providers" / f"{provider}.json"
+    model = json.loads(package.read_text(encoding="utf-8")).get("reviewer_model")
+    if not isinstance(model, str) or not model:
+        raise RuntimeError(f"{package} names no reviewer_model")
+    return f"{provider}/{model}"
+
+
+def config_text(provider: str, label: str | None, setup: str) -> str:
+    """The container's global ``config.json`` for one Fiber cell.
+
+    The codex credential label goes in only for codex, through the shared
+    ``container_config_text``; the reviewer model is set for every provider,
+    and the setup's tool modes for a restricted one.
+    """
+    config = json.loads(container_config_text(label)) if label else {}
+    config["reviewer"] = {"model": package_reviewer(provider)}
+    config.update(TOOL_SETTINGS[setup])
+    return json.dumps(config)
 
 
 def binaries(env: Mapping[str, str]) -> list[tuple[Path, str]]:
@@ -102,11 +137,10 @@ class FiberSession:
         setup: str,
         env: Mapping[str, str],
     ) -> None:
-        if setup != "all-tools":
-            raise ValueError(f"Fiber cannot express {setup}: {NO_SWITCH}")
         self.container = container
         self.provider = provider
         self.model = model
+        self.setup = setup
         self.env = env
         self.turns = 0
         self.session_id = ""
@@ -125,27 +159,33 @@ class FiberSession:
             await box.run(f"mkdir -p {target}")
             await box.environment.upload_dir(source, target)
             await box.run(f"{CONTAINER_BINARY_PATH} extension install {target}")
-        if self.provider == "codex":
-            await self._log_in_codex()
+        await self._write_config()
         await box.put_key(self.env, KEY_ENV.get(self.provider))
 
-    async def _log_in_codex(self) -> None:
-        """Copy the one stored entry in; the label stays out of every command."""
+    async def _write_config(self) -> None:
+        """The global config every cell gets, and for codex the one login.
+
+        The label goes into the config and the credential file only; it stays
+        out of every command, as the stored entry's tokens do.
+        """
         box = self.container
-        label, source = codex_login(self.env)
-        stored = source.read_text(encoding="utf-8")
-        try:
-            tokens = token_strings(json.loads(stored))
-        except ValueError:
-            tokens = token_strings(stored.strip())
-        box.secrets += (label, *tokens)
+        label = None
+        if self.provider == "codex":
+            label, source = codex_login(self.env)
+            stored = source.read_text(encoding="utf-8")
+            try:
+                tokens = token_strings(json.loads(stored))
+            except ValueError:
+                tokens = token_strings(stored.strip())
+            box.secrets += (label, *tokens)
         with tempfile.TemporaryDirectory() as temp:
-            staged = Path(temp) / "credentials" / "codex"
-            staged.mkdir(parents=True)
-            shutil.copyfile(source, staged / label)
             (Path(temp) / "config.json").write_text(
-                container_config_text(label), encoding="utf-8"
+                config_text(self.provider, label, self.setup), encoding="utf-8"
             )
+            if label is not None:
+                staged = Path(temp) / "credentials" / "codex"
+                staged.mkdir(parents=True)
+                shutil.copyfile(source, staged / label)
             home = shlex.quote(f"{box.home}/.fiber")
             await box.run(f"mkdir -p {home}")
             await box.environment.upload_dir(Path(temp), f"{box.home}/.fiber")
@@ -216,18 +256,43 @@ def _lua_as_script(source: str) -> str:
     return re.sub(_LUA_TOKEN, replace, source, flags=re.DOTALL)
 
 
+def _arguments(call: dict) -> object:
+    return call.get("repaired") or call.get("arguments")
+
+
 def tool_results(events: list[dict]) -> list[ToolResult]:
     calls: dict[str, dict] = {}
+    durable = _durable(events)
+    # An inner call without a tool_call_started never ran (docs/events.md,
+    # "What the reader can tell about work that was in flight"): a denied
+    # request stays out of the record a script's output is read against.
+    started = {
+        e.get("action_id") for e in durable if e.get("kind") == "tool_call_started"
+    }
+    # The shell commands each code mode script's inner calls ran, by the
+    # script's action id. The log records them, so no quoted string is read.
+    inner: dict[str, list[str]] = {}
     results = []
-    for event in _durable(events):
+    for event in durable:
         payload = event.get("payload") or {}
         action = event.get("action_id")
-        # A script's inner calls are reported through the script's result.
-        if event.get("kind") == "tool_call_requested" and not payload.get("ran_by"):
+        ran_by = payload.get("ran_by")
+        if event.get("kind") == "tool_call_requested" and ran_by:
+            arguments = _arguments(payload)
+            outer = ran_by.get("outer_action_id")
+            if (
+                outer
+                and action in started
+                and payload.get("name") == "shell"
+                and isinstance(arguments, dict)
+                and isinstance(arguments.get("command"), str)
+            ):
+                inner.setdefault(outer, []).append(arguments["command"])
+        elif event.get("kind") == "tool_call_requested":
             calls[action] = payload
         elif event.get("kind") == "tool_call_completed" and action in calls:
             call = calls[action]
-            arguments = call.get("repaired") or call.get("arguments")
+            arguments = _arguments(call)
             name = call.get("name")
             if name not in ("shell", "codemode") or not isinstance(arguments, dict):
                 continue
@@ -242,7 +307,8 @@ def tool_results(events: list[dict]) -> list[ToolResult]:
             )
             if code_mode:
                 text = _lua_as_script(text)
-            results.append(ToolResult(text, output, code_mode))
+            ran = tuple(inner.get(action, ())) if code_mode else None
+            results.append(ToolResult(text, output, code_mode, ran))
     return results
 
 
@@ -274,7 +340,7 @@ def measures(events: list[dict]) -> dict:
 
 class FiberHarness(HarborHarness):
     agent_class = "FiberEvalAgent"
-    unsupported = {"bash-only": NO_SWITCH, "code-mode-only": NO_SWITCH}
+    only_tool = {"bash-only": "shell", "code-mode-only": "codemode"}
 
     def login_missing(self, models: list[str], env: Mapping[str, str]) -> str | None:
         try:

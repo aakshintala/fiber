@@ -22,8 +22,8 @@ local PORT = 1455
 local CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 local SCOPE = "openid profile email offline_access"
 
--- The Codex model endpoint needs its client version, separate from Fiber's.
-local CLIENT_VERSION = "0.99.0"
+-- The endpoint omits models requiring a client newer than this version.
+local CLIENT_VERSION = "0.180.0"
 
 -- Every byte outside A-Z, a-z, 0-9 and -_.~ becomes %XX.
 local function encode(text)
@@ -361,6 +361,9 @@ fiber.provider("codex", {
       error("codex models: unexpected status " .. tostring(reply.status), 0)
     end
     local ok, body = pcall(json.decode, reply.body)
+    if not ok and tostring(body):lower():find("memory", 1, true) then
+      error(body, 0)
+    end
     if not ok or type(body) ~= "table" or reply.body:match("^%s*(.)") ~= "{" then
       error("codex models: the reply is not a JSON object", 0)
     end
@@ -381,6 +384,8 @@ fiber.provider("codex", {
           name = item.display_name,
           protocol = "openai-responses",
           base_url = "https://chatgpt.com/backend-api/codex",
+          subscription = true,
+          compat = { store = false, cache_key_header = "session_id" },
         }
       end
     end

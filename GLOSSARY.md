@@ -345,21 +345,13 @@ _Avoid_: priority, stage
 A package Fiber installs and loads, registering tools, providers and hooks
 through the three seams exactly as a built-in does, and watchers and commands
 besides. It may also carry skills, prompt templates, themes and binaries. Its
-code runs with the account's full rights, as a Lua extension, a process
-extension or both. See `docs/extensions.md`.
+code is Lua and runs with the account's full rights. See `docs/extensions.md`.
 _Avoid_: plugin, addon, module
 
 ### Lua extension
 
 An extension whose code is Lua 5.4 run inside the session's own process.
 _Avoid_: script, embedded extension
-
-### Process extension
-
-An extension whose code is a separate program, in any language, that the
-session starts and talks to over a pipe as a client with extra rights. It is
-not an MCP server.
-_Avoid_: external extension, sidecar, plugin host
 
 ### TUI extension
 

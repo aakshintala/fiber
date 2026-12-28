@@ -52,6 +52,20 @@ pub(crate) const WITHIN: Duration = fakes::MUST_SUCCEED_WITHIN;
 /// One real-time poll of a file or a child's exit.
 const POLL: Duration = Duration::from_millis(50);
 
+/// A `bash -c` script for a server that reads the client's first line,
+/// writes its pid to `ready`, and then stays silent under `marker` as
+/// argv[0], which survives the `exec`. The pid line proves the start's spawn
+/// has returned, since the client sends nothing before that: a test waits
+/// for it before it moves the clock to the startup deadline.
+pub(crate) fn silent_script(ready: &std::path::Path, marker: &str) -> String {
+    let quote = |text: &str| text.replace('\'', "'\\''");
+    format!(
+        "read -r _\necho $$ > '{}'\nexec -a '{}' /bin/sleep 30",
+        quote(&ready.display().to_string()),
+        quote(marker)
+    )
+}
+
 /// One fixture directory and the fake clock every test drives. The setup
 /// arms a watchdog matching the fixture directory before any test starts
 /// a server: every fixture server runs with the directory as its

@@ -483,6 +483,24 @@ fn cautious_model_fills_only_the_fields_the_provider_left_missing() {
     assert_eq!(zeroed.max_output_tokens, Some(8_192));
     assert_eq!(zeroed.input, ["text"]);
     assert!(zeroed.is_new);
+
+    let guessed = |input, context_window, max_output_tokens, cost| config::Guessed {
+        input,
+        context_window,
+        max_output_tokens,
+        cost,
+    };
+    assert_eq!(window_only.guessed, guessed(true, false, true, true));
+    assert_eq!(output_only.guessed, guessed(true, true, false, true));
+    assert_eq!(input_only.guessed, guessed(false, true, true, true));
+    assert_eq!(zeroed.guessed, guessed(true, true, true, true));
+    let priced = super::cautious_model(model(json!({"cost": {"input": 1.0, "output": 2.0}})));
+    assert_eq!(priced.guessed, guessed(true, true, true, false));
+    // A second pass sees the filled values and keeps the record.
+    assert_eq!(
+        super::cautious_model(zeroed.clone()).guessed,
+        zeroed.guessed
+    );
 }
 
 // models.dev serves each source's rows under `models`, beside the source's
@@ -785,9 +803,7 @@ fn provider_load_and_apply_open_the_catalog_once() {
     super::CATALOG_OPENS.with(|opens| assert_eq!(opens.get(), 1));
 }
 
-use super::{
-    CatalogMeta, ProviderVisitor, retained_rows, url_from_env, valid_catalog, validate_catalog,
-};
+use super::{CatalogMeta, retained_rows, url_from_env, valid_catalog};
 
 #[test]
 fn models_dev_url_override_defaults_to_the_public_catalog() {
@@ -900,52 +916,6 @@ fn provider_visitor_retains_negative_integer_as_an_empty_object() {
 }
 
 #[test]
-fn provider_visitor_retains_escaped_string_as_an_empty_object() {
-    let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "x", "protocol": "openai-responses", "base_url": "https://example.test"}
-    ]))
-    .unwrap();
-    let meta = CatalogMeta {
-        source: Some("provider".into()),
-        ..Default::default()
-    };
-    // This escaped string still reaches visit_str through serde_json's from_reader deserializer.
-    let retained =
-        retained_rows(br#"{"provider":"te\u0078t"}"#.as_slice(), &models, &meta).unwrap();
-    assert_eq!(retained, json!({"provider": {}}));
-}
-
-#[test]
-fn catalog_visitor_error_names_expected_json_object() {
-    let models: Vec<config::ModelData> = serde_json::from_value(json!([
-        {"id": "x", "protocol": "openai-responses", "base_url": "https://example.test"}
-    ]))
-    .unwrap();
-    let meta = CatalogMeta {
-        source: Some("provider".into()),
-        ..Default::default()
-    };
-    let error = retained_rows(&b"[]"[..], &models, &meta).unwrap_err();
-    assert!(error.to_string().contains("a JSON object"), "{error}");
-}
-
-#[test]
-fn provider_visitor_error_names_expected_provider_object() {
-    let ids = std::collections::BTreeSet::new();
-    let error = <serde_json::Error as serde::de::Error>::invalid_type(
-        serde::de::Unexpected::Bool(true),
-        &ProviderVisitor(&ids, super::Level::Source),
-    );
-    assert!(error.to_string().contains("a provider object"), "{error}");
-}
-
-#[test]
-fn valid_catalog_error_names_expected_json_object() {
-    let error = validate_catalog(&b"[]"[..]).unwrap_err();
-    assert!(error.to_string().contains("a JSON object"), "{error}");
-}
-
-#[test]
 fn retained_rows_keeps_only_resolved_catalog_entries() {
     let catalog = json!({
         "provider": {
@@ -973,6 +943,7 @@ fn retained_rows_keeps_only_resolved_catalog_entries() {
     let meta = CatalogMeta {
         source: Some("provider".into()),
         pins: Default::default(),
+        context_window: None,
         strip_prefix: None,
         split_source: false,
         source_aliases: Default::default(),
@@ -1575,4 +1546,48 @@ fn package_web_search_survives_discovery_for_package_rows() {
             "{provider}/{id} lost its package web_search"
         );
     }
+}
+
+#[test]
+fn a_new_model_is_named_once_with_only_the_guessed_values() {
+    let model = |extra: Value| -> config::ModelData {
+        let mut row = json!({
+            "id": "nova", "protocol": "openai-responses", "base_url": "https://example.test"
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    };
+    let new = |extra: Value| super::cautious_model(model(extra));
+    let guesses = super::ModelGuesses::default();
+    let message = |reference: &str, model: &config::ModelData| {
+        guesses
+            .notice_for(reference, model)
+            .map(|notice| (notice.code, notice.message))
+    };
+
+    assert_eq!(message("acme/known", &model(json!({}))), None);
+    assert_eq!(
+        message("acme/nova-9", &new(json!({}))),
+        Some((
+            contract::ErrorCode::ModelGuessed,
+            "Fiber doesn't know acme/nova-9 yet, so it is guessing: 128000 tokens of context, \
+             8192 of output, text input only, price unknown. No thinking levels are available."
+                .to_owned()
+        ))
+    );
+    assert_eq!(message("acme/nova-9", &new(json!({}))), None);
+    let declared = new(json!({"context_window": 32000, "thinking_levels": ["low"]}));
+    assert_eq!(
+        message("acme/second", &declared).unwrap().1,
+        "Fiber doesn't know acme/second yet, so it is guessing: 8192 tokens of output, \
+         text input only, price unknown."
+    );
+    // A new session starts with its own tracker.
+    assert!(
+        super::ModelGuesses::default()
+            .notice_for("acme/nova-9", &new(json!({})))
+            .is_some()
+    );
 }

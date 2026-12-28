@@ -12,7 +12,7 @@ is `docs/dependencies.md`, "Measuring memory".
 ## What a budget covers
 
 A budget covers one process: a session, the keeper or the terminal. MCP servers,
-process extensions, shell commands, delegates, image children and the hub
+shell commands, delegates, image children and the hub
 are processes of their own and are not counted. A delegate is a session
 process and holds the same budgets as any session. The hub's own budgets,
 idle memory, idle CPU, threads and time to first response with N sessions,
@@ -24,7 +24,7 @@ an 81-megapixel PNG, which the 50-megapixel cap refuses, peaks at 308,372 KiB
 
 Every workload runs a fresh install's default load: the first-party provider
 extension the session uses and the compiled-in tools. It runs no MCP server,
-no process extension, no TUI extension and no other child process. An extension a person adds
+no TUI extension and no other child process. An extension a person adds
 costs what it costs (about 150 KiB and one thread for a Lua extension,
 `research/extension-runtime/pass2/RESULTS.md`); that cost is its author's.
 A session in a repository that declares code also checks each declared path
@@ -173,9 +173,9 @@ median. For every gating class (fast, slow, and 6975P-C on non-attach rows),
 the class ceiling is the lower of that value and the row's budget, so no class
 cell accepts a measurement the budget refuses. When a class's own stored
 median for a row is over the row's budget, the ceiling is not raised: the
-class is advisory for that row, its ceiling cell carries `—`, and a ticket
-tracks it. The slow class is advisory for the listing row on that rule
-(#6010). Each tolerance is `100 * (maximum per-file median / minimum per-file
+class is advisory for that row and its ceiling cell carries `—`. The slow
+class stays advisory for the listing row, and its breach is accepted while
+Fiber is frozen. Each tolerance is `100 * (maximum per-file median / minimum per-file
 median - 1)` for the gated model and row, rounded upward to a whole percent:
 fast uses 9V45, slow uses 7763 only, so the advisory 9V74 never widens 7763's
 tolerance. A per-file median under the 1 ms quantum counts as 1 ms,

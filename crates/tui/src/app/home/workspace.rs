@@ -523,6 +523,7 @@ impl App {
                 }
                 if chip.thinking.is_some()
                     && !Self::override_names("thinking", &overrides)
+                    && !Self::override_suffixes_model(&overrides)
                     && thinking_key
                         .as_deref()
                         .is_none_or(|key| !Self::override_names(key, &overrides))
@@ -554,6 +555,19 @@ impl App {
         overrides
             .iter()
             .any(|text| text.split_once('=').map_or(text.as_str(), |(key, _)| key) == key)
+    }
+
+    /// Whether the layer's last `model=` carries a `:<level>` suffix,
+    /// which outranks every configured level (`docs/model-routing.md`,
+    /// "Thinking").
+    pub(in crate::app) fn override_suffixes_model(overrides: &[String]) -> bool {
+        overrides
+            .iter()
+            .rev()
+            .filter_map(|text| text.split_once('='))
+            .find(|(key, _)| *key == "model")
+            .and_then(|(_, value)| value.trim_matches('"').rsplit_once(':'))
+            .is_some_and(|(_, level)| level.parse::<contract::ThinkingLevel>().is_ok())
     }
 
     /// Whether the chips still need their read: owed, or failed and
@@ -869,6 +883,7 @@ impl App {
         let Some(source) = self.session().cloned() else {
             return Effect::None;
         };
+        self.switching.fork_from(&source);
         let id = CommandId(support::mint("c_"));
         let line = serde_json::to_value(HubCommandLine {
             id: id.clone(),

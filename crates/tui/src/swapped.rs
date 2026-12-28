@@ -518,6 +518,27 @@ pub(crate) struct Frame {
     pub(crate) chrome: Option<Chrome>,
 }
 
+impl Frame {
+    /// A frame with empty content and the usual drawing defaults.
+    pub(crate) fn new() -> Self {
+        Self {
+            title: String::new(),
+            command: String::new(),
+            rows: Vec::new(),
+            joins: Vec::new(),
+            list: List::default(),
+            gutter_mark: Style::default(),
+            below: Vec::new(),
+            field: None,
+            footer: String::new(),
+            footer_action: false,
+            split_body: None,
+            title_accessory: None,
+            chrome: None,
+        }
+    }
+}
+
 /// Cells for one line in a split pane. The optional spot receives a
 /// click target covering exactly the text drawn in that cell.
 pub(crate) type SplitCells = Vec<(String, Option<Spot>, Style)>;
@@ -600,7 +621,7 @@ fn footer_with_esc(text: &str, verb: &str) -> String {
 }
 
 /// Keeps a styled footer and adds the shared Esc suffix when it lacks one.
-fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
+pub(crate) fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     if footer_esc_verb(&text).is_some() {
         return spans.to_vec();
@@ -854,22 +875,8 @@ pub(crate) fn draw(
     }
     let height = usize::from(area.height);
     if let Some(frame) = app.keys_frame(height) {
-        let bound = crate::view::notice_rows::frame_bound(app);
-        let projected = app.keys_slot_input(bound.flat);
-        let fitted = projected.as_ref().and_then(|(slot, input)| {
-            crate::view::view_slot::lines(
-                &bound,
-                &frame,
-                slot,
-                input,
-                crate::view::view_slot::body_width(&frame, area),
-            )
-        });
-        let view = fitted
-            .as_deref()
-            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
-        render_with_view(&frame, view, area, buf, targets);
-        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
+        render(&frame, area, buf, targets);
+        select_frame(app, &frame, area, buf);
         None
     } else if let Some(login) = app.login_view() {
         // The login overlay reads as its own surface over the
@@ -878,40 +885,12 @@ pub(crate) fn draw(
     } else if let Some(logout) = app.logout_view() {
         Some(logout.draw(area, buf, targets))
     } else if let Some(frame) = app.config_view_screen() {
-        let bound = crate::view::notice_rows::frame_bound(app);
-        let projected = app.config_view_slot_input(bound.flat);
-        let fitted = projected.as_ref().and_then(|(slot, input)| {
-            crate::view::view_slot::lines(
-                &bound,
-                &frame,
-                slot,
-                input,
-                crate::view::view_slot::body_width(&frame, area),
-            )
-        });
-        let view = fitted
-            .as_deref()
-            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
-        render_with_view(&frame, view, area, buf, targets);
-        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
+        render(&frame, area, buf, targets);
+        select_frame(app, &frame, area, buf);
         None
-    } else if let Some(frame) = app.session_view_screen(area.width) {
-        let bound = crate::view::notice_rows::frame_bound(app);
-        let projected = crate::app::session_view_slots::input(app, bound.flat);
-        let fitted = projected.as_ref().and_then(|(slot, input)| {
-            crate::view::view_slot::lines(
-                &bound,
-                &frame,
-                slot,
-                input,
-                crate::view::view_slot::body_width(&frame, area),
-            )
-        });
-        let view = fitted
-            .as_deref()
-            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
-        render_with_view(&frame, view, area, buf, targets);
-        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
+    } else if let Some(frame) = app.session_view_window(area.width, height) {
+        render(&frame, area, buf, targets);
+        select_frame(app, &frame, area, buf);
         None
     } else {
         None
@@ -923,7 +902,6 @@ pub(crate) fn draw(
 /// out, with the lines below and the field's text
 /// (`docs/tui.md`, "Selection and copy"). The title row and the
 /// key-hint footer never copy.
-#[cfg(test)]
 pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffer) {
     select_frame_with_view(app, frame, area, buf, None);
 }
@@ -956,11 +934,11 @@ pub(crate) fn select_frame_with_view(
         .skip(frame.list.top())
         .take(shown)
     {
-        let x = crate::view::view_slot::body_text_x(frame, area);
+        let x = crate::view::extension_view::body_text_x(frame, area);
         let text = if let Some(line) = replacement.and_then(|lines| lines.get(at)) {
-            crate::view::view_slot::selection_text(
+            crate::view::extension_view::selection_text(
                 line,
-                crate::view::view_slot::body_width(frame, area),
+                crate::view::extension_view::body_width(frame, area),
             )
         } else {
             let mut text = String::new();
@@ -971,7 +949,7 @@ pub(crate) fn select_frame_with_view(
         };
         let cut = crate::format::cut(
             &text,
-            usize::from(crate::view::view_slot::body_width(frame, area)),
+            usize::from(crate::view::extension_view::body_width(frame, area)),
         );
         noted.push(crate::app::SpanRow {
             y,
@@ -1157,7 +1135,6 @@ pub(crate) fn draw_footer<'a>(
 
 /// Draws `frame` into `area`: the top row, then what fits top down,
 /// the footer on the last row.
-#[cfg(test)]
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     render_with_view(frame, None, area, buf, targets);
 }
@@ -1250,7 +1227,7 @@ pub(crate) fn render_with_view(
         }
         let line = Rect::new(body_x, y, body_width, 1);
         targets.push(Target {
-            id: crate::view::view_slot::row_target(at),
+            id: crate::view::extension_view::row_target(at),
             rect: line,
         });
         let gutter = frame.list.is_gutter();
@@ -1272,7 +1249,7 @@ pub(crate) fn render_with_view(
         if let Some((lines, cache)) = view
             && let Some(replacement) = lines.get(at)
         {
-            crate::view::view_slot::paint_line(
+            crate::view::extension_view::paint_line(
                 cache,
                 replacement,
                 Rect::new(x, y, body_right.saturating_sub(x), 1),
@@ -1488,7 +1465,7 @@ fn render_split_body(
         if let Some((lines, cache)) = view
             && let Some(replacement) = lines.get(at)
         {
-            crate::view::view_slot::paint_line(
+            crate::view::extension_view::paint_line(
                 cache,
                 replacement,
                 Rect::new(x, y, left_right.saturating_sub(x), 1),

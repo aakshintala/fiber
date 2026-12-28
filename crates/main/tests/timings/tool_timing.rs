@@ -133,7 +133,18 @@ fn assert_read_kinds(actual: &[&str]) {
     );
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn tool_timing_install(&self, source: PathBuf);
+    fn tool_timing_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn tool_timing_run(&self, args: &[&str]) -> Run;
+    fn tool_timing_run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Run;
+    fn tool_timing_read_note(&self, text: &str, config: &Value) -> (Run, ProviderServer);
+    fn idle(&self, ms: Option<u64>);
+    fn standing_ask(&self);
+    fn session_log(&self, id: &str) -> Vec<Value>;
+}
+
+impl SetupExt for Setup {
     /// Installs the extension in `source`.
     fn tool_timing_install(&self, source: PathBuf) {
         let request = extensions::Request::Path(source);
@@ -241,6 +252,50 @@ impl Setup {
         assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
         (run, server)
     }
+
+    /// The configured model, with `session.idle_exit_ms` when given.
+    fn idle(&self, ms: Option<u64>) {
+        let config = match ms {
+            Some(ms) => json!({"model": "fake/m", "session": {"idle_exit_ms": ms}}),
+            None => json!({"model": "fake/m"}),
+        };
+        support::write_json(&self.home().join("config.json"), &config);
+    }
+
+    /// A standing ask for `shell` with `echo hi`: with a client the loop
+    /// asks a person.
+    fn standing_ask(&self) {
+        fs::write(
+            self.home().join("rules"),
+            format!(
+                "{}\n",
+                json!({"decision": "ask", "tool": "shell", "prefix": "echo hi"})
+            ),
+        )
+        .unwrap();
+    }
+
+    /// The log of session `id`, wherever its project is.
+    fn session_log(&self, id: &str) -> Vec<Value> {
+        let projects = self.home().join("projects");
+        let log = fs::read_dir(projects)
+            .unwrap()
+            .map(|entry| {
+                entry
+                    .unwrap()
+                    .path()
+                    .join("sessions")
+                    .join(id)
+                    .join("events.jsonl")
+            })
+            .find(|log| log.is_file())
+            .expect("the session's log exists");
+        fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
 }
 
 fn write(file: &Path, text: &str) {
@@ -341,7 +396,13 @@ fn assert_keys(setup: &Setup) {
     }
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn completed(&self) -> &Value;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+    fn logged_kinds(&self, setup: &Setup) -> Vec<String>;
+}
+
+impl RunExt for Run {
     fn completed(&self) -> &Value {
         &self.first("tool_call_completed")["payload"]
     }
@@ -630,56 +691,6 @@ fn a_debug_review_times_one_stage_with_permission_and_run() {
     assert_keys(&setup);
 }
 
-/// Fixture helpers for the escalation and resume journeys below: the
-/// configured model, a standing ask, and the session log. Hub, socket,
-/// session-guard and deadline handling come from the shared [`support`]
-/// harness.
-impl Setup {
-    /// The configured model, with `session.idle_exit_ms` when given.
-    fn idle(&self, ms: Option<u64>) {
-        let config = match ms {
-            Some(ms) => json!({"model": "fake/m", "session": {"idle_exit_ms": ms}}),
-            None => json!({"model": "fake/m"}),
-        };
-        support::write_json(&self.home().join("config.json"), &config);
-    }
-
-    /// A standing ask for `shell` with `echo hi`: with a client the loop
-    /// asks a person.
-    fn standing_ask(&self) {
-        fs::write(
-            self.home().join("rules"),
-            format!(
-                "{}\n",
-                json!({"decision": "ask", "tool": "shell", "prefix": "echo hi"})
-            ),
-        )
-        .unwrap();
-    }
-
-    /// The log of session `id`, wherever its project is.
-    fn session_log(&self, id: &str) -> Vec<Value> {
-        let projects = self.home().join("projects");
-        let log = fs::read_dir(projects)
-            .unwrap()
-            .map(|entry| {
-                entry
-                    .unwrap()
-                    .path()
-                    .join("sessions")
-                    .join(id)
-                    .join("events.jsonl")
-            })
-            .find(|log| log.is_file())
-            .expect("the session's log exists");
-        fs::read_to_string(log)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    }
-}
-
 fn command(id: &str, session: &str, command: &str, args: Value) -> Value {
     json!({"id": id, "session_id": session, "command": command, "args": args})
 }
@@ -775,7 +786,7 @@ fn a_debug_escalation_times_two_stages_and_the_wait() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({
@@ -871,7 +882,7 @@ fn a_suspended_approval_resumes_with_a_fresh_segment() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({
@@ -1005,7 +1016,7 @@ fn a_suspended_interaction_resumes_with_no_second_order() {
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = support::connect_hub(&setup, &hub);
-    let guard = support::SessionGuard::arm(setup.deadline, &workspace);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     send(
         &client,
         &json!({

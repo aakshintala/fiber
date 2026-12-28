@@ -13,7 +13,7 @@ use contract::events::{CommandAccepted, CommandRejected, CommandResult};
 use contract::{CommandId, Envelope, ErrorCode, Seq};
 
 use super::Rewind;
-use super::view::{EnterAction, Vis};
+use super::view::{Control, EnterAction};
 use crate::app::switching::Switch;
 use crate::app::{App, Effect, Waiting, history_args, session_line};
 use crate::keys::Key;
@@ -362,6 +362,13 @@ impl App {
             }
             _ => return None,
         };
+        // The child still appears in the list: it only stops taking over the
+        // screen of a person who went elsewhere.
+        if *waiting == Waiting::Fork && self.switching.fork_left() {
+            self.settle_fork(&accepted.command_id.0);
+            self.switch_abandoned(&accepted.command_id.0);
+            return Some(Vec::new());
+        }
         let lines = match waiting {
             Waiting::RewindSend => self.open_rewound_session(new),
             Waiting::Fork => {
@@ -459,6 +466,7 @@ impl App {
             Command::Rewind(RewindArgs::AtEnd),
         );
         self.outbox.wait(&id, Waiting::Fork);
+        self.switching.fork_from(&serving);
         self.switch_sent(&id, serving, Switch::Fork);
         Effect::Send(vec![line])
     }
@@ -485,6 +493,11 @@ impl App {
     /// any other code. Both the session and hub refusal paths settle
     /// through here, so retrying sends again either way.
     fn settle_fork_refusal(&mut self, id: &str, code: &ErrorCode, message: &str) {
+        // A resent copy of a fork still running: its answer may yet come.
+        if *code == ErrorCode::DuplicateCommand {
+            self.switch_unanswered(id);
+            return;
+        }
         self.settle_fork(id);
         self.switch_failed(id);
         if *code == ErrorCode::NotStepBoundary {
@@ -500,6 +513,11 @@ impl App {
     /// The connection ended: the pending `history` drops, and its late
     /// answer folds nowhere.
     pub(in crate::app) fn rewind_lost(&mut self) {
+        // The hub's `fork` is not resent: the hub would make a second child.
+        for id in self.outbox.written_hub_forks() {
+            self.settle_fork(&id);
+            self.notice_unanswered();
+        }
         self.outbox.forget(&Waiting::RewindHistory);
         self.rewind.fold.abort_wait();
     }
@@ -614,13 +632,13 @@ impl App {
                 self.rewind_list_to(at, rows);
                 return self.rewind_enter();
             }
-            Spot::Cell(at, _) => match self.rewind.visible_row(at) {
-                Some(Vis::Check) => self.rewind.toggle_summarise(),
-                Some(Vis::Action) => return self.send_rewind(),
-                Some(Vis::Retry) => return self.send_rewind_as(true),
-                Some(Vis::NoSummary) => return self.send_rewind_as(false),
-                Some(Vis::Cancel) => self.rewind.send.clear_refusal(),
-                _ => self.rewind.select_at(at),
+            Spot::Cell(_, cell) => match Control::of(cell) {
+                Some(Control::Check) => self.rewind.toggle_summarise(),
+                Some(Control::Action) => return self.send_rewind(),
+                Some(Control::Retry) => return self.send_rewind_as(true),
+                Some(Control::NoSummary) => return self.send_rewind_as(false),
+                Some(Control::Cancel) => self.rewind.send.clear_refusal(),
+                None => {}
             },
             Spot::Esc | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
         }

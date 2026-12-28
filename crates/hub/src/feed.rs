@@ -62,7 +62,7 @@ pub(crate) fn recent_for_hub(
     args: &Map<String, Value>,
 ) -> Result<Option<Value>, Refused> {
     let (before, project, archived) = parse_recent_args(args)?;
-    let raw_snapshot = recent::read_all(&hub.home);
+    let raw_snapshot = hub.feed.index.rows();
     let newest_snapshot = recent::newest_first(raw_snapshot.clone());
     let running: BTreeSet<String> = lock(&hub.feed.state)
         .entries
@@ -77,14 +77,15 @@ pub(crate) fn recent_for_hub(
         &running,
         |workspace| std::fs::metadata(workspace).map(|_| ()),
     );
-    let pre_archive = recent::listed_from_rows(&hub.home, raw_snapshot.clone(), project);
+    let projects = recent::project_dirs(&hub.home);
+    let pre_archive = recent::listed_from_rows(&projects, raw_snapshot.clone(), project);
     let mut snapshot = newest_snapshot;
     for candidate in snapshot.clone() {
         if candidates.contains(&candidate.session_id) {
             crate::archive::try_archive_into_snapshot(hub, &candidate, &mut snapshot);
         }
     }
-    let rows = recent::listed_from_rows(&hub.home, snapshot.into_iter().rev().collect(), project);
+    let rows = recent::listed_from_rows(&projects, snapshot.into_iter().rev().collect(), project);
     // The first unscoped page names the projects with archived sessions:
     // it lists none of their rows, so a client learns of them only here.
     let archived_projects: BTreeSet<String> = if before.is_none() && project.is_none() && !archived
@@ -185,6 +186,8 @@ pub(crate) struct Feed {
     /// left transition. Never held across rewind notification, connection
     /// shutdown or a thread join, and never into listing or answer writes.
     recent_mutation: Mutex<()>,
+    /// `recent.jsonl` as read so far, for every listing and archive.
+    pub(crate) index: recent::RecentIndex,
     tick: Arc<Tick>,
     /// `tick` as the clock's subscriber: kept alive so advances wake the
     /// scanner.
@@ -343,6 +346,7 @@ impl Feed {
             state: Mutex::new(State::default()),
             following: Mutex::new(()),
             recent_mutation: Mutex::new(()),
+            index: recent::RecentIndex::new(home),
             tick,
             _wake: wake,
             scanner: Mutex::new(None),

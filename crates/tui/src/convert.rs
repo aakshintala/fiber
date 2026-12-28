@@ -89,14 +89,15 @@ fn run(
     let Some((program, rest)) = argv.split_first() else {
         return Err("no program converts images".to_owned());
     };
-    let mut child = Command::new(program)
-        .args(rest)
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("the converter could not start: {error}"))?;
+    let mut child = support::spawn::spawn(
+        Command::new(program)
+            .args(rest)
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|error| format!("the converter could not start: {error}"))?;
     let (stdin, stdout, stderr) =
         match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(stdin), Some(stdout), Some(stderr)) => (stdin, stdout, stderr),

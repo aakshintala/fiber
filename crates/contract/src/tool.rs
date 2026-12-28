@@ -42,6 +42,55 @@ pub const BUILT_IN_TOOLS: &[&str] = &[
     "write",
 ];
 
+/// Whether `name` is a built-in tool for `tools_default` and
+/// `tools."<name>".mode`: [`BUILT_IN_TOOLS`] and `mcp_resources`, which
+/// an extension replaces without a `replaces` entry
+/// (`docs/extensions.md`, "What a package holds").
+pub fn is_built_in(name: &str) -> bool {
+    built_in_names().any(|built_in| built_in == name)
+}
+
+/// The names [`is_built_in`] answers for.
+pub fn built_in_names() -> impl Iterator<Item = &'static str> {
+    BUILT_IN_TOOLS.iter().copied().chain(["mcp_resources"])
+}
+
+// The names of the built-in tools that text Fiber writes leans on
+// (`docs/tools.md`, "Which tools the model sees"): the loop asks whether
+// one is on by these, as it does by `provider::TOOL_SEARCH`.
+
+/// The tool that reads a file: off, no cut notice tells the model to use it.
+pub const FILE_READER: &str = "read";
+
+/// The tool that loads a skill: off, the model is told of no skills.
+pub const SKILL_LOADER: &str = "skill";
+
+/// The tool that asks the person: off, no line tells the model to use it.
+pub const PERSON_ASKER: &str = "ask_user";
+
+/// The tool that controls jobs.
+pub const JOB_CONTROL: &str = "jobs";
+
+/// The tool that runs commands.
+pub const COMMAND_RUNNER: &str = "shell";
+
+/// Swaps the `ending` Fiber put on a refusal for `kept`, in the error of
+/// `output` and in the line its first text part repeats it on. Text the
+/// refusal quotes is earlier in the message, so it is never touched.
+pub fn replace_ending(output: &mut Output, ending: &str, kept: &str) {
+    let Some(error) = output.error.as_mut() else {
+        return;
+    };
+    let Some(start) = error.message.strip_suffix(ending) else {
+        return;
+    };
+    error.message = format!("{start}{kept}");
+    if let Some(ContentPart::Text { text }) = output.content.first_mut() {
+        let newline = if text.ends_with('\n') { "\n" } else { "" };
+        *text = format!("{}{newline}", error.message);
+    }
+}
+
 /// What a tool may ask of the signal that cancels its call
 /// (`docs/tools.md`, "Cancellation"). The trait lives in
 /// [`support::cancel`](support::cancel) and is re-exported here
@@ -61,6 +110,14 @@ pub trait InnerCalls: Send + Sync {
         name: &str,
         arguments: Value,
     ) -> Result<Box<crate::events::ToolCallCompleted>, String>;
+
+    /// What a script may read of the tool named `name`: its `description`,
+    /// `input_schema` and `guidelines` (`docs/extensions.md`, "Code mode").
+    /// `Ok(None)` when no tool the script can call has that name. It starts
+    /// nothing. The default is for a runner with no lookup, and says why.
+    fn info(&self, _name: &str) -> Result<Option<Value>, String> {
+        Err("host.tool_info: only a running tool call can look up a tool".to_owned())
+    }
 }
 
 /// What a running call may ask whoever drives the session
@@ -85,6 +142,14 @@ pub trait Ask: Send + Sync {
     /// The runner for this call's inner calls; `None` where none can be made.
     fn inner_calls(&self) -> Option<Arc<dyn InnerCalls>> {
         None
+    }
+
+    /// Whether the tool named `name` is switched off, so the model was not
+    /// given it (`docs/tools.md`, "Which tools the model sees"): a line a
+    /// tool writes for the model then leaves out the clause telling it to
+    /// use that tool.
+    fn is_off(&self, _name: &str) -> bool {
+        false
     }
 }
 
@@ -191,6 +256,13 @@ pub trait Tool: Send + Sync {
         None
     }
 
+    /// Whether the tool runs scripts that call other tools. A model is told
+    /// of script-only tools only while one is declared (`docs/tools.md`,
+    /// "Which tools the model sees").
+    fn runs_scripts(&self) -> bool {
+        false
+    }
+
     /// Guideline lines for the system prompt, if any
     /// (`docs/system-prompt.md`, "Tool guidelines").
     fn guidelines(&self) -> Option<String> {
@@ -240,6 +312,11 @@ pub struct Effects {
     /// (`docs/tools.md`, "What a tool declares"). `None` is unknown;
     /// an empty list contacts no host the model chose.
     pub hosts: Option<Vec<String>>,
+    /// Paths only the credential deny reads, beside `declared.paths`: the
+    /// home spellings of a shell command whose declared effect stays
+    /// `executes` (`docs/tools.md`, "Shell", "Effects"). The log, the
+    /// reviewer, extension hooks and the approval screen never see them.
+    pub deny_paths: Vec<String>,
 }
 
 /// Why an effects function could not classify a call. Either way the call

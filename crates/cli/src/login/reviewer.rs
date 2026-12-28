@@ -99,7 +99,7 @@ fn run_command(
     timeout: Duration,
     clock: &Arc<dyn Clock>,
 ) -> io::Result<std::process::Output> {
-    let mut child = command.spawn()?;
+    let mut child = support::spawn::spawn(command)?;
     let start = clock.now();
     loop {
         match child.try_wait()? {

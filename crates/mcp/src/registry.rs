@@ -42,4 +42,27 @@ pub(crate) fn before_lock(which: &'static str) {
 #[cfg(not(test))]
 pub(crate) fn before_lock(_which: &'static str) {}
 
+/// Runs as a stdio server's process is about to be started, on the thread
+/// that starts it: the test holds the start there. A spawn the system has
+/// not returned from cannot be forced from outside, so the pause point stays
+/// as this stall's only way to happen on demand.
+#[cfg(test)]
+pub(crate) fn before_spawn() {
+    crate::server::tests::before_spawn();
+}
+
+#[cfg(not(test))]
+pub(crate) fn before_spawn() {}
+
+/// Runs after a process that started too late has been killed and reaped,
+/// with its pid: nothing outside can tell when that is done, so the test
+/// hears it here.
+#[cfg(test)]
+pub(crate) fn after_late_reap(pid: u32) {
+    crate::server::tests::after_late_reap(pid);
+}
+
+#[cfg(not(test))]
+pub(crate) fn after_late_reap(_pid: u32) {}
+
 pub(crate) use support::lock;

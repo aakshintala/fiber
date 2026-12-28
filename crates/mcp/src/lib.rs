@@ -5,6 +5,7 @@
 //! `contract` and `support`.
 
 mod cache;
+mod child;
 mod effects;
 mod elicit;
 mod error;

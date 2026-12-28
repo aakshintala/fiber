@@ -35,6 +35,13 @@ pub trait CommandHost: Send + Sync {
     /// behind applies backpressure to the keeper instead of queueing without
     /// bound. // ruling: #4054
     fn start(&self, spec: Spawn, events: SyncSender<HostEvent>) -> Result<Started, HostError>;
+    /// The environment sets this host adds to every process it starts,
+    /// beyond those in [`Spawn::env`].
+    // The default is an empty list either way: `vec![]` changes no behaviour a consumer sees.
+    #[cfg_attr(false, mutants::skip)]
+    fn added_env(&self) -> Vec<(String, std::ffi::OsString)> {
+        Vec::new()
+    }
     /// Asks a running process to stop, returning whether it was known.
     fn stop(&self, id: &str) -> bool;
     /// Writes text into a process's terminal.

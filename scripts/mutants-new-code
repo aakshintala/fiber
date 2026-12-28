@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# The scheduled mutants workflow's new-code pass (`docs/ci.md`, "On every
+# pull request that changes code", "New code first"): the edits in the code
+# merged since the last night, in at most 8 shards of at most about 160.
+#
+# scripts/mutants-new-code plan
+#   Finds the range to try and prints `count=`, `matrix=` and `range=` lines
+#   for $GITHUB_OUTPUT. Reads GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID and
+#   RUNNER_TEMP, and needs a full clone checked out at tonight's commit.
+# scripts/mutants-new-code report <results-dir> <range> <shards-result>
+#   Writes the new code's results to $GITHUB_STEP_SUMMARY, and, when every
+#   shard finished and the lookup did not fail, the state the next night
+#   starts from to new-code-state/state.json.
+set -euo pipefail
+
+workflow=mutants-scheduled.yml
+state_name=mutants-new-code-state
+per_shard=160
+max_shards=8
+
+note() {
+  echo "$1" >>"$GITHUB_STEP_SUMMARY"
+}
+
+# Prints the last finished night's state, or nothing when no run has saved
+# one. Fails when the lookup does.
+last_state() {
+  local runs id found dir
+  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&branch=main&per_page=100" \
+    | jq -r '.workflow_runs[].id') || return 1
+  for id in $runs; do
+    [ "$id" != "$GITHUB_RUN_ID" ] || continue
+    found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=$state_name" \
+      | jq '[.artifacts[] | select(.expired | not)] | length') || return 1
+    [ "$found" -gt 0 ] || continue
+    dir=$(mktemp -d "$RUNNER_TEMP/state.XXXXXX")
+    gh run download "$id" --repo "$GITHUB_REPOSITORY" -n "$state_name" -D "$dir" >&2 || return 1
+    jq -ce 'select(.base)' "$dir/state.json" || return 1
+    return 0
+  done
+}
+
+# The last commit merged more than 48 hours ago.
+two_days_ago() {
+  local commit
+  commit=$(git rev-list -1 --first-parent --before="@$(($(date +%s) - 172800))" HEAD)
+  [ -n "$commit" ] || commit=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+  echo "$commit"
+}
+
+plan() {
+  local tonight state base='' head next=0 added why='' failed=false
+  tonight=$(git rev-parse HEAD)
+  head=$tonight
+  if ! state=$(last_state); then
+    why='the lookup of the last finished run failed'
+    failed=true
+  elif [ -n "$state" ]; then
+    base=$(jq -r .base <<<"$state")
+    head=$(jq -r ".head // \"$tonight\"" <<<"$state")
+    next=$(jq -r '.next // 0' <<<"$state")
+    if ! git merge-base --is-ancestor "$base" "$head" || ! git merge-base --is-ancestor "$head" "$tonight"; then
+      why="the last finished run's commits are not in tonight's history"
+    fi
+  else
+    # The first run: from the commit before the listed files arrived, when
+    # pull requests stopped trying ordinary code.
+    added=$(git log --first-parent --diff-filter=A --format=%H HEAD -- xtask/mutants-paths.txt | tail -n 1)
+    if [ -n "$added" ]; then
+      base=$(git rev-parse "$added^")
+    else
+      why='no run has finished and xtask/mutants-paths.txt is not in the history'
+    fi
+  fi
+  if [ -n "$why" ]; then
+    base=$(two_days_ago)
+    head=$tonight
+    next=0
+    note "New code: $why, so this run tries the last 48 hours of merges."
+  fi
+
+  local patch=$RUNNER_TEMP/new-code.patch list=$RUNNER_TEMP/new-code.txt tree=. count=0
+  git diff "$base" "$head" >"$patch"
+  if [ -s "$patch" ]; then
+    # An unfinished range is listed, as it is run, at its own head.
+    if [ "$head" != "$tonight" ]; then
+      tree=$RUNNER_TEMP/new-code-tree
+      git worktree add -q --detach "$tree" "$head" >&2
+    fi
+    (cd "$tree" && cargo mutants --workspace --test-tool nextest --in-diff "$patch" --list --colors=never) >"$list"
+    count=$(awk 'NF { n++ } END { print n + 0 }' "$list")
+  fi
+
+  # Round-robin shard k of `total` holds count/total edits, one more for the
+  # first count%total shards.
+  local total last tried=0 before=0 k size matrix
+  total=$(((count + per_shard - 1) / per_shard))
+  [ "$next" -le "$total" ] || next=$total
+  last=$((next + max_shards))
+  [ "$last" -le "$total" ] || last=$total
+  for ((k = 0; k < last; k++)); do
+    size=$((count / total + (k < count % total ? 1 : 0)))
+    if [ "$k" -lt "$next" ]; then before=$((before + size)); else tried=$((tried + size)); fi
+  done
+  matrix=$(jq -cn --argjson first "$next" --argjson last "$last" --argjson total "$total" \
+    --arg base "$base" --arg head "$head" \
+    '{include: [range($first; $last) | {kind: "new", shard: ., total: $total, base: $base, ref: $head}]}
+    # A skipped job still needs a non-empty matrix.
+    | if .include == [] then {include: [{kind: "new", shard: 0, total: 0}]} else . end')
+  local left=$((count - before - tried))
+  note "New code: ${base:0:9}..${head:0:9} has $count edits; $before tried on earlier nights, $tried run tonight, $left left for later nights."
+  echo "count=$tried"
+  echo "matrix=$matrix"
+  jq -cn --arg base "$base" --arg head "$head" --argjson next "$last" --argjson total "$total" \
+    --argjson shards "$((last - next))" --argjson left "$left" --argjson failed "$failed" \
+    '"range=" + ({$base, $head, $next, $total, $shards, $left, $failed} | tojson)' -r
+}
+
+report() {
+  local results=$1 range=$2 result=$3
+  local base head next total shards left failed
+  read -r base head next total shards left failed < <(jq -r '"\(.base) \(.head) \(.next) \(.total) \(.shards) \(.left) \(.failed)"' <<<"$range")
+
+  local rows=$RUNNER_TEMP/new-code-rows missed=$RUNNER_TEMP/new-code-missed outcome file
+  : >"$rows"
+  : >"$missed"
+  if [ -d "$results" ]; then
+    for outcome in caught missed timeout unviable; do
+      while IFS= read -r file; do
+        # A line reads `<path>:<line>:<col>: <description>`.
+        awk -F: -v outcome="$outcome" 'NF {
+          n = split($1, part, "/")
+          print (part[1] == "crates" && n > 1 ? part[2] : part[1]), outcome
+        }' "$file" >>"$rows"
+        if [ "$outcome" = missed ]; then
+          awk -F: 'NF { print "- " $1 ":" $2 }' "$file" >>"$missed"
+        fi
+      done < <(find "$results" -type f -name "$outcome.txt")
+    done
+  fi
+  {
+    echo "### New code: ${base:0:9}..${head:0:9}"
+    echo "$left edits left for later nights."
+    echo
+    echo '| package | tried | caught | missed | timed out | unviable |'
+    echo '|---|---|---|---|---|---|'
+    awk '{ seen[$1] = 1; n[$1, $2]++; all[$1]++ }
+      END { for (p in seen) printf "| %s | %d | %d | %d | %d | %d |\n",
+        p, all[p], n[p, "caught"], n[p, "missed"], n[p, "timeout"], n[p, "unviable"] }' "$rows" | sort
+    if [ -s "$missed" ]; then
+      echo
+      echo 'Missed edits:'
+      sort "$missed"
+    fi
+  } >>"$GITHUB_STEP_SUMMARY"
+
+  # A night whose lookup failed saves nothing: the last finished run's state
+  # stays, so the next night goes on from where that run stopped.
+  if [ "$failed" = true ]; then
+    return 0
+  fi
+  if [ "$shards" -gt 0 ] && [ "$result" != success ]; then
+    note 'Not every new-code shard finished, so the next night tries this range again.'
+    return 0
+  fi
+  mkdir -p new-code-state
+  if [ "$next" -ge "$total" ]; then
+    jq -cn --arg base "$head" '{$base}'
+  else
+    jq -cn --arg base "$base" --arg head "$head" --argjson next "$next" '{$base, $head, $next}'
+  fi >new-code-state/state.json
+}
+
+case "${1:-}:$#" in
+  plan:1) plan ;;
+  report:4) report "$2" "$3" "$4" ;;
+  *)
+    echo "scripts/mutants-new-code: want plan, or report <results-dir> <range> <shards-result>" >&2
+    exit 2
+    ;;
+esac

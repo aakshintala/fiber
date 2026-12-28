@@ -231,6 +231,7 @@ impl Tool for InertTool {
 
     fn effects(&self, _arguments: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: self.declared.clone(),
             subject: None,
             prefix: None,
@@ -985,6 +986,7 @@ impl Driver {
             }),
             arguments,
             effects: Effects {
+                deny_paths: Vec::new(),
                 declared: started.declared.clone(),
                 subject: None,
                 prefix: None,

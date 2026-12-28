@@ -116,6 +116,8 @@ pub(crate) struct Tools {
     awaiting: Option<String>,
     /// The answer's tools.
     infos: Vec<ToolInfo>,
+    /// The answer says a built-in tool is switched off.
+    built_in_off: bool,
     /// Every group's lists, re-read after each switch.
     switches: Vec<ToolSwitches>,
     /// Off rows shown so far: kept until the view closes, so switching one
@@ -141,6 +143,7 @@ impl Tools {
         let mut tools = Self {
             awaiting: Some(id),
             infos: Vec::new(),
+            built_in_off: false,
             switches,
             unlisted: Vec::new(),
             rows: Vec::new(),
@@ -280,11 +283,18 @@ impl Tools {
 
     /// The answer to the sent command: any other answer, and an answer to
     /// an older id, is ignored.
-    pub(crate) fn answered(&mut self, id: &str, tools: &[ToolInfo], ctx: &Ctx<'_>) {
+    pub(crate) fn answered(
+        &mut self,
+        id: &str,
+        tools: &[ToolInfo],
+        built_in_off: bool,
+        ctx: &Ctx<'_>,
+    ) {
         if self.awaiting.as_deref() != Some(id) {
             return;
         }
         self.infos = tools.to_vec();
+        self.built_in_off = built_in_off;
         self.awaiting = None;
         self.rebuild(ctx);
     }
@@ -365,44 +375,6 @@ impl Tools {
         self.list.rest_on(&self.takes(), self.rows.len(), shown);
     }
 
-    /// The source values read by the tools body, without its list cursor
-    /// or the terminal width used to fit rows.
-    pub(crate) fn slot_value(&self) -> serde_json::Value {
-        let switches = self
-            .switches
-            .iter()
-            .map(|switches| {
-                let group = match &switches.group {
-                    ToolGroup::Extension(name) => serde_json::json!({"kind": "extension", "name": name}),
-                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
-                };
-                serde_json::json!({
-                    "group": group,
-                    "project": {"enabled": switches.project.enabled, "disabled": switches.project.disabled},
-                    "everywhere": {"enabled": switches.everywhere.enabled, "disabled": switches.everywhere.disabled},
-                })
-            })
-            .collect::<Vec<_>>();
-        let unlisted = self
-            .unlisted
-            .iter()
-            .map(|(group, name)| {
-                let group = match group {
-                    ToolGroup::Extension(name) => {
-                        serde_json::json!({"kind": "extension", "name": name})
-                    }
-                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
-                };
-                serde_json::json!({"group": group, "name": name})
-            })
-            .collect::<Vec<_>>();
-        serde_json::json!({
-            "tools": self.infos,
-            "switches": switches,
-            "unlisted": unlisted,
-        })
-    }
-
     /// The frame to draw at `width` columns. `cost` is what a reload's
     /// cache rebuild costs, as the advice line says it, when known.
     pub(crate) fn frame(&self, width: usize, cost: Option<&str>) -> Frame {
@@ -435,8 +407,12 @@ impl Tools {
                 None => "a change rebuilds the cache on reload".to_owned(),
             }
         } else {
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-                .to_owned()
+            let rest = "Tools from MCP servers and extensions get switches here.";
+            if self.built_in_off {
+                rest.to_owned()
+            } else {
+                format!("Built-in tools are always on. {rest}")
+            }
         };
         below.push(advice);
         // With no row that takes a switch there is nothing to focus.

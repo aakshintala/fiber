@@ -33,6 +33,12 @@ mod handshake;
 /// inside the 5 s bound from the signal to exit.
 pub(crate) const STOP_CLOSE_WAIT: Duration = Duration::from_secs(1);
 
+/// The pair line that ends the output pump, after a stop answer: one NUL
+/// byte, which no JSON line holds. It never reaches the websocket. The pump
+/// cannot rely on end of file, since macOS can lose the wake-up of a
+/// write-side shutdown and leave the read asleep.
+pub(crate) const END_MARKER: &[u8] = b"\0";
+
 /// What `unauthenticated` says: the first command is `authenticate` with a
 /// held token, or `pair`.
 const UNAUTHENTICATED: &str = "The first command on the hub's port is `authenticate` with a device token the hub holds, or `pair`.";
@@ -122,6 +128,25 @@ impl Web {
             control: stream,
             drained: AtomicBool::new(drained),
         })
+    }
+
+    /// A drained websocket and the TCP peer that reads its frames: a test
+    /// outside this module drives `pump_lines` and sees what it sends.
+    #[allow(clippy::unwrap_used, reason = "a test fake; a failure is the test's")]
+    pub(crate) fn with_peer() -> (Arc<Web>, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let control = server.try_clone().unwrap();
+        let web = Arc::new(Web {
+            sink: Mutex::new(Sink {
+                stream: server,
+                closed: false,
+            }),
+            control,
+            drained: AtomicBool::new(true),
+        });
+        (web, peer)
     }
 }
 
@@ -540,15 +565,16 @@ fn one_line(message: &str) -> Vec<u8> {
 }
 
 /// Sends pair lines as text messages: one frame per line, without its
-/// newline. Ends at EOF or a failed send, with close 1000 unless one was
-/// sent, then shuts the pair and the TCP stream down.
-fn pump_lines(web: &Arc<Web>, bridge: UnixStream) {
+/// newline. Ends at `END_MARKER`, EOF or a failed send, with close 1000
+/// unless one was sent, then shuts the pair and the TCP stream down.
+pub(crate) fn pump_lines(web: &Arc<Web>, bridge: UnixStream) {
     let mut read = BufReader::new(bridge);
     loop {
         match support::framing::read_line(&mut read, support::framing::MAX_LINE) {
             Ok(None) | Err(_) => break,
             Ok(Some(buf)) => {
-                if web.text(String::from_utf8_lossy(&buf).as_bytes()).is_err() {
+                if buf == END_MARKER || web.text(String::from_utf8_lossy(&buf).as_bytes()).is_err()
+                {
                     break;
                 }
             }

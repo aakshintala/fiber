@@ -413,7 +413,7 @@ fn approved_hook_runs_from_its_pinned_copy_in_the_workspace() {
 #[test]
 fn pinned_script_reads_live_workspace_data_and_misses_its_sibling() {
     let setup = Setup::new();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let server = ProviderServer::start([support::hello(), support::hello()]).unwrap();
     setup.provider(&server);
     setup.install_hooks();
     setup.git_init();

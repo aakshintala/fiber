@@ -274,14 +274,17 @@ pub(crate) fn ask_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let id = match crate::open::resolve_project_sessions(
-        &home,
-        &project,
-        &resuming.selector,
-        &in_project,
-    ) {
+    // `ask` resumes a delegate named by id; the session commands refuse one.
+    let found =
+        crate::open::find_project_sessions(&home, &project, &resuming.selector, &in_project);
+    let id = match found {
         Ok(id) => id,
-        Err(error) => return ask_failed(error),
+        Err(log::Error::Delegate { id, .. }) => SessionId(id),
+        Err(error) => {
+            let error =
+                log::explain_missing(&home, &project, &resuming.selector, &in_project, error);
+            return ask_failed(failed(error.code(), error));
+        }
     };
     let Some(sessions) = candidates
         .into_iter()
@@ -379,9 +382,9 @@ pub(crate) fn session_resume(
     let project = worktree::project(&workspace);
     let candidates = log::candidate_sessions_dirs(&home, &project);
     let in_project = crate::open::in_project(&project, &worktree::project);
-    let sessions = match crate::open::resolve_project_sessions(&home, &project, &id.0, &in_project)
-    {
-        Ok(_) => candidates
+    // A delegate's resume comes through here too.
+    let sessions = match crate::open::find_project_sessions(&home, &project, &id.0, &in_project) {
+        Ok(_) | Err(log::Error::Delegate { .. }) => candidates
             .into_iter()
             .find(|sessions| log::SessionDir::new(sessions, &id).path().is_dir()),
         Err(_) => None,
@@ -689,8 +692,6 @@ fn resumed_session(
         },
         crate::parts::SessionLaunch {
             id: id.clone(),
-            reason: contract::events::ExtensionReason::Resume,
-            event_cursor: log.count(),
             env,
         },
         fiber_path.clone(),
@@ -715,6 +716,36 @@ fn resumed_session(
         overrides: Vec::new(),
     };
     crate::session_command::assemble_session(parts, inputs, signals, process)
+}
+
+/// The files under `workspace` that this session's completed calls changed
+/// and the folder now lacks, across the history it continues. A log that
+/// cannot be read names none: the list is only a display aid.
+pub(crate) fn gone_changes(dir: &Path, workspace: &Path) -> Vec<String> {
+    let mut gone = std::collections::BTreeSet::new();
+    for segment in log::history(dir).unwrap_or_default() {
+        for line in segment.lines(0).unwrap_or_default() {
+            if line.kind() != EventKind::ToolCallCompleted {
+                continue;
+            }
+            let Ok(done) = serde_json::from_value::<contract::events::ToolCallCompleted>(
+                serde_json::Value::Object(line.payload),
+            ) else {
+                continue;
+            };
+            gone.extend(
+                done.changes
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|change| change.path)
+                    .filter(|path| {
+                        let path = Path::new(path);
+                        path.starts_with(workspace) && matches!(path.try_exists(), Ok(false))
+                    }),
+            );
+        }
+    }
+    gone.into_iter().collect()
 }
 
 /// The first line's `session_started`, when it can be read. Old logs and
@@ -927,9 +958,24 @@ fn parse_override(arg: &str) -> Option<ParsedOverride> {
     Some(ParsedOverride { path, value })
 }
 
+/// The path of a saved override as config reads it: an extension's typed
+/// short name is expanded to its full name, as config does before it reports
+/// a key, so the path compares with the notices config emits.
+fn expanded_path(path: &[String]) -> Vec<String> {
+    match path {
+        [root, name, rest @ ..] if root == "extensions" => {
+            let mut expanded = vec![root.clone(), config::full_name(name)];
+            expanded.extend_from_slice(rest);
+            expanded
+        }
+        _ => path.to_vec(),
+    }
+}
+
 /// Removes ignored saved paths and returns the recorded paths it removed.
 /// A config notice may name an ignored parent of a dotted override, so it
-/// removes those children too and reports their parsed keys.
+/// removes those children too and reports their parsed keys. Paths compare
+/// in expanded form; a rewritten entry keeps the spelling the person typed.
 fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Vec<Vec<String>> {
     let mut removed_paths = Vec::new();
     for index in (0..saved.len()).rev() {
@@ -939,14 +985,15 @@ fn remove_ignored_saved_paths(saved: &mut Vec<String>, ignored: &[String]) -> Ve
         let Some(parsed) = parse_override(arg) else {
             continue;
         };
-        if parsed.path.starts_with(ignored) {
-            if !removed_paths.contains(&parsed.path) {
-                removed_paths.push(parsed.path.clone());
+        let path = expanded_path(&parsed.path);
+        if path.starts_with(ignored) {
+            if !removed_paths.contains(&path) {
+                removed_paths.push(path.clone());
             }
             saved.remove(index);
             continue;
         }
-        let Some(suffix) = ignored.strip_prefix(parsed.path.as_slice()) else {
+        let Some(suffix) = ignored.strip_prefix(path.as_slice()) else {
             continue;
         };
         let mut value = parsed.value;

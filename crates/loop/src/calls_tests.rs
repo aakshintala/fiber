@@ -451,6 +451,7 @@ fn allow(scope: RememberScope, prefix: &str) -> ReplyAnswer {
 /// An `executes` call of `tool` with `subject`, declaring no paths.
 fn judged(subject: &str) -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: vec![Effect::Executes],
             reversible: false,
@@ -721,6 +722,7 @@ impl Tool for Hold {
 
 fn reads() -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: vec![Effect::Reads],
             reversible: true,
@@ -2336,6 +2338,7 @@ fn answered(rx: &mpsc::Receiver<Answer>) -> Answer {
 
 fn writes(paths: &[String]) -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: vec![Effect::Writes],
             reversible: false,

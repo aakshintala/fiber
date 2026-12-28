@@ -827,7 +827,7 @@ impl Reads {
         self.pause_before_spawn();
         // The error arm drops the count it just raised: a `?` here would
         // skip it and hang the next settle.
-        let mut child = match command.process_group(0).spawn() {
+        let mut child = match support::spawn::spawn(command.process_group(0)) {
             Ok(child) => child,
             Err(error) => {
                 self.spawned_out();

@@ -17,13 +17,15 @@ use std::path::{Path, PathBuf};
 use fakes::ustar::{archive, gzip, header, sha256 as sha};
 
 use super::{
-    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, Target, is_bundled_update_conflict,
-    release_triple, stage_extensions_update_observed, stage_update, stage_update_observed,
+    BinaryDestinations, Observe, PUBLISHED_ARCHIVES, StagedExtensionsUpdate, StagedUpdate, Target,
+    is_bundled_update_conflict, release_triple, stage_extensions_update_observed_with_commit,
+    stage_update_observed_with_commit,
 };
 use crate::manage::{ArchiveMember, Request, plan};
 use crate::release::{Release, install_release_observed};
-use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error};
+use crate::{ConflictContext, ConflictRequirer, ConflictSide, Error, Origin};
 use contract::ErrorCode;
+use contract::clock::Clock;
 use contract::diag::{DebugLog, HttpRequest, Purpose};
 
 const RELEASE: &str = "0.2.0";
@@ -33,6 +35,59 @@ const TRIPLE: &str = "x86_64-unknown-linux-musl";
 /// The nightly release the fixture serves above [`RELEASE`].
 const NIGHTLY: &str = "0.2.1-nightly.20240101";
 const TAG_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// Stages with no release commit supplied and no download lines written.
+fn stage_update<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    installed_binary: Option<&Path>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed(
+        home,
+        release,
+        origin,
+        clock,
+        stage_docs,
+        BinaryDestinations {
+            fiber: installed_binary,
+            keeper: None,
+        },
+        &Observe {
+            debug: None,
+            clock: &support::clock::System,
+        },
+    )
+}
+
+/// Stages with no release commit supplied, so staging resolves the tag.
+fn stage_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    stage_docs: bool,
+    binaries: BinaryDestinations<'_>,
+    observe: &Observe<'_>,
+) -> Result<StagedUpdate<'c>, Error> {
+    stage_update_observed_with_commit(
+        home, release, origin, clock, stage_docs, binaries, None, observe,
+    )
+}
+
+/// As [`stage_update_observed`], for the extensions-only path.
+fn stage_extensions_update_observed<'c>(
+    home: &Path,
+    release: &Target,
+    origin: &Origin,
+    clock: &'c dyn Clock,
+    name: Option<&str>,
+    observe: &Observe<'_>,
+) -> Result<StagedExtensionsUpdate<'c>, Error> {
+    stage_extensions_update_observed_with_commit(home, release, origin, clock, name, None, observe)
+}
 
 #[test]
 fn fetch_scratch_refused_in_home_fails_stage_update() {
@@ -77,6 +132,12 @@ fn published_archives_match_the_releasing_table() {
 
 #[test]
 fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
+    if !fakes::under_group_writable_umask(concat!(
+        module_path!(),
+        "::fetch_scratch_in_home_is_removed_when_the_staged_update_drops"
+    )) {
+        return;
+    }
     let setup = Setup::new();
     setup.tag_release();
     let server = serve(
@@ -110,6 +171,21 @@ fn fetch_scratch_in_home_is_removed_when_the_staged_update_drops() {
     let update_prefix = format!("fiber-update-{pid}-");
     let fetch_prefix = format!("fiber-fetch-{pid}-");
     let names = listing();
+    let update = names
+        .iter()
+        .find(|name| name.starts_with(&update_prefix))
+        .unwrap();
+    for name in ["extensions", "binary"] {
+        let path = config::fetch_scratch_dir(&setup.home())
+            .join(update)
+            .join(name);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "{}",
+            path.display()
+        );
+    }
     // `docs/state.md`, "What each part holds": the cache directory holds a
     // fetch in progress. The doc promises no count of scratches, so the test
     // asks only that this update's scratch is there.

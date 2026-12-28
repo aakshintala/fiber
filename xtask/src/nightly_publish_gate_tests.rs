@@ -291,9 +291,89 @@ const TRIGGER_REACHABILITY_WORKFLOW: &str = r#"jobs:
 
 #[test]
 fn the_release_workflow_keeps_every_publish_path_reachable() {
+    let workflow = real_workflow();
     assert_eq!(
-        check_release_publish_reachability(&real_workflow()).unwrap(),
+        check_release_publish_reachability(&workflow).unwrap(),
         Vec::<String>::new()
+    );
+    let jobs = parse_workflow_jobs(&workflow).unwrap();
+    for job in &jobs {
+        for dependency in &job.needs {
+            assert!(
+                find_job(&jobs, dependency).is_some(),
+                "{} needs {dependency}",
+                job.id
+            );
+        }
+    }
+    let stable = TRIGGER_PATHS[0];
+    let publish = find_job(&jobs, "publish").unwrap();
+    assert_eq!(
+        publish.needs,
+        ["preflight", "candidate-files", "linux-x86_64-benchmarks"]
+    );
+    for candidate in ["success", "failure", "skipped", "cancelled"] {
+        for benchmark in ["success", "failure", "skipped", "cancelled"] {
+            for advisory in ["success", "failure", "skipped"] {
+                let statuses = std::collections::HashMap::from([
+                    ("preflight".to_owned(), "success".to_owned()),
+                    ("candidate-files".to_owned(), candidate.to_owned()),
+                    ("linux-x86_64-benchmarks".to_owned(), benchmark.to_owned()),
+                    ("benchmark-linux".to_owned(), advisory.to_owned()),
+                    ("benchmark-macos".to_owned(), advisory.to_owned()),
+                    ("nightly-preflight".to_owned(), "skipped".to_owned()),
+                    ("nightly-build".to_owned(), "skipped".to_owned()),
+                    ("macos-sign".to_owned(), "skipped".to_owned()),
+                ]);
+                assert_eq!(
+                    evaluate_job_condition(
+                        publish.condition.as_deref(),
+                        stable,
+                        &statuses,
+                        &publish.needs
+                    )
+                    .unwrap(),
+                    candidate == "success" && benchmark == "success",
+                    "candidate={candidate}, benchmark={benchmark}, advisory={advisory}"
+                );
+                for id in [
+                    "linux-x86_64-benchmarks",
+                    "benchmark-linux",
+                    "benchmark-macos",
+                ] {
+                    let job = find_job(&jobs, id).unwrap();
+                    assert_eq!(
+                        evaluate_job_condition(
+                            job.condition.as_deref(),
+                            stable,
+                            &statuses,
+                            &job.needs
+                        )
+                        .unwrap(),
+                        candidate == "success",
+                        "{id}, candidate={candidate}"
+                    );
+                }
+            }
+        }
+    }
+    let noop = TriggerPath {
+        version_changed: false,
+        ..stable
+    };
+    let statuses = std::collections::HashMap::from([
+        ("preflight".to_owned(), "success".to_owned()),
+        ("candidate-files".to_owned(), "success".to_owned()),
+        ("linux-x86_64-benchmarks".to_owned(), "success".to_owned()),
+    ]);
+    assert!(
+        !evaluate_job_condition(
+            publish.condition.as_deref(),
+            noop,
+            &statuses,
+            &publish.needs
+        )
+        .unwrap()
     );
 }
 
@@ -379,6 +459,7 @@ fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publi
             rehearse: false,
             version_changed: version_changed == "true",
             nightly_publish: false,
+            candidate: false,
         };
         assert_eq!(
             evaluate_job_condition(Some(STABLE_PUBLISH_STEP_IF), path, &statuses, &job.needs,)
@@ -603,6 +684,7 @@ fn job_conditions_cover_negation_success_and_text_truthiness() {
         rehearse: false,
         version_changed: false,
         nightly_publish: true,
+        candidate: false,
     };
     let nightly_needs = ["nightly-preflight".to_owned()];
     let nightly_succeeded =

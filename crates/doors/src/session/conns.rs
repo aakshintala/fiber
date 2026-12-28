@@ -33,6 +33,10 @@ pub(crate) struct Conns {
 pub(crate) struct State {
     live: Vec<(u64, Live)>,
     writers_open: u32,
+    /// Connections admitted after quiesce: unread and outside all drain waits.
+    held: Vec<Box<dyn Fn() + Send + Sync>>,
+    /// Socket teardown has started, after the log lock and path are gone.
+    closed: bool,
     /// The next connection id. Starts at 1, so a missed store cannot look
     /// like the first connection.
     next: u64,
@@ -98,6 +102,8 @@ impl Conns {
             state: Mutex::new(State {
                 live: Vec::new(),
                 writers_open: 0,
+                held: Vec::new(),
+                closed: false,
                 next: 1,
             }),
             writers: Condvar::new(),
@@ -113,6 +119,11 @@ impl Conns {
     pub(super) fn join_clients(&self, clock: &dyn Clock, until: Instant) -> usize {
         let live = {
             let mut state = lock(&self.state);
+            state.closed = true;
+            for shut in state.held.drain(..) {
+                shut();
+            }
+            self.writers.notify_all();
             for (_, live) in &state.live {
                 live.shut_now();
             }
@@ -143,9 +154,10 @@ impl Conns {
     /// ender stops the reader and shuts the socket, and `shut` shuts it
     /// once the ender is gone. A published connection never lacks them. The
     /// stopped check and the publication share the connection lock with
-    /// [`Conns::mark_stopped`] and [`Conns::join_clients`], so a reader
-    /// admitted after the stop is rejected: its stream is shut down and
-    /// its handle is returned for the caller to end, never published.
+    /// [`Conns::mark_stopped`] and [`Conns::join_clients`]. After the reader
+    /// stop, the socket is held unread until `join_clients`, outside the
+    /// reader and writer waits. After teardown it is shut immediately.
+    /// Either way the handle is returned for the caller to end and join.
     pub(crate) fn push_reader(
         &self,
         handle: JoinHandle<()>,
@@ -154,8 +166,14 @@ impl Conns {
     ) -> Result<u64, JoinHandle<()>> {
         let mut state = lock(&self.state);
         if self.stop.load(Ordering::Relaxed) {
-            drop(state);
-            ender();
+            if state.closed {
+                ender();
+            } else {
+                // Dropping the ender stops the unused read without shutting
+                // the socket. Only close may end the held connection.
+                state.held.push(shut);
+                drop(ender);
+            }
             return Err(handle);
         }
         let id = state.next;
@@ -375,15 +393,19 @@ impl Conns {
     pub(super) fn mark_stopped(&self) {
         // Held while storing, so a `push_reader` either publishes before
         // the stop and is reaped by `join_clients`, or sees the stop and
-        // is rejected: the check and the publication are atomic.
+        // is held unread until teardown: check and publication are atomic.
         let _state = lock(&self.state);
         self.stop.store(true, Ordering::Relaxed);
         self.writers.notify_all();
     }
 
+    pub(super) fn closed(&self) -> bool {
+        lock(&self.state).closed
+    }
+
     pub(super) fn wait_for_room(&self) {
         let state = lock(&self.state);
-        if self.stopped() {
+        if state.closed {
             return;
         }
         #[cfg(test)]

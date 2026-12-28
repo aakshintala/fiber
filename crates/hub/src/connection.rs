@@ -783,6 +783,7 @@ impl Hub {
         };
         // Held into the park: a change or a signal that lands after the
         // checks wakes this thread instead of nobody.
+        let _waiting = until.map(|until| support::clock::waiting("hub.idle", until));
         self.tick.park(self.clock.as_ref(), guard, until);
         Idle::Woken
     }
@@ -1295,6 +1296,7 @@ fn disconnect(hub: &Hub, n: u64) {
 #[derive(Default)]
 struct Remote {
     search: crate::file_search::Search,
+    pages: crate::recent_worker::Pages,
     login: crate::device_login::Login,
     fed: Option<u64>,
 }
@@ -1452,12 +1454,7 @@ fn on_command(
             hub.complete_command(writer, &line.id.0, accepted);
         }
         "dismiss" => answer(writer, hub, &line.id, hub.feed.dismiss(&line.args)),
-        "recent" => answer(
-            writer,
-            hub,
-            &line.id,
-            crate::feed::recent_for_hub(hub, &line.args),
-        ),
+        "recent" => remote.pages.submit(line.id, line.args, hub, writer),
         "sessions" => {
             // The hub's own writer and clock travel as one pair, and only
             // at debug: at info no callable is built and no stamp is taken.
@@ -2150,10 +2147,11 @@ impl Drop for Answering<'_> {
 }
 
 /// Writes one stop answer on a websocket behind the drain barrier: a
-/// `hub-stop-out` thread writes under the connection writer lock and
-/// shuts the bridge write side, so the pump forwards the answer, then
-/// its close, then drains; the serving thread parks on the tick until
-/// written and `web.drained()`, or `STOP_CLOSE_WAIT`.
+/// `hub-stop-out` thread writes the answer and the pump's end marker under
+/// the connection writer lock and shuts the bridge write side, so later
+/// writes fail and the pump forwards the answer, then its close, then
+/// drains; the serving thread parks on the tick until written and
+/// `web.drained()`, or `STOP_CLOSE_WAIT`.
 fn drain_web(
     hub: &Hub,
     writer: &Arc<Mutex<UnixStream>>,
@@ -2162,7 +2160,11 @@ fn drain_web(
     payload: Map<String, Value>,
 ) {
     let written = Arc::new(AtomicBool::new(false));
-    let line = Arc::new(line(hub, kind, payload));
+    // The answer line, then the marker line, in one write.
+    let mut answer = line(hub, kind, payload);
+    answer.push(b'\n');
+    answer.extend_from_slice(crate::port::END_MARKER);
+    let line = Arc::new(answer);
     let wrote = spawn(hub, "hub-stop-out", {
         let writer = Arc::clone(writer);
         let written = Arc::clone(&written);

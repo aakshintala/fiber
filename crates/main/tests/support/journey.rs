@@ -273,6 +273,20 @@ pub(crate) fn grid_text(
     text.join("\n")
 }
 
+/// Standard-base64 decode for OSC 52 payloads, which the clipboard
+/// always pads to a multiple of four (`docs/dependencies.md`: the
+/// `base64` crate covers the terminal's copy through OSC 52).
+pub(crate) fn decode_base64(bytes: &[u8]) -> String {
+    use base64::Engine;
+    assert!(bytes.len().is_multiple_of(4), "padded base64");
+    String::from_utf8(
+        base64::engine::general_purpose::STANDARD
+            .decode(bytes)
+            .expect("base64 payload"),
+    )
+    .expect("utf-8 copy")
+}
+
 /// The one `tui` config object every journey writes: no rail and no panel
 /// cards, so no live figure or temp path reaches a snapshot.
 pub(crate) fn tui_off() -> Value {

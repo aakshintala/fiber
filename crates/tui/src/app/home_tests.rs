@@ -911,7 +911,8 @@ fn a_left_with_an_unknown_how_changes_nothing() {
 
 /// A resumed session folds its log, so its first status can carry the
 /// same `since` as the one it held when it crashed. That status, written
-/// later, still means the session is live (`docs/tui.md`, "The rail").
+/// later by a new process, still means the session is live
+/// (`docs/tui.md`, "The rail").
 #[test]
 fn a_resumed_crashed_session_is_live_before_its_next_turn() {
     let mut app = home_with(80, 24, launch());
@@ -4035,7 +4036,7 @@ fn delete_or_shift_backspace_on_an_exited_row_asks() {
 }
 
 #[test]
-fn delete_on_an_archived_row_asks() {
+fn delete_on_an_archived_row_deletes_it() {
     let mut app = home_with_archived_row();
     drawn(&mut app);
     let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
@@ -4044,6 +4045,18 @@ fn delete_on_an_archived_row_asks() {
         question(&app),
         "Delete filed work (s_bbbbbbbbbbbbbbbb)? It cannot be undone · Enter delete · Esc keep"
     );
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    let lines = commands(sents.into_iter().map(|sent| sent.line).collect());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "delete");
+    assert_eq!(lines[0]["args"]["session"], "s_bbbbbbbbbbbbbbbb");
+    app.on_line(forgot("session_deleted", "s_bbbbbbbbbbbbbbbb", "-w"));
+    let id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(!app.home.sessions.is_archived(&id));
+    assert!(app.home.sessions.by_key(key).is_none());
 }
 
 #[test]
@@ -6960,6 +6973,28 @@ fn the_offer_shows_iff_the_seam_says_pending() {
 }
 
 #[test]
+fn a_late_import_offer_leaves_a_typed_digit_in_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    let _ = linked(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert!(matches!(app.on_key(Key::Char('a'), now), Effect::None));
+    assert_eq!(app.input().expand(), "a");
+
+    app.set_import_offer(true);
+    let effect = app.on_key(Key::Char('1'), now);
+    assert_eq!(
+        app.input().expand(),
+        "a1",
+        "a late offer must not take a prompt digit; effect: {effect:?}"
+    );
+    assert!(
+        matches!(effect, Effect::None),
+        "no import may be sent: {effect:?}"
+    );
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
@@ -8509,6 +8544,46 @@ fn home_with_archived_row() -> App {
 }
 
 #[test]
+fn reconnect_removes_archived_sessions_deleted_elsewhere() {
+    let mut app = home_with_archived_row();
+    app.disconnected();
+    let lines = commands(app.on_line(hello()));
+    let archived = archived_ask_id(&lines);
+    app.on_line(accepted(&archived, json!({"sessions": [], "total": 0})));
+    let deleted = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(app.home.sessions.row(&deleted).is_none());
+    assert!(!app.home.sessions.has_archived());
+}
+
+#[test]
+fn reconnect_keeps_archived_row_keys_and_replaces_the_first_page() {
+    let mut app = home_with_archived_row();
+    let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
+    let rows = crate::home::recent_rows(&json!({"sessions": [
+        exited("s_cccccccccccccccc", "deleted elsewhere")
+    ]}))
+    .0;
+    app.home.sessions.archived_scoped("-w", rows);
+    app.disconnected();
+    let lines = commands(app.on_line(hello()));
+    let archived = archived_ask_id(&lines);
+    app.on_line(accepted(
+        &archived,
+        json!({
+            "sessions": [exited("s_bbbbbbbbbbbbbbbb", "filed work")], "total": 1
+        }),
+    ));
+    assert_eq!(row_key(&app, "s_bbbbbbbbbbbbbbbb"), key);
+    assert_eq!(app.home.sessions.archived_loaded("-w"), 1);
+    assert!(
+        app.home
+            .sessions
+            .row(&contract::SessionId("s_cccccccccccccccc".to_owned()))
+            .is_none()
+    );
+}
+
+#[test]
 fn archived_status_unarchives_the_row_without_duplicating_it() {
     let mut app = home_with_archived_row();
     let id = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
@@ -9636,6 +9711,46 @@ fn press_archive(app: &mut App) -> String {
 fn answered(app: &mut App, command: &str) {
     app.on_line(accepted(command, json!({})));
     drawn(app);
+}
+
+#[test]
+fn deleting_a_fold_key_selects_the_renamed_header_before_another_project() {
+    for (old_fold, new_fold) in [
+        (Spot::More(3), Spot::More(2)),
+        (Spot::Archived(3), Spot::Archived(2)),
+    ] {
+        let before = [
+            Spot::Entry(1),
+            Spot::Entry(2),
+            Spot::Entry(3),
+            old_fold,
+            Spot::Entry(4),
+        ];
+        let now = [Spot::Entry(1), Spot::Entry(2), new_fold, Spot::Entry(4)];
+        assert_eq!(super::renamed_fold_after_removal(&before, &now, 2), Some(2));
+    }
+}
+
+#[test]
+fn deleting_the_first_archived_row_selects_the_next_session() {
+    let mut app = home_with_archived_row();
+    let rows = crate::home::recent_rows(&json!({"sessions": [
+        exited("s_cccccccccccccccc", "more filed work")
+    ]}))
+    .0;
+    app.home.sessions.archived_scoped("-w", rows);
+    app.home.sessions.open_archived("-w");
+    drawn(&mut app);
+    focus_on(&mut app, "s_bbbbbbbbbbbbbbbb");
+    let key = row_key(&app, "s_bbbbbbbbbbbbbbbb");
+    ask_row_delete(&mut app, key, &["s_bbbbbbbbbbbbbbbb"]);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let Effect::SendTracked(sents) = app.on_key(Key::Enter, now) else {
+        panic!("Enter deletes");
+    };
+    answered(&mut app, &sents[0].id.0);
+    assert_eq!(focused_session(&app).as_deref(), Some("s_cccccccccccccccc"));
 }
 
 #[test]

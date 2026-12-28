@@ -486,22 +486,6 @@ impl KeysScreen {
         self.message = Some(format!("Not saved: {message}"));
     }
 
-    /// The source values read by the rebinding body, without selection,
-    /// display-line scrolling or width-wrapped columns.
-    pub(crate) fn slot_value(&self, keys: &Keyset) -> serde_json::Value {
-        let bindings = BINDINGS
-            .iter()
-            .map(|binding| {
-                serde_json::json!({
-                    "id": binding.id,
-                    "keys": keys.shown(binding),
-                    "description": binding.description,
-                })
-            })
-            .collect::<Vec<_>>();
-        serde_json::json!({"bindings": bindings})
-    }
-
     /// The frame at `height`: every action wrapped inside its own
     /// columns, one display line per wrapped row, with how each line
     /// joins the one before, the message or the clash line below them,
@@ -593,11 +577,19 @@ impl KeysScreen {
 /// widths while they fit in the room past the gutter and the two
 /// separators, else the id keeps its widest capped at half the room
 /// and the keys and description share the rest in proportion, one
-/// column each at least, the spare column to the keys.
+/// column each at least, the spare column to the keys. The keys take
+/// their widest key name, so none splits, while it is at most half of
+/// what they share with the description.
 pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
     let mut wide = (1usize, 1usize, 1usize);
+    let mut name = 0usize;
     for binding in BINDINGS {
-        wide.0 = wide.0.max(crate::format::width(&keys.labels(binding.id)));
+        let labels = keys.labels(binding.id);
+        name = labels
+            .split(' ')
+            .map(crate::format::width)
+            .fold(name, usize::max);
+        wide.0 = wide.0.max(crate::format::width(&labels));
         wide.1 = wide.1.max(crate::format::width(binding.id));
         wide.2 = wide.2.max(crate::format::width(binding.description));
     }
@@ -609,7 +601,11 @@ pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
     let rest = room.saturating_sub(id);
     let total = wide.0.saturating_add(wide.2).max(1);
     let share = |wide: usize| wide.saturating_mul(rest) / total;
-    let (mut label, description) = (share(wide.0).max(1), share(wide.2).max(1));
+    let (mut label, mut description) = (share(wide.0).max(1), share(wide.2).max(1));
+    if name <= rest / 2 {
+        label = label.max(name);
+        description = description.min(rest.saturating_sub(label)).max(1);
+    }
     // The floored shares leave at most one column unused, so one step
     // fills it: the keys take it while the shares leave room.
     // No narrower-than-widest guard: in the share branch rest tops out at

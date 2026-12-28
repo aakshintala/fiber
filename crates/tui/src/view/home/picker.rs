@@ -205,16 +205,11 @@ pub(super) fn draw_typed_picker(
             TypedRow::Typed => {
                 let (symbol, style) =
                     crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
-                body.push(overlay::Row {
-                    spans: vec![
-                        Span::styled("› ".to_owned(), info),
-                        Span::raw(cut_left(&typed.text, text)),
-                        Span::styled(symbol, style),
-                    ],
-                    right: Vec::new(),
-                    targets: Vec::new(),
-                    barred: false,
-                });
+                body.push(overlay::Row::of(vec![
+                    Span::styled("› ".to_owned(), info),
+                    Span::raw(cut_left(&typed.text, text)),
+                    Span::styled(symbol, style),
+                ]));
             }
             TypedRow::Completion(at) => {
                 let name = &typed.completions[*at];
@@ -237,27 +232,15 @@ pub(super) fn draw_typed_picker(
                     barred: focused,
                 });
             }
-            TypedRow::Missing => body.push(overlay::Row {
-                spans: vec![
-                    Span::styled("  ".to_owned(), dim),
-                    Span::styled("no such directory".to_owned(), dim),
-                ],
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            }),
-            TypedRow::Blank => body.push(overlay::Row {
-                spans: Vec::new(),
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            }),
-            TypedRow::Header => body.push(overlay::Row {
-                spans: vec![Span::styled("── recents ──".to_owned(), dim)],
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            }),
+            TypedRow::Missing => body.push(overlay::Row::of(vec![
+                Span::styled("  ".to_owned(), dim),
+                Span::styled("no such directory".to_owned(), dim),
+            ])),
+            TypedRow::Blank => body.push(overlay::Row::of(Vec::new())),
+            TypedRow::Header => body.push(overlay::Row::of(vec![Span::styled(
+                "── recents ──".to_owned(),
+                dim,
+            )])),
             TypedRow::Recent(at) => {
                 let name = &recents[*at];
                 body.push(overlay::Row {

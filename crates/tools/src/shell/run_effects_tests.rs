@@ -61,6 +61,7 @@ impl Ask for NoAsk {
 
 fn effects_with(confined: bool) -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: Vec::new(),
             reversible: true,

@@ -143,7 +143,7 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
 
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     client.send(
         &json!({
             "id": "c_start",
@@ -369,7 +369,7 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
     setup.provider(&server);
     init_repo(setup.deadline, &setup.workspace());
     let workspace = workspace_text(&setup);
-    let _ask_guard = SessionGuard::arm(setup.deadline, &workspace);
+    let _ask_guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     // Text only, so the path and branch are gone after exit.
     let first = first_run(&setup);
@@ -386,7 +386,7 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
 
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
-    let repo_guard = SessionGuard::arm(setup.deadline, &first.repository);
+    let repo_guard = SessionGuard::arm(setup.deadline, &setup.home(), &first.repository);
     let sub = subscribe(&client, &first.id);
     let mut stream = until_resumed(&client, "the resumed fiber_started");
     // Made again at the same path and branch, from the new HEAD.
@@ -494,7 +494,7 @@ fn a_hub_resume_removes_a_clean_recreated_worktree_at_the_end() {
     setup.provider(&server);
     init_repo(setup.deadline, &setup.workspace());
     let workspace = workspace_text(&setup);
-    let _ask_guard = SessionGuard::arm(setup.deadline, &workspace);
+    let _ask_guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     let first = first_run(&setup);
     assert!(!first.path.exists());
@@ -502,7 +502,7 @@ fn a_hub_resume_removes_a_clean_recreated_worktree_at_the_end() {
 
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
-    let repo_guard = SessionGuard::arm(setup.deadline, &first.repository);
+    let repo_guard = SessionGuard::arm(setup.deadline, &setup.home(), &first.repository);
     let sub = subscribe(&client, &first.id);
     let mut stream = until_resumed(&client, "the resumed fiber_started");
     assert!(first.path.exists(), "the worktree exists again");
@@ -571,7 +571,7 @@ fn a_hub_resume_of_a_kept_worktree_runs_in_it_and_never_removes_it() {
     setup.provider(&server);
     init_repo(setup.deadline, &setup.workspace());
     let workspace = workspace_text(&setup);
-    let _ask_guard = SessionGuard::arm(setup.deadline, &workspace);
+    let _ask_guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     // The reply writes, so the worktree is kept.
     let first = first_run(&setup);
@@ -586,7 +586,7 @@ fn a_hub_resume_of_a_kept_worktree_runs_in_it_and_never_removes_it() {
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let path_text = first.path.to_string_lossy().into_owned();
-    let path_guard = SessionGuard::arm(setup.deadline, &path_text);
+    let path_guard = SessionGuard::arm(setup.deadline, &setup.home(), &path_text);
     let sub = subscribe(&client, &first.id);
     let mut stream = until_resumed(&client, "the resumed fiber_started");
     send_prompt(&client, "c_prompt", &first.id, "write again");
@@ -684,7 +684,7 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     setup.provider(&server);
     init_repo(setup.deadline, &setup.workspace());
     let workspace = workspace_text(&setup);
-    let _ask_guard = SessionGuard::arm(setup.deadline, &workspace);
+    let _ask_guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
 
     let first = first_run(&setup);
     assert!(!first.path.exists());
@@ -698,7 +698,7 @@ fn a_full_subscribe_with_a_gone_worktree_repository_replays_the_fold_and_changes
     .unwrap();
     let hub: Arc<Mutex<Option<DetachedHub>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
-    let repo_guard = SessionGuard::arm(setup.deadline, &first.repository);
+    let repo_guard = SessionGuard::arm(setup.deadline, &setup.home(), &first.repository);
     // The recorded worktree is gone and its repository is gone too, so
     // the workspace cannot be made again: a `full` subscribe replays the
     // log with the missing repository beside the fold's boundary, then

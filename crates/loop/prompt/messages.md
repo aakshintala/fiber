@@ -10,6 +10,14 @@
 
 {guidelines}
 
+## script-only
+
+# Script-only tools
+
+These tools are not in your tool list. A script calls one with `host.tool`, and `host.tool_info(name)` returns its description, schema and guidelines.
+
+{names}
+
 ## session
 
 # Session
@@ -113,6 +121,10 @@ Fiber: monitor {job_id} printed:
 
 Fiber: delegate {job_id} finished. Its final message:
 {text}
+
+## delegate-finished-empty
+
+Fiber: delegate {job_id} finished. It wrote no final message.
 
 ## delegate-questions
 

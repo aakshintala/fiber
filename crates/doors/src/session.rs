@@ -104,6 +104,9 @@ pub(crate) struct Gate {
     /// What the `tools` command answers with; a `model` switch changes it
     /// through [`Session::declarer`].
     pub(crate) tools: Mutex<Vec<ToolInfo>>,
+    /// The `tools` answer's `built_in_off`, set through
+    /// [`Session::built_in_off_setter`].
+    pub(crate) built_in_off: AtomicBool,
     /// The bytes-to-tokens rate the `tools` answer converts sizes with:
     /// seeded from the events the log replayed, then folded from each event
     /// the log offers before its `append` returns.
@@ -612,6 +615,17 @@ impl Session {
         debug_assert!(stored.is_ok(), "images is wired once");
     }
 
+    /// Sets whether a built-in tool is switched off, which the `tools`
+    /// answer says. It holds the gate weakly.
+    pub fn built_in_off_setter(&self) -> Arc<dyn Fn(bool) + Send + Sync> {
+        let gate = Arc::downgrade(&self.gate);
+        Arc::new(move |off| {
+            if let Some(gate) = gate.upgrade() {
+                gate.built_in_off.store(off, Ordering::Release);
+            }
+        })
+    }
+
     /// What changes one entry of the `tools` answer when a `model` switch
     /// applies (`docs/tools.md`, "Seeing the tools"): `Some` replaces the
     /// entry named `name`, or adds it before the first entry whose name sorts
@@ -839,10 +853,11 @@ impl Session {
     /// replacement listener's backlog is full, and when the path is gone,
     /// or was rebound by another listener, nothing can wake this session's
     /// `accept`, so a join would block forever; process exit ends the
-    /// thread. A connection the loop admits after the stop is rejected, not
-    /// served: the stopped check and the reader's publication share the
-    /// connection lock, so a late reader's stream is shut down and its
-    /// thread ends instead of leaking. A reader can still admit a shell
+    /// thread. Until socket teardown, a connection admitted after the reader
+    /// stop is held open and unread: the stopped check and publication share
+    /// the connection lock. Its unused thread ends immediately and the socket
+    /// adds nothing to the reader or writer waits. After teardown a late
+    /// connection is shut immediately. A reader can still admit a shell
     /// from a line already in its buffer when the readers were stopped;
     /// that shell starts cancelled, its answer is written before its writer
     /// ends or the line is cut `indeterminate` at the grace, and the second
@@ -1217,6 +1232,7 @@ fn open_in(
         session_id,
         hub_pid: Mutex::new(recorded_hub_pid(home)),
         tools: Mutex::new(tools),
+        built_in_off: AtomicBool::new(false),
         rate,
         _feed: feed,
         commands: Mutex::new(Vec::new()),

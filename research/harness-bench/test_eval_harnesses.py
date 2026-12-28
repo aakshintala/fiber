@@ -293,6 +293,14 @@ class PiSessionTests(Case):
         self.assertEqual([r.code_mode for r in results], [False, True])
         self.assertTrue(eval_protocol.check_passed(results))
 
+    def test_nested_tool_usage_counts_as_a_request(self):
+        result = pi_result("1", "codemode", "done")
+        result["message"]["usage"] = {"input": 2, "cacheRead": 3, "output": 4}
+        found = eval_pi.measures([pi_reply(), result])
+        self.assertEqual(found["requests"], 2)
+        self.assertEqual((found["input_tokens"], found["cache_read_tokens"],
+                          found["output_tokens"]), (12, 6, 9))
+
     def test_a_missing_count_is_unavailable(self):
         reply = pi_reply()
         del reply["message"]["usage"]["output"]
@@ -313,13 +321,13 @@ def fiber_tree(root):
     return {**KEYS, "FIBER_HOME": str(home), "FIBER_BIN_DIR": str(binaries)}
 
 
-def fiber_session(box, env, logs, provider="openai"):
+def fiber_session(box, env, logs, provider="openai", setup="all-tools"):
     container = eval_container.Container(box, logs, tuple(KEYS.values()))
     return eval_fiber.FiberSession(
         container,
         provider=provider,
         model=f"{provider}/m1",
-        setup="all-tools",
+        setup=setup,
         env=env,
     )
 
@@ -348,6 +356,27 @@ def usage(seq, generation, tokens):
 
 
 class FiberSetupTests(Case):
+    def test_container_explicitly_selects_package_reviewer_even_for_same_model(self):
+        env = fiber_tree(self.root)
+        for provider in ("codex", "openai", "anthropic"):
+            with self.subTest(provider=provider):
+                package = eval_fiber.REPO / "providers" / provider / "providers" / f"{provider}.json"
+                reviewer = f"{provider}/{json.loads(package.read_text())['reviewer_model']}"
+                box = FakeBox()
+                session = fiber_session(box, env, self.root / provider, provider)
+                session.model = reviewer
+                asyncio.run(session.prepare())
+                home = "/home/agent/.fiber"
+                copied = box.dirs.get(home, {})
+                config = json.loads(
+                    copied.get("config.json")
+                    or box.files.get(f"{home}/config.json", "{}")
+                )
+                self.assertEqual(config.get("reviewer", {}).get("model"), reviewer)
+                if provider == "codex":
+                    self.assertEqual(config["providers"]["codex"]["credential"], LABEL)
+                self.assert_no_key_in_a_command(box)
+
     def test_all_tools_installs_every_first_party_extension(self):
         env = fiber_tree(self.root)
         box = FakeBox()
@@ -364,9 +393,11 @@ class FiberSetupTests(Case):
                 "init memory muse openai opencode openrouter vertex".split()
             ),
         )
-        # A fresh install writes no configuration.
+        # A fresh install writes no settings but the reviewer's model, which
+        # the kit names so that the reviewer is never off by default.
         self.assertEqual(
-            [t for t in box.dirs if t.endswith("/.fiber")], []
+            json.loads(box.dirs["/home/agent/.fiber"]["config.json"]),
+            {"reviewer": {"model": "openai/gpt-6-luna"}},
         )
         self.assertIn("/tmp/fiber-bin/fiber", box.files)
         self.assertIn("/tmp/fiber-bin/fiber-keeper", box.files)
@@ -408,12 +439,27 @@ class FiberSetupTests(Case):
         )
         self.assert_no_key_in_a_command(box)
 
-    def test_a_restricted_setup_is_never_run(self):
-        for setup in ("bash-only", "code-mode-only"):
-            self.assertIn("docs/tui.md", eval_fiber.FIBER.unsupported[setup])
-            with self.assertRaises(ValueError):
-                eval_fiber.FiberSession(
-                    None, provider="openai", model="m", setup=setup, env={}
+    def test_each_restricted_setup_adds_only_tool_modes(self):
+        expected = {
+            "bash-only": {
+                "tools_default": "off",
+                "tools": {"shell": {"mode": "on"}, "codemode": {"mode": "off"}},
+            },
+            "code-mode-only": {"tools_default": "script_only"},
+        }
+        env = fiber_tree(self.root)
+        for setup, modes in expected.items():
+            with self.subTest(setup=setup):
+                box = FakeBox()
+                session = fiber_session(box, env, self.root / setup, setup=setup)
+                asyncio.run(session.prepare())
+                self.assertEqual(
+                    json.loads(box.dirs["/home/agent/.fiber"]["config.json"]),
+                    {"reviewer": {"model": "openai/gpt-6-luna"}, **modes},
+                )
+                # Code mode is an extension, so its scripts need it installed.
+                self.assertTrue(
+                    any(c.endswith("/extensions/codemode") for c in box.commands)
                 )
 
     def test_later_turns_resume_the_session(self):
@@ -447,13 +493,15 @@ class FiberEventTests(Case):
             event("tool_call_requested", 4, "a1", name="codemode",
                   arguments={"source": 'host.tool("shell", {command="eval-check"})'}),
             event("tool_call_requested", 5, "a2", name="shell",
-                  arguments={"command": "eval-check"}, ran_by={"extension": "codemode"}),
-            event("tool_call_completed", 6, "a2",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_started", 6, "a2", effects=[], reversible=True),
+            event("tool_call_completed", 7, "a2",
                   content=[{"type": "text", "text": FAIL_LINE}]),
-            event("tool_call_completed", 7, "a1",
+            event("tool_call_completed", 8, "a1",
                   content=[{"type": "text", "text": PASS_LINE}]),
-            preamble(8, "codemode"),
-            usage(9, "g2", (1, 2, 4)),
+            preamble(9, "codemode"),
+            usage(10, "g2", (1, 2, 4)),
         ]
         # A resume may print a durable line again.
         log += log[:4]
@@ -486,6 +534,79 @@ class FiberEventTests(Case):
                 eval_fiber._lua_as_script(source), PASS_LINE, True
             )
             self.assertEqual(eval_protocol.check_passed([script]), ran, source)
+
+    def test_a_printed_check_line_does_not_end_a_fiber_run(self):
+        # The script prints the check's name and its pass line, and runs nothing.
+        script = 'print("eval-check"); print("EVAL_CHECK: PASS")'
+        printed = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_completed", 3, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[
+            fiber_turn(1, printed), fiber_turn(2, []),
+            fiber_turn(3, []), fiber_turn(4, []),
+        ])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertFalse(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 3)
+        self.assertEqual(
+            box.prompts, ["do it", "Keep going.", "Keep going.", "Keep going."]
+        )
+
+    def test_a_shell_run_of_the_check_in_a_script_ends_a_fiber_run(self):
+        script = 'local r = host.tool("shell", {command="eval-check"}); print(r.output)'
+        ran = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_requested", 3, "a2", name="shell",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_started", 4, "a2", effects=[], reversible=True),
+            event("tool_call_completed", 5, "a2",
+                  content=[{"type": "text", "text": PASS_LINE}]),
+            event("tool_call_completed", 6, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[fiber_turn(1, ran)])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertTrue(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 0)
+        self.assertEqual(box.prompts, ["do it"])
+
+    def test_a_denied_inner_check_run_does_not_end_a_fiber_run(self):
+        # The script's shell call is requested, then denied before it starts,
+        # so nothing ran; the script still prints the pass line.
+        script = (
+            'local r = host.tool("shell", {command="eval-check"}); '
+            'print("EVAL_CHECK: PASS")'
+        )
+        denied = [
+            preamble(1, "codemode", "shell"),
+            event("tool_call_requested", 2, "a1", name="codemode",
+                  arguments={"source": script}),
+            event("tool_call_requested", 3, "a2", name="shell",
+                  arguments={"command": "eval-check"},
+                  ran_by={"extension": "codemode", "outer_action_id": "a1"}),
+            event("tool_call_completed", 4, "a1",
+                  content=[{"type": "text", "text": f"{PASS_LINE}\nScript finished"}]),
+        ]
+        box = FakeBox(turns=[
+            fiber_turn(1, denied), fiber_turn(2, []),
+            fiber_turn(3, []), fiber_turn(4, []),
+        ])
+        session = fiber_session(box, {}, self.root / "l")
+        outcome = asyncio.run(eval_protocol.drive(session, "do it"))
+        self.assertFalse(outcome.ended_done)
+        self.assertEqual(outcome.keep_going_turns, 3)
+        self.assertEqual(
+            box.prompts, ["do it", "Keep going.", "Keep going.", "Keep going."]
+        )
 
 
 class HarborAgentTests(Case):
@@ -569,7 +690,8 @@ class HarborAgentTests(Case):
 class FakeHarbor:
     """Stands in for `harbor run`: writes what a trial would leave."""
 
-    def __init__(self, reward=1, exception=None, code=0):
+    def __init__(self, reward=1, exception=None, code=0, declared=("bash",)):
+        self.declared = list(declared)
         self.result = {"verifier_result": {"rewards": {"reward": reward}},
                        "exception_info": exception}
         self.code = code
@@ -583,7 +705,7 @@ class FakeHarbor:
         outcome = {
             "drive": {"keep_going_turns": 1, "ended_done": True, "wall_seconds": 2.0},
             "input_tokens": 1, "cache_read_tokens": 2, "output_tokens": 3,
-            "requests": 4, "tool_calls": 5, "declared_tools": ["bash"],
+            "requests": 4, "tool_calls": 5, "declared_tools": self.declared,
         }
         (jobs.parent / "outcome.json").write_text(json.dumps(outcome))
         return subprocess.CompletedProcess(command, self.code, f"log {OPENAI_KEY}", "")
@@ -623,6 +745,30 @@ class HostTests(Case):
             shutil.rmtree(self.root / "work", ignore_errors=True)
             with self.assertRaises(RuntimeError):
                 asyncio.run(eval_pi.PiHarness(run=harbor).run_cell(self.spec()))
+
+    def test_a_restricted_fiber_cell_is_saved_only_with_its_one_tool(self):
+        for setup, declared, failed in (
+            ("bash-only", ["shell"], 0),
+            ("bash-only", ["codemode", "shell"], 1),
+            ("code-mode-only", ["codemode"], 0),
+            ("code-mode-only", ["codemode", "shell"], 1),
+        ):
+            with self.subTest(setup=setup, declared=declared):
+                out = self.root / f"{setup}-{len(declared)}"
+                harness = eval_fiber.FiberHarness(run=FakeHarbor(declared=declared))
+                plan = eval_kit.Plan(
+                    ["openai/m1"], ["fiber"], [setup], ["install-token"], 1, out
+                )
+                with contextlib.redirect_stdout(
+                    io.StringIO()
+                ), contextlib.redirect_stderr(io.StringIO()):
+                    result = eval_kit.run_plan(
+                        plan, KEYS, eval_kit.PROVIDERS, {"fiber": harness},
+                        eval_kit.TASKS,
+                    )
+                self.assertEqual(result, failed)
+                saved = list((out / "cells").glob("*.json"))
+                self.assertEqual(len(saved), 1 - failed)
 
     def test_a_missing_program_or_login_is_named(self):
         for harness in eval_kit.HARNESSES.values():

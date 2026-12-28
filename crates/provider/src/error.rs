@@ -101,7 +101,12 @@ pub enum Error {
     /// HTTP status or inside the reply stream (`docs/errors.md`,
     /// "Recognising a quota or billing error").
     #[error("reported a quota or billing limit in the reply stream.")]
-    QuotaExceeded(String),
+    QuotaExceeded {
+        /// The provider's own failure code, when supplied.
+        code: Option<String>,
+        /// The provider's own message.
+        message: String,
+    },
     /// The request could not be signed, so it was never sent.
     #[error("could not be signed: {0}")]
     Sign(contract::signing::Error),
@@ -124,7 +129,7 @@ impl Error {
             Self::StreamIncomplete(_) => ErrorCode::StreamIncomplete,
             Self::ReplyFailed { code, message } => reply_failed_code(code.as_deref(), message),
             Self::UnknownStopReason(_) => ErrorCode::UnknownStopReason,
-            Self::QuotaExceeded(_) => ErrorCode::QuotaExceeded,
+            Self::QuotaExceeded { .. } => ErrorCode::QuotaExceeded,
             Self::ContextOverflow(_) => ErrorCode::ContextOverflow,
             Self::Refused(_) => ErrorCode::Refused,
             // A credential failure carries its own code: a failed `sign()`
@@ -152,7 +157,7 @@ impl Error {
             | Self::ReplyFailed { .. }
             | Self::UnknownStopReason(_)
             | Self::ContextOverflow(_)
-            | Self::QuotaExceeded(_)
+            | Self::QuotaExceeded { .. }
             | Self::Refused(_) => None,
         }
     }
@@ -175,7 +180,9 @@ impl Error {
                 Some((Some(*status), secrets.redact(&body_message(body)))),
             ),
             Self::ReplyFailed { message, .. } => (None, Some((Some(200), secrets.redact(message)))),
-            Self::QuotaExceeded(message) => (None, Some((Some(200), secrets.redact(message)))),
+            Self::QuotaExceeded { message, .. } => {
+                (None, Some((Some(200), secrets.redact(message))))
+            }
             Self::Sign(
                 contract::signing::Error::Failed(text)
                 | contract::signing::Error::Credential { message: text, .. }
@@ -234,8 +241,29 @@ impl Error {
             message,
             retry_after_ms,
             provider: said.map(|(status, message)| ProviderFailure {
-                name: provider.to_owned(),
+                name: provider.into(),
                 status,
+                code: match self {
+                    Self::ReplyFailed { code, .. } | Self::QuotaExceeded { code, .. } => {
+                        code.clone()
+                    }
+                    Self::Status {
+                        body, error_type, ..
+                    } => body_code(body)
+                        .filter(|code| !code.trim().is_empty())
+                        .or_else(|| error_type.clone()),
+                    Self::Connection(_)
+                    | Self::Timeout(_)
+                    | Self::Tls(_)
+                    | Self::Stalled { .. }
+                    | Self::StreamIncomplete(_)
+                    | Self::UnknownStopReason(_)
+                    | Self::ContextOverflow(_)
+                    | Self::Refused(_)
+                    | Self::Sign(_) => None,
+                }
+                .filter(|code| !code.trim().is_empty())
+                .map(|code| Box::new(secrets.redact(&code))),
                 message,
             }),
         }
@@ -476,7 +504,25 @@ fn stream_quota(error: &Value) -> bool {
 pub(crate) fn stream_failure(error: &Value, code: Option<String>) -> Error {
     let message = str_at(error, "message").to_owned();
     if stream_quota(error) {
-        return Error::QuotaExceeded(message);
+        let specific = error
+            .pointer("/details/error_code")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                error
+                    .get("details")
+                    .and_then(Value::as_array)
+                    .and_then(|details| {
+                        details.iter().find_map(|entry| {
+                            ["BILLING_DISABLED", "RESOURCE_QUOTA_EXCEEDED"]
+                                .into_iter()
+                                .find(|reason| error_info_reason(entry, reason))
+                        })
+                    })
+            });
+        return Error::QuotaExceeded {
+            code: specific.map(str::to_owned).or(code),
+            message,
+        };
     }
     Error::ReplyFailed { code, message }
 }
@@ -487,8 +533,9 @@ pub(crate) fn stream_failure(error: &Value, code: Option<String>) -> Error {
 /// on messages; the same type with "Not found" is a wrong path), Gemini's
 /// `NOT_FOUND` for a `models/` name (`research/provider-errors`, "Unknown
 /// model" and "Wrong path"), Bedrock's "The provided model identifier is
-/// invalid." (`research/bedrock-invoke-probe`, `raw/bad-model.json`), or
-/// Vertex's `NOT_FOUND` for a `Publisher model` (`research/vertex-probe`).
+/// invalid." (`research/bedrock-invoke-probe`, `raw/bad-model.json`), a
+/// message that says the model "is no longer available" (a withdrawn
+/// model), or Vertex's `NOT_FOUND` for a `Publisher model` (`research/vertex-probe`).
 fn unknown_model(body: &str) -> bool {
     let value: Option<Value> = serde_json::from_str(body).ok();
     let field = |pointer: &str| {
@@ -501,6 +548,8 @@ fn unknown_model(body: &str) -> bool {
     body_code(body).as_deref() == Some("model_not_found")
         || message.contains("is not a valid model ID")
         || message.contains("The provided model identifier is invalid")
+        || (message.to_ascii_lowercase().contains("model")
+            && message.contains("is no longer available"))
         || (field("/error/type") == "not_found_error"
             && message.to_ascii_lowercase().contains("model"))
         || (field("/error/status") == "NOT_FOUND"

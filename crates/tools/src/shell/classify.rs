@@ -259,7 +259,7 @@ fn push_unshown(walked: &mut Walked, stages: &[Stage]) {
     }
 }
 
-fn outcome(
+pub(super) fn outcome(
     script: &Script,
     workspace: &Path,
     workdir: &Path,

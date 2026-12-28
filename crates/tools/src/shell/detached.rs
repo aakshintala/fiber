@@ -158,7 +158,7 @@ pub(super) fn launch_with_session_env(
     cmd.envs(session_env.iter().cloned());
     cmd.envs(super::command::session_id_pair(session_id));
     support::group::detach(&mut cmd, false);
-    let child = match cmd.spawn() {
+    let child = match support::spawn::spawn(&mut cmd) {
         Ok(child) => child,
         Err(source) => {
             let _removed = std::fs::remove_file(&path);

@@ -233,16 +233,6 @@ pub fn extension_install_with_commit(
 /// path. With no name, installed archive members and other installed
 /// extensions are planned together when any first-party archive member is
 /// installed.
-pub fn extension_update(name: Option<&str>, fiber_version: &str, clock: &dyn Clock) -> i32 {
-    extension_update_with_bases(
-        name,
-        fiber_version,
-        None,
-        &ReleaseBases::production(),
-        clock,
-    )
-}
-
 struct ExtensionUpdateContext<'a> {
     fiber_version: &'a str,
     running_commit: Option<&'a str>,
@@ -253,7 +243,7 @@ struct ExtensionUpdateContext<'a> {
 }
 
 /// The release-base-aware `fiber extension update` entry used by `main` for
-/// its hidden fixture URL. Production callers use [`extension_update`].
+/// its hidden fixture URL.
 pub fn extension_update_with_bases(
     name: Option<&str>,
     fiber_version: &str,
@@ -353,17 +343,6 @@ fn update_from_channel(
         &observe,
     ) {
         Ok((selected, _)) => selected,
-        Err(CliError::Extensions(extensions::Error::StableNoRelease))
-            if matches!(
-                extensions::version_key(fiber_version),
-                Ok((_, extensions::VersionStage::Candidate(_)))
-            ) =>
-        {
-            crate::update::SelectedRelease {
-                version: fiber_version.trim_start_matches('v').to_owned(),
-                commit: running_commit.map(str::to_owned),
-            }
-        }
         Err(error) => return Err(error),
     };
     let crate::update::SelectedRelease { version, commit } = selected;
@@ -857,12 +836,6 @@ pub(crate) fn summaries(plan: &extensions::Plan<'_>) -> Vec<approve::InstallSumm
                     (name.clone(), urls)
                 })
                 .collect(),
-            process: item.manifest.process.as_ref().map(|p| {
-                std::iter::once(p.program.as_str())
-                    .chain(p.args.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            }),
             install_step: item.manifest.install.as_ref().map(|step| step.join(" ")),
             carries: item.carries(),
             staged: item.staged().to_path_buf(),
@@ -904,8 +877,7 @@ fn commit_plan_reporting(
         }
     }
     let summaries = summaries(&plan);
-    // A plan with nothing in it, an update that leaves a candidate as it
-    // is, has nothing to approve.
+    // An empty plan has nothing to approve.
     if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
         return Ok(None);
     }

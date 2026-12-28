@@ -610,3 +610,61 @@ fn keeper_resume_removes_a_reopened_job_once_and_keeps_the_rest_of_the_fold() {
     folded.keep_jobs(&[JobId("j_again".into())]);
     assert_eq!(orphans(&folded), ["j_kept"].into_iter().collect());
 }
+
+#[test]
+fn listed_tools_answers_the_latest_builds_flag_and_names() {
+    let root = fakes::TempDir::new("fiber-listed-tools");
+    let log = log::Log::create(
+        root.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted::new(
+            "/w".into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(resumed(log.dir()).unwrap().listed_tools(), None);
+    let build = |built_in_off, names: &[&str]| {
+        let event = Event::PreambleBuilt(contract::events::PreambleBuilt {
+            built_in_off,
+            reason: contract::events::PreambleReason::Start,
+            model: "m".into(),
+            context_window: 100,
+            trigger_at: None,
+            budget: None,
+            thinking: None,
+            tool_choice: "auto".into(),
+            cache_lifetime: contract::events::CacheLifetime::OneHour,
+            credential: None,
+            system_prompt: String::new(),
+            tools: names
+                .iter()
+                .map(|name| contract::events::SentTool {
+                    name: (*name).to_owned(),
+                    registered_by: "builtin".to_owned(),
+                    deferred: false,
+                    definition: serde_json::Map::new(),
+                })
+                .collect(),
+            replaced: Vec::new(),
+            script_only: Vec::new(),
+        });
+        log.append(&event, None, None).unwrap();
+    };
+    build(false, &["read", "write"]);
+    build(true, &["write"]);
+    assert_eq!(
+        resumed(log.dir()).unwrap().listed_tools(),
+        Some((true, ["write".to_owned()].into()))
+    );
+}

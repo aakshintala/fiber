@@ -534,7 +534,7 @@ fn run_identity_command(command: IdentityCommand<'_>) -> io::Result<Option<Outpu
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn()?;
+    let mut child = support::spawn::spawn(&mut command)?;
     let stdout = match child
         .stdout
         .take()

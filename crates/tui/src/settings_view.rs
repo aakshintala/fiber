@@ -112,6 +112,7 @@ pub const SCREEN_ROWS: [ScreenRow; 8] = [
         &[
             "tools.*.max_result_bytes",
             "tools.*.deferred",
+            "tools.*.mode",
             "extensions.*.tools.enabled",
             "extensions.*.tools.disabled",
         ],
@@ -689,26 +690,9 @@ struct Layout {
     label_col: usize,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum SettingsOpener {
-    Settings,
-    Theme,
-}
-
-impl SettingsOpener {
-    const fn slot(self) -> &'static str {
-        match self {
-            Self::Settings => "view:settings",
-            Self::Theme => "view:theme",
-        }
-    }
-}
-
 /// The `/settings` view's state.
 #[derive(Debug)]
 pub(crate) struct Settings {
-    /// The command whose slot name stays fixed across view modes.
-    opener: SettingsOpener,
     rows: Vec<SettingRow>,
     /// The run's `-c` overrides, in order: every re-read uses them.
     overrides: Vec<String>,
@@ -739,7 +723,6 @@ impl Settings {
     /// `overrides`, on the first tab.
     pub(crate) fn open(ctx: &Ctx<'_>, overrides: Vec<String>) -> Self {
         let mut settings = Self {
-            opener: SettingsOpener::Settings,
             rows: Vec::new(),
             overrides,
             tab: SettingsTab::Appearance,
@@ -776,7 +759,6 @@ impl Settings {
     /// theme row the view opens on its rows, as `open` does.
     pub(crate) fn open_theme(ctx: &Ctx<'_>, overrides: Vec<String>) -> Self {
         let mut settings = Self::open(ctx, overrides);
-        settings.opener = SettingsOpener::Theme;
         if settings.rows.iter().any(|row| row.key == THEME) {
             settings.focus = Some(Focus::Key(THEME.to_owned()));
             settings.tab = settings
@@ -998,11 +980,30 @@ impl Settings {
         if !compact {
             top.push(Vec::new());
         }
-        if self.search.is_some() {
-            top.push(self.query_row());
+        // A frame too short for every tab row and the list's minimum
+        // keeps the row with the open tab. The query takes as many rows
+        // as the tabs, so an open search moves nothing below it.
+        let mut tabs = self.tab_bar(width);
+        let after = usize::from(!compact);
+        // Wrapped tabs leave the list short enough that a footer on
+        // further rows would cover the focused row, so those rows count.
+        let fixed = if tabs.len() > 1 {
+            let (_, spans) = self.footer_bar(matches!(self.mode, Mode::Field(_)));
+            let parts = crate::swapped::styled_footer_with_esc(&spans, "close");
+            let width = u16::try_from(width).unwrap_or(u16::MAX);
+            2 + crate::swapped::wrapped_footer_rows(&parts, width).len()
         } else {
-            top.push(self.tab_bar(width));
+            3
+        };
+        if fixed + top.len() + tabs.len() + after + MIN_BODY > height {
+            tabs.retain(|row| row.iter().any(|(_, style)| *style == open_tab_style()));
         }
+        if self.search.is_some() {
+            let rows = tabs.len();
+            tabs = vec![self.query_row()];
+            tabs.resize(rows, Vec::new());
+        }
+        top.append(&mut tabs);
         if !compact {
             top.push(Vec::new());
         }
@@ -1013,10 +1014,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(3 + top.len() + MIN_BODY)
+            .saturating_sub(fixed + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(3 + top.len() + below.len());
+        let body = height.saturating_sub(fixed + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -1067,47 +1068,33 @@ impl Settings {
         vec![("/ ".to_owned(), Ink::Muted.style()), (query, Style::new())]
     }
 
-    /// The tab bar: the open tab bold in `background` on an `accent`
-    /// fill, the rest dim. A bar wider than the frame drops tabs from
-    /// the left, never the open one.
-    fn tab_bar(&self, width: usize) -> Vec<Span> {
-        let spans: Vec<(SettingsTab, Span)> = SettingsTab::ALL
-            .into_iter()
-            .map(|tab| {
-                let name = format!(" {} ", tab_name(tab));
-                let style = if tab == self.tab {
-                    Style::new()
-                        .fg(Role::Background.color())
-                        .bg(Role::Accent.color())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new().add_modifier(Modifier::DIM)
-                };
-                (tab, (name, style))
-            })
-            .collect();
-        let fits = |from: usize| {
-            let used: usize = spans
-                .iter()
-                .skip(from)
-                .map(|(_, (name, _))| text::width(name) + 1)
-                .sum();
-            used <= width.saturating_add(1)
-        };
-        // The first tab from which the rest fit, or the open one.
-        let start = spans
-            .iter()
-            .enumerate()
-            .find(|(from, (tab, _))| *tab == self.tab || fits(*from))
-            .map_or(0, |(from, _)| from);
-        let mut bar = Vec::new();
-        for (at, (_, span)) in spans.into_iter().enumerate().skip(start) {
-            if at > start {
-                bar.push((" ".to_owned(), Style::new()));
+    /// The tab bar's rows: the open tab bold in `background` on an
+    /// `accent` fill, the rest dim. A bar wider than the frame wraps onto
+    /// further rows, breaking only between tabs.
+    fn tab_bar(&self, width: usize) -> Vec<Vec<Span>> {
+        let mut rows: Vec<Vec<Span>> = Vec::new();
+        let mut used = 0;
+        for tab in SettingsTab::ALL {
+            let name = format!(" {} ", tab_name(tab));
+            let wide = text::width(&name);
+            let style = if tab == self.tab {
+                open_tab_style()
+            } else {
+                Style::new().add_modifier(Modifier::DIM)
+            };
+            match rows.last_mut() {
+                Some(row) if used + 1 + wide <= width => {
+                    row.push((" ".to_owned(), Style::new()));
+                    row.push((name, style));
+                    used += 1 + wide;
+                }
+                Some(_) | None => {
+                    rows.push(vec![(name, style)]);
+                    used = wide;
+                }
             }
-            bar.push(span);
         }
-        bar
+        rows
     }
 
     /// The label a row shows.
@@ -1185,6 +1172,14 @@ impl Settings {
             ctx.height,
         )
     }
+}
+
+/// How the open tab draws.
+fn open_tab_style() -> Style {
+    Style::new()
+        .fg(Role::Background.color())
+        .bg(Role::Accent.color())
+        .add_modifier(Modifier::BOLD)
 }
 
 /// A tab's name.
@@ -2962,101 +2957,6 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
 }
 
 impl Settings {
-    pub(crate) fn slot_name(&self) -> &'static str {
-        self.opener.slot()
-    }
-
-    /// The source values read by the settings body, without focus, search
-    /// text, scrolling, terminal width or field drafts.
-    pub(crate) fn slot_value(&self) -> Value {
-        let rows = self
-            .items()
-            .into_iter()
-            .filter_map(|item| match item {
-                Item::Key(at) => self.row(at).map(setting_slot_row),
-                Item::Screen(screen) => screen.row().map(|row| {
-                    let mut value = serde_json::Map::from_iter([
-                        ("kind".to_owned(), serde_json::json!("screen")),
-                        ("label".to_owned(), serde_json::json!(row.metadata.label)),
-                        (
-                            "description".to_owned(),
-                            serde_json::json!(row.metadata.description),
-                        ),
-                        ("command".to_owned(), serde_json::json!(row.command)),
-                    ]);
-                    if let Some(tab) = row.metadata.tab {
-                        value.insert("tab".to_owned(), serde_json::json!(tab.tag()));
-                    }
-                    Value::Object(value)
-                }),
-            })
-            .collect::<Vec<_>>();
-        let view = if let Some(browser) = &self.browser {
-            let children =
-                paths_and_origins::browser_children(&browser.path, browser.root.as_deref())
-                    .iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>();
-            let mut view = serde_json::Map::from_iter([
-                ("kind".to_owned(), serde_json::json!("browser")),
-                (
-                    "path".to_owned(),
-                    serde_json::json!(browser.path.to_string_lossy()),
-                ),
-                ("entries".to_owned(), serde_json::json!(children)),
-            ]);
-            if let Some(root) = &browser.root {
-                view.insert("root".to_owned(), serde_json::json!(root.to_string_lossy()));
-            }
-            Value::Object(view)
-        } else if let Some(page) = &self.page {
-            serde_json::json!({
-                "kind": "page",
-                "key": page.key,
-                "label": page.label,
-                "layer": layer_name(page.layer),
-                "objects": page.objects,
-                "origins": page.origins,
-                "entries": page.entries,
-            })
-        } else if let Some(cards) = &self.cards {
-            serde_json::json!({
-                "kind": "cards",
-                "saved": cards.saved,
-                "widgets": cards.widgets,
-            })
-        } else {
-            match &self.mode {
-                Mode::Rows => serde_json::json!({"kind": "rows", "tab": self.tab.tag()}),
-                Mode::Field(field) => serde_json::json!({
-                    "kind": "field",
-                    "key": field.key,
-                    "layer": layer_name(field.layer),
-                    "number": field.number,
-                }),
-                Mode::Choices {
-                    key,
-                    layer,
-                    names,
-                    current,
-                    ..
-                } => {
-                    let mut view = serde_json::Map::from_iter([
-                        ("kind".to_owned(), serde_json::json!("choices")),
-                        ("key".to_owned(), serde_json::json!(key)),
-                        ("layer".to_owned(), serde_json::json!(layer_name(*layer))),
-                        ("names".to_owned(), serde_json::json!(names)),
-                    ]);
-                    if let Some(current) = current {
-                        view.insert("current".to_owned(), serde_json::json!(current));
-                    }
-                    Value::Object(view)
-                }
-            }
-        };
-        serde_json::json!({"rows": rows, "view": view})
-    }
-
     /// The frame to draw at `width` by `height`.
     pub(crate) fn frame(
         &self,
@@ -3154,7 +3054,36 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let (plain, spans) = if draft.is_some() {
+        let (plain, spans) = self.footer_bar(draft.is_some());
+        Frame {
+            footer_action: false,
+            joins: Vec::new(),
+            title: "Settings".to_owned(),
+            command: "/settings".to_owned(),
+            rows,
+            list,
+            // The focused row's mark draws in `accent`, bold.
+            gutter_mark: Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            below: layout.below,
+            field: None,
+            footer: plain,
+            split_body: None,
+            title_accessory: None,
+            chrome: Some(Chrome {
+                top: layout.top,
+                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
+                draft,
+                footer: spans,
+            }),
+        }
+    }
+
+    /// The footer's text and styled spans for the current mode, or for an
+    /// open field while `editing`.
+    fn footer_bar(&self, editing: bool) -> (String, Vec<Span>) {
+        if editing {
             footer(&[
                 ("Type", " edit · "),
                 ("Backspace", " erase · "),
@@ -3203,29 +3132,6 @@ impl Settings {
                 ("Delete", " reset · "),
                 ("Ctrl+G", " open file"),
             ])
-        };
-        Frame {
-            footer_action: false,
-            joins: Vec::new(),
-            title: "Settings".to_owned(),
-            command: "/settings".to_owned(),
-            rows,
-            list,
-            // The focused row's mark draws in `accent`, bold.
-            gutter_mark: Style::new()
-                .fg(Role::Accent.color())
-                .add_modifier(Modifier::BOLD),
-            below: layout.below,
-            field: None,
-            footer: plain,
-            split_body: None,
-            title_accessory: None,
-            chrome: Some(Chrome {
-                top: layout.top,
-                top_placement: crate::swapped::ChromeTopPlacement::AfterTitleGap,
-                draft,
-                footer: spans,
-            }),
         }
     }
 
@@ -4045,77 +3951,6 @@ fn editor_default(visual: Option<&str>, editor: Option<&str>) -> String {
         (Some(value), _) => format!("Default ($VISUAL: {value})"),
         (None, Some(value)) => format!("Default ($EDITOR: {value})"),
         (None, None) => "Default (none set)".to_owned(),
-    }
-}
-
-/// The source fields a settings row's body reads, without a rendered
-/// value or terminal-derived selection mark.
-fn setting_slot_row(row: &SettingRow) -> Value {
-    let control = match &row.control {
-        SettingControl::Fixed(values) => serde_json::json!({"kind": "fixed", "values": values}),
-        control @ (SettingControl::Boolean
-        | SettingControl::Number
-        | SettingControl::Text
-        | SettingControl::Model
-        | SettingControl::Theme
-        | SettingControl::StringList
-        | SettingControl::RepositoryExtensions
-        | SettingControl::Json) => serde_json::json!({"kind": control.tag()}),
-    };
-    let mut value = serde_json::Map::from_iter([
-        ("kind".to_owned(), serde_json::json!("setting")),
-        ("key".to_owned(), serde_json::json!(row.key)),
-        (
-            "value".to_owned(),
-            serde_json::json!(shown_slot_value(&row.value)),
-        ),
-        ("layer".to_owned(), serde_json::json!(row.layer)),
-        (
-            "label".to_owned(),
-            serde_json::json!(row.presentation.label),
-        ),
-        (
-            "description".to_owned(),
-            serde_json::json!(row.presentation.description),
-        ),
-        ("control".to_owned(), serde_json::json!(control)),
-        (
-            "scope".to_owned(),
-            serde_json::json!(match row.scope {
-                WriteScope::Any { repo: true } => "any_with_repository",
-                WriteScope::Any { repo: false } => "any_without_repository",
-                WriteScope::GlobalOnly => "global_only",
-                WriteScope::RepoOnly => "repository_only",
-                WriteScope::PersonFiles => "person_files",
-            }),
-        ),
-    ]);
-    if let Some(tab) = row.presentation.tab {
-        value.insert("tab".to_owned(), serde_json::json!(tab.tag()));
-    }
-    Value::Object(value)
-}
-
-/// The effective value without the display text the settings screen derives
-/// from it. Redacted values contain only their already-safe description.
-fn shown_slot_value(value: &Shown) -> Value {
-    match value {
-        Shown::Unset => serde_json::json!({"kind": "unset"}),
-        Shown::Value(text) => serde_json::json!({
-            "kind": "value",
-            "value": serde_json::from_str::<Value>(text)
-                .unwrap_or_else(|_| Value::String(text.clone())),
-        }),
-        Shown::Union { names, own } => serde_json::json!({
-            "kind": "union",
-            "names": names,
-            "own": own.iter().map(|(layer, text)| serde_json::json!({
-                "layer": layer_name(*layer),
-                "value": serde_json::from_str::<Value>(text)
-                    .unwrap_or_else(|_| Value::String(text.clone())),
-            })).collect::<Vec<_>>(),
-        }),
-        Shown::Redacted(label) => serde_json::json!({"kind": "redacted", "label": label}),
     }
 }
 

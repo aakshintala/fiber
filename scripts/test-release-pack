@@ -26,9 +26,19 @@ fake_curl() {
   done
   case $url in
     */releases/tags/*-nightly.*) route='release' ;;
+    */releases/tags/candidate-*) route="release-${url##*/}" ;;
     */releases/tags/*) route='stable' ;;
-    */actions/workflows/release.yml/runs\?*) route='runs' ;;
-    */actions/runs/*/jobs\?*) route='jobs' ;;
+    */releases\?per_page=100\&page=*) route="releases-${url##*page=}" ;;
+    */actions/workflows/release.yml/runs\?*page=1) route='runs' ;;
+    */actions/workflows/release.yml/runs\?*) route="runs-${url##*page=}" ;;
+    */actions/runs/*/attempts/*/jobs\?*) route=publisher ;;
+    */actions/runs/*/jobs\?*)
+      route=${url#*/actions/runs/}
+      route="jobs-${route%%/*}-${url##*page=}"
+      # The nightly run's first page keeps the plain name.
+      [ "$route" != jobs-6202-1 ] || route='jobs'
+      ;;
+    */actions/runs/*) route="run-${url##*/}" ;;
     *)
       printf 'test-release-pack: fake curl received an unexpected URL: %s\n' "$url" >&2
       exit 2
@@ -40,6 +50,8 @@ fake_curl() {
   code=200
   if [ -f "$code_file" ]; then
     code=$(cat "$code_file")
+  elif [ ! -f "$response" ]; then
+    code=404
   fi
   if [ "$code" = transport-error ]; then
     exit 28
@@ -82,7 +94,6 @@ short_sha_merge=
 long_sha_merge=
 missing_object_merge=
 non_ancestor_merge=
-equal_merge=
 decrease_merge=
 workflow_diff_merge=
 nightly_tag=v1.3.0-nightly.20261223
@@ -154,7 +165,7 @@ CHANGELOG
 
 - Equal-version release fixture.
 CHANGELOG
-  equal_merge=$(commit_release_tree 1.2.2 "$selected" 'equal-version release merge')
+  commit_release_tree 1.2.2 "$selected" 'equal-version release merge' > /dev/null
 
   cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
 # Changelog
@@ -193,48 +204,19 @@ WORKFLOW
   git -C "$repo" push -q origin main
 }
 
-write_release_response() {
-  response_mode=$1
-  response_draft=$2
-  response_prerelease=$3
-  response_target=$4
-  mkdir -p "$fixtures/$response_mode"
-  cat > "$fixtures/$response_mode/release.json" <<JSON
-{"tag_name":"$nightly_tag","draft":$response_draft,"prerelease":$response_prerelease,"target_commitish":"$response_target"}
-JSON
-}
-
-write_run_and_jobs_responses() {
-  response_mode=$1
-  smoke_status=$2
-  smoke_conclusion=$3
-  mkdir -p "$fixtures/$response_mode"
-  cat > "$fixtures/$response_mode/runs.json" <<JSON
-{"workflow_runs":[{"id":6201,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"schedule","run_attempt":4},{"id":6202,"head_sha":"$selected","event":"schedule","run_attempt":2}]}
-JSON
-  if [ "$smoke_status" = missing ]; then
-    cat > "$fixtures/$response_mode/jobs.json" <<'JSON'
-{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"}]}
-JSON
-  else
-    cat > "$fixtures/$response_mode/jobs.json" <<JSON
-{"jobs":[{"name":"Nightly publish","status":"completed","conclusion":"success"},{"name":"Nightly install smoke","status":"$smoke_status","conclusion":"$smoke_conclusion"}]}
-JSON
-  fi
-}
-
 prepare_api() {
-  smoke_status=$1
-  smoke_conclusion=$2
   rm -rf "$fixtures"
   mkdir -p "$fixtures/token" "$fixtures/public"
-  write_release_response token false true "$selected"
-  write_release_response public false true "$selected"
-  write_run_and_jobs_responses token "$smoke_status" "$smoke_conclusion"
-  write_run_and_jobs_responses public "$smoke_status" "$smoke_conclusion"
-  # No Release carries the stable version yet.
-  printf '404\n' > "$fixtures/token/stable.code"
-  printf '404\n' > "$fixtures/public/stable.code"
+  for response_mode in token public; do
+    for version in 1.2.2 1.2.3; do
+      printf '{"id":17,"tag_name":"candidate-%s","draft":false,"prerelease":true,"body":"Run: https://github.com/aakshintala/fiber/actions/runs/6202/attempts/1"}\n' "$version" > "$fixtures/$response_mode/release-candidate-$version.json"
+    done
+    printf '{"id":6202,"path":".github/workflows/release.yml","event":"workflow_dispatch","head_branch":"main","repository":{"full_name":"aakshintala/fiber"}}\n' > "$fixtures/$response_mode/run-6202.json"
+    printf '{"jobs":[{"name":"Candidate publish","status":"completed","conclusion":"success"},{"name":"Candidate install smoke","status":"completed","conclusion":"success","started_at":"2026-12-23T07:00:00Z"}]}\n' > "$fixtures/$response_mode/jobs.json"
+    cp "$fixtures/$response_mode/jobs.json" "$fixtures/$response_mode/publisher.json"
+    printf '[]\n' > "$fixtures/$response_mode/releases-1.json"
+    printf '404\n' > "$fixtures/$response_mode/stable.code"
+  done
   : > "$calls"
 }
 
@@ -248,6 +230,10 @@ write_stable_response() {
 run_preflight() {
   merge_sha=$1
   git -C "$repo" checkout -q --detach "$merge_sha"
+  # These changelog/source tests supply a qualifying candidate. The separate
+  # promotion tests exercise missing, wrong and annotated candidate tags.
+  fixture_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$repo/crates/main/Cargo.toml")
+  git -C "$origin" update-ref "refs/tags/candidate-$fixture_version" "$selected"
   env \
     PATH="$tmp/bin:$PATH" \
     GH_TOKEN=fixture-token-do-not-print \
@@ -280,19 +266,6 @@ expect_rehearsal_target_rejection() {
   [ ! -s "$stdout" ] || fail "rehearsal target refusal wrote output: $(cat "$stdout")"
 }
 
-expect_smoke_rejection() {
-  smoke_status=$1
-  smoke_conclusion=$2
-  reason=$3
-  prepare_api "$smoke_status" "$smoke_conclusion"
-  if run_preflight "$valid_merge"; then
-    fail "preflight accepted smoke status $smoke_status/$smoke_conclusion"
-  fi
-  grep -Fq "$reason" "$stderr" ||
-    fail "smoke status $smoke_status/$smoke_conclusion was not reported: $(cat "$stderr")"
-  [ ! -s "$stdout" ] || fail "smoke refusal wrote output that could enable a build: $(cat "$stdout")"
-}
-
 mkdir -p "$tmp/bin"
 ln -s "$top/scripts/test-release-pack" "$tmp/bin/curl"
 cat > "$tmp/bin/gh" <<'GH'
@@ -301,17 +274,38 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$RELEASE_PACK_TEST_GH_CALLS"
 case $1/$2 in
   release/view)
+    case ${RELEASE_PACK_TEST_GH_DRAFT:-} in
+      missing) echo 'release not found' >&2; exit 1 ;;
+      error) echo 'HTTP 502' >&2; exit 1 ;;
+    esac
     case " $* " in
+      *' --jq .body '*) cat "$RELEASE_PACK_TEST_GH_BODY" ;;
       *' --jq .isDraft '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_DRAFT" ;;
       *' --jq .targetCommitish '*) printf '%s\n' "$RELEASE_PACK_TEST_GH_TARGET" ;;
       *) exit 2 ;;
     esac
     ;;
-  release/delete) ;;
+  release/delete | release/create | release/upload | release/edit)
+    if [ "${RELEASE_PACK_TEST_GH_FAIL:-}" = "$2" ]; then exit 1; fi
+    ;;
   *) exit 2 ;;
 esac
 GH
 chmod +x "$tmp/bin/gh"
+
+# A Mac has shasum but no sha256sum. The rest of the run keeps every other
+# tool of the host's PATH, so only the missing command is hidden.
+mkdir -p "$tmp/no-sha256sum"
+while IFS= read -r dir; do
+  [ -d "$dir" ] || continue
+  for tool in "$dir"/*; do
+    name=${tool##*/}
+    [ -f "$tool" ] && [ -x "$tool" ] && [ "$name" != sha256sum ] || continue
+    [ -e "$tmp/no-sha256sum/$name" ] || [ -L "$tmp/no-sha256sum/$name" ] || ln -s "$tool" "$tmp/no-sha256sum/$name"
+  done
+done < <(printf '%s\n' "$PATH" | tr ':' '\n')
+PATH="$tmp/bin:$tmp/no-sha256sum"
+export PATH
 setup_repository
 
 # The release version comes from the merge tree (1.2.3), while the source
@@ -353,148 +347,273 @@ grep -Fqx "release-commit=$workflow_diff_merge" <<< "$rehearsal_target" ||
 grep -Fqx 'behind-main-proven=false' <<< "$rehearsal_target" ||
   fail "changed workflow trees claimed a behind-main target: $rehearsal_target"
 
-# No matching tag means there is no published nightly; this refusal makes no
-# API request and writes no output that downstream build jobs can consume.
-expect_rejection "$valid_merge" 'no published nightly'
-[ ! -s "$calls" ] || fail 'an absent nightly made an API request'
+# A release merge's notes do not reach a binary built from the selected
+# source. This source has only 1.2.2 notes, while the merge adds 1.2.3.
+prepare_api completed success
+if run_preflight "$valid_merge"; then
+  fail "preflight accepted 1.2.3 without its CHANGELOG.md section in the selected source: $(cat "$stdout")"
+fi
+grep -Fq '1.2.3' "$stderr" ||
+  fail "missing selected-source notes refusal did not name 1.2.3: $(cat "$stderr")"
+grep -Fq "$selected" "$stderr" ||
+  fail "missing selected-source notes refusal did not name the release commit $selected: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'missing selected-source notes enabled a build'
 
+# A selected source whose section for the version is empty refuses the same
+# way: its binaries would report the version with no notes.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## 1.2.3
+
+### Bug fixes
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with an empty release section'
+empty_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261224 "$empty_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261224
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+empty_merge=$(commit_release_tree 1.2.3 "$empty_source" 'release naming an empty source section')
+prepare_api completed success
+if run_preflight "$empty_merge"; then
+  fail "preflight accepted 1.2.3 with an empty section in the selected source: $(cat "$stdout")"
+fi
+grep -Fq 'empty CHANGELOG.md section for 1.2.3' "$stderr" ||
+  fail "empty selected-source section was not refused naming 1.2.3: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'empty selected-source section enabled a build'
+
+# The binary reads only a heading of exactly "## 1.2.3". A source that names
+# the version in brackets, as the other headings do, has notes it never shows,
+# so it is refused too, naming the heading and the commit.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Bracketed heading fixture.
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with a bracketed release heading'
+bracket_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261226 "$bracket_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261226
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+bracket_merge=$(commit_release_tree 1.2.3 "$bracket_source" 'release naming a bracketed source heading')
+prepare_api completed success
+if run_preflight "$bracket_merge"; then
+  fail "preflight accepted a bracketed 1.2.3 heading the binary does not read: $(cat "$stdout")"
+fi
+grep -Fq '"## 1.2.3"' "$stderr" ||
+  fail "bracketed selected-source heading was not refused naming \"## 1.2.3\": $(cat "$stderr")"
+grep -Fq "$bracket_source" "$stderr" ||
+  fail "bracketed selected-source heading refusal did not name the release commit: $(cat "$stderr")"
+[ ! -s "$stdout" ] || fail 'bracketed selected-source heading enabled a build'
+
+# The later cases release from a source that does hold the 1.2.3 notes, so
+# they reach the checks they test. Their merges name that source, and the tag
+# makes it the published nightly.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## 1.2.3
+
+### Bug fixes
+
+- Source commit with the release notes.
+
+## 1.2.2
+
+### Improvements
+
+- Source commit fixture.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with the release notes'
+selected=$(git -C "$repo" rev-parse HEAD)
+nightly_tag=v1.3.0-nightly.20261225
 git -C "$repo" tag "$nightly_tag" "$selected"
 git -C "$repo" push -q origin "refs/tags/$nightly_tag"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
 
-# A draft release and a release that names another tree are not published
-# nightlies built from the selected commit.
-prepare_api completed success
-write_release_response token true true "$selected"
-write_release_response public true true "$selected"
-expect_rejection "$valid_merge" 'nightly release is a draft'
+## [1.2.2] - 2026-12-22
 
-prepare_api completed success
-write_release_response token false true "$unrelated"
-write_release_response public false true "$unrelated"
-expect_rejection "$valid_merge" 'nightly release does not match the selected commit'
+### Improvements
 
-# An equal release version and one above the base both pass; the named
-# source tree remains distinct from the release merge tree.
+- Equal-version release fixture.
+CHANGELOG
+commit_release_tree 1.2.2 "$selected" 'equal-version release merge' > /dev/null
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+valid_merge=$(commit_release_tree 1.2.3 "$selected" 'valid release merge')
+
+# A source and its release merge that each hold a CHANGELOG.md over 128 KB,
+# with the version's section first, are accepted. The check reads the section
+# and then stops, so a reader that exits at the next heading closes the pipe
+# while the rest of the file is still unwritten: the writer's SIGPIPE used to
+# fail the pipeline and discard the section that was found.
+small_selected=$selected
+small_nightly_tag=$nightly_tag
+large_nightly_tag=v1.3.0-nightly.20261227
+git -C "$repo" checkout -q --detach "$selected"
+{
+  printf '# Changelog\n\n## 1.2.3\n\n- Large changelog release note.\n\n## 1.2.2\n\n'
+  awk 'BEGIN { for (line = 0; line < 6000; line++) print "- Older release note filler line." }'
+} > "$repo/CHANGELOG.md"
+[ "$(wc -c < "$repo/CHANGELOG.md")" -gt 131072 ] || fail 'the large changelog fixture is not over 128 KB'
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with a large changelog'
+large_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag "$large_nightly_tag" "$large_source"
+git -C "$repo" push -q origin "refs/tags/$large_nightly_tag"
+large_merge=$(commit_release_tree 1.2.3 "$large_source" 'release with a large changelog')
+selected=$large_source
+nightly_tag=$large_nightly_tag
 prepare_api completed success
-if ! run_preflight "$equal_merge"; then
-  fail "equal release version was refused: $(cat "$stderr")"
+if ! run_preflight "$large_merge"; then
+  fail "preflight refused a large changelog with its section first: $(cat "$stderr")"
 fi
-grep -Fqx 'version=1.2.2' "$stdout" || fail "equal preflight did not use the merge version: $(cat "$stdout")"
-grep -Fqx "release-commit=$selected" "$stdout" || fail "equal preflight lost the selected commit: $(cat "$stdout")"
+grep -Fqx 'version-changed=true' "$stdout" || fail "large changelog preflight did not enable the release: $(cat "$stdout")"
+grep -Fqx "release-commit=$large_source" "$stdout" || fail "large changelog preflight lost the selected commit: $(cat "$stdout")"
+selected=$small_selected
+nightly_tag=$small_nightly_tag
 
-# The workflow token is tried first, and the saved latest-attempt jobs reply
-# accepts only the completed-success smoke. The unrelated run in the saved
-# list must not be used, and the jobs request must ask for the latest attempt.
+# changelog_notes counts only the first section for the version. The merge
+# form and the raw form, which reads the selected source, both read it through
+# this one function. A first section with no notes, then a duplicate with a
+# note, counts 0 in both forms; a first section with a note counts 1 in both.
+changelog_notes_source=$(sed -n '/^changelog_notes() {/,/^}/p' "$top/scripts/release-pack")
+[ -n "$changelog_notes_source" ] || fail 'could not read changelog_notes from scripts/release-pack'
+eval "$changelog_notes_source"
+duplicate_empty_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '## 1.2.2' '' '- Older note.' '' '## 1.2.3' '' '### Bug fixes' '' '- Duplicate section note.')
+adjacent_empty_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '## 1.2.3' '' '- Duplicate section note.')
+duplicate_noted_first=$(printf '%s\n' '# Changelog' '' '## 1.2.3' '' '- First section note.' '' '## 1.2.2' '' '- Older note.' '' '## 1.2.3' '' '- Duplicate section note.')
+[ "$(printf '%s\n' "$duplicate_empty_first" | changelog_notes 1.2.3)" = 0 ] ||
+  fail 'the merge form counted a duplicate section after an empty first section'
+[ "$(printf '%s\n' "$duplicate_empty_first" | changelog_notes 1.2.3 raw)" = 0 ] ||
+  fail 'the raw form counted a duplicate section after an empty first section'
+[ "$(printf '%s\n' "$adjacent_empty_first" | changelog_notes 1.2.3)" = 0 ] ||
+  fail 'the merge form counted an adjacent duplicate after an empty first section'
+[ "$(printf '%s\n' "$adjacent_empty_first" | changelog_notes 1.2.3 raw)" = 0 ] ||
+  fail 'the raw form counted an adjacent duplicate after an empty first section'
+[ "$(printf '%s\n' "$duplicate_noted_first" | changelog_notes 1.2.3)" = 1 ] ||
+  fail 'the merge form did not count the first section'
+[ "$(printf '%s\n' "$duplicate_noted_first" | changelog_notes 1.2.3 raw)" = 1 ] ||
+  fail 'the raw form did not count the first section'
+
+# A selected source whose "## 1.2.3" heading is empty, followed by a duplicate
+# heading with a note, is refused: the binaries would show no notes, and the
+# duplicate is not the section they read.
+git -C "$repo" checkout -q --detach "$before"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## 1.2.3
+
+## 1.2.2
+
+### Improvements
+
+- Source commit fixture.
+
+## 1.2.3
+
+### Bug fixes
+
+- Duplicate section note.
+CHANGELOG
+git -C "$repo" add CHANGELOG.md
+git -C "$repo" commit -q -m 'source with an empty release section before a duplicate'
+duplicate_source=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" tag v1.3.0-nightly.20261228 "$duplicate_source"
+git -C "$repo" push -q origin refs/tags/v1.3.0-nightly.20261228
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Release merge fixture.
+CHANGELOG
+duplicate_source_merge=$(commit_release_tree 1.2.3 "$duplicate_source" 'release naming a source with a duplicate section')
+selected=$duplicate_source
+nightly_tag=v1.3.0-nightly.20261228
 prepare_api completed success
-if ! run_preflight "$valid_merge"; then
-  fail "successful latest-attempt smoke was refused: $(cat "$stderr")"
+expect_rejection "$duplicate_source_merge" 'empty CHANGELOG.md section for 1.2.3'
+selected=$small_selected
+nightly_tag=$small_nightly_tag
+
+# docs/ci.md refuses a release merge only when its section is missing, so a
+# merge whose "## 1.2.3" heading is empty, followed by a duplicate with a note,
+# is accepted. The binaries take their notes from the selected source, which
+# holds one, so the release proceeds.
+git -C "$repo" checkout -q --detach "$selected"
+cat > "$repo/CHANGELOG.md" <<'CHANGELOG'
+# Changelog
+
+## [1.2.3] - 2026-12-23
+
+## [1.2.2] - 2026-12-22
+
+### Improvements
+
+- Older merge note.
+
+## [1.2.3] - 2026-12-23
+
+### Bug fixes
+
+- Duplicate merge note.
+CHANGELOG
+duplicate_merge=$(commit_release_tree 1.2.3 "$selected" 'release with an empty merge section before a duplicate')
+prepare_api completed success
+if ! run_preflight "$duplicate_merge"; then
+  fail "preflight refused a merge whose empty section precedes a duplicate: $(cat "$stderr")"
 fi
-grep -Fqx 'version-changed=true' "$stdout" || fail "accepted preflight did not enable the release: $(cat "$stdout")"
-grep -Fqx 'version=1.2.3' "$stdout" || fail "preflight did not use the merge version: $(cat "$stdout")"
-grep -Fqx "release-commit=$selected" "$stdout" || fail "preflight did not return the selected commit: $(cat "$stdout")"
-grep -Fq 'token release ' "$calls" || fail 'preflight did not try the workflow token first'
-grep -Fq 'token runs ' "$calls" || fail 'preflight did not find the matching publishing run'
-if grep -Fq 'public release ' "$calls"; then
-  fail 'preflight fell back despite a valid authenticated response'
-fi
-grep -Fq '/actions/runs/6202/jobs?filter=latest' "$calls" || fail "preflight did not inspect the latest run attempt: $(cat "$calls")"
-if grep -Fq 'fixture-token-do-not-print' "$stdout" "$stderr" "$calls"; then
-  fail 'the workflow token reached output or logs'
-fi
-
-expect_smoke_rejection completed failure 'nightly install smoke failed'
-expect_smoke_rejection completed cancelled 'nightly install smoke was cancelled'
-expect_smoke_rejection completed skipped 'nightly install smoke was skipped'
-expect_smoke_rejection in_progress null 'nightly install smoke is still running'
-expect_smoke_rejection missing null 'nightly install smoke is missing'
-missing_smoke_reads=$(grep -c '^token jobs ' "$calls" || true)
-[ "$missing_smoke_reads" = 3 ] || fail "missing smoke response was read $missing_smoke_reads times, wanted 3"
-
-# A missing release and a missing publishing run stay distinct from an
-# unreadable API response and from an absent tag.
-prepare_api completed success
-printf '404\n' > "$fixtures/token/release.code"
-printf '404\n' > "$fixtures/public/release.code"
-expect_rejection "$valid_merge" 'nightly release is missing'
-token_missing_release_reads=$(grep -c '^token release ' "$calls" || true)
-public_missing_release_reads=$(grep -c '^public release ' "$calls" || true)
-[ "$token_missing_release_reads" = 3 ] || fail "workflow-token missing release lookup ran $token_missing_release_reads times, wanted 3"
-[ "$public_missing_release_reads" = 3 ] || fail "public missing release lookup ran $public_missing_release_reads times, wanted 3"
-
-prepare_api completed success
-cat > "$fixtures/token/runs.json" <<'JSON'
-{"workflow_runs":[]}
-JSON
-expect_rejection "$valid_merge" 'nightly publishing run is missing'
-
-# A rerun of only the failed jobs: the latest attempt's listing still holds the
-# publisher that succeeded earlier, with its first start time, beside the rerun
-# smoke (the shape GitHub returns for this workflow's own reruns).
-prepare_api completed success
-for mode in token public; do
-  cat > "$fixtures/$mode/jobs.json" <<'JSON'
-{"jobs":[{"name":"Nightly publish","run_attempt":2,"status":"completed","conclusion":"success","started_at":"2026-12-23T06:00:00Z"},{"name":"Nightly install smoke","run_attempt":2,"status":"completed","conclusion":"success","started_at":"2026-12-23T08:00:00Z"}]}
-JSON
-done
-if ! run_preflight "$valid_merge"; then
-  fail "failed-jobs-only rerun with a passing smoke was refused: $(cat "$stderr")"
-fi
-
-# A published Release with no tag refuses before the build, whichever
-# authentication reads it. A draft does not: the publish job deletes it.
-prepare_api completed success
-write_stable_response token false
-expect_rejection "$valid_merge" 'v1.2.3 is already published; refusing to build over it'
-grep -Fq '/releases/tags/v1.2.3' "$calls" || fail 'preflight did not look up the stable release'
-
-prepare_api completed success
-printf '403\n' > "$fixtures/token/stable.code"
-write_stable_response public false
-expect_rejection "$valid_merge" 'v1.2.3 is already published; refusing to build over it'
-
-prepare_api completed success
-write_stable_response token true
-if ! run_preflight "$valid_merge"; then
-  fail "a leftover draft was refused: $(cat "$stderr")"
-fi
-
-# The token's not-found is final: an unreadable public API does not matter.
-prepare_api completed success
-printf 'transport-error\n' > "$fixtures/public/stable.code"
-if ! run_preflight "$valid_merge"; then
-  fail "an absent stable release needed the public API: $(cat "$stderr")"
-fi
-if grep -Fq 'public stable ' "$calls"; then
-  fail 'preflight asked the public API after the token found no release'
-fi
-
-prepare_api completed success
-printf 'transport-error\n' > "$fixtures/token/stable.code"
-printf '403\n' > "$fixtures/public/stable.code"
-expect_rejection "$valid_merge" 'could not check whether v1.2.3 is already published'
-
-# A failed authenticated read falls back to the unauthenticated public API.
-prepare_api completed success
-printf '403\n' > "$fixtures/token/release.code"
-if ! run_preflight "$valid_merge"; then
-  fail "public fallback was refused: $(cat "$stderr")"
-fi
-grep -Fq 'token release ' "$calls" || fail 'fallback did not try the workflow token first'
-grep -Fq 'public release ' "$calls" || fail 'fallback did not retry without authentication'
-first_public=$(grep -n -m 1 -F 'public release ' "$calls" | cut -d: -f1)
-last_token=$(grep -n -F 'token release ' "$calls" | tail -n 1 | cut -d: -f1)
-[ "$last_token" -lt "$first_public" ] || fail 'the public API was tried before the token retries ended'
-
-# Both authenticated and public API reads fail after three attempts; the
-# status is unreadable, not a false missing-nightly result.
-prepare_api completed success
-printf 'transport-error\n' > "$fixtures/token/release.code"
-printf 'transport-error\n' > "$fixtures/public/release.code"
-expect_rejection "$valid_merge" 'could not read nightly release evidence after retries'
-token_releases=$(grep -c '^token release ' "$calls" || true)
-public_releases=$(grep -c '^public release ' "$calls" || true)
-[ "$token_releases" = 3 ] || fail "workflow-token release lookup ran $token_releases times, wanted 3"
-[ "$public_releases" = 3 ] || fail "public release lookup ran $public_releases times, wanted 3"
+grep -Fqx 'version-changed=true' "$stdout" || fail "duplicate merge preflight did not enable the release: $(cat "$stdout")"
+grep -Fqx "release-commit=$selected" "$stdout" || fail "duplicate merge preflight lost the selected commit: $(cat "$stdout")"
 
 # A stable tag is an already-published release and skips the build without
 # asking for nightly evidence.
@@ -573,5 +692,208 @@ if grep -Fq 'release delete' "$gh_calls"; then
   fail 'rehearsal cleanup deleted a mismatched release target'
 fi
 
+# The release-notes cases above reassign selected to their own source commit.
+# The candidate cases below were written for the first section's commit, which
+# main's workflow-diff history descends from, so restore that commit here.
+selected=$before
+
+# A candidate at the current commit is not a nightly and cannot suppress one.
+needed=$(printf '%s refs/tags/candidate-1.3.0\n' "$selected" |
+  bash "$top/scripts/release-pack" nightly-needed "$selected")
+[ "$needed" = publish ] || fail "candidate suppressed nightly: $needed"
+
+# Candidate preflight runs on main's checkout. The workflow-changing commit is
+# main's head, so a commit behind that change is refused.
+git -C "$repo" checkout -q --detach "$valid_merge"
+main_commit=$valid_merge
+
+prepare_candidate_api() {
+  rm -rf "$fixtures"
+  mkdir -p "$fixtures/token" "$fixtures/public"
+  printf '404\n' > "$fixtures/token/stable.code"
+  printf '404\n' > "$fixtures/public/stable.code"
+  printf '[]\n' > "$fixtures/token/releases-1.json"
+  : > "$calls"
+}
+
+run_candidate() {
+  env \
+    PATH="$tmp/bin:$PATH" \
+    GH_TOKEN=fixture-token-do-not-print \
+    GITHUB_REPOSITORY=aakshintala/fiber \
+    RELEASE_PACK_TEST_FIXTURES="$fixtures" \
+    RELEASE_PACK_TEST_CALLS="$calls" \
+    bash "$top/scripts/release-pack" candidate-preflight "$repo" "$@" \
+    > "$stdout" 2> "$stderr"
+}
+
+expect_candidate() {
+  want=$1
+  shift
+  run_candidate workflow_dispatch refs/heads/main "$@" || fail "candidate preflight refused $*: $(cat "$stderr")"
+  grep -Fqx "candidate-version=$want" "$stdout" || fail "candidate preflight did not pick $want: $(cat "$stdout")"
+  grep -Fqx "release-commit=$1" "$stdout" || fail "candidate preflight lost the commit: $(cat "$stdout")"
+}
+
+expect_candidate_rejection() {
+  reason=$1
+  shift
+  if run_candidate "$@"; then
+    fail "candidate preflight accepted $*"
+  fi
+  grep -Fq "$reason" "$stderr" || fail "candidate refusal did not say '$reason': $(cat "$stderr")"
+  [ ! -s "$stdout" ] || fail "candidate refusal wrote output that could enable a build: $(cat "$stdout")"
+}
+
+prepare_candidate_api
+dispatch='workflow_dispatch refs/heads/main'
+# shellcheck disable=SC2086 # dispatch is two words
+{
+  expect_candidate_rejection 'only by a manual dispatch' push refs/heads/main "$selected" 1.4.0
+  expect_candidate_rejection 'dispatched from main' workflow_dispatch refs/heads/other "$selected" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch "${selected%?}" 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch main 1.4.0
+  expect_candidate_rejection 'not a full 40-character' $dispatch '' 1.4.0
+  expect_candidate_rejection 'does not exist' $dispatch 0000000000000000000000000000000000000000 1.4.0
+  expect_candidate_rejection 'not on main' $dispatch "$unrelated" 1.4.0
+  for bad in '' v1.4.0 1.4 1.4.0-rc.1 01.4.0 '1.4.0 '; do
+    expect_candidate_rejection 'three dot-separated numbers' $dispatch "$selected" "$bad"
+  done
+  # v1.2.3 was tagged above: that version is released.
+  expect_candidate_rejection 'already released' $dispatch "$selected" 1.2.3
+  git -C "$repo" checkout -q --detach "$workflow_diff_merge"
+  expect_candidate_rejection '.github/workflows/' $dispatch "$selected" 1.4.0
+  git -C "$repo" checkout -q --detach "$main_commit"
+
+  prepare_candidate_api
+  write_stable_response token false
+  expect_candidate_rejection 'already published' $dispatch "$selected" 1.4.0
+
+  prepare_candidate_api
+  rm "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+  printf '{"message":"no"}\n' > "$fixtures/token/releases-1.json"
+  expect_candidate_rejection 'could not list releases' $dispatch "$selected" 1.4.0
+}
+
+prepare_candidate_api
+expect_candidate 1.4.0 "$selected" 1.4.0
+expect_candidate 1.10.0 "$selected" 1.10.0
+for tag in candidate-1.4.0 v1.5.0 candidate-1.6.0 v1.10.0; do
+  git -C "$repo" tag "$tag" "$selected"
+  git -C "$repo" push -q origin "refs/tags/$tag"
+  if [ "$tag" = candidate-1.4.0 ]; then
+    reason='candidate-1.4.0 already exists'
+  else
+    reason="must be above $tag"
+  fi
+  # shellcheck disable=SC2086 # dispatch is two words
+  expect_candidate_rejection "$reason" $dispatch "$selected" 1.4.0
+  if [ "$tag" = v1.10.0 ]; then
+    # shellcheck disable=SC2086 # dispatch is two words
+    expect_candidate_rejection 'must be above v1.10.0' $dispatch "$selected" 1.9.0
+  fi
+  git -C "$repo" push -q origin ":refs/tags/$tag"
+  git -C "$repo" tag -d "$tag" > /dev/null
+done
+for row in \
+  '{"tag_name":"candidate-1.4.0","draft":false}' \
+  '{"tag_name":"candidate-1.4.0","draft":true}' \
+  '{"tag_name":"v1.4.0","draft":false}' \
+  '{"tag_name":"v1.5.0","draft":false}' \
+  '{"tag_name":"candidate-1.5.0","draft":false}'; do
+  printf '[%s]\n' "$row" > "$fixtures/token/releases-1.json"
+  # shellcheck disable=SC2086 # dispatch is two words
+  expect_candidate_rejection 'use the next version' $dispatch "$selected" 1.4.0
+ done
+# A candidate release without a tag, also on the second page, spends its number.
+jq -nc '[range(100) | {tag_name: "v0.\(.).0", draft: false}]' > "$fixtures/token/releases-1.json"
+printf '[{"tag_name":"candidate-1.4.0","draft":false}]\n' > "$fixtures/token/releases-2.json"
+# shellcheck disable=SC2086 # dispatch is two words
+expect_candidate_rejection 'candidate-1.4.0 already exists' $dispatch "$selected" 1.4.0
+grep -Fq 'releases?per_page=100&page=2' "$calls" || fail 'candidate preflight did not read the second page'
+prepare_candidate_api
+printf '[{"tag_name":"v1.9.0","draft":false},{"tag_name":"candidate-99.0.0","draft":true},{"tag_name":"v99.0.0-nightly.20261226","draft":false},{"tag_name":"v99.0.0-rc.1","draft":false},{"tag_name":"candidate-01.99.0","draft":false}]\n' > "$fixtures/token/releases-1.json"
+expect_candidate 1.10.0 "$selected" 1.10.0
+git -C "$repo" remote set-url origin "$tmp/missing-remote"
+# shellcheck disable=SC2086 # dispatch is two words
+expect_candidate_rejection 'could not list tags at origin' $dispatch "$selected" 1.10.0
+git -C "$repo" remote set-url origin "$origin"
+prepare_candidate_api
+
+# Publishing a candidate creates a pre-release that links its run, and never
+# touches a tag or release that exists.
+assets=$tmp/candidate-assets
+mkdir -p "$assets"
+: > "$assets/install.sh"
+: > "$assets/fiber-docs.tar.gz"
+: > "$assets/fiber-docs.tar.gz.sha256"
+printf 'the notes\n' > "$assets/notes.md"
+run_url="Run: https://github.com/aakshintala/fiber/actions/runs/77/attempts/2"
+
+candidate_pack() {
+  : > "$gh_calls"
+  (cd "$assets" && env PATH="$tmp/bin:$PATH" \
+    GITHUB_REPOSITORY=aakshintala/fiber GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 \
+    VERSION=1.4.0 RELEASE_COMMIT="$selected" \
+    RELEASE_PACK_TEST_GH_CALLS="$gh_calls" RELEASE_PACK_TEST_GH_DRAFT="${gh_draft:-missing}" \
+    RELEASE_PACK_TEST_GH_FAIL="${gh_fail:-}" RELEASE_PACK_TEST_GH_BODY="$tmp/gh-body" \
+    RELEASE_PACK_TEST_GH_TARGET="$selected" \
+    bash "$top/scripts/release-pack" "$@" > "$stdout" 2> "$stderr")
+}
+
+candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS" || fail "candidate publish failed: $(cat "$stderr")"
+grep -Fq "release create candidate-1.4.0 --draft --prerelease --target $selected" "$gh_calls" ||
+  fail "the candidate draft is not a pre-release of its commit: $(cat "$gh_calls")"
+if grep -Fq 'release edit' "$gh_calls"; then fail 'candidate-draft published before digests were saved'; fi
+(cd "$assets" && if command -v sha256sum >/dev/null; then sha256sum -c "$tmp/digests/SHA256SUMS"; else shasum -a 256 -c "$tmp/digests/SHA256SUMS"; fi) || fail 'recorded digests do not match the uploads'
+[ "$(wc -l < "$tmp/digests/SHA256SUMS")" -eq 3 ] || fail 'digests did not list exactly the uploaded files'
+grep -Fq 'release upload candidate-1.4.0 install.sh fiber-docs.tar.gz fiber-docs.tar.gz.sha256' "$gh_calls" || fail 'uploads and digests differ'
+candidate_pack candidate-publish || fail 'candidate was not published'
+grep -Fq 'release edit candidate-1.4.0 --draft=false' "$gh_calls" || fail 'candidate was not published'
+[ "$(head -n 1 "$assets/candidate-notes.md")" = "$run_url" ] || fail "the notes do not link the run: $(cat "$assets/candidate-notes.md")"
+grep -Fqx "Commit: $selected" "$assets/candidate-notes.md" || fail 'the notes do not name the commit'
+grep -Fqx 'the notes' "$assets/candidate-notes.md" || fail 'the notes lost their text'
+
+for gh_draft in true false error; do
+  rm -f "$tmp/digests/SHA256SUMS"
+  if candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS"; then
+    fail "candidate publish went ahead over a release in state $gh_draft"
+  fi
+  [ ! -e "$tmp/digests/SHA256SUMS" ] || fail 'a refused draft recorded replacement digests'
+  if grep -qE 'release (create|delete|upload|edit)' "$gh_calls"; then
+    fail "a refused publish changed a release: $(cat "$gh_calls")"
+  fi
+done
+gh_draft=missing
+git -C "$repo" tag candidate-1.4.0 "$selected"
+git -C "$repo" push -q origin refs/tags/candidate-1.4.0
+if candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS"; then fail 'candidate publish went ahead over a tag'; fi
+grep -Fq 'the tag candidate-1.4.0 already exists' "$stderr" || fail "the tag was not named: $(cat "$stderr")"
+[ ! -e "$tmp/digests/SHA256SUMS" ] || fail 'an existing tag recorded replacement digests'
+if grep -qE 'release (create|delete)' "$gh_calls"; then fail 'a tag refusal changed a release'; fi
+git -C "$repo" push -q origin :refs/tags/candidate-1.4.0
+gh_fail=upload
+if candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS"; then fail 'a failed upload published'; fi
+if grep -Fq 'release edit' "$gh_calls"; then fail 'a failed upload published the draft'; fi
+gh_fail=
+
+# Cleanup deletes only the draft that links this run attempt.
+printf '%s\r\nCommit: x\r\n' "$run_url" > "$tmp/gh-body"
+gh_draft=true
+candidate_pack candidate-cleanup 1.4.0 || fail "cleanup failed: $(cat "$stderr")"
+grep -Fq 'release delete candidate-1.4.0 --cleanup-tag -y' "$gh_calls" || fail 'cleanup left this run draft'
+printf '%s\n' "${run_url%2}1" > "$tmp/gh-body"
+candidate_pack candidate-cleanup 1.4.0 || fail "cleanup of another draft failed: $(cat "$stderr")"
+if grep -Fq 'release delete' "$gh_calls"; then fail 'cleanup deleted another attempt draft'; fi
+printf '%s\n' "$run_url" > "$tmp/gh-body"
+for gh_draft in false missing; do
+  candidate_pack candidate-cleanup 1.4.0 || fail "cleanup failed in state $gh_draft"
+  if grep -Fq 'release delete' "$gh_calls"; then fail "cleanup deleted in state $gh_draft"; fi
+done
+gh_draft=error
+if candidate_pack candidate-cleanup 1.4.0; then fail 'cleanup passed on an unreadable release'; fi
+
+python3 "$top/scripts/test-release-promote"
 bash "$top/scripts/test-release-stamp-version"
 printf 'test-release-pack: PASS\n'

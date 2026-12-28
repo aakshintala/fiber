@@ -1,6 +1,6 @@
 # fiber doctor
 
-Run `fiber doctor` when a session will not start. It prints one line per check, with a fix on any line that stops a session starting. It never touches the network, so it cannot check that a key is valid. The full list of lines is [Commands and flags](../invocation.md#commands-and-flags).
+Run `fiber doctor` when a session will not start. It prints one line per check, with a fix on any line that stops a session starting. It never touches the network, so it cannot check that a key is valid. It does not check whether `AGENTS.md` can be read. The full list of lines is [Commands and flags](../invocation.md#commands-and-flags).
 
 ## What each line means
 

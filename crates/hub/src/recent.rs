@@ -4,10 +4,13 @@
 //! directory is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+#[cfg(test)]
+use std::sync::MutexGuard;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 
@@ -16,6 +19,7 @@ use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::SessionStatus;
 use serde::{Deserialize, Serialize};
+use support::lock;
 
 /// The rows `recent` answers with per page.
 pub(crate) const RECENT_PAGE: usize = 50;
@@ -60,6 +64,16 @@ pub struct RecentRow {
 }
 
 impl RecentRow {
+    /// Cuts both names to the stored-name limit (`docs/tools.md`, "Naming
+    /// the session"): a session's status can carry a whole first prompt,
+    /// and rows written by older builds do.
+    fn clean(&mut self) {
+        self.name = log::clean_name(&self.name);
+        if let Some(status) = &mut self.status {
+            status.name = log::clean_name(&status.name);
+        }
+    }
+
     /// Whether the session exited waiting on a person: the hub lists it
     /// as waiting (`docs/invocation.md`, "Lifecycle").
     pub(crate) fn waiting(&self) -> bool {
@@ -115,9 +129,12 @@ impl RecentError {
 
 /// Appends `row` to `home`'s `recent.jsonl` as one write of one line on a
 /// file opened for append, created mode 0600 (`docs/state.md`, "Concurrent
-/// access").
+/// access"). Every writer goes through here, so no row stores a name over
+/// the stored-name limit.
 pub fn append(home: &Path, row: &RecentRow) -> io::Result<()> {
-    let bytes = serde_json::to_vec(row)?;
+    let mut row = row.clone();
+    row.clean();
+    let bytes = serde_json::to_vec(&row)?;
     let mut file = OpenOptions::new()
         .append(true)
         .create(true)
@@ -126,18 +143,113 @@ pub fn append(home: &Path, row: &RecentRow) -> io::Result<()> {
     support::framing::write_line(&mut file, &bytes)
 }
 
-/// Every row in file order; a line that does not parse is skipped, and a
-/// missing file is empty.
-pub(crate) fn read_all(home: &Path) -> Vec<RecentRow> {
-    let Ok(text) = fs::read_to_string(path(home)) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
+/// One parsed line with its names cut, or `None` when it does not parse.
+fn parse_row(line: &[u8]) -> Option<RecentRow> {
+    let mut row: RecentRow = serde_json::from_slice(line).ok()?;
+    row.clean();
+    Some(row)
 }
 
-/// The newest row of each session, newest first.
+/// The parsed rows of one home's `recent.jsonl`, read once and then only
+/// past where the last read ended: a request never reads the whole file
+/// again. Each line is read and its names cut on its own, so an old file
+/// with long names costs one line of memory at a time.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct RecentIndex {
+    path: PathBuf,
+    held: Mutex<Option<Held>>,
+}
+
+/// What [`RecentIndex`] has read so far.
+#[derive(Debug)]
+struct Held {
+    /// Kept open, so its inode is not reused while the rows are held.
+    file: File,
+    /// The bytes read: always the end of a complete line.
+    end: u64,
+    rows: Vec<RecentRow>,
+}
+
+impl Held {
+    /// Whether `found`, the file now at the path, is the one read, still at
+    /// least as long as what was read. Nothing in Fiber rewrites the file;
+    /// a replaced or shortened one is read again from its start.
+    fn reads(&self, found: &Metadata) -> bool {
+        self.file.metadata().is_ok_and(|held| {
+            (held.dev(), held.ino()) == (found.dev(), found.ino()) && found.len() >= self.end
+        })
+    }
+
+    /// Reads the complete lines appended since the last read, and returns
+    /// the row of a last line with no newline yet, which is not kept.
+    fn advance(&mut self) -> io::Result<Option<RecentRow>> {
+        self.file.seek(SeekFrom::Start(self.end))?;
+        let mut reader = BufReader::new(&self.file);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let read = reader.read_until(b'\n', &mut line)?;
+            if line.last() != Some(&b'\n') {
+                return Ok(parse_row(&line));
+            }
+            self.end += read as u64;
+            self.rows.extend(parse_row(&line));
+        }
+    }
+}
+
+impl RecentIndex {
+    /// The index of `home`'s `recent.jsonl`, nothing read yet.
+    pub fn new(home: &Path) -> Self {
+        Self {
+            path: path(home),
+            held: Mutex::new(None),
+        }
+    }
+
+    /// Every row in file order; a line that does not parse is skipped, and
+    /// a missing or unreadable file is empty.
+    pub fn rows(&self) -> Vec<RecentRow> {
+        let mut held = lock(&self.held);
+        let Ok(found) = fs::metadata(&self.path) else {
+            *held = None;
+            return Vec::new();
+        };
+        let mut current = match held.take().filter(|held| held.reads(&found)) {
+            Some(current) => current,
+            None => match File::open(&self.path) {
+                Ok(file) => Held {
+                    file,
+                    end: 0,
+                    rows: Vec::new(),
+                },
+                Err(_) => return Vec::new(),
+            },
+        };
+        let Ok(unfinished) = current.advance() else {
+            return Vec::new();
+        };
+        let mut rows = current.rows.clone();
+        rows.extend(unfinished);
+        *held = Some(current);
+        rows
+    }
+
+    /// Tests only: holds every read back until the guard drops.
+    #[cfg(test)]
+    pub(crate) fn stall(&self) -> MutexGuard<'_, impl Sized + use<>> {
+        lock(&self.held)
+    }
+}
+
+/// Every row of `home`'s `recent.jsonl`, read afresh.
+#[cfg(test)]
+pub(crate) fn read_all(home: &Path) -> Vec<RecentRow> {
+    RecentIndex::new(home).rows()
+}
+
+/// The latest row of each session, newest file entry first.
 pub(crate) fn newest_first(rows: Vec<RecentRow>) -> Vec<RecentRow> {
     let mut seen = BTreeSet::new();
     rows.into_iter()
@@ -158,20 +270,36 @@ pub(crate) enum PageError {
 /// `project`, only that key.
 #[cfg(test)]
 pub(crate) fn listed(home: &Path, project: Option<&str>) -> Vec<RecentRow> {
-    listed_from_rows(home, read_all(home), project)
+    listed_from_rows(&project_dirs(home), read_all(home), project)
+}
+
+/// One directory snapshot for all the lookups in an answer.
+pub(crate) fn project_dirs(home: &Path) -> log::ProjectDirs {
+    log::ProjectDirs::read(home)
 }
 
 /// The visible recent rows derived from an already loaded file snapshot.
 pub(crate) fn listed_from_rows(
-    home: &Path,
+    projects: &log::ProjectDirs,
     rows: Vec<RecentRow>,
     project: Option<&str>,
 ) -> Vec<RecentRow> {
+    let mut legacy_matches = BTreeMap::new();
     newest_first(rows)
         .into_iter()
         .filter(|row| !row.delegate())
+        .filter(|row| {
+            project.is_none_or(|key| {
+                row.project == key
+                    || (log::legacy_slug(&row.project).is_none()
+                        && *legacy_matches
+                            .entry(row.project.clone())
+                            .or_insert_with(|| projects.legacy_marker_matches(key, &row.project)))
+            })
+        })
         .filter_map(|mut row| {
-            let (physical_key, _) = row.located_dir(home)?;
+            let (physical_key, _) =
+                projects.find_session_in_project(&row.project, &row.session_id)?;
             row.project = physical_key;
             Some(row)
         })
@@ -317,7 +445,7 @@ fn tail_with(file: impl Read + Seek) -> Vec<RecentRow> {
         end,
         super::prompt_history::CHUNK,
         RECENT_KEEP,
-        |line| serde_json::from_slice(line).ok(),
+        parse_row,
     )
     .unwrap_or_default();
     newest_first.into_iter().rev().collect()

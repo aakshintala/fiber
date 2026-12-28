@@ -184,7 +184,7 @@ impl Hubbed {
         let (client, hello) = connect_detached_hub(setup, &hub);
         assert_eq!(hello["kind"], "hub_hello");
         let workspace = setup.workspace().to_string_lossy().into_owned();
-        let guard = SessionGuard::arm(setup.deadline, &workspace);
+        let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
         Self {
             hub,
             client: Some(client),
@@ -1856,7 +1856,7 @@ fn a_rewind_keeps_the_worktree_for_the_next_session() {
         worktree,
         "the worktree is the workspace"
     );
-    let sessions_guard = SessionGuard::arm(setup.deadline, &worktree);
+    let sessions_guard = SessionGuard::arm(setup.deadline, &setup.home(), &worktree);
 
     let hubbed = Hubbed::new(&setup);
     let client = hubbed.client();
@@ -1977,7 +1977,7 @@ fn a_rewind_to_a_point_before_a_move_records_no_worktree() {
         .as_str()
         .expect("the session runs in a worktree")
         .to_owned();
-    let sessions_guard = SessionGuard::arm(setup.deadline, &worktree);
+    let sessions_guard = SessionGuard::arm(setup.deadline, &setup.home(), &worktree);
 
     let hubbed = Hubbed::new(&setup);
     let client = hubbed.client();
@@ -2379,5 +2379,96 @@ fn rewound_and_forked_sessions_record_their_own_workspace_roots() {
     );
 
     hubbed.close("c_identity_close", &forked, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_rewound_sessions_tools_list_is_the_one_its_parent_declared() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, _sub) = hubbed.start("c_start", "c_sub", "one");
+    let client = hubbed.client();
+    // The file changes under the running parent: the fork has its parent's
+    // tools and modes all the same (`docs/tools.md`, "Which tools the model
+    // sees").
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    config["tools"] = json!({"read": {"mode": "off"}});
+    write_json(&path, &config);
+
+    client.send(&rewind("c_rw", &old, json!({})));
+    let ack = until_ack(client, "the rewind acknowledgement", "c_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    until(client, "the new session's extensions_loaded", |line| {
+        line["session_id"] == next && line["kind"] == "extensions_loaded"
+    });
+    hubbed.prompt("c_p", &next, "two");
+
+    client.send(&command("c_tools", Some(&next), "tools", json!({})));
+    let ack = until_ack(client, "the tools answer", "c_tools");
+    let result = &ack.last().unwrap()["payload"]["result"];
+    let names: Vec<&str> = result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"read"), "{names:?}");
+    assert!(result.get("built_in_off").is_none(), "{result}");
+
+    hubbed.close("c_close", &next, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_rewinds_early_tools_list_and_closing_line_are_its_parents() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, _sub) = hubbed.start("c_start", "c_sub", "one");
+    let client = hubbed.client();
+    // A server that never answers holds the child before its loop, so the
+    // `tools` answer is the early one. The child reads `read` as off, which
+    // its parent did not.
+    let path = setup.home().join("config.json");
+    let mut config: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    config["tools"] = json!({"read": {"mode": "off"}});
+    config["mcp"] = json!({"servers": {"stuck": {
+        "command": "/bin/sh",
+        "args": ["-c", "while read -r line; do :; done"],
+    }}});
+    write_json(&path, &config);
+
+    client.send(&rewind("c_rw", &old, json!({})));
+    let ack = until_ack(client, "the rewind acknowledgement", "c_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    // The hub may have subscribed this connection already, which it answers
+    // with a rejection: either answer leaves it subscribed.
+    client.send(&subscribe_line("c_sub_next", &next));
+    until(client, "the child's subscription", |line| {
+        line["payload"].get("command_id").and_then(Value::as_str) == Some("c_sub_next")
+    });
+    client.send(&command("c_tools", Some(&next), "tools", json!({})));
+    let ack = until_ack(client, "the early tools answer", "c_tools");
+    let result = &ack.last().unwrap()["payload"]["result"];
+    let names: Vec<&str> = result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"read"), "{names:?}");
+    assert!(result.get("built_in_off").is_none(), "{result}");
+
+    hubbed.close("c_close", &next, None);
     hubbed.finish();
 }

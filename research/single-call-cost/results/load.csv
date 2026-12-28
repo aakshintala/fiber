@@ -1,0 +1,11 @@
+run,when,load1,load5,load15
+hub-start,start,7.29,11.63,11.56
+hub-start,end,7.27,11.56,11.54
+memory,start,7.27,11.56,11.54
+memory,end,11.08,9.83,10.65
+timing-1,start,15.01,11.14,11.05
+timing-1,end,12.30,14.11,12.44
+timing-2,start,10.00,13.38,12.25
+timing-2,end,9.70,10.17,11.09
+timing-3,start,14.30,12.85,12.03
+timing-3,end,10.94,13.18,12.44

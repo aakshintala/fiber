@@ -1,7 +1,7 @@
 //! Binary-level sandbox key wiring (`docs/configuration.md`, "Keys"): the
 //! built `fiber` reads person-only `sandbox.*` keys through the binary
 //! boundary. Observable JSON events (`confined: true`) and fail-closed spawn
-//! are covered through the public shell API in `crates/tools/tests/shell.rs`
+//! are covered through the public shell API in `crates/tools/tests/integration/shell.rs`
 //! and the wire shape in `crates/contract/src/events_tests.rs`; the existing
 //! `resume.rs` binary tests cover `confined: false` events.
 
@@ -24,7 +24,12 @@ use std::thread;
 
 use support::{KillGroup, Output, Setup, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_sandbox_root() -> Self;
+    fn fiber_run(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_sandbox_root() -> Self {
         // Root the session under the owner's home: the sandbox grants the
         // temp dir as writable, so a fixture beneath it would overlap and
@@ -1825,7 +1830,11 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
     use serde_json::json;
     use support::{function_call, hello, stream};
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let workspace = setup.workspace();
     fakes::git::git(&workspace, &["init", "--quiet"]);
     fs::write(workspace.join("base"), "base").unwrap();
@@ -1926,7 +1935,11 @@ fn delegates_inherit_a_run_override_and_refreshed_denials() {
     };
     use support::{function_call, hello, stream};
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let private = setup.root.path().join("private");
     fs::create_dir(&private).unwrap();
     fs::write(private.join("first"), "PRIVATE-FIRST-BYTES").unwrap();
@@ -2558,7 +2571,11 @@ fn toggle_on_confines_the_next_shell_call() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let command = format!("cat {}", probe.display());
@@ -2599,7 +2616,11 @@ fn toggle_off_reviews_the_next_shell_call() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let command = format!("cat {}", probe.display());
@@ -2646,7 +2667,11 @@ fn toggle_on_while_unavailable_reviews_and_says_so_once() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let secret = setup.workspace().join("secret");
     fs::write(&secret, "shh\n").unwrap();
     let probe = setup.workspace().join("probe.txt");
@@ -2699,7 +2724,11 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let secret = setup.workspace().join("secret");
     fs::write(&secret, "shh\n").unwrap();
     let probe = setup.workspace().join("probe.txt");
@@ -2950,7 +2979,11 @@ fn a_write_grant_over_the_extension_fetch_staging_makes_the_sandbox_unavailable(
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let cache = setup.home().join("cache");
     let staging = cache.join("extension-fetch");
     fs::create_dir_all(&staging).unwrap();
@@ -3022,7 +3055,11 @@ fn enable_then_reload_says_the_on_line_once_and_restores_config() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let command = format!("cat {}", probe.display());
@@ -3074,7 +3111,11 @@ fn toggle_is_per_session_with_untouched_config() {
     use support::{function_call, hello, stream};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let command = format!("cat {}", probe.display());
@@ -3132,7 +3173,11 @@ fn toggle_on_detach_runs_unconfined_reviewed_without_protected_transaction() {
     use support::{function_call, hello, stream, text_reply};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let workspace = setup.workspace();
     let marker = workspace.join("detached-toggle-ran");
     let script = workspace.join("detach-toggle.sh");
@@ -3255,7 +3300,11 @@ fn delegate_started_after_toggle_inherits_on() {
     use support::{function_call, hello, stream, text_reply};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let child_command = format!("cat {}", probe.display());
@@ -3336,7 +3385,11 @@ fn running_delegate_keeps_prior() {
     use support::{function_call, stream, text_reply};
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let probe = setup.workspace().join("probe.txt");
     fs::write(&probe, "hi\n").unwrap();
     let child_command = format!("cat {}", probe.display());
@@ -3425,7 +3478,11 @@ fn toggle_carries_reason_sandbox_with_fresh_shell_bytes() {
     use serde_json::json;
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let server = fakes::ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&server);
     let id = ::support::mint("s_");
@@ -3530,7 +3587,11 @@ fn reload_with_changed_sandbox_writes_flip_line_with_fresh_bytes() {
     use support::hello;
 
     let setup = Setup::new_with_sandbox_root();
-    let _guard = support::SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy());
+    let _guard = support::SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    );
     let server = fakes::ProviderServer::start([hello()]).unwrap();
     setup.provider(&server);
     let id = ::support::mint("s_");

@@ -6,9 +6,21 @@ To list sessions from the terminal, run `fiber sessions`. To search past and run
 
 See [The session list](../tui.md#the-session-list), [session commands](../invocation.md#commands-and-flags), and the [command reference](commands.md).
 
+## Older sessions leave the list
+
+The list keeps only each project's newest `session.keep_exited` exited sessions (10 by default). Older ones are archived, not deleted. So is a session whose workspace no longer exists.
+
+Run `fiber sessions --archived` to see them (add `--all` for every project), and `fiber resume <id>` to reopen one. To keep more, or all with `0`:
+
+```sh
+fiber config set session.keep_exited 0
+```
+
+The hub reads this when it starts, so it applies the next time the hub starts. See [Archiving sessions](archiving.md) and [Archiving](../invocation.md#archiving).
+
 ## Resume a session
 
-Run `fiber resume <id>` to open a session in the terminal. Use its full id or a prefix unique among the project's sessions. Run `fiber continue` to open the most recent session in the project. To send one prompt to an existing session, run `fiber ask --resume <id> "<prompt>"`.
+Run `fiber resume <id>` to open a session in the terminal. Use its full id or a prefix unique among the project's sessions. Run `fiber continue` to open the most recent session in the project. To send one prompt to an existing session, run `fiber ask --resume <id> "<prompt>"`. A label selected with `--credential` on resume stays with the session for later resumes ([Which credential a session uses](../model-routing.md#which-credential-a-session-uses)).
 
 In the terminal, select an exited row and press Enter to resume it. Use `/resume` to go home with the first exited row focused.
 

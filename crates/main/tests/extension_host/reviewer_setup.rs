@@ -122,7 +122,7 @@ fn context(file: &PathBuf) -> String {
 fn begin(setup: &Setup, hub: &Arc<Mutex<Option<DetachedHub>>>) -> (Socket, String, SessionGuard) {
     let (client, _) = connect_detached_hub(setup, hub);
     let workspace = setup.workspace().to_str().unwrap().to_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "set up my reviewer notes");
     drop(client);
     let direct = Socket::connect(setup.deadline, &setup.session_socket(&session));
@@ -298,6 +298,7 @@ fn an_exited_confirm_resumes_asking_nothing_and_rejects_yes_as_stale() {
         skill_call("reviewer-setup"),
         save_call(),
         text_reply("resumed"),
+        text_reply("resumed again"),
     ])
     .unwrap();
     setup.provider(&server);
@@ -313,7 +314,7 @@ fn an_exited_confirm_resumes_asking_nothing_and_rejects_yes_as_stale() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_str().unwrap().to_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, "set up my reviewer notes");
     client.send(
         &json!({"id": "c_sub", "session_id": session, "command": "subscribe",

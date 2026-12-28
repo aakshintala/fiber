@@ -14,8 +14,8 @@ use contract::JobId;
 use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FileChange,
-    JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
+    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FiberStarted,
+    FileChange, JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
     PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
     UsageRecorded,
 };
@@ -426,7 +426,15 @@ impl PanelState {
     /// Folds one envelope of the attached session into the panel's data.
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
         match envelope.kind().section() {
-            contract::events::Section::ProcessBoundary(_) => {
+            contract::events::Section::ProcessBoundary(kind) => {
+                // A rebuilt worktree lacks these: they leave Changed files.
+                if kind == contract::events::ProcessBoundaryKind::FiberStarted
+                    && let Some(started) = super::read!(envelope, FiberStarted)
+                {
+                    for path in &started.gone {
+                        self.changes.remove(path);
+                    }
+                }
                 fold_session_figures(&mut self.figures, envelope);
             }
             contract::events::Section::SessionAndTurn(kind) => match kind {
@@ -1047,7 +1055,7 @@ impl PanelState {
     }
 
     /// The finished delegate's source start and end timestamps, when known.
-    pub(crate) fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
+    fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
         let started = self.last.get(job)?.started;
         let ended = *self.ended.get(job)?;
         Some((started, ended))

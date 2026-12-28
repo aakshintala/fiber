@@ -227,7 +227,8 @@ by content.
   and its notice gives the offset to continue from.
 - The model reads the rest with the ordinary `read` tool on that path. There is
   no dedicated tool for it. A read of `artifacts/` has only the `reads` effect,
-  so it is never reviewed.
+  so it is never reviewed. With `read` off, the cut notice keeps the byte count
+  and the path, and does not say to read it with `read`.
 - There is no cap across one step's results. When they overflow the context
   window, the overflow rule in `docs/compaction.md` ("Overflow") moves them to
   the session's `artifacts/`.
@@ -845,6 +846,18 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   the call `executes`. That covers subshells `( )`, process substitution,
   heredocs, loops, functions, a trailing `&`, and variable expansion
   (`$HOME`, `${x}`).
+- For the credential deny alone, a command that would be on the read-only
+  list with its paths written out has these resolved at the start of a
+  word, operand or `<file` input: an unquoted `~` or `~/`, and `$HOME`,
+  `${HOME}`, `$FIBER_HOME` and `${FIBER_HOME}`, unquoted or in double
+  quotes. The values are those the command runs with. The call still
+  declares `executes`, with no paths: it takes no fast path, and the log,
+  the reviewer, extension hooks and the approval screen are as for any
+  other call. Nothing is resolved when the command assigns `HOME` or
+  `FIBER_HOME`, when the value is unset, or, unquoted, when the value holds
+  a blank or `*`, `?` or `[`. An empty value is not unset: it resolves as
+  the shell expands it, so `~/x` is `/x`, and an unquoted `$HOME` or
+  `$FIBER_HOME` standing alone is no operand at all.
 - The recogniser works within four bounds: commands of at most 10,000
   bytes, `cd` chains resolving against at most 32 directories, wrappers
   nested at most 4 deep, and `.git` files of at most 512 bytes. Past any
@@ -939,9 +952,11 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   command text (`docs/permissions.md`, "What it is shown"). It marks a pip or
   uv pip command that passes `--break-system-packages`, and a command that
   sets `PIP_BREAK_SYSTEM_PACKAGES` or `UV_BREAK_SYSTEM_PACKAGES` by a shell
-  assignment or `env`, unless the value is empty, `0`, `false`, `no` or
-  `off`. Wrappers such as `sudo` and `timeout` are followed to the program
-  they run. A command that does not parse, or is past 10,000 bytes, is split
+  assignment, or by an assignment passed to `env` or `sudo`, unless the value
+  is empty, `0`, `false`, `no` or `off`. Wrappers such as `sudo` and `timeout`
+  are followed to the program they run. Words are read as Bash reads them, so
+  `$'--break-system-packages'` and a flag split by a backslash-newline inside
+  quotes both count. A command that does not parse, or is past 10,000 bytes, is split
   at newlines and operators outside quotes, comments and heredoc bodies, and
   matched by the same rules. Unmarked: other
   guard-override flags, a command inside a quoted script (`sh -c "..."`) or
@@ -1028,11 +1043,16 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   rule or session grant matches it, and an approval of it cannot be
   remembered. A redirect stays in the subject as written.
 - The credential deny (`docs/permissions.md`, "Credentials") sees paths
-  only for commands the recogniser understands. A command it does not
-  understand, such as `python -c` opening a file, declares no paths, so
-  the deny cannot see it; it is still reviewed. A shell call runs with the
-  account's full rights when the sandbox is off
-  (`docs/permissions.md`, "Confinement").
+  only for commands the recogniser understands, including the home
+  spellings above. Every other spelling (`~user`, other variables,
+  command substitution, a spelling in the middle of a word) is unseen, and
+  so is a program that opens files itself, such as `python -c`. One stage
+  Fiber does not recognise leaves the whole command unseen by the deny, as
+  in `cat ~/.aws/credentials; npm test`. A call the deny does not see is
+  reviewed only when the reviewer is on. A read of the whole home folder
+  is refused, `ls ~` and `cd ~ && ls project` included, because the folder
+  holds the credential files. A shell call runs with the account's full
+  rights when the sandbox is off (`docs/permissions.md`, "Confinement").
 - The read-only list is trusted. A command on it that writes after all, or
   an entry in `shell.read_only` that is wrong, writes without review. An
   entry is the person's statement that the command only reads.
@@ -1287,18 +1307,22 @@ hub.
 - **A keeper that dies leaves its jobs unaccounted for.** If the keeper itself dies before
   a job's `job_completed` is written, the resumed session writes that job
   `orphaned` and touches no process.
-- **A keeper that does not get the log leaves its jobs running.** A keeper
-  fails to take the log when another keeper holds the lock, when a resume
-  took it first, or when the session directory is gone. Two keepers meet the
-  first case when a session that holds jobs on an old keeper and a fresh one
-  crashes: both take the log back at once, either may win, and the winner
-  keeps its jobs and serves the next resume. In every case the keeper that
-  fails stops only the commands that were running as tool calls, writes
-  nothing, leaves the socket alone and exits. Its jobs go on running with no
-  keeper, so no 2-hour bound stops them. The next resume, or the one that
-  took the lock, writes each of them `orphaned` and touches no process. With
-  the session directory gone there is no log, and nothing is written. This is
-  a known limit: such a job is lost to accounting.
+- **A keeper that does not get the log leaves its commands running and stops
+  its delegates.** A keeper fails to take the log when another keeper holds
+  the lock, when a resume took it first, or when the session directory is
+  gone. Two keepers meet the first case when a session that holds jobs on an
+  old keeper and a fresh one crashes: both take the log back at once, either
+  may win, and the winner keeps its jobs and serves the next resume. In every
+  case the keeper that fails stops only the commands that were running as tool
+  calls, writes nothing, leaves the socket alone and exits. Its commands go on
+  running with no keeper, so no 2-hour bound stops them. Its delegates do
+  not: the keeper's exit closes each delegate's lifeline, and each delegate
+  shuts down within the shutdown bound (`docs/delegates.md`, "Lifetime"). The
+  next resume, or the one that took the lock, writes each command still running
+  `orphaned` and touches no process; a delegate whose own log records its exit
+  is settled from it (`docs/events.md`, "Resume"). With the session directory
+  gone there is no log, and nothing is written. This is a known limit: such a
+  job is lost to accounting.
 
 ## Asking the person
 
@@ -1339,8 +1363,8 @@ driven by a person until it is sent `close`, unless it was started
   does ("Before a call runs").
 - The tool declares no effect, so it never reaches a reviewer
   (`docs/permissions.md`, "Fast paths").
-- It is declared in every session, including `fiber ask` sessions, forks and
-  other delegates, so the tool set never differs between them.
+- When on, it is declared in every session, including `fiber ask` sessions, forks and
+  other delegates.
 
 ### When a person can answer
 
@@ -1564,6 +1588,9 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
 
 - When the model's provider hosts a search, that search is used, even when a
   backend is also installed.
+- `/tools` does not say whether `web_search` is hosted. The session log's
+  `preamble_built` does: a hosted search's `definition` is the vendor's tool type,
+  such as `web_search_20250305`, with no description or schema.
 - Which models host a search, and which type each takes, is the model's
   `web_search` in the provider's extension: the vendor's own tool type, such
   as `web_search_20250305` or `google_search` (`docs/model-routing.md`,
@@ -1605,6 +1632,9 @@ does not know, is read as UTF-8, and bytes that are not valid UTF-8 become
   Probed on `gemini-3-flash-preview`,
   October 9, 2026: `groundingMetadata` on a content or on a part is refused
   with 400 "Unknown name", and a follow-up turn without it searches again.
+- A script-only `web_search` never declares the hosted search, which a script
+  cannot call: `host.tool` uses an installed backend. With none, the tool does
+  not exist and a `notice` with code `web_search_unavailable` says so.
 - Whether a hosted search is declared is fixed when the preamble is built
   ("Which tools the model sees"). On Anthropic, turning it on or off changes
   the system prompt and so the cache.
@@ -1695,8 +1725,7 @@ listings and JSON use that same value.
 - The description tells the model to name the session after the first prompt
   and rename it when the work's topic changes, including after compaction.
 - The tool declares no effect and never reaches a reviewer.
-- It is declared in every session, so the tool set never differs between
-  sessions. Its definition counts toward the built-in budget ("Size budget in
+- When on, it is declared in every session. Its definition counts toward the built-in budget ("Size budget in
   CI").
 - Each name is written as `session_named` (`docs/events.md`). The tool's
   `minLength` and `maxLength` schema limits mean it is sent with
@@ -1795,8 +1824,7 @@ messages in `before_message`, and `budget.usd` stops each session once it has
 spent its limit (`docs/loop.md`, "Spending budget"). On a subscription the
 budget counts nothing, so only the subscription's own limit ends the pair.
 
-Both tools are declared in every session, so they never differ between
-sessions. Their definitions count toward the built-in budget ("Size
+When on, both tools are declared in every session. Their definitions count toward the built-in budget ("Size
 budget in CI").
 
 ## Searching past sessions
@@ -1854,7 +1882,7 @@ flags").
 - The tool declares `reads` on `projects/<key>/`, or on `projects/` with
   `all_projects`, and is never reviewed. Neither is an ancestor of
   `credentials/`. Its
-  definition never changes, so it is declared in every session, in full, and
+  definition never changes, so when on it is declared in every session, in full, and
   counts toward the built-in budget ("Size budget in CI").
 - Its optional properties and the `minLength` and `minimum` limits put its
   schema outside the strict subset, so it is sent with `strict: false`.
@@ -1914,8 +1942,8 @@ Each entry is one of:
   last value
 
 Until the loader has checked every provider for `quota()`, the quota
-section is the one line `Quota: loading`. Once it has, a session with no
-credentialed label reads `Quota: none`.
+section is the one line `Quota: loading. Call delegate_models again in a few seconds.`
+Once it has, a session with no credentialed label reads `Quota: none`.
 
 A window whose reset time has passed shows as reset. Quota never appears in a
 tool definition or the system prompt (`docs/prompt-cache.md`, "Tools").
@@ -1987,7 +2015,7 @@ Fiber finds skills and how the listing is built are `docs/system-prompt.md`,
   shows each load as a skill, not as a file read.
 - It declares `reads` on the resolved target of the skill's file, and a link that
   changes before the read fails the call with `path_changed`. It is never reviewed.
-  It is declared in every session, in full, and counts toward the built-in
+  When on, it is declared in every session, in full, and counts toward the built-in
   budget ("Size budget in CI").
 
 ## Built in or extension
@@ -2025,11 +2053,58 @@ Settled by
 [Which tools the model sees, and when](https://github.com/aakshintala/fiber/issues/51);
 that ticket's resolution holds the rationale and the rejected alternatives.
 
-Every tool is declared on every request, in full or deferred. A deferred tool
+`tools."<name>".mode` and `tools_default` give each tool one of three modes,
+read when the preamble is built (`docs/configuration.md`, "Keys"):
+
+- **On:** declared to the model.
+- **Script-only:** not declared, and a script can call it.
+- **Off:** not declared, and nothing can call it.
+
+Every tool that is on is declared on every request, in full or deferred. A deferred tool
 is declared with `defer_loading`. The model sees its name and description until
 it loads the tool. The model loads the full definition when it needs it, and the definition is appended to the conversation, so the cached prefix
 holds (`docs/prompt-cache.md`, "Deferred tools"). The tool set, and which of
 its tools are deferred, change only when the preamble is built.
+
+A tool that is off has no definition or guidelines and is absent from tool
+search. Calls from the model or `host.tool` fail `unknown_tool` without starting.
+
+A script-only tool has no definition or guidelines, is absent from tool search,
+and `deferred` has no effect on it. `host.tool` calls it, and `host.tool_info`
+returns its description, input schema and guidelines (`docs/extensions.md`,
+"Code mode"). A direct call from the model fails `unknown_tool` without
+starting, and the message says a script can call it. `tool_search`, and a tool
+that runs scripts such as `codemode`, cannot be script-only: `script_only` on
+either counts as off, with a `notice`. While a tool that runs scripts is
+declared, in full or deferred, the system prompt names the script-only tools
+(`docs/system-prompt.md`, "Script-only tools"). With none declared the model
+cannot reach them, one `notice` says so, and the session runs; extension
+commands and tools still call them.
+
+Definitions and guidelines that remain keep their bytes even when they name a
+tool that is off or script-only; receipts, refusals and reminders omit
+instructions to use an undeclared tool.
+
+A script-only tool counts as undeclared here: the same clauses are left out.
+The skills listing stays when `skill` is script-only and a tool that runs
+scripts is declared.
+
+With `jobs` off, shell background jobs, timeouts and wakeups still work, but
+instructions to use `jobs` are omitted. Automatic compaction, its nudge and
+`/compact` work with `compact` off. With `skill` off, the skills listing and
+skill-change lines are omitted, but `/name` still works. With `ask_user` off,
+the unattended line omits its last sentence. With `tool_search` off, all
+remaining tools are declared in full. Turning `web_search` off removes both
+hosted and Fiber search. The memory extension text and docs line remain even
+when `read`, `write` or `edit` is off; memory has its own switch.
+
+Requests without tools omit tool fields rather than sending empty lists. Past
+calls and results remain in the log and conversation. With no tool declared,
+every protocol sends each past call and result as text naming the tool, its
+arguments and its result: `bedrock-converse` refuses tool blocks without tools
+(`docs/model-routing.md`, "Bedrock Converse wire facts"), and nothing records
+that another protocol accepts them.
+Past hosted-search blocks are omitted when hosted search is no longer declared.
 
 ### Deferral is a property of the model
 
@@ -2083,7 +2158,7 @@ its tools are deferred, change only when the preamble is built.
 - The other Databricks Claude rows follow their `providers/anthropic` counterparts: set when that row has `deferred_tools`, unset when unset or inconclusive (`databricks-claude-opus-5`); `databricks-claude-opus-5-5` is set from its direct 2026-11-04 probe. Exception: the `claude-sonnet-4-5` / `claude-sonnet-4-5-20250929` Databricks rows do not follow their Anthropic counterparts — those Anthropic rows carry `deferred_tools`, but the Databricks rows don't, because the gateway rejects their deferred load (probed 2026-11-11, #4617). Pass-through was proved only on that model; uniform handling across rows is assumed.
 - Anthropic and OpenAI Responses (gpt-5.4 and later) both defer natively.
   `openai-completions` and `google-generative-ai` do not.
-- On a model without deferral, every tool is declared in full and
+- On a model without deferral, every tool that is on is declared in full and
   `tool_search` is not declared.
 
 ### What is deferred by default
@@ -2130,7 +2205,10 @@ context window, the preamble build is followed by a `notice` with code
 that disables tools. When deferral is off for the model (provider data that
 does not set `deferred_tools`, or a protocol that cannot defer; "Deferral is
 a property of the model"), the notice also says so: "Deferral is off for this
-model, so every tool is declared in full." The session runs anyway.
+model, so every tool is declared in full." With `tool_search` off, deferring
+has no effect, so the notice leaves out the advice to defer a tool; on a model
+that defers, it says instead: "Deferral is off because `tool_search` is off,
+so every tool is declared in full." The session runs anyway.
 
 ### Seeing the tools
 

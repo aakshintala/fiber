@@ -25,7 +25,15 @@ use fakes::ProviderServer;
 use serde_json::{Value, json};
 use support::{KillGroup, Run, Setup, function_call, hello, run_from, spawn_watched, stream};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn dhat_heap_install(&self, source: PathBuf);
+    fn dhat_heap_provider_with_extra(&self, server: &ProviderServer, extra: &Value);
+    fn dhat_heap_run(&self, args: &[&str]) -> Run;
+    fn dhat_heap_run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Run;
+    fn dhat_heap_read_note(&self, text: &str, config: &Value) -> (Run, ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Installs the extension in `source`.
     fn dhat_heap_install(&self, source: PathBuf) {
         let request = extensions::Request::Path(source);

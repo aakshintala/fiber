@@ -314,7 +314,7 @@ fn changed_files_editor_remote() {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     // The scripted model appends the hub-side line through Fiber's edit
     // tool, so the hub file is dirty the same way a person's edit would
     // leave it.
@@ -484,7 +484,7 @@ fn changed_files_remote_untracked_file_draws_a_with_hub_line_counts() {
         shows(screen, "[w]") && !shows(screen, "Workspaces")
     });
     let ws = world.a.workspace().display().to_string();
-    let guard = support::SessionGuard::arm(world.a.deadline, &ws);
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
     let __pty_mark_22 = run.write(b"create the new file\r");
     run.wait_screen(__pty_mark_22, "the reply", |screen| shows(screen, "Done."));
     let __pty_mark_23 = run.turn_finished(__pty_mark_22);

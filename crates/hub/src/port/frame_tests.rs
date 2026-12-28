@@ -395,6 +395,11 @@ fn eof_in_a_header_or_a_payload_reads_as_gone() {
     assert_eq!(read(b""), Incoming::Gone);
     assert_eq!(read(&[0x81]), Incoming::Gone);
     assert_eq!(read(&[0x81, 0x85, 0x37]), Incoming::Gone);
+    assert_eq!(
+        read(&[0x82, 0x81, 0x37]),
+        Incoming::Gone,
+        "a binary frame cut in its mask is gone before it is refused"
+    );
     let partial = text(b"Hello");
     let partial = partial.get(..7).unwrap();
     assert_eq!(read(partial), Incoming::Gone);

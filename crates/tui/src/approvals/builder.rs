@@ -6,7 +6,7 @@
 use ratatui::style::{Modifier, Style};
 
 use super::form::Spot;
-use super::{Mark, Panel, PanelSpot, Title};
+use super::{Mark, Panel, PanelSpot, RequestKey, Title};
 use crate::format::{cut, width as cells};
 use crate::theme::Role;
 
@@ -141,6 +141,46 @@ impl Builder {
         self.right_aligned(&left, &[("Esc: chat about this", HINT)], width)
     }
 
+    /// Draws an option shared by both question form variants.
+    pub(super) fn option(
+        &mut self,
+        option: usize,
+        choice: &contract::shapes::Choice,
+        tick: &str,
+        chosen: bool,
+        here: bool,
+    ) -> usize {
+        let secondary = Style::new().fg(Role::Secondary.color());
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let underlined = Style::new().add_modifier(Modifier::UNDERLINED);
+        let label = match (chosen, here) {
+            (true, true) => bold.add_modifier(Modifier::UNDERLINED),
+            (true, false) => bold,
+            (false, true) => underlined,
+            (false, false) => Style::default(),
+        };
+        let number = format!("{} ", option.saturating_add(1));
+        let description = choice.description.as_ref().map(|text| format!("  {text}"));
+        let mut segments = vec![
+            if here {
+                ("▸ ", secondary)
+            } else {
+                ("  ", Style::default())
+            },
+            (number.as_str(), dim),
+            (tick, if chosen { secondary } else { dim }),
+            (" ", Style::default()),
+            (choice.label.as_str(), label),
+        ];
+        if let Some(description) = description.as_ref() {
+            segments.push((description.as_str(), dim));
+        }
+        let line = self.row(&segments);
+        self.spot(line, Spot::Option(option));
+        line
+    }
+
     /// A click target over the whole `line`.
     pub(super) fn spot(&mut self, line: usize, spot: Spot) {
         self.spots.push(PanelSpot {
@@ -169,14 +209,16 @@ impl Builder {
         self.caret = Some((line, col));
     }
 
-    /// The panel built. A question is never the alert tint.
-    pub(super) fn finish(self) -> Panel {
+    /// The panel built for `request`. A question is never the alert tint.
+    pub(super) fn finish(self, request: RequestKey) -> Panel {
         Panel {
+            request,
             lines: self.lines,
             marks: self.marks,
             alert: false,
             spots: self.spots,
             approval_spots: Vec::new(),
+            approval_title: None,
             cursor: self.cursor,
             caret: self.caret,
         }

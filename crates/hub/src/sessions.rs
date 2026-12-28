@@ -37,7 +37,7 @@ pub(crate) fn answer(
     hub.feed.settled();
     let live = hub.feed.live();
     let running: BTreeSet<String> = live.iter().map(|(id, _)| id.clone()).collect();
-    let raw_rows = recent::read_all(&hub.home);
+    let raw_rows = hub.feed.index.rows();
     let mut snapshot = recent::newest_first(raw_rows.clone());
     let candidates =
         recent::archive_candidates(&snapshot, project, hub.keep_exited, &running, |workspace| {
@@ -50,7 +50,8 @@ pub(crate) fn answer(
     }
     // `listed_from_rows` accepts file order and applies `newest_first` itself.
     // Keep the archive snapshot newest-first, then restore file order here.
-    let rows = recent::listed_from_rows(&hub.home, snapshot.into_iter().rev().collect(), project);
+    let projects = recent::project_dirs(&hub.home);
+    let rows = recent::listed_from_rows(&projects, snapshot.into_iter().rev().collect(), project);
     Ok(Some(list_from_rows(
         live, rows, &hub.home, project, active, archived,
     )))

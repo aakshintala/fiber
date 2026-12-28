@@ -4442,6 +4442,134 @@ fn open_mode(app: &App) -> Option<crate::model_picker::Mode> {
 }
 
 #[test]
+fn silent_global_file_on_remote_home_leaves_input_responsive() {
+    use std::time::Duration;
+    use support::clock::Clock;
+
+    struct Detach(Arc<Router>);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            self.0.detach();
+        }
+    }
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let _detach = Detach(Arc::clone(&router));
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let remote = Arc::new(Remote::new(
+        Arc::new(Fake::new(vec![])),
+        PathBuf::from("/client"),
+        router.clone(),
+    ));
+    let mut app = remote_home_named(None, None);
+    app.set_remote(remote);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        app.on_line(hub_hello());
+        done.send(app).unwrap();
+    });
+    let (lines_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(hub).lines().map_while(Result::ok) {
+            if lines_tx
+                .send(serde_json::from_str::<Value>(&line).unwrap())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let first = Deadline::start().recv_or_fail(&lines, "import_pending request");
+    assert_eq!(first["args"]["operation"], "import_pending");
+    let response = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":first["id"],"result":{"pending":false}}})).unwrap();
+    assert!(router.route(&Line::Hub(response)));
+    let line = Deadline::start().recv_or_fail(&lines, "global_file request");
+    assert_eq!(line["args"]["operation"], "global_file");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
+    );
+    let mut app = Deadline::start().recv_or_fail(&finished, "home after timeout");
+    assert!(shown_notices(&app).contains("connectionlost"));
+    assert_eq!(app.top_surface(), crate::app::Surface::WorkspacePicker);
+    let _ = app.on_key(Key::Char('x'), clock.now());
+    let picker = app.home_screen().unwrap().picker.unwrap();
+    assert_eq!(picker.typed.unwrap().text, "~/x");
+    let response = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":{"file":"/hub/config.json"}}})).unwrap();
+    assert!(!router.route(&Line::Hub(response)));
+}
+
+#[test]
+fn owed_remote_start_pick_times_out_on_a_silent_models_request() {
+    use std::time::Duration;
+
+    struct Detach(Arc<Router>);
+    impl Drop for Detach {
+        fn drop(&mut self) {
+            self.0.detach();
+        }
+    }
+    let clock = fakes::clock::FakeClock::new();
+    let router = Router::with_clock(clock.clone());
+    let _detach = Detach(Arc::clone(&router));
+    let (client, hub) = UnixStream::pair().unwrap();
+    router.attach(client);
+    let remote = Arc::new(Remote::new(
+        Arc::new(Fake::new(vec![])),
+        PathBuf::from("/client"),
+        Arc::clone(&router),
+    ));
+    let mut app = remote_home_named(None, None);
+    app.set_remote(Arc::clone(&remote));
+    app.set_models(Some(remote.catalogue_reader()));
+    app.owe_start_pick();
+    let (lines_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(hub).lines().map_while(Result::ok) {
+            if lines_tx
+                .send(serde_json::from_str::<Value>(&line).unwrap())
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        app.on_line(hub_hello());
+        done.send(app).unwrap_or(());
+    });
+    for (operation, result) in [
+        ("import_pending", json!({"pending":false})),
+        ("global_file", json!({"file":"/hub/config.json"})),
+        ("settings", chip_settings_scoped("[]").2.unwrap()),
+    ] {
+        let line = Deadline::start().recv_or_fail(&lines, operation);
+        assert_eq!(line["args"]["operation"], operation);
+        let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":result}})).unwrap();
+        assert!(router.route(&Line::Hub(answer)));
+    }
+    let line = Deadline::start().recv_or_fail(&lines, "models request");
+    assert_eq!(line["args"]["operation"], "models");
+    let until = clock.origin().checked_add(Duration::from_secs(10)).unwrap();
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_secs(10),
+        &Deadline::start(),
+    );
+    let app = Deadline::start().recv_or_fail(&finished, "startup pick deadline");
+    assert!(shown_notices(&app).contains("connectionlost"));
+    assert!(app.model_picker.open.is_none());
+    let answer = serde_json::from_value(json!({"kind":"command_accepted","ts":1,"schema_version":1,"payload":{"command_id":line["id"],"result":{"models":[],"notices":[],"lists":[]}}})).unwrap();
+    assert!(!router.route(&Line::Hub(answer)));
+}
+
+#[test]
 fn the_chip_read_runs_before_the_start_pick_and_not_twice() {
     let (mut app, hub) = scripted_remote(vec![pending(), global_file(), chip_settings()]);
     // Before the link the start pick owes but writes nothing.
@@ -5945,4 +6073,70 @@ fn start_writes_the_hand_built_wire_bytes() {
         line,
         r#"{"args":{"workspace":"/w"},"command":"start","id":"c_1"}"#
     );
+}
+
+/// A project's `thinking` shadows the level the picker saves to the global
+/// file, so the home chip keeps the project's (`docs/tui.md`, "Home").
+#[test]
+fn a_shadowed_save_leaves_the_home_chip_at_the_sessions_level() {
+    let thinking = crate::configure::SettingRow {
+        key: "thinking".to_owned(),
+        value: crate::configure::Shown::Value("\"high\"".to_owned()),
+        layer: "project".to_owned(),
+        file: None,
+        scope: crate::configure::WriteScope::Any { repo: true },
+        presentation: crate::configure::SettingPresentation {
+            tab: None,
+            label: String::new(),
+            description: String::new(),
+        },
+        control: crate::configure::SettingControl::Text,
+    };
+    let mut app = home();
+    let seam = Arc::new(crate::configure_fake::Fake::new(vec![thinking]));
+    app.set_configure(seam as Arc<dyn crate::Configure>);
+    app.on_models(Ok(three()));
+    app.home.launch.model = Some("acme/m1".to_owned());
+    assert_eq!(run_draft(&mut app, "/thinking low"), Effect::None);
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
+}
+
+/// A `:<level>` suffix on the model the session starts with outranks the
+/// level the picker saves (`docs/model-routing.md`, "Thinking").
+#[test]
+fn a_save_leaves_the_home_chip_at_the_model_suffix_level() {
+    let model = crate::configure::SettingRow {
+        key: "model".to_owned(),
+        value: crate::configure::Shown::Value("\"acme/m1:high\"".to_owned()),
+        layer: "-c".to_owned(),
+        file: None,
+        scope: crate::configure::WriteScope::Any { repo: true },
+        presentation: crate::configure::SettingPresentation {
+            tab: None,
+            label: String::new(),
+            description: String::new(),
+        },
+        control: crate::configure::SettingControl::Text,
+    };
+    let mut app = home();
+    let seam = Arc::new(crate::configure_fake::Fake::new(vec![model]));
+    app.set_configure(seam as Arc<dyn crate::Configure>);
+    app.on_models(Ok(three()));
+    app.home.launch.model = Some("acme/m1".to_owned());
+    assert_eq!(run_draft(&mut app, "/thinking low"), Effect::None);
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
+}
+
+/// A configured level the model does not take is ignored, so the chip
+/// names the model's default (`docs/model-routing.md`, "Thinking").
+#[test]
+fn an_unsupported_configured_level_shows_the_model_default() {
+    let mut app = home();
+    app.home.launch.model = Some("acme/m1".to_owned());
+    app.home.launch.thinking = Some("max".to_owned());
+    app.on_models(Ok(three()));
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
 }

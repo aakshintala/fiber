@@ -30,6 +30,7 @@ const SANDBOX_MESSAGE: &str = "The sandbox could not be applied: the sandbox is 
 
 fn confined_effects() -> Effects {
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects: Vec::new(),
             reversible: true,

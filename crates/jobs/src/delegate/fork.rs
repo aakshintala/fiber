@@ -63,6 +63,7 @@ impl Tool for DelegateFork {
         check_effects_arguments(arguments)
             .map_err(|error| EffectsError::Arguments(error.to_string()))?;
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,
@@ -104,7 +105,9 @@ impl Tool for DelegateFork {
         _emit: &dyn Emit,
         ask: &dyn Ask,
     ) -> Output {
-        self.run_inner(arguments, Some(ask.action()))
+        let mut output = self.run_inner(arguments, Some(ask.action()));
+        super::without_off_tools(&mut output, ask);
+        output
     }
 }
 

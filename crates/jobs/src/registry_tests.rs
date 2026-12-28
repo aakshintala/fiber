@@ -212,6 +212,24 @@ fn open_without_the_registry_arc_records_nothing() {
 }
 
 #[test]
+fn job_output_is_private() {
+    if !fakes::under_group_writable_umask(concat!(module_path!(), "::job_output_is_private")) {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, registry) = world();
+    let opened = registry.open(opening("private")).unwrap();
+    assert_eq!(
+        std::fs::metadata(&opened.path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn open_mints_an_id_and_an_empty_output_file() {
     let (_dir, registry) = world();
     let opened = registry.open(opening("npm test")).unwrap();
@@ -423,6 +441,7 @@ fn failed_provider(id: &str) -> JobCompleted {
             message: "pa answered HTTP 400.".into(),
             retry_after_ms: None,
             provider: Some(ProviderFailure {
+                code: None,
                 name: "pa".into(),
                 status: Some(400),
                 message: "content cannot be empty if is_error is true".into(),
@@ -2153,13 +2172,16 @@ fn a_dropped_delegate_end_is_indeterminate_with_an_empty_finish() {
         panic!("a dropped delegate end still records both: {records:?}");
     };
     assert_eq!(finished.text, "");
-    // An empty message still ends its line: without the guard the next
-    // line starts immediately after the header.
+    assert!(answer.text.contains("No final message."), "{}", answer.text);
     assert!(
-        answer.text.contains("Final message:\n\nOutput: "),
+        !answer.text.contains("Full final message:"),
         "{}",
         answer.text
     );
+    assert!(!answer.text.contains("Final message:"), "{}", answer.text);
+    let reason = &completed.error.as_ref().unwrap().message;
+    assert!(answer.text.contains(reason.as_str()), "{}", answer.text);
+    assert!(answer.text.contains("\nOutput: "), "{}", answer.text);
     assert_eq!(completed.status, Outcome::Failed);
     assert_eq!(
         completed.error.as_ref().map(|error| error.code.clone()),
@@ -2481,7 +2503,7 @@ fn a_failed_delegate_with_an_error_over_16_kib_names_the_file_inside_the_first_1
     let mut end = failure();
     end.job_id = JobId("j_one".into());
     end.error.as_mut().unwrap().message = "e".repeat(20_000);
-    let (session, text) = answer_for_end(end, "");
+    let (session, text) = answer_for_end(end, "Done.");
     let line = format!(
         "Full final message: {}/artifacts/final.md\n",
         session.path().display()

@@ -125,7 +125,7 @@ pub fn update(
 
 /// The target tag as an orderable key plus the bare version staging
 /// uses: [`extensions::version_key`] orders a tag by its base, then
-/// nightly, candidate or stable.
+/// nightly or stable.
 type TargetKey = (extensions::VersionKey, String);
 fn target_key(tag: &str) -> Result<TargetKey, extensions::Error> {
     let key = extensions::version_key(tag)?;

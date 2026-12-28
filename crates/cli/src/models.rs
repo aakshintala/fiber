@@ -39,7 +39,7 @@ fn spawn_refresh(exe: &Path, providers: Vec<String>) -> io::Result<std::process:
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    command.spawn()
+    support::spawn::spawn(&mut command)
 }
 
 /// The providers due a background refresh: a credential and a cached list

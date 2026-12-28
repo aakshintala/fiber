@@ -108,6 +108,7 @@ fn n_options(n: usize, multi: bool) -> Form {
 /// else waiting.
 fn title(questions: usize) -> Title {
     Title {
+        request: crate::approvals::RequestKey::default(),
         session: "main".to_owned(),
         place: None,
         questions: Some(questions),
@@ -798,6 +799,7 @@ fn mocked() -> (Form, Title) {
     ]));
     press(&mut form, &[Key::Char(' ')]);
     let title = Title {
+        request: crate::approvals::RequestKey::default(),
         session: "main".to_owned(),
         place: None,
         questions: Some(3),
@@ -862,6 +864,7 @@ fn the_mock_title_marks_each_run() {
 fn the_mock_title_with_a_place_marks_it_bold() {
     let (form, _) = mocked();
     let title = Title {
+        request: crate::approvals::RequestKey::default(),
         session: "main".to_owned(),
         place: Some((1, 2)),
         questions: Some(3),

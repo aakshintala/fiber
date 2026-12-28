@@ -194,7 +194,13 @@ fn deny_steps<'a>(
     credentials: &Path,
     files: &[PathBuf],
 ) -> Result<&'a StandingRules, Verdict> {
-    if let Some(why) = credential_why(&effects.declared, workspace, credentials, files) {
+    if let Some(why) = credential_why(
+        &effects.declared,
+        &effects.deny_paths,
+        workspace,
+        credentials,
+        files,
+    ) {
         return Err(Verdict::Deny {
             by: DecidedBy::CredentialDeny,
             reason: "credentials",
@@ -223,22 +229,25 @@ fn deny_steps<'a>(
 }
 
 /// Why the credential deny refuses a call with `declared` effects, if it
-/// does: one of its paths touches the credentials directory or one of
+/// does: one of its paths, or of `deny_paths`, touches the credentials directory or one of
 /// `files`, by being it, sitting inside it, or containing it (Fiber home,
 /// `$HOME`, `/`), since a recursive read of a containing directory reads
 /// every stored key. Containment is by whole path components. A path that
-/// does not resolve counts as touching (fail closed). No paths, or no
-/// declared paths, never matches. `credentials` and `files` are resolved.
+/// does not resolve counts as touching (fail closed). With no paths in
+/// either list it never matches. `credentials` and `files` are resolved.
 pub(crate) fn credential_why(
     declared: &DeclaredEffects,
+    deny_paths: &[String],
     workspace: &Path,
     credentials: &Path,
     files: &[PathBuf],
 ) -> Option<String> {
-    let paths = declared.paths.as_ref()?;
     // `join` replaces the workspace when the path is absolute.
-    let resolved: Vec<Option<PathBuf>> = paths
+    let resolved: Vec<Option<PathBuf>> = declared
+        .paths
         .iter()
+        .flatten()
+        .chain(deny_paths)
         .map(|path| super::calls::resolve(&workspace.join(path)))
         .collect();
     let touches = |protected: &Path| {

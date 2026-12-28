@@ -24,7 +24,11 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn stop_ask(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args`, waiting under the test's [`Deadline`],
     /// and parses stdout's event lines into a [`Run`].
     #[track_caller]
@@ -56,7 +60,7 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     // The first model request lands only after the pre-send fsync, which
     // makes the appended first log line durable: without this wait the
@@ -168,7 +172,7 @@ fn a_bare_stop_leaves_the_session_socket_accepting() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
 
     client.send(r#"{"id":"c_stop","command":"stop","args":{}}"#);
@@ -206,7 +210,7 @@ fn stop_with_a_dead_hub_starts_one_to_stop_the_orphaned_session() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let session = start_session(&client, &workspace, PROMPT);
     drop(client);
     let hub = hub.lock().unwrap().take().expect("the starter ran");
@@ -507,6 +511,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
 
+    let bystander = Bystander::start();
     let output = run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
     assert!(
         output.status.success(),
@@ -534,17 +539,21 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     // The stop waits for sockets, not groups (`docs/invocation.md`,
     // `stop`): the live turn's foreground tool dies on the session's own
-    // shutdown, after the print, so only the keeper-held job must be gone
-    // here — the frozen stop ends every job as a shutdown does. The live
-    // leftovers die on the guards below.
+    // shutdown, after the print, and the frozen stop ends every keeper job
+    // as a shutdown does.
     assert!(
         fakes::group_empties(job, setup.deadline),
         "the keeper-held job's group emptied"
     );
     std::mem::forget(job_guard);
+    assert!(
+        fakes::group_empties(live_sleep, setup.deadline),
+        "the live session's command ended"
+    );
+    std::mem::forget(live_sleep_guard);
+    bystander.assert_untouched();
     live_watchdog.stand_down(setup.deadline.cleanup_phase());
     drop(live_guard);
-    drop(live_sleep_guard);
     let _ = reap(live, setup.deadline);
 }
 
@@ -576,7 +585,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     let hub = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     let live_id = start_session(&client, &workspace, PROMPT);
     await_first_request(&server, setup.deadline);
     let mut seed_command = setup.fiber(&["ask", "seed"]);

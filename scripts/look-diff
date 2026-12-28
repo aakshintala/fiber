@@ -81,7 +81,7 @@ export LOOK_DIFF_CAPTURE="$capture_abs"
 export LOOK_DIFF_TEST="$filter"
 export LOOK_DIFF_OUT="$PWD/$diff"
 export LOOK_DIFF_VERDICT="$PWD/$verdict_file"
-if ! CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0 cargo nextest run -p main --test look_diff --run-ignored only >>"$log" 2>&1; then
+if ! CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0 cargo nextest run -p main --test integration -E 'test(/^look_diff::/)' --run-ignored only >>"$log" 2>&1; then
   printf 'look: error %s comparator failed: %s\n' "$filter" "$PWD/$log"
   exit 2
 fi

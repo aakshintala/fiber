@@ -63,17 +63,9 @@ pub(crate) fn bubble_rows(prompt: &Prompt, width: u16, layout: &image::Layout, o
         for part in &prompt.images {
             image::rows(part, layout, w, image::Align::Right, block, &mut scratch);
         }
-        let (rows, _) = scratch.into_parts();
-        rows.into_iter()
-            .map(|(line, _)| crate::ext::spans::from_ratatui(&line.spans))
-            .collect()
+        scratch.into_spans()
     };
-    let rendered = match out.fills_for("prompt") {
-        crate::ext::SlotSelection::Draw { extension } => {
-            out.ext_lines("prompt", &extension, &wrapped, width, &builtin)
-        }
-        crate::ext::SlotSelection::Absent | crate::ext::SlotSelection::Suppressed => None,
-    };
+    let rendered = out.slot_lines("prompt", &wrapped, width, &builtin);
     match rendered {
         Some(fitted) => {
             let target = single_target(prompt, layout);

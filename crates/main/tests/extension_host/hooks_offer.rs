@@ -277,7 +277,7 @@ fn local_world(setup: &support::Setup) -> (Arc<Mutex<Option<HubProc>>>, SessionG
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (_, _) = connect_hub(setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
-    let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let guard = SessionGuard::arm(setup.deadline, &setup.home(), &workspace);
     (hub, guard)
 }
 
@@ -293,7 +293,7 @@ fn hooks_fixture(setup: &support::Setup) -> String {
     fakes::git::git(&repo, &["init", "-q"]);
     write_json(
         &repo.join("extensions/hooks/extension.json"),
-        &json!({"name":HOOKS_NAME,"version":"0.1.0","fiber":env!("CARGO_PKG_VERSION"),"api":1,"repo_settings":["hooks"]}),
+        &json!({"name":HOOKS_NAME,"version":"0.1.0","fiber":"0.0.0","api":1,"repo_settings":["hooks"]}),
     );
     fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../extensions/hooks/init.lua"),
@@ -814,9 +814,9 @@ fn losing_the_hub_mid_install_fails_without_retry_or_session() {
     };
     pair_client(&a, &b, port);
     let ws_a = a.workspace().to_string_lossy().into_owned();
-    let hub_guard = SessionGuard::arm(a.deadline, &ws_a);
+    let hub_guard = SessionGuard::arm(a.deadline, &a.home(), &ws_a);
     let ws_b = b.workspace().to_string_lossy().into_owned();
-    let client_guard = SessionGuard::arm(b.deadline, &ws_b);
+    let client_guard = SessionGuard::arm(b.deadline, &b.home(), &ws_b);
     let mut run = Run::spawn(
         &b,
         120,

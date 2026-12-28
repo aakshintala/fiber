@@ -541,6 +541,7 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: true,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -559,6 +560,8 @@ fn resume_reviewer_mode_ignores_a_marker_after_a_resumed_start() {
 fn append_reviewer_mode_preamble(log: &Log) {
     log.append(
         &Event::PreambleBuilt(contract::events::PreambleBuilt {
+            built_in_off: false,
+            script_only: Vec::new(),
             reason: contract::events::PreambleReason::Start,
             model: "scripted/test".to_owned(),
             context_window: 1,
@@ -600,6 +603,7 @@ fn reviewer_mode_session(dir: &Path) -> Log {
         &Event::FiberStarted(FiberStarted {
             version: "test".to_owned(),
             resumed: false,
+            gone: Vec::new(),
         }),
         None,
         None,
@@ -787,6 +791,7 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
             &Event::FiberStarted(FiberStarted {
                 version: "test".to_owned(),
                 resumed: true,
+                gone: Vec::new(),
             }),
             None,
             None,
@@ -832,16 +837,34 @@ fn forge_fiber_started_version(dir: &Path, occurrence: usize, from: &str, to: &s
     std::fs::write(&path, after).unwrap();
 }
 
+/// A rebuilt worktree names the changed files it lacks, and no file it
+/// holds or one outside it.
 #[test]
-fn keeper_schema_version_reports_a_readable_log_as_current() {
-    let home = fakes::TempDir::new("main-resume-version-readable");
-    let sessions = home.path().join("sessions");
-    let dir = sessions.join("s_0123456789abcdef");
-    let _log = session_with(&dir, None);
+fn gone_changes_names_the_workspace_files_that_are_missing() {
+    let home = fakes::TempDir::new("main-resume-gone");
+    let workspace = home.path().join("tree");
+    std::fs::create_dir(&workspace).unwrap();
+    std::fs::write(workspace.join("kept.txt"), "x").unwrap();
+    let dir = home.path().join("sessions").join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    let change = |path: std::path::PathBuf| json!({"path": path, "added": 1, "removed": 0});
+    let done: contract::events::ToolCallCompleted = serde_json::from_value(json!({
+        "status": "completed", "content": [], "changes": [
+            change(workspace.join("kept.txt")),
+            change(workspace.join("lost.txt")),
+            change(home.path().join("elsewhere.txt")),
+        ],
+    }))
+    .unwrap();
+    log.append(
+        &Event::ToolCallCompleted(done),
+        Some(contract::TurnId("t_1".to_owned())),
+        Some(contract::ActionId("a_1".to_owned())),
+    )
+    .unwrap();
     assert_eq!(
-        super::keeper_schema_version(&dir),
-        Some(u64::from(contract::SCHEMA_VERSION)),
-        "an untouched log reads at this build's version"
+        super::gone_changes(&dir, &workspace),
+        [workspace.join("lost.txt").to_string_lossy()]
     );
 }
 

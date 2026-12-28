@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::Rig;
+use contract::ErrorCode;
 use fakes::Deadline;
 use serde_json::json;
 use std::sync::Mutex;
@@ -254,6 +255,7 @@ impl Fixture {
                 }
             }),
             replace: Arc::new(move |replacement| seen.lock().unwrap().push(replacement)),
+            built_in_off: Arc::new(|_| {}),
             commands_sync: Arc::new(move |rows| {
                 *synced.lock().unwrap() = rows.clone();
             }),
@@ -1260,6 +1262,78 @@ fn provider_reload_models_error_records_the_discovery_failure() {
 }
 
 #[test]
+fn a_refused_model_credential_is_a_reload_extension_failure() {
+    let fixture = Fixture::new();
+    // Codex, installed as its first-party package, with no model cache and
+    // a stored sign-in its `credential()` refuses. `models()` would succeed
+    // if it ran, so only the refusal can fail the lookup, and that failure
+    // must reach the reload's result as well as its notice.
+    let codex = "github.com/aakshintala/fiber/providers/codex";
+    let mut data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../providers/codex/providers/codex.json"
+    ))
+    .unwrap();
+    data["models"] = json!([]);
+    crate::test_support::install_extension(
+        &fixture.rig.home,
+        "extensions/codex",
+        serde_json::from_str(include_str!("../../../providers/codex/extension.json")).unwrap(),
+        &[("codex", data)],
+    );
+    std::fs::write(
+        fixture.rig.home.join("extensions/codex/providers/codex.lua"),
+        "fiber.provider(\"codex\", { credential = { timeout = 1000, run = function() error(\"sign-in refused\", 0) end }, models = { timeout = 1000, run = function() return {} end } })",
+    )
+    .unwrap();
+    config::store_credential(
+        &fixture.rig.home,
+        "codex",
+        "default",
+        &config::Secret::new("stored".to_owned()),
+    )
+    .unwrap();
+    let prepared = fixture.prepare();
+    // The refused lookup reaches the session as a notice naming Codex.
+    let notice = prepared
+        .notices
+        .iter()
+        .find(|notice| notice.extension.as_deref() == Some(codex))
+        .unwrap_or_else(|| panic!("no notice for codex in {:?}", prepared.notices));
+    let failures: Vec<_> = prepared
+        .extension_failures
+        .iter()
+        .filter(|failure| failure.provider == "codex")
+        .collect();
+    assert_eq!(
+        failures.len(),
+        1,
+        "codex's refused lookup is recorded once: {:?} for notice {notice:?}",
+        prepared.extension_failures
+    );
+    assert_eq!(failures[0].extension.as_deref(), Some(codex));
+    // The result and the notice agree on the code and the message.
+    assert_eq!(failures[0].error.code, notice.code);
+    assert_eq!(failures[0].error.message, notice.message);
+    // The expected failure is the refused credential, not a `models()` error:
+    // the code is `extension_failed` and the message is the credential
+    // refusal's own text (`Error::ModelCredential`).
+    assert_eq!(
+        failures[0].error.code,
+        contract::ErrorCode::ExtensionFailed,
+        "{:?}",
+        failures[0].error
+    );
+    assert!(
+        failures[0]
+            .error
+            .message
+            .contains("could not refresh the stored credential"),
+        "{}",
+        failures[0].error.message
+    );
+}
+
+#[test]
 fn provider_reload_models_error_survives_a_failing_placeholder_fill() {
     let mut fixture = Fixture::new();
     fixture.install_fake(fake_models_without_levels());
@@ -1570,6 +1644,71 @@ fn a_reload_install_syncs_the_runnable_discovery_baseline() {
 }
 
 #[test]
+fn reload_search_uses_current_registrations_not_stale_builtins() {
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json"}));
+    let state = Arc::get_mut(&mut fixture.state).unwrap();
+    state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let first = fixture.prepare();
+    assert!(
+        !first
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    (first.installed)();
+    fixture.rig.write_global(
+        &json!({"model":"scripted/s.json", "tools":{"web_search":{"mode":"script_only"}}}),
+    );
+    fixture
+        .state
+        .tools
+        .lock()
+        .unwrap()
+        .push(("builtin".into(), Arc::new(Named("web_search"))));
+    let second = fixture.prepare();
+    assert!(
+        !second
+            .tools
+            .iter()
+            .any(|(_, tool)| tool.definition().name == "web_search")
+    );
+    assert!(
+        second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
+    );
+    (second.installed)();
+    std::fs::write(
+        fixture.rig.home.join("extensions/demo/extension.json"),
+        json!({"name":"demo","version":"v1.0.0","fiber":"0.1.0","api":1,"replaces":["web_search"]})
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(fixture.rig.home.join("extensions/demo/init.lua"), "fiber.tool('web_search',{description='search',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end})").unwrap();
+    let second = fixture.prepare();
+    assert!(
+        second
+            .tools
+            .iter()
+            .any(|(owner, tool)| owner != "builtin" && tool.definition().name == "web_search")
+    );
+    assert!(
+        !second
+            .notices
+            .iter()
+            .any(|n| n.code == ErrorCode::WebSearchUnavailable)
+    );
+}
+
+#[test]
 fn reload_preserves_tool_precedence_late_tools_and_only_current_declarations() {
     use contract::events::ToolSource;
     let mut fixture = Fixture::new();
@@ -1626,6 +1765,29 @@ fn reload_preserves_tool_precedence_late_tools_and_only_current_declarations() {
         ["late", "mcp__db__echo", "read"]
     );
     assert!(matches!(declared["read"].source, ToolSource::Builtin));
+}
+
+#[test]
+fn a_reload_with_a_built_in_off_publishes_no_row_for_it_and_says_one_is_off() {
+    use contract::events::ToolSource;
+    let mut fixture = Fixture::new();
+    fixture
+        .rig
+        .write_global(&json!({"model":"scripted/s.json", "tools": {"read": {"mode": "off"}}}));
+    let read = crate::builtin::info(&Named("read"), ToolSource::Builtin).unwrap();
+    let write = crate::builtin::info(&Named("write"), ToolSource::Builtin).unwrap();
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&said);
+    {
+        let state = Arc::get_mut(&mut fixture.state).unwrap();
+        *state.kept_infos.lock().unwrap() = vec![read.clone(), write];
+        state.built_in_off = Arc::new(move |off| seen.lock().unwrap().push(off));
+    }
+    fixture.declared.lock().unwrap().insert("read".into(), read);
+    (fixture.prepare().installed)();
+    let declared = fixture.declared.lock().unwrap();
+    assert_eq!(declared.keys().collect::<Vec<_>>(), ["write"]);
+    assert_eq!(*said.lock().unwrap(), [true]);
 }
 
 #[test]
@@ -1869,6 +2031,17 @@ fn manifest(name: &str) -> serde_json::Value {
 /// Approves the declared `kind` item `name`, as an in-session `fiber approve`
 /// would: the next preparation reads the approval fresh.
 fn approve(fixture: &Fixture, kind: contract::events::OfferedKind, name: &str) {
+    approve_for(fixture, &fixture.state.sources.project, kind, name);
+}
+
+/// As `approve`, keyed by `project`: a session start keys approvals by the
+/// workspace's identity as it is now, which a later `git init` changes.
+fn approve_for(
+    fixture: &Fixture,
+    project: &config::ProjectKey,
+    kind: contract::events::OfferedKind,
+    name: &str,
+) {
     let clock: std::sync::Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let items =
         extensions::declared_items(&fixture.rig.workspace, &*clock).expect("declared items");
@@ -1878,16 +2051,12 @@ fn approve(fixture: &Fixture, kind: contract::events::OfferedKind, name: &str) {
         .expect("the declared item");
     let mut index = extensions::Index::load(&fixture.rig.home);
     let digest = extensions::hash(&mut index, &found).expect("the content hash");
-    let store = extensions::Store::new(
-        &fixture.rig.home,
-        &fixture.state.sources.project,
-        std::sync::Arc::clone(&clock),
-    )
-    .fetching(extensions::Fetch::new(
-        extensions::Origin::github(),
-        env!("CARGO_PKG_VERSION"),
-        clock,
-    ));
+    let store = extensions::Store::new(&fixture.rig.home, project, std::sync::Arc::clone(&clock))
+        .fetching(extensions::Fetch::new(
+            extensions::Origin::github(),
+            env!("CARGO_PKG_VERSION"),
+            clock,
+        ));
     store.approve(&found, &digest).expect("the approval");
 }
 
@@ -1991,6 +2160,230 @@ fn reload_rejects_a_missing_required_package_and_keeps_current() {
         rejected.message
     );
     assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
+}
+
+#[test]
+fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
+    let fixture = Fixture::new();
+    declare_pkgs(
+        &fixture.rig,
+        &[(
+            "pkg",
+            manifest("fiber.test/guard"),
+            "fiber.tool('guard_tool',{description='d',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end}); fiber.hook('before_tool',{timeout=5000,on_failure='blocking',run=function() return {refuse='guard hook ran'} end})",
+            true,
+        )],
+    );
+    approve(
+        &fixture,
+        contract::events::OfferedKind::Extension,
+        "fiber.test/guard",
+    );
+    // Load the required package into the running session, as an earlier
+    // reload does.
+    fixture
+        .state
+        .current
+        .swap(Arc::new(fixture.state.current.get().reload_repository(
+            &fixture.rig.home,
+            &fixture.rig.config(Vec::<String>::new()),
+            fixture.state.template.clock.clone(),
+            Arc::new(tools::PathLocks::new()),
+            crate::session_extensions::repository_set(
+                &fixture.rig.home,
+                &fixture.state.sources.project,
+                &fixture.rig.workspace,
+                &crate::session_extensions::RepositoryScope::default(),
+                &fixture.state.template.clock,
+                None,
+            ),
+            None,
+        )));
+    let old = fixture.state.current.get();
+    assert!(
+        old.tools()
+            .iter()
+            .any(|(_, t)| t.definition().name == "guard_tool"),
+        "{:?}",
+        old.notices()
+    );
+    // `declare_pkgs` makes the workspace a git repository after the fixture
+    // keyed its project, so a session start now derives a different project
+    // key. Approve under that key too, as a checkout approved after its
+    // `git init` would be: the start below then sees the same approved
+    // guard the reload does.
+    let (_, start_project) =
+        ::cli::project_of(&fixture.rig.home, &fixture.rig.workspace).expect("the project key");
+    approve_for(
+        &fixture,
+        &start_project,
+        contract::events::OfferedKind::Extension,
+        "fiber.test/guard",
+    );
+    // Another process holds the inventory lock, as `fiber extension
+    // install` does while it waits for its answer.
+    let held = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(fixture.rig.home.join("extensions/.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let state = fixture.state.clone();
+    let home = fixture.rig.home.clone();
+    let workspace = fixture.rig.workspace.clone();
+    let (reload, start) = fakes::within(
+        "reload and start on a busy extension list",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN), // ruling: #4311
+        move || {
+            let reload = state
+                .prepare_inner(
+                    &r#loop::ReloadRoute {
+                        model: "scripted/s.json".into(),
+                        credential: None,
+                    },
+                    super::Preparation::Explicit,
+                )
+                .err()
+                .map(|rejection| rejection.code);
+            let start = crate::parts_in(
+                home,
+                workspace,
+                Vec::new(),
+                None,
+                None.into(),
+                None,
+                fakes::clock::FakeClock::new(),
+                None,
+                None,
+                Arc::default(),
+                log::diag::Process::Session,
+                extensions::StateSeed::new(),
+                crate::session_extensions::RepositoryScope::default(),
+            )
+            .map(|parts| parts.extensions.notices())
+            .map_err(|failure| (failure.code, failure.message));
+            (reload, start)
+        },
+    );
+    drop(held);
+    let refused = Some(contract::ErrorCode::ExtensionRequiredFailed);
+    let start_refused = matches!(
+        &start,
+        Err((code, message))
+            if Some(code.clone()) == refused && message.contains("guard")
+    );
+    assert!(
+        reload == refused && start_refused,
+        "a required package must refuse both; reload: {reload:?}, start: {start:?}"
+    );
+    assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
+    // The running tool still answers, and its hook still runs: it refuses
+    // the call it guards.
+    let guard = old
+        .tools()
+        .into_iter()
+        .find(|(_, tool)| tool.definition().name == "guard_tool")
+        .map(|(_, tool)| tool)
+        .expect("the guard tool is still declared");
+    assert_eq!(
+        tool_text(&guard, &serde_json::Map::new()),
+        "ok",
+        "the running tool still answers"
+    );
+    let arguments = serde_json::Map::new();
+    let declared = contract::shapes::DeclaredEffects {
+        effects: vec![contract::shapes::Effect::Reads],
+        reversible: true,
+        paths: Some(vec!["note.txt".to_owned()]),
+        confined: false,
+    };
+    let session = old.clone();
+    let answer = fakes::within(
+        "the running guard hook",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            contract::hook::Hooks::before_tool(
+                &*session,
+                &contract::hook::BeforeToolCall {
+                    tool: "guard_tool",
+                    arguments: &arguments,
+                    declared: &declared,
+                },
+            )
+        },
+    );
+    assert!(
+        matches!(
+            &answer.outcome,
+            contract::hook::BeforeToolOutcome::Refused(refusal)
+                if refusal.reason == "guard hook ran"
+        ),
+        "the running hook still refuses: {:?}",
+        answer.outcome
+    );
+}
+
+#[test]
+fn a_busy_extension_list_still_reloads_and_starts_without_a_required_package() {
+    let fixture = Fixture::new();
+    declare_pkgs(
+        &fixture.rig,
+        &[(
+            "pkg",
+            manifest("fiber.test/guard"),
+            "fiber.tool('guard_tool',{description='d',timeout=5000,effects={effects={'reads'},paths={'note.txt'},reversible=true},input_schema={type='object'},run=function() return 'ok' end})",
+            false,
+        )],
+    );
+    // Another process holds the inventory lock, as in the required case.
+    let held = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(fixture.rig.home.join("extensions/.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let state = fixture.state.clone();
+    let home = fixture.rig.home.clone();
+    let workspace = fixture.rig.workspace.clone();
+    let (reload, start) = fakes::within(
+        "reload and start on a busy extension list",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let reload = state
+                .prepare_inner(
+                    &r#loop::ReloadRoute {
+                        model: "scripted/s.json".into(),
+                        credential: None,
+                    },
+                    super::Preparation::Explicit,
+                )
+                .err()
+                .map(|rejection| rejection.code);
+            let start = crate::parts_in(
+                home,
+                workspace,
+                Vec::new(),
+                None,
+                None.into(),
+                None,
+                fakes::clock::FakeClock::new(),
+                None,
+                None,
+                Arc::default(),
+                log::diag::Process::Session,
+                extensions::StateSeed::new(),
+                crate::session_extensions::RepositoryScope::default(),
+            )
+            .map(|_| ())
+            .map_err(|failure| failure.code);
+            (reload, start)
+        },
+    );
+    drop(held);
+    assert!(
+        reload.is_none() && start.is_ok(),
+        "a busy list with no required package keeps reload and start as before; reload: {reload:?}, start: {start:?}"
+    );
 }
 
 #[test]
@@ -2426,6 +2819,7 @@ fn assemble(base: &State, started: mcp::Started) -> State {
         repository: Arc::clone(&base.repository),
         declare: Arc::clone(&base.declare),
         replace: Arc::clone(&base.replace),
+        built_in_off: Arc::clone(&base.built_in_off),
         commands_sync: Arc::clone(&base.commands_sync),
         drive: Arc::clone(&base.drive),
         model: Arc::clone(&base.model),

@@ -1881,6 +1881,26 @@ fn connection_failure_names_the_host_and_the_cause() {
 }
 
 #[test]
+fn a_withdrawn_model_404_does_not_advise_changing_the_base_url() {
+    // `docs/errors.md`, "Registry": model_not_found asks for another model.
+    let error = Error::Status {
+        status: 404,
+        body: r#"{"error":{"message":"The model x is no longer available"}}"#.to_owned(),
+        retry_after: None,
+        should_retry: None,
+        url: "api.example.test/v1/chat/completions".to_owned(),
+        error_type: None,
+    };
+    let failure = error.failure("provider", crate::LoginAdvice::Advised, &Secrets::default());
+    assert!(
+        !failure.message.contains("Check the base URL"),
+        "withdrawn model hint: {}",
+        failure.message
+    );
+    assert_eq!(failure.code, ErrorCode::ModelNotFound);
+}
+
+#[test]
 fn a_404_that_names_the_model_keeps_the_provider_wording() {
     let message = recorded("provider-errors/raw/muse-messages.unknown-model.json")
         .failure("muse", crate::LoginAdvice::Advised, &Secrets::default())
@@ -2029,12 +2049,20 @@ fn a_documented_stream_quota_failure_is_quota_exceeded() {
     ] {
         failures.push(gemini_stream(case));
     }
-    for err in &failures {
+    for (err, expected) in failures.iter().zip([
+        Some("billing_error"),
+        Some("enforced_spend_limit_reached"),
+        None,
+        None,
+        Some("BILLING_DISABLED"),
+        Some("RESOURCE_QUOTA_EXCEEDED"),
+    ]) {
         assert_eq!(err.code(), ErrorCode::QuotaExceeded);
         let failure = err.failure("p", crate::LoginAdvice::Advised, &Secrets::default());
         assert_eq!(failure.code, ErrorCode::QuotaExceeded);
         let provider = failure.provider.unwrap();
         assert_eq!(provider.status, Some(200));
+        assert_eq!(provider.code.as_deref().map(String::as_str), expected);
     }
 }
 
@@ -2593,6 +2621,93 @@ fn a_bedrock_schema_enforcement_400_is_retryable_but_other_400s_are_not() {
         ),
         ErrorCode::InvalidRequest
     );
+}
+
+#[test]
+fn reply_failed_preserves_provider_code_in_failure() {
+    for code in [Some("upstream_limit"), None] {
+        let failure = Error::ReplyFailed {
+            code: code.map(str::to_owned),
+            message: "provider text".into(),
+        }
+        .failure("provider", crate::LoginAdvice::Omitted, &Secrets::default());
+        assert_eq!(
+            failure
+                .provider
+                .unwrap()
+                .code
+                .as_deref()
+                .map(String::as_str),
+            code
+        );
+    }
+}
+
+#[test]
+fn provider_codes_are_preserved_and_redacted() {
+    let mut secrets = Secrets::default();
+    secrets.add(contract::Secret::new("secret-key".to_owned()));
+    secrets.add_header("authorization", "Bearer signed-value");
+    let failure = |error: Error| {
+        error
+            .failure("provider", crate::LoginAdvice::Omitted, &secrets)
+            .provider
+            .unwrap()
+            .code
+            .map(|code| *code)
+    };
+    assert_eq!(
+        failure(Error::ReplyFailed {
+            code: Some("secret-key/signed-value".into()),
+            message: "text".into()
+        })
+        .as_deref(),
+        Some("[redacted]/[redacted]")
+    );
+    for (body, header, expected) in [
+        (
+            r#"{"error":{"code":"rate_limit_exceeded"}}"#,
+            None,
+            Some("rate_limit_exceeded"),
+        ),
+        (
+            r#"{"error":{"code":"outer","metadata":{"provider_code":"inner"}}}"#,
+            None,
+            Some("inner"),
+        ),
+        (
+            r#"{"error":{"code":"  "}}"#,
+            Some("ThrottlingException"),
+            Some("ThrottlingException"),
+        ),
+        ("{}", Some("secret-key"), Some("[redacted]")),
+        ("{}", Some("  "), None),
+    ] {
+        assert_eq!(
+            failure(Error::Status {
+                status: 429,
+                body: body.into(),
+                retry_after: None,
+                should_retry: None,
+                url: String::new(),
+                error_type: header.map(str::to_owned)
+            })
+            .as_deref(),
+            expected
+        );
+    }
+    for code in [
+        "billing_error",
+        "enforced_spend_limit_reached",
+        "RESOURCE_QUOTA_EXCEEDED",
+        "BILLING_DISABLED",
+    ] {
+        let error = Error::QuotaExceeded {
+            code: Some(code.into()),
+            message: "text".into(),
+        };
+        assert_eq!(failure(error).as_deref(), Some(code));
+    }
 }
 
 #[test]

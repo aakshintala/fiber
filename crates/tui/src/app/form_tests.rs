@@ -298,6 +298,12 @@ fn resolved_declined() -> contract::Envelope {
     )
 }
 
+/// "Chat about this" on the question the panel shows.
+fn chat(app: &App) -> TargetId {
+    let panel = app.panel().expect("a question is shown");
+    TargetId::Form(panel.request, Spot::Chat)
+}
+
 /// The lines folding `line` sends.
 fn fold(app: &mut App, line: contract::Envelope) -> Vec<String> {
     app.on_line(Line::Session(line))
@@ -309,7 +315,7 @@ fn reply_answer_reaches_its_handler() {
     feed(&mut app, asked_one("confirm", "r_c"));
     // Declining answers with a `reply` the accept then cancels: the
     // handler, not the generic path, sends the `cancel`.
-    let (id, value) = without_id_from_effect(app.on_click(TargetId::Form(Spot::Chat)));
+    let (id, value) = without_id_from_effect(app.on_click(chat(&app)));
     assert_eq!(value["command"], "reply");
     assert_eq!(value["session_id"], S_A);
     assert_eq!(
@@ -400,7 +406,7 @@ fn chat_about_this_declines_like_esc() {
     let mut app = showing();
     press(&mut app, Key::Tab);
     press(&mut app, Key::Tab);
-    let (id, value) = without_id_from_effect(app.on_click(TargetId::Form(Spot::Chat)));
+    let (id, value) = without_id_from_effect(app.on_click(chat(&app)));
     assert_eq!(
         value,
         json!({"command": "reply", "session_id": S_A,
@@ -712,7 +718,7 @@ fn a_rejected_text_input_reply_restores_its_words() {
 fn clicking_chat_about_this_declines_a_one_question() {
     let mut app = attached();
     feed(&mut app, asked_one("confirm", "r_c"));
-    let (reply_id, value) = without_id_from_effect(app.on_click(TargetId::Form(Spot::Chat)));
+    let (reply_id, value) = without_id_from_effect(app.on_click(chat(&app)));
     assert_eq!(value["command"], "reply");
     assert_eq!(value["session_id"], S_A);
     assert_eq!(
@@ -777,7 +783,7 @@ fn chat_about_this_outside_a_tool_call_never_cancels() {
         feed(&mut app, asked);
         press(&mut app, Key::Tab);
         press(&mut app, Key::Tab);
-        let (id, reply) = without_id_from_effect(app.on_click(TargetId::Form(Spot::Chat)));
+        let (id, reply) = without_id_from_effect(app.on_click(chat(&app)));
         assert_eq!(
             reply["args"],
             json!({"request_id": "r_4f", "declined": true})

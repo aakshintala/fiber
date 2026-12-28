@@ -116,7 +116,7 @@ fn the_picker_completes_a_typed_path_and_starts_there() {
     // The guard is armed before the prompt goes out, and watches the
     // chosen workspace, not the launch one.
     let ws = tree.join("alpha").display().to_string();
-    let guard = support::SessionGuard::arm(setup.deadline, &ws);
+    let guard = support::SessionGuard::arm(setup.deadline, &setup.home(), &ws);
     let __pty_mark_9 = run.write(b"say hi\r");
     run.wait_screen(__pty_mark_9, "the reply", |screen| shows(screen, "Hel"));
     let __pty_mark_10 = run.turn_finished(__pty_mark_9);

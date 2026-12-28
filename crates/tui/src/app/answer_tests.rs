@@ -580,7 +580,8 @@ fn no_answer_path_probes_features_in_turn() {
                 None,
             ),
         );
-        let Effect::Send(lines) = app.on_click(TargetId::Form(Spot::Chat)) else {
+        let shown = app.panel().expect("the question is shown").request;
+        let Effect::Send(lines) = app.on_click(TargetId::Form(shown, Spot::Chat)) else {
             panic!("the chat button declines");
         };
         assert_eq!(lines.len(), 1);

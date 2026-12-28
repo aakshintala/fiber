@@ -33,6 +33,43 @@ pub(crate) enum Sel {
     Cancel,
 }
 
+/// Which control a clicked cell is. A click names the control, never its
+/// row: opening a turn moves the controls, and a click matched against the
+/// frame drawn before the move still means the control it landed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Control {
+    /// The summary checkbox.
+    Check,
+    /// The Rewind button.
+    Action,
+    /// A refusal's retry choice.
+    Retry,
+    /// Its rewind-without-summary choice.
+    NoSummary,
+    /// Its cancel choice.
+    Cancel,
+}
+
+impl Control {
+    /// The control's cell target on the row `at`.
+    fn spot(self, at: usize) -> Spot {
+        Spot::Cell(at, self as usize)
+    }
+
+    /// The control a cell target's cell number names.
+    pub(super) fn of(cell: usize) -> Option<Self> {
+        [
+            Self::Check,
+            Self::Action,
+            Self::Retry,
+            Self::NoSummary,
+            Self::Cancel,
+        ]
+        .into_iter()
+        .find(|control| *control as usize == cell)
+    }
+}
+
 /// One visible row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Vis {
@@ -103,11 +140,6 @@ impl Cursor {
     /// The chosen point's holding session and seq.
     pub(super) fn point(&self) -> Option<(SessionId, u64)> {
         self.point.clone()
-    }
-
-    /// The turn open into its step boundaries, if any.
-    pub(super) fn expanded(&self) -> Option<(SessionId, u64)> {
-        self.expanded.clone()
     }
 
     /// Focuses a turn's row without changing the chosen point.
@@ -363,7 +395,7 @@ pub(super) fn render(
                 rows.push(vec![
                     (
                         mark.to_string(),
-                        (!at_end).then_some(Spot::Cell(at, 0)),
+                        (!at_end).then_some(Control::Check.spot(at)),
                         ink,
                     ),
                     (
@@ -378,7 +410,7 @@ pub(super) fn render(
                 let (text, ink) = action_row(send, !turns.is_empty());
                 rows.push(vec![(
                     text,
-                    Some(Spot::Cell(at, 0)),
+                    Some(Control::Action.spot(at)),
                     if ink == Ink::Plain {
                         Ink::Bold(Role::Accent)
                     } else {
@@ -390,7 +422,7 @@ pub(super) fn render(
                 let at = rows.len();
                 rows.push(vec![(
                     "Retry with summary".to_owned(),
-                    Some(Spot::Cell(at, 0)),
+                    Some(Control::Retry.spot(at)),
                     Ink::Plain,
                 )]);
             }
@@ -398,7 +430,7 @@ pub(super) fn render(
                 let at = rows.len();
                 rows.push(vec![(
                     "Rewind without summary".to_owned(),
-                    Some(Spot::Cell(at, 0)),
+                    Some(Control::NoSummary.spot(at)),
                     Ink::Plain,
                 )]);
             }
@@ -406,7 +438,7 @@ pub(super) fn render(
                 let at = rows.len();
                 rows.push(vec![(
                     "Cancel".to_owned(),
-                    Some(Spot::Cell(at, 0)),
+                    Some(Control::Cancel.spot(at)),
                     Ink::Plain,
                 )]);
             }

@@ -92,6 +92,7 @@ fn typed_model(resumed: Option<&str>, config: &Config) -> Option<String> {
 /// Every provider the installed extensions register, by name.
 #[derive(Clone, Default)]
 pub struct Providers {
+    credentials: Option<config::Credentials>,
     by_name: BTreeMap<String, ProviderData>,
     /// Each model left out by [`Providers::fill_placeholders`], by
     /// provider name: its id and its `model_unconfigured` message, in
@@ -130,16 +131,15 @@ pub struct Providers {
     /// [`Providers::secrets`] still lists the name once
     /// (`docs/configuration.md`, "Secrets").
     secrets_by_extension: BTreeMap<String, BTreeSet<String>>,
-    /// The loaded extensions that need code to serve their providers: a
-    /// `process` program, an `init.lua`, or a `providers/*.lua` script.
+    /// The loaded extensions that need code to serve their providers: an
+    /// `init.lua` or a `providers/*.lua` script.
     /// Doctor checks only providers whose extension is not in here.
     coded: BTreeSet<String>,
     /// The providers an enabled, healthy, compatible extension declared
     /// with Lua code that could register, by provider name: an `init.lua`
     /// can register any of its extension's declared providers, and a
     /// `providers/<name>.lua` script its own. Recorded during the load
-    /// without running code; a process-only package supplies no Lua, and
-    /// disabled, damaged or incompatible extensions record nothing.
+    /// without running code; disabled, damaged or incompatible extensions record nothing.
     code_candidates: BTreeSet<String>,
     /// Each loaded candidate's directory, by extension name: the pinned
     /// copy for a repository entry, the personal install otherwise. What
@@ -493,6 +493,7 @@ impl Providers {
             |_: &str| true,
             &crate::RepositorySet::default(),
             false,
+            None,
         )
     }
 
@@ -511,6 +512,7 @@ impl Providers {
             |name: &str| crate::is_enabled(config, name),
             &crate::RepositorySet::default(),
             config::models_dev_enabled(config),
+            Some(config.credentials().clone()),
         )
     }
 
@@ -531,18 +533,22 @@ impl Providers {
             |name: &str| crate::is_enabled(config, name),
             repository,
             config::models_dev_enabled(config),
+            Some(config.credentials().clone()),
         )
     }
 
     /// Reads every installed provider merged with the repository set,
     /// with no enabled filter: every personal install loads, as
     /// [`Providers::load`] reads, with approved repository entries merged
-    /// in. An empty set loads what `load` loads.
+    /// in. An empty set loads what `load` loads. With `credentials`, a
+    /// logged-out provider raises no `model_omitted`; a caller with no
+    /// configuration to read them from passes `None`.
     pub fn load_all_repository(
         home: &Path,
         repository: &crate::RepositorySet,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
-        Self::load_with(home, |_: &str| true, repository, false)
+        Self::load_with(home, |_: &str| true, repository, false, credentials)
     }
 
     /// Reads the provider table an install will put in place before committing.
@@ -581,7 +587,7 @@ impl Providers {
             ));
         }
         candidates.sort_by(|(a, _), (b, _)| a.key.cmp(&b.key));
-        Self::load_candidates(home, candidates, notices, &|_| true, false)
+        Self::load_candidates(home, candidates, notices, &|_| true, false, None)
     }
 
     fn load_with(
@@ -589,6 +595,7 @@ impl Providers {
         enabled: impl Fn(&str) -> bool,
         repository: &crate::RepositorySet,
         models_dev_enabled: bool,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
         let entries = crate::installed::read_entries(home)?;
         let mut notices = Vec::new();
@@ -620,6 +627,7 @@ impl Providers {
             notices,
             &enabled,
             models_dev_enabled,
+            credentials,
         )
     }
 
@@ -629,6 +637,7 @@ impl Providers {
         mut notices: Vec<Notice>,
         enabled: &dyn Fn(&str) -> bool,
         models_dev_enabled: bool,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
         struct ProviderInput {
             data: ProviderData,
@@ -708,9 +717,13 @@ impl Providers {
                                     Ok(None) => None,
                                     Err(error) => Some(Error::Config(error)),
                                 };
+                                let needs_metadata = catalog_reader.is_some()
+                                    || data.models.iter().any(|model| {
+                                        !generated.iter().any(|known| known.id == model.id)
+                                    });
                                 let metadata = crate::models_dev::provider_metadata_for_admission(
                                     generated,
-                                    catalog_reader.is_some(),
+                                    needs_metadata,
                                     || crate::models_dev::provider_metadata(dir, &data.name),
                                 );
                                 let request_index = if catalog_reader.is_some() {
@@ -762,7 +775,10 @@ impl Providers {
         }
         let projection_ready = projection.is_some();
         let mut prepared_for_apply = BTreeMap::new();
-        let mut providers = Self::default();
+        let mut providers = Self {
+            credentials,
+            ..Self::default()
+        };
         for CandidateLoad {
             candidate,
             staged,
@@ -808,13 +824,12 @@ impl Providers {
                 .or_default()
                 .extend(manifest.secrets.iter().cloned());
             // A provider served with code in the loop cannot be checked
-            // without running it: a `process` program, an `init.lua`, or
-            // a `providers/*.lua` script names the extension coded. Only
+            // without running it: an `init.lua` or a
+            // `providers/*.lua` script names the extension coded. Only
             // active code counts: a disabled package's entry script never
             // runs, so it supplies no active registration.
             if active
-                && (manifest.process.is_some()
-                    || dir.join("init.lua").is_file()
+                && (dir.join("init.lua").is_file()
                     || provider_scripts(&dir).is_ok_and(|scripts| !scripts.is_empty()))
             {
                 providers.coded.insert(manifest.name.clone());
@@ -871,7 +886,9 @@ impl Providers {
                         .or(metadata.as_ref()),
                     prepared.as_ref().map(|prepared| &prepared.rows),
                 );
-                let admitted = providers.admit(&data.name, &manifest.name, &mut data.models, None);
+                let mut models = std::mem::take(&mut data.models);
+                let admitted = providers.admit(&data, &manifest.name, &mut models, None);
+                data.models = models;
                 providers.record_notices(&data.name, &admitted);
                 notices.extend(admitted);
                 // One extension's addenda are read into a local buffer
@@ -938,8 +955,7 @@ impl Providers {
     /// declared provider when an `init.lua` is present — the
     /// conservative criterion, an uncertain registration is never a
     /// definite absence — else only the providers with their own
-    /// `providers/<name>.lua` script. A process-only package supplies
-    /// no Lua. Runs during the load, without running code. A disabled
+    /// `providers/<name>.lua` script. Runs during the load, without running code. A disabled
     /// package's entry script never runs, so its providers stay eligible
     /// only through their own scripts.
     fn record_code_candidates(&mut self, dir: &Path, manifest: &config::Manifest, active: bool) {
@@ -965,25 +981,26 @@ impl Providers {
     /// built-in scripted provider's model does not.
     fn admit(
         &self,
-        provider: &str,
+        data: &ProviderData,
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
     ) -> Vec<Notice> {
         combine_model_invalid(
-            provider,
-            self.admit_detailed(provider, extension, models, catalog, None),
+            &data.name,
+            self.admit_detailed(data, extension, models, catalog, None),
         )
     }
 
     fn admit_detailed(
         &self,
-        provider: &str,
+        data: &ProviderData,
         extension: &str,
         models: &mut Vec<ModelData>,
         catalog: Option<(&Path, PathBuf, bool)>,
         metadata: Option<&crate::models_dev::ProviderMetadata>,
     ) -> Vec<ProviderDiscoveryNotice> {
+        let provider = data.name.as_str();
         if let Some((home, extension_dir, enabled)) = catalog {
             *models = crate::models_dev::merge_admission(
                 home,
@@ -1009,6 +1026,13 @@ impl Providers {
             .into_iter()
             .map(ProviderDiscoveryNotice::without_model)
             .collect();
+        if provider != scripted::SCRIPTED
+            && self.credentials.as_ref().is_some_and(|credentials| {
+                !credentials.has_credential(data, &|var| std::env::var(var).ok())
+            })
+        {
+            notices.clear();
+        }
         notices.extend(leave_out_invalid_detailed(provider, extension, models));
         let empty = Vec::new();
         let listed = self
@@ -1146,7 +1170,7 @@ impl Providers {
 
     /// Whether the provider can be checked without running extension
     /// code. A provider in data is checkable when its extension serves
-    /// it with no `process` program, `init.lua` or `providers/*.lua`
+    /// it with no `init.lua` or `providers/*.lua`
     /// script. A provider absent from data is uncertain, never checked:
     /// it could register when an enabled, healthy, compatible extension
     /// declared it with Lua code that could register it. A disabled,
@@ -1327,8 +1351,21 @@ impl Providers {
                     let code = error.code();
                     let message = error.to_string();
                     if let Error::ModelCredential { cause, .. } = error {
-                        self.credential_failures.insert(name, cause);
+                        self.credential_failures.insert(name.clone(), cause);
                     }
+                    // The programmatic record mirrors the notice below, as
+                    // a failing `models()` does: the reload reads it from
+                    // here, so the result and the notice agree.
+                    self.discovery_failures.push(ExtensionFailure {
+                        provider: name.clone(),
+                        extension: Some(extension.to_owned()),
+                        error: Failure {
+                            code: code.clone(),
+                            message: message.clone(),
+                            retry_after_ms: None,
+                            provider: None,
+                        },
+                    });
                     return vec![ProviderDiscoveryNotice::without_model(Notice {
                         code,
                         message,
@@ -1374,8 +1411,13 @@ impl Providers {
         } else {
             None
         };
-        let admitted =
-            self.admit_detailed(&name, extension, &mut models, catalog, metadata.as_ref());
+        let admitted = self.admit_detailed(
+            &self.data(&name),
+            extension,
+            &mut models,
+            catalog,
+            metadata.as_ref(),
+        );
         let combined = combine_model_invalid(&name, admitted.clone());
         let has_invalid = combined
             .iter()
@@ -1754,7 +1796,7 @@ impl Providers {
             .find(|(_, entries)| entries.contains_key(name))
             .map(|(extension, _)| extension.clone())?;
         let mut models = models;
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(&self.data(name), &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         let mut data = self.data(name);
         data.models = models;
@@ -1873,7 +1915,7 @@ impl Providers {
             notices.extend(declared::leave_out_unlisted(name, name, &[], &mut models));
             return self.suppress_recorded(name, notices);
         };
-        let admitted = self.admit(name, &owner, &mut models, None);
+        let admitted = self.admit(&self.data(name), &owner, &mut models, None);
         let notices = self.suppress_recorded(name, admitted);
         match self.by_name.get_mut(name) {
             Some(data) => data.models = models,

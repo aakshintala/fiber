@@ -193,7 +193,11 @@ fn ask_sessions(setup: &support::Setup) -> PathBuf {
 /// command line, so a failing test leaves no child behind. First, before
 /// any fallible step.
 fn arm(setup: &support::Setup) -> SessionGuard {
-    SessionGuard::arm(setup.deadline, &setup.root.path().to_string_lossy())
+    SessionGuard::arm(
+        setup.deadline,
+        &setup.home(),
+        &setup.root.path().to_string_lossy(),
+    )
 }
 
 /// An `openai-responses` stream answering `text`: what a reviewer verdict
@@ -3472,6 +3476,7 @@ const ESC_PARENT_WAKE: &[&str] = &[
     "usage_recorded",
     "usage_recorded",
     "usage_recorded",
+    "usage_recorded",
     "turn_started",
 ];
 const ESC_PARENT_FINISH: &[&str] = &[
@@ -3512,6 +3517,7 @@ const ESC_CHILD_START: &[&str] = &[
 ];
 const ESC_CHILD_DECISION: &[&str] = &[
     "assistant_message_completed",
+    "usage_recorded",
     "usage_recorded",
     "usage_recorded",
     "permission_resolved",
@@ -3670,7 +3676,7 @@ fn escalation_copy_can_precede_the_independent_parent_turn_end() {
         })
         .is_err()
     );
-    for usage in [9, 11, 22, 32, 34, 36, 37, 38, 47] {
+    for usage in [9, 11, 22, 32, 34, 36, 37, 38, 39, 48] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
@@ -3693,9 +3699,9 @@ fn escalation_copy_can_precede_the_independent_parent_turn_end() {
 #[test]
 fn escalation_review_usage_can_follow_the_permission_decision() {
     let mut lines = support::expected(&ESC_CHILD_ORDERED_SEGMENTS.concat());
-    lines.swap(12, 13);
+    lines.swap(12, 14);
     assert_escalation_stream(&lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
-    for usage in [9, 11, 13, 18] {
+    for usage in [9, 11, 13, 14, 19] {
         let mut missing = lines.clone();
         assert_eq!(missing.remove(usage)["kind"], "usage_recorded");
         assert!(
@@ -3900,10 +3906,10 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
                 .as_array()
                 .is_none_or(|tools| tools.is_empty())
             {
-                return if reviewer_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    text_reply("allow")
-                } else {
-                    text_reply("block no further delegates")
+                return match reviewer_calls.fetch_add(1, Ordering::SeqCst) {
+                    0 => text_reply("allow"),
+                    1 => text_reply("check"),
+                    _ => text_reply("block no further delegates"),
                 };
             }
             if session_calls.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -3939,7 +3945,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
         .to_owned();
     let child_lines = read_lines(&ask_sessions(&setup).join(&child_id).join("events.jsonl"));
     assert_escalation_stream(&child_lines, &ESC_CHILD_ORDERED_SEGMENTS.concat());
-    assert_escalation_calls(&child_lines, &["stage_1", "stage_1"]);
+    assert_escalation_calls(&child_lines, &["stage_1", "stage_2", "stage_2"]);
     assert_eq!(
         lines
             .iter()
@@ -3954,7 +3960,7 @@ fn a_delegate_escalation_is_a_block_the_parent_never_sees() {
             line["kind"] == "usage_recorded" && !line["payload"]["origin_session_id"].is_null()
         })
         .collect();
-    assert_eq!(copies.len(), 4, "one copy per child call");
+    assert_eq!(copies.len(), 5, "one copy per child call");
     let started = lines
         .iter()
         .position(|line| line["kind"] == "delegate_started")
@@ -5395,7 +5401,7 @@ fn delegate_models_returns_the_roles_and_references_and_its_definition_lists_nei
     let text = completed["payload"]["content"][0]["text"].as_str().unwrap();
     assert_eq!(
         text,
-        "Session model: fiber:pa/m\nRoles:\ndeep: fiber:pb/m\nReferences:\npa (1):\nfiber:pa/m\npb (1):\nfiber:pb/m\nQuota: loading"
+        "Session model: fiber:pa/m\nRoles:\ndeep: fiber:pb/m\nReferences:\npa (1):\nfiber:pa/m\npb (1):\nfiber:pb/m\nQuota: loading. Call delegate_models again in a few seconds."
     );
     let first: Value = serde_json::from_slice(&requests[0].body).unwrap();
     let tools = first["tools"].as_array().unwrap();
@@ -5408,9 +5414,9 @@ fn delegate_models_returns_the_roles_and_references_and_its_definition_lists_nei
     assert!(!encoded.contains("pb/m"), "{encoded}");
 }
 
-/// The first `delegate_models` call answers `Quota: loading`: `pa` holds
-/// two credential labels (its environment key and a configured `work`
-/// label), and the loader has not checked either provider yet. A built
+/// The first `delegate_models` call asks the agent to retry while quota loads:
+/// `pa` holds two credential labels (its environment key and a configured
+/// `work` label), and the loader has not checked either provider yet. A built
 /// `fiber` holds no loader pause, so no signal proves the loader ended:
 /// the loaded entries are pinned in the quota unit tests instead.
 #[test]
@@ -5452,7 +5458,7 @@ fn the_first_delegate_models_call_reads_quota_loading_with_two_credential_labels
     assert_eq!(completed["payload"]["status"], "completed");
     let text = completed["payload"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        text.ends_with("\nQuota: loading"),
+        text.ends_with("\nQuota: loading. Call delegate_models again in a few seconds."),
         "the first call answers loading: {text:?}"
     );
 }
@@ -12087,6 +12093,7 @@ fn seed_isolated_delegate(setup: &support::Setup) -> SeededDelegate {
             &Event::FiberStarted(FiberStarted {
                 version: "0.0.0".into(),
                 resumed: false,
+                gone: Vec::new(),
             }),
             None,
             None,

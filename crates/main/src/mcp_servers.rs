@@ -301,7 +301,7 @@ impl Drop for PendingMcp {
 }
 
 /// Starts repository preparation and configured MCP servers in parallel
-/// with process extension loading. Required failures stop before this
+/// with extension loading. Required failures stop before this
 /// owner returns them; dropping an unfinished owner joins and reaps starts.
 #[allow(
     clippy::too_many_arguments,

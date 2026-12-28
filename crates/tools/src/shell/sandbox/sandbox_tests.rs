@@ -3805,12 +3805,18 @@ fn failed_baseline(baseline: &std::path::Path) -> std::path::PathBuf {
     baseline.with_file_name("baseline.json.failed")
 }
 
-/// A directory where the marker's temp file goes makes the marker write
-/// fail while no marker exists.
-fn block_marker(baseline: &std::path::Path) -> std::path::PathBuf {
-    let temp = baseline.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
-    std::fs::create_dir(&temp).expect("temp path blocked");
-    temp
+/// Makes the atomic write on this thread fail before its rename, so the
+/// restore-failed marker cannot be written while no marker exists. The
+/// temporary name is unique per write, so no path can be blocked in advance.
+/// The seam covers every atomic write on the thread: a test calls
+/// `unblock_marker` right after the write under test.
+fn block_marker() {
+    support::atomic::fail_at(Some(support::atomic::Stage::BeforeRename));
+}
+
+/// Lets atomic writes on this thread succeed again.
+fn unblock_marker() {
+    support::atomic::fail_at(None);
 }
 
 #[cfg(unix)]
@@ -3827,11 +3833,13 @@ fn a_marker_that_cannot_be_written_sets_the_baseline_aside_and_fails_another_ses
     let config = repo.path().join(".git/config");
     let original = std::fs::read(&config).expect("config reads");
     std::fs::write(&config, b"[changed]\n").expect("config changed");
-    let blocker = block_marker(&baseline);
+    block_marker();
     let Some(unlock) = lock_dir(&repo.path().join(".git")) else {
+        unblock_marker();
         return;
     };
     let report = holder.guard.finish();
+    unblock_marker();
     assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     assert!(
         failed_paths(&report).contains(&"restore-failed"),
@@ -3866,7 +3874,6 @@ fn a_marker_that_cannot_be_written_sets_the_baseline_aside_and_fails_another_ses
     // renames the copy back, restores from it and clears it.
     drop(reuser.guard);
     drop(unlock);
-    std::fs::remove_dir(&blocker).expect("blocker removed");
     let next = begin_call(&other, repo.path()).expect("the exclusive call restores and begins");
     assert_eq!(
         next.guard.recovered.restored,
@@ -3892,15 +3899,17 @@ fn a_baseline_that_cannot_be_set_aside_still_fails_this_sessions_reusing_call() 
     let config = repo.path().join(".git/config");
     let original = std::fs::read(&config).expect("config reads");
     std::fs::write(&config, b"[changed]\n").expect("config changed");
-    let blocker = block_marker(&baseline);
+    block_marker();
     // A non-empty directory at the set-aside path makes the rename fail.
     let aside = failed_baseline(&baseline);
     std::fs::create_dir(&aside).expect("set-aside path blocked");
     std::fs::write(aside.join("occupied"), b"x").expect("set-aside path occupied");
     let Some(unlock) = lock_dir(&repo.path().join(".git")) else {
+        unblock_marker();
         return;
     };
     let report = holder.guard.finish();
+    unblock_marker();
     assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     assert_eq!(
         std::fs::read(&baseline).expect("baseline reads"),
@@ -3918,7 +3927,6 @@ fn a_baseline_that_cannot_be_set_aside_still_fails_this_sessions_reusing_call() 
 
     drop(reuser.guard);
     drop(unlock);
-    std::fs::remove_dir(&blocker).expect("blocker removed");
     std::fs::remove_dir_all(&aside).expect("set-aside path cleared");
     let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
     assert_eq!(
@@ -3951,10 +3959,11 @@ fn an_exclusive_call_refuses_and_keeps_a_set_aside_baseline_while_the_marker_can
     std::fs::write(&config, b"[changed]\n").expect("config changed");
     let handle = ProtectedPaths::deferred(&home, repo.path()).expect("handle opens");
 
-    let blocker = block_marker(&baseline);
+    block_marker();
     let refused = begin_call(&handle, repo.path())
         .expect_err("no marker, no rename back")
         .to_string();
+    unblock_marker();
     assert!(
         refused.contains(KEPT_BASELINE_SENTENCE)
             && refused.contains(&failed_baseline(&baseline).display().to_string()),
@@ -3963,7 +3972,6 @@ fn an_exclusive_call_refuses_and_keeps_a_set_aside_baseline_while_the_marker_can
     assert!(failed_baseline(&baseline).exists());
     assert!(!baseline.exists());
 
-    std::fs::remove_dir(&blocker).expect("blocker removed");
     let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
     assert_eq!(
         next.guard.recovered.restored,
@@ -4012,8 +4020,9 @@ fn startup_recovery_restores_from_a_set_aside_baseline_and_keeps_it_while_the_ma
         .1
     };
 
-    let blocker = block_marker(&baseline);
+    block_marker();
     let report = open().expect("startup reports the unwritable marker");
+    unblock_marker();
     assert!(
         failed_paths(&report).contains(&"restore-failed"),
         "{report:?}"
@@ -4021,7 +4030,6 @@ fn startup_recovery_restores_from_a_set_aside_baseline_and_keeps_it_while_the_ma
     assert!(failed_baseline(&baseline).exists());
     assert!(!baseline.exists());
 
-    std::fs::remove_dir(&blocker).expect("blocker removed");
     let report = open().expect("startup reports the restore");
     assert_eq!(report.restored, vec![".git/config".to_owned()]);
     assert!(report.failed.is_empty(), "{report:?}");
@@ -8800,4 +8808,130 @@ mod protected_mutant_regressions {
             "a non-shared directory pointer is protected"
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_denied_folder_stays_unreadable_with_a_denied_path_inside_it() {
+    let fixture = HomeFixture::new(&["data", "data/sub/key"]);
+    let data = fixture.dir.path().join("data");
+    std::fs::create_dir_all(data.join("sub")).expect("create sub");
+    std::fs::write(data.join("secret"), "shh").expect("write secret");
+    std::fs::write(data.join("sub/key"), "k").expect("write key");
+    std::fs::write(fixture.home.join("sibling"), "ok").expect("write sibling");
+    let sibling = fixture.confined("cat sibling");
+    assert!(
+        matches!(sibling.output, super::super::command::Kept::Whole(ref bytes) if bytes == b"ok"),
+        "the sibling stays readable"
+    );
+    let secret = fixture.confined("cat ../data/secret");
+    assert!(
+        secret.status.is_some_and(|status| !status.success()),
+        "a file in the denied folder stays unreadable"
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn resolve_target_follows_links_before_parent_components() {
+    use std::os::unix::fs::symlink;
+    let dir = fixture();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("data/inner")).unwrap();
+    symlink(root.join("data/inner"), root.join("jump")).unwrap();
+    symlink("jump/../secret", root.join("link")).unwrap();
+    let expected = root.join("data/secret");
+    assert_eq!(
+        super::resolve_target(&root.join("link")).unwrap(),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        super::resolve_target(&root.join("jump/../secret")).unwrap(),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        super::resolve_target(&root.join("missing/../jump/../secret")).unwrap(),
+        Some(expected)
+    );
+    symlink("/../../", root.join("root-link")).unwrap();
+    assert_eq!(
+        super::resolve_target(&root.join("root-link")).unwrap(),
+        Some(PathBuf::from("/"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn check_denied_paths_keep_sibling_readable(case: usize) {
+    use std::os::unix::fs::symlink;
+    let denies: &[&str] = match case {
+        0 => &["data"],
+        1 => &["home/link"],
+        2 => &["data/link"],
+        3 => &["data", "data/sub/key"],
+        4 => &["data/sub/key", "data"],
+        _ => &["fiber-home"],
+    };
+    let fixture = HomeFixture::new(denies);
+    let data = fixture
+        .dir
+        .path()
+        .join(if case == 5 { "fiber-home" } else { "data" });
+    std::fs::create_dir_all(data.join("sub")).unwrap();
+    std::fs::create_dir_all(data.join("inner")).unwrap();
+    std::fs::write(data.join("secret"), "shh").unwrap();
+    std::fs::write(data.join("sub/key"), "k").unwrap();
+    std::fs::write(fixture.home.join("sibling"), "ok").unwrap();
+    if case == 1 {
+        symlink(data.join("inner"), fixture.home.join("jump")).unwrap();
+        symlink("jump/../secret", fixture.home.join("link")).unwrap();
+        assert_eq!(std::fs::read(fixture.home.join("link")).unwrap(), b"shh");
+    }
+    if case == 2 {
+        symlink(&data, data.join("link")).unwrap();
+    }
+    let sibling = fixture.confined("cat sibling");
+    assert!(
+        matches!(sibling.output, super::super::command::Kept::Whole(ref bytes) if bytes == b"ok"),
+        "sibling, case {case}"
+    );
+    let secret = fixture.confined(if case == 5 {
+        "cat ../fiber-home/secret"
+    } else {
+        "cat ../data/secret"
+    });
+    assert!(
+        secret.status.is_some_and(|status| !status.success()),
+        "secret, case {case}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_denied_folder_is_unreadable() {
+    check_denied_paths_keep_sibling_readable(0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_link_target_resolves_parent_after_link() {
+    check_denied_paths_keep_sibling_readable(1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_link_to_parent_keeps_parent_unreadable() {
+    check_denied_paths_keep_sibling_readable(2);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn nested_denies_are_unreadable_in_either_order() {
+    check_denied_paths_keep_sibling_readable(3);
+    check_denied_paths_keep_sibling_readable(4);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn denied_fiber_home_is_unreadable() {
+    check_denied_paths_keep_sibling_readable(5);
 }

@@ -190,6 +190,7 @@ impl Tool for Fixed {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: self.effects.clone(),
                 reversible: true,
@@ -358,6 +359,35 @@ fn run_in(
     break_artifacts: bool,
     pinned: bool,
 ) -> Ran {
+    let modes = crate::prompt::ToolModes::default();
+    run_under(
+        modes,
+        home,
+        tool,
+        script,
+        hooks,
+        cancel,
+        break_artifacts,
+        pinned,
+    )
+}
+
+/// [`run_in`], with the session's tool modes.
+#[track_caller]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the test harness's inputs are one run"
+)]
+fn run_under(
+    modes: crate::prompt::ToolModes,
+    home: fakes::TempDir,
+    tool: Fixed,
+    script: Vec<fakes::Scripted>,
+    hooks: Option<Arc<FakeHooks>>,
+    cancel: Arc<TurnCancel>,
+    break_artifacts: bool,
+    pinned: bool,
+) -> Ran {
     let watchdog = fakes::Watchdog::matching(&home.path().display().to_string());
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -399,16 +429,20 @@ fn run_in(
                 cost: None,
                 subscription: false,
             },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_05c85dd431fb8428/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&clock),
-                fakes::CONTEXT_WINDOW,
-            ),
+            prompt: {
+                let mut inputs = crate::prompt::PromptInputs::new(
+                    home.path().to_path_buf(),
+                    "/bin/sh".into(),
+                    home.path()
+                        .join("s_05c85dd431fb8428/events.jsonl")
+                        .display()
+                        .to_string(),
+                    Arc::clone(&clock),
+                    fakes::CONTEXT_WINDOW,
+                );
+                inputs.modes = modes;
+                inputs
+            },
             inbox: rx,
             tools: vec![("builtin".to_owned(), Arc::new(tool) as Arc<dyn Tool>)],
             permissions: crate::Permissions {
@@ -3121,4 +3155,95 @@ fn a_cancelled_search_rewritten_before_it_ran_completes_with_the_cancel_line_onl
         completed.payload["content"],
         json!([{"type": "text", "text": "The search was cancelled; no tool was loaded."}])
     );
+}
+
+/// Runs one `probe` call of `tool` under `hooks`, with `read` off when
+/// `read_off` is set, and returns the text the completion holds.
+fn cut_text_under(
+    read_off: bool,
+    home: fakes::TempDir,
+    tool: Fixed,
+    hooks: Option<Arc<FakeHooks>>,
+) -> String {
+    let mut modes = crate::prompt::ToolModes::default();
+    if read_off {
+        modes.tools.insert("read".to_owned(), crate::ToolMode::Off);
+    }
+    let ran = run_under(
+        modes,
+        home,
+        tool,
+        script("probe", json!({})),
+        hooks,
+        Arc::new(TurnCancel::default()),
+        false,
+        false,
+    );
+    ran.completed().payload["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_spilled_notice_names_read_only_when_read_is_on() {
+    for read_off in [true, false] {
+        let home = fakes::TempDir::new("fiber-spilled-read-off");
+        let tool = spilling(&home, vec![b'a'; 100], "HHHH", "TTTT", 92, Bound::DEFAULT);
+        let text = cut_text_under(read_off, home, tool, None);
+        assert!(text.contains("[92 bytes cut."), "{read_off}: {text}");
+        assert!(text.contains(SPILL_NAME), "{read_off}: {text}");
+        assert_eq!(
+            text.contains("read it with"),
+            !read_off,
+            "{read_off}: {text}"
+        );
+    }
+}
+
+#[test]
+fn cut_replacement_content_names_read_only_when_read_is_on() {
+    for read_off in [true, false] {
+        let home = fakes::TempDir::new("fiber-replaced-read-off");
+        let tool = spilling(
+            &home,
+            vec![b'a'; 100],
+            "HHHH",
+            "TTTT",
+            92,
+            Bound { start: 4, end: 0 },
+        );
+        let hooks = FakeHooks::new(changed(Some("rrrrrrrr"), None, None), &["acme"], Vec::new());
+        let text = cut_text_under(read_off, home, tool, Some(hooks));
+        assert!(
+            text.starts_with("rrrr\n[4 bytes cut."),
+            "{read_off}: {text}"
+        );
+        assert!(text.contains(SPILL_NAME), "{read_off}: {text}");
+        assert_eq!(
+            text.contains("read it with"),
+            !read_off,
+            "{read_off}: {text}"
+        );
+    }
+}
+
+#[test]
+fn the_unsaved_notice_keeps_its_error_and_never_names_read() {
+    for read_off in [true, false] {
+        let home = fakes::TempDir::new("fiber-unsaved-read-off");
+        let tool = unsaved(
+            "HHHH",
+            "TTTT",
+            92,
+            "disk failed".into(),
+            None,
+            Bound::DEFAULT,
+        );
+        let text = cut_text_under(read_off, home, tool, None);
+        assert_eq!(
+            text, "HHHH\n[92 bytes cut. The full output could not be saved: disk failed.]\nTTTT",
+            "{read_off}"
+        );
+    }
 }

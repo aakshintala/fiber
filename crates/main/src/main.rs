@@ -1159,20 +1159,6 @@ fn run_turn(
                 )
                 .unwrap_or(());
             }
-            // Process extensions shut down after the watcher drain: their
-            // pending watcher replies wait out each manifest's finish
-            // allowance, and a failure prints under `fiber_exited` with
-            // the watcher failures, never as a notice.
-            for failure in current.get().finish_processes(&*cancel) {
-                writeln!(
-                    io::stderr(),
-                    "fiber: {} {} failed at session end: {}",
-                    failure.extension,
-                    failure.callback,
-                    failure.message
-                )
-                .unwrap_or(());
-            }
             // The process's exit sample, after its successful exit line:
             // whatever the exit code, a failed read writes nothing.
             diag.resources();
@@ -1449,14 +1435,15 @@ fn start_hub(exe: &Result<PathBuf, Failure>) -> io::Result<()> {
     let exe = exe
         .as_ref()
         .map_err(|failure| io::Error::other(failure.message.clone()))?;
-    let child = std::process::Command::new(exe)
-        .arg("hub")
-        .arg("serve")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .process_group(0)
-        .spawn()?;
+    let child = support::spawn::spawn(
+        std::process::Command::new(exe)
+            .arg("hub")
+            .arg("serve")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0),
+    )?;
     if let Err(error) = reap::on_thread(child) {
         startup_log::record(
             &failed(ErrorCode::IoFailed, format!("hub reap: {error}")),

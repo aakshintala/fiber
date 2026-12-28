@@ -1009,6 +1009,7 @@ impl Tool for StubShell {
             .cloned()
         {
             Some(Ok((subject, prefix))) => Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Reads],
                     reversible: true,
@@ -2435,6 +2436,7 @@ impl Tool for ExecutesShell {
             .cloned()
         {
             Some((subject, prefix)) => Ok(Effects {
+                deny_paths: Vec::new(),
                 declared: DeclaredEffects {
                     effects: vec![Effect::Executes],
                     reversible: false,

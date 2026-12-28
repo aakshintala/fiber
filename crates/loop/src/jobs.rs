@@ -6,7 +6,7 @@
 //! A resume marks each job a crash left running `orphaned`
 //! (`docs/events.md`, "Resume").
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -18,6 +18,7 @@ use contract::inbox::{Delivery, JobNotice, Message};
 use contract::jobs::{JobRecord, Jobs, Taken};
 use contract::provider::Input;
 use contract::shapes::{ContentPart, Failure, Origin, Sender};
+use contract::tool::{COMMAND_RUNNER, JOB_CONTROL};
 use contract::{CommandId, ErrorCode, JobId, Seq, TurnId};
 use support::lock;
 
@@ -265,7 +266,7 @@ impl Loop {
         input.push(Queued::Steer(
             Message {
                 content: vec![ContentPart::Text {
-                    text: pending_text(&running, reason),
+                    text: pending_text(&running, reason, &self.off_names()),
                 }],
                 sender: Sender {
                     origin: Origin::Fiber,
@@ -487,7 +488,8 @@ impl Loop {
             self.write_taken_raw(taken, Some(turn), None)?;
         }
         if let Some(finished) = delegate {
-            let event = super::calls::job_event(JobRecord::DelegateFinished(finished));
+            let event =
+                super::calls::job_event(JobRecord::DelegateFinished(finished), self.log.read_off());
             self.append(&event, turn, None)?;
         }
         self.append(&Event::JobCompleted(completed), turn, None)?;
@@ -552,14 +554,20 @@ impl Loop {
                         let process = completed.process.clone();
                         let delivered =
                             self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                        OrphanFinish::Pair(Some(crate::delegated::bounded(delivered)))
+                        OrphanFinish::Pair(Some(crate::delegated::bounded(
+                            delivered,
+                            self.log.read_off(),
+                        )))
                     }
                     OrphanFinish::Pair(None) => OrphanFinish::Pair(None),
                     OrphanFinish::Only(raw) => {
                         let process = completed.process.clone();
                         let delivered =
                             self.deliver_finish(raw, completed.status, process.as_ref(), None)?;
-                        OrphanFinish::Only(crate::delegated::bounded(delivered))
+                        OrphanFinish::Only(crate::delegated::bounded(
+                            delivered,
+                            self.log.read_off(),
+                        ))
                     }
                 };
             }
@@ -746,17 +754,35 @@ impl Orphans {
 /// What a notice about running jobs tells the model, naming `job_ids`: the
 /// ending notice, or the jobs check. It is logged as its turn's `message`
 /// item, which a resume renders as it does any message
-/// (`docs/prompt-cache.md`).
-fn pending_text(job_ids: &[JobId], reason: PendingReason) -> String {
+/// (`docs/prompt-cache.md`). A clause sending the model to a tool in `off`
+/// is left out.
+fn pending_text(job_ids: &[JobId], reason: PendingReason, off: &BTreeSet<String>) -> String {
     let ids: Vec<&str> = job_ids.iter().map(|id| id.0.as_str()).collect();
-    fill(
-        message(match reason {
-            PendingReason::Ending => "jobs-pending",
-            PendingReason::Unattended => "jobs-check",
-        })
-        .trim_end(),
-        &[("job_ids", ids.join(", ").as_str())],
-    )
+    let mut template = message(match reason {
+        PendingReason::Ending => "jobs-pending",
+        PendingReason::Unattended => "jobs-check",
+    })
+    .trim_end()
+    .to_owned();
+    for (tool, clause) in [
+        (
+            JOB_CONTROL,
+            " Stop with `jobs stop` only jobs you no longer need, such as one started by mistake.",
+        ),
+        (
+            COMMAND_RUNNER,
+            " A process meant to outlive the session must be started with `shell` and `detach: true`.",
+        ),
+        (
+            JOB_CONTROL,
+            ", and stop with `jobs stop` any that look hung or that you no longer need",
+        ),
+    ] {
+        if off.contains(tool) {
+            template = template.replacen(clause, "", 1);
+        }
+    }
+    fill(&template, &[("job_ids", ids.join(", ").as_str())])
 }
 
 /// What a `job_line` tells the model: the monitor's batch, and the count
@@ -785,14 +811,25 @@ pub(crate) fn line_text(line: &JobLine) -> String {
 /// one, then its questions when it ended asking.
 /// Read from the line alone, so a resume renders the same bytes.
 pub(crate) fn delegate_text(finished: &DelegateFinished) -> String {
-    let mut text = fill(
-        message("delegate-finished").trim_end(),
-        &[
-            ("job_id", finished.job_id.0.as_str()),
-            ("text", finished.text.as_str()),
-        ],
-    );
-    if let Some(file) = &finished.artifact_absolute {
+    let mut text = if finished.text.is_empty() {
+        fill(
+            message("delegate-finished-empty").trim_end(),
+            &[("job_id", finished.job_id.0.as_str())],
+        )
+    } else {
+        fill(
+            message("delegate-finished").trim_end(),
+            &[
+                ("job_id", finished.job_id.0.as_str()),
+                ("text", finished.text.as_str()),
+            ],
+        )
+    };
+    if let Some(file) = finished
+        .artifact_absolute
+        .as_ref()
+        .filter(|_| !finished.text.is_empty())
+    {
         text.push_str("\nFull final message: ");
         text.push_str(file);
     }

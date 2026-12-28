@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
 use support::lock;
 
 use config::Config;
@@ -15,7 +14,7 @@ use contract::ErrorCode;
 use contract::Seq;
 use contract::clock::Clock;
 use contract::diag::{DebugLog, HookChain, Op, Timing};
-use contract::events::{Class, Event, ExtensionReason, LoadedExtension, Notice};
+use contract::events::{Class, Event, LoadedExtension, Notice};
 use contract::files::PathLock;
 use contract::hook::{
     AfterToolAnswer, AfterToolCall, AfterToolOutcome, BeforeCompaction, BeforeCompactionAnswer,
@@ -29,12 +28,8 @@ use serde_json::{Map, Value};
 use contract::search::SearchBackend;
 use contract::tool::Tool;
 
-use crate::commands::{CommandRunner, CommandSource, Lazy, ProcessCommandRunner, SessionCommands};
-use crate::extension_tools::ProcessTool;
+use crate::commands::{CommandSource, Lazy, SessionCommands};
 use crate::lua::{DeclaredHooks, LuaExtension};
-use crate::package::Package;
-use crate::runtime::{FunctionRef, FunctionTarget, LuaBinding, LuaKind, Runtime};
-use crate::search::{ProcessSearchBackend, SearchBackendKind, SearchSource};
 use crate::{API, Error, LuaProvider, LuaTool};
 
 mod before;
@@ -61,6 +56,7 @@ const ENTRY: &str = "init.lua";
 
 /// The extensions a session loaded, and the hooks they registered, in the
 /// order they run.
+#[derive(Default)]
 pub struct SessionExtensions {
     state: Arc<crate::host::state::StateRegistry>,
     change_state: Mutex<Vec<StateLine>>,
@@ -100,11 +96,6 @@ pub struct SessionExtensions {
     has_repository_hooks: bool,
     /// The started Lua extensions.
     lua: Vec<Arc<LuaExtension>>,
-    /// The session's backend-neutral callback owner: Lua extensions
-    /// register their VMs here, process extensions their generations, and
-    /// every hook, watcher, tool, search and command dispatch resolves
-    /// through it. Provider calls stay on `LuaExtension` directly.
-    runtime: Runtime,
     /// Every watcher the loaded extensions registered, in extension-name
     /// order then registration order: what [`SessionExtensions::deliver`]
     /// fans an appended event out to.
@@ -121,9 +112,6 @@ pub struct SessionExtensions {
     /// order: the extension's name beside its provider.
     lua_providers: Vec<(String, Arc<LuaProvider>)>,
     provider_vms: Mutex<BTreeMap<String, Weak<LuaExtension>>>,
-    /// Process registrations remain available after routing releases its
-    /// initial provider handles; their owners retain the session services.
-    process_providers: BTreeMap<(String, String), Arc<LuaProvider>>,
     browser: Arc<crate::attend::SessionBrowser>,
     emitter: Mutex<Option<Arc<dyn contract::emit::Emit>>>,
     /// The session inbox sender the last `deliver_to` received, kept for
@@ -153,19 +141,6 @@ pub struct SessionExtensions {
     diagnostics: Option<Arc<dyn DebugLog>>,
     /// Whether any hook registered at any point.
     any: bool,
-    /// One live process owner per started process extension, in load
-    /// order: what the session forwards live events to, replays stored
-    /// lines to and shuts down at session end.
-    processes: Vec<ProcessLive>,
-    /// The last forwarded durable `seq` per live process owner, keyed by
-    /// extension name: seeded from the start context's cursor, advancing
-    /// as each line forwards. A line at or below the cursor never
-    /// forwards twice.
-    forwarded: Mutex<BTreeMap<String, u64>>,
-    /// The session's latest `session_start` reason: what a restart
-    /// resends in its hello. Set at activation, updated on every
-    /// `session_start`.
-    latest_reason: Mutex<ExtensionReason>,
     /// The session's extension commands, built once from the same final names.
     commands: SessionCommands,
     /// The tools the session declares, each beside its extension's name.
@@ -174,58 +149,6 @@ pub struct SessionExtensions {
     /// from what is installed and `web_search.backend`.
     search_backend: Option<Arc<dyn SearchBackend>>,
     search_backend_names: Vec<String>,
-}
-
-impl Default for SessionExtensions {
-    /// An empty session on the system clock: a load always replaces the
-    /// runtime with the session's clock before dispatch, and tests fold
-    /// registrations into the empty session directly.
-    fn default() -> Self {
-        Self {
-            state: Default::default(),
-            change_state: Default::default(),
-            loaded: Default::default(),
-            dirs: Default::default(),
-            home: Default::default(),
-            host_script: Default::default(),
-            openings: Default::default(),
-            prompts: Default::default(),
-            notices: Default::default(),
-            holds: Default::default(),
-            required: Default::default(),
-            hook_snapshots: Default::default(),
-            hook_failures: Default::default(),
-            has_repository_hooks: Default::default(),
-            lua: Default::default(),
-            runtime: Runtime::new(Arc::new(support::clock::System)),
-            watchers: Default::default(),
-            cursors: Default::default(),
-            watermark: Default::default(),
-            lua_providers: Default::default(),
-            provider_vms: Default::default(),
-            process_providers: Default::default(),
-            browser: Default::default(),
-            emitter: Default::default(),
-            inbox: Default::default(),
-            #[cfg(test)]
-            late_pause: Default::default(),
-            rejected: Default::default(),
-            before_tool: Default::default(),
-            before_message: Default::default(),
-            after_tool: Default::default(),
-            lifecycle: Default::default(),
-            timing: Default::default(),
-            diagnostics: Default::default(),
-            any: Default::default(),
-            processes: Default::default(),
-            forwarded: Default::default(),
-            latest_reason: Mutex::new(ExtensionReason::New),
-            commands: Default::default(),
-            tools: Default::default(),
-            search_backend: Default::default(),
-            search_backend_names: Vec::new(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -246,7 +169,6 @@ struct Started {
     manifest: config::Manifest,
     prompt: Option<String>,
     extension: Option<Arc<LuaExtension>>,
-    package: Option<Arc<Package>>,
     declared: Option<DeclaredHooks>,
     commands: Vec<(String, String)>,
     tools: Vec<LuaTool>,
@@ -255,69 +177,6 @@ struct Started {
     /// For an extension whose manifest has a `commands` key: the start its
     /// first command run owes.
     lazy: Option<Arc<Lazy>>,
-}
-
-impl Started {
-    /// The settle metadata of a started process package, from the
-    /// registrations its process sent so far: its commands and tools join
-    /// the same conflict and `replaces` checks Lua registrations meet.
-    fn process_meta(&self) -> Option<Meta> {
-        let registry = self.package.as_ref()?.registry()?;
-        Some(Meta {
-            extension: self.name.clone(),
-            replaces: self.manifest.replaces.clone(),
-            commands: registry
-                .commands()
-                .iter()
-                .map(|(name, entry)| (name.clone(), entry.description.clone()))
-                .collect(),
-            tools: registry.tools().keys().cloned().collect(),
-        })
-    }
-
-    /// The command source of a started process package: its commands list
-    /// under their descriptions and run through their runtime references.
-    fn process_command_source(&self, runtime: &Runtime) -> Option<CommandSource> {
-        let registry = self.package.as_ref()?.registry()?;
-        let mut commands = BTreeMap::new();
-        for (name, entry) in registry.commands() {
-            commands.insert(name.clone(), entry.run.clone());
-        }
-        Some(CommandSource {
-            extension: self.name.clone(),
-            replaces: self.manifest.replaces.clone(),
-            commands: registry
-                .commands()
-                .iter()
-                .map(|(name, entry)| (name.clone(), entry.description.clone()))
-                .collect(),
-            runner: CommandRunner::Process(ProcessCommandRunner {
-                runtime: runtime.clone(),
-                commands,
-            }),
-        })
-    }
-
-    /// The search sources of a started process package: each backend runs
-    /// behind its runtime reference.
-    fn process_search_sources(&self, runtime: &Runtime) -> Vec<SearchSource> {
-        let Some(registry) = self.package.as_ref().and_then(|package| package.registry()) else {
-            return Vec::new();
-        };
-        registry
-            .search()
-            .iter()
-            .map(|(name, (_, run))| SearchSource {
-                extension: self.name.clone(),
-                name: name.clone(),
-                backend: SearchBackendKind::Process(ProcessSearchBackend {
-                    runtime: runtime.clone(),
-                    owner: self.name.clone(),
-                    run: run.clone(),
-                }),
-            })
-            .collect()
-    }
 }
 
 /// One session-end watcher failure: what the drain collects for `run_turn`
@@ -333,48 +192,6 @@ pub struct WatcherError {
     pub message: String,
 }
 
-/// Where one session extension's data directories come from: Fiber home
-/// and the session's project, joined with the extension's slug at load,
-/// exactly as the Lua half locates them.
-#[derive(Debug, Clone)]
-pub struct DataDirBases {
-    /// Fiber home, anchoring `extensions/<slug>/` machine directories.
-    pub home: PathBuf,
-    /// The session's project, anchoring `projects/<key>/<slug>/` data.
-    pub project: config::ProjectKey,
-}
-
-/// What a session activation starts process extensions with: the
-/// session's identity, why it started, its workspace, where its data
-/// directories come from, the driver once the session opened it, and the
-/// log cursor captured before the first process started.
-#[derive(Clone)]
-pub struct StartContext {
-    /// The session's id, as `extension_hello` carries it.
-    pub session_id: contract::SessionId,
-    /// Why the session started, resent after a restart.
-    pub reason: ExtensionReason,
-    /// The session's execution workspace, resolving relative paths.
-    pub workspace: PathBuf,
-    /// Where the extension's data directories come from.
-    pub data_dirs: DataDirBases,
-    /// What answers ordinary driver commands: `None` while the session
-    /// has not opened one yet, installed on the live owners after.
-    pub drive: Option<Arc<dyn contract::extension::Drive>>,
-    /// The log cursor captured before the first process started: each
-    /// owner's durable cursor starts here.
-    pub event_cursor: u64,
-}
-
-/// One started process extension the session owns: its name, its live
-/// owner, its late-bound session services and its finish allowance.
-struct ProcessLive {
-    name: String,
-    owner: Arc<crate::process::ProcessExtension>,
-    services: Arc<crate::process::context::NativeHostServices>,
-    exit_timeout: Duration,
-}
-
 /// The watcher's one argument: its `kind` beside its `payload`, serialized
 /// once per event (`run` receives `{"kind": ..., "payload": ...}`).
 fn watcher_arg(event: &Event) -> Value {
@@ -384,12 +201,11 @@ fn watcher_arg(event: &Event) -> Value {
     })
 }
 
-/// One watcher `fiber.watch` registered: its extension's name, its
-/// function behind the session's runtime, its place in registration order,
-/// and the event kinds it wants.
+/// One watcher `fiber.watch` registered: its extension's name and handle,
+/// its place in registration order, and the event kinds it wants.
 struct WatcherRegistration {
     name: String,
-    watcher: FunctionRef,
+    extension: Arc<LuaExtension>,
     index: usize,
     kinds: Vec<String>,
     entry: Option<String>,
@@ -437,7 +253,6 @@ impl SessionExtensions {
             crate::host::state::StateRegistry::new(StateSeed::new()),
             crate::RepositorySet::default(),
             BTreeSet::new(),
-            None,
             debug,
         )
     }
@@ -471,22 +286,12 @@ impl SessionExtensions {
             crate::host::state::StateRegistry::new(seed),
             repository,
             BTreeSet::new(),
-            None,
             debug,
         )
     }
 
-    /// Loads extensions for a live session, starting process extensions:
-    /// each process child runs with the start context's identity, reason,
-    /// workspace, data directories and folded state, answering through
-    /// session-backed services. The load waits for each child's `ready`
-    /// under its startup allowance before admitting it; a child that
-    /// misses it is left out with a notice, and a required miss carries
-    /// the required code the composition gate fails the session with.
-    /// `restart` names the lazy extensions to start, as a reload passes.
-    /// The session's diagnostic sink, when debugging, installs before any
-    /// child starts, so a process callback's own `host.http` still
-    /// records; `None` stays silent.
+    /// Loads extensions for a live session in `workspace`, as
+    /// [`load_repository`](Self::load_repository) does.
     #[allow(
         clippy::too_many_arguments,
         reason = "one live session load carries its context and existing shared services"
@@ -497,57 +302,22 @@ impl SessionExtensions {
         clock: Arc<dyn Clock>,
         locks: Arc<dyn PathLock>,
         host: Option<Arc<crate::host::script::HostScript>>,
-        seed: StateSeed,
+        mut seed: StateSeed,
         repository: crate::RepositorySet,
-        start: StartContext,
-        restart: BTreeSet<String>,
+        workspace: &Path,
         debug: Option<Arc<dyn DebugLog>>,
     ) -> Self {
-        // The first message is admitted before the process's first
+        // The first message is admitted before the first
         // `session_start`; give hook entry scripts the current workspace
         // before their VM loads.
-        let mut seed = seed;
         seed.entry(config::full_name("hooks")).or_default().insert(
             "hooks_workspace".into(),
             (
-                Value::String(start.workspace.to_string_lossy().into_owned()),
+                Value::String(workspace.to_string_lossy().into_owned()),
                 contract::events::OnFork::AtPoint,
             ),
         );
-        let session = Self::load_registry(
-            home,
-            config,
-            clock,
-            locks,
-            host,
-            crate::host::state::StateRegistry::new(seed),
-            repository,
-            restart,
-            Some(&start),
-            debug,
-        );
-        *lock(&session.latest_reason) = start.reason;
-        session
-    }
-
-    /// The session's latest `session_start` reason: what a restart
-    /// resends in its hello.
-    pub fn latest_reason(&self) -> ExtensionReason {
-        *lock(&self.latest_reason)
-    }
-
-    /// Records the session's latest `session_start` reason on the set
-    /// and every live process owner, before the hook chain runs. A
-    /// reason `call` never starts a session, so it records nothing:
-    /// the set and its owners keep their last true reason together.
-    pub(crate) fn record_start_reason(&self, reason: ExtensionReason) {
-        let Ok(session) = contract::events::SessionReason::try_from(reason) else {
-            return;
-        };
-        *lock(&self.latest_reason) = reason;
-        for live in &self.processes {
-            live.owner.update_reason(session);
-        }
+        Self::load_repository(home, config, clock, locks, host, seed, repository, debug)
     }
 
     /// Reloads extensions with the repository set over the session's live
@@ -605,7 +375,6 @@ impl SessionExtensions {
             self.state.clone(),
             repository,
             self.started_lazy(),
-            None,
             debug,
         )
     }
@@ -659,6 +428,24 @@ impl SessionExtensions {
             .collect()
     }
 
+    /// Takes what the repository set decides for the session: its required
+    /// names, whether it declares hooks, its approved hook copies, its
+    /// failed hook copies, its holds and its notices. Every return from
+    /// `load_registry` goes through it, so `missing_required` and the hook
+    /// filter never depend on the personal inventory being readable.
+    fn adopt_repository(&mut self, repository: crate::RepositorySet) {
+        self.has_repository_hooks = repository.has_hook_declarations();
+        self.notices.extend(repository.notices);
+        self.holds = repository.holds;
+        self.required = repository.required;
+        for (name, state) in &repository.hooks {
+            if let crate::repository::HookState::Approved(snapshot) = state {
+                self.hook_snapshots.insert(name.clone(), snapshot.clone());
+            }
+        }
+        self.hook_failures = repository.hook_failures;
+    }
+
     /// `restart` names the lazy extensions to start before the session is
     /// returned.
     #[allow(
@@ -674,11 +461,9 @@ impl SessionExtensions {
         state: Arc<crate::host::state::StateRegistry>,
         repository: crate::RepositorySet,
         restart: BTreeSet<String>,
-        start: Option<&StartContext>,
         debug: Option<Arc<dyn DebugLog>>,
     ) -> Self {
         let mut session = Self {
-            runtime: Runtime::new(Arc::clone(&clock)),
             state,
             home: home.to_path_buf(),
             host_script: host.clone(),
@@ -687,6 +472,10 @@ impl SessionExtensions {
         let entries = match crate::installed::locked_entries(home, clock.as_ref()) {
             Ok(entries) => entries,
             Err(e) => {
+                // Adopted before the early return, so the session still
+                // refuses a required extension and filters the repository
+                // hook layer, as a read that succeeded would.
+                session.adopt_repository(repository);
                 session.notices.push(notice(e.code(), e.to_string(), None));
                 return session;
             }
@@ -704,19 +493,8 @@ impl SessionExtensions {
         // own policy, so a disabled package's provider data still loads.
         let (merged, mut candidate_notices): (Vec<crate::repository::Candidate>, Vec<Notice>) =
             crate::repository::candidates(found, &repository, &|_: &str| true);
-        session.has_repository_hooks = repository.has_hook_declarations();
-        session.notices.extend(repository.notices);
+        session.adopt_repository(repository);
         session.notices.append(&mut candidate_notices);
-        session.holds = repository.holds;
-        session.required = repository.required;
-        for (name, state) in &repository.hooks {
-            if let crate::repository::HookState::Approved(snapshot) = state {
-                session
-                    .hook_snapshots
-                    .insert(name.clone(), snapshot.clone());
-            }
-        }
-        session.hook_failures = repository.hook_failures;
         // The authorized repository contribution for the hooks extension:
         // approved entries mapped to their pinned copies, withheld entries
         // absent so the person's entry runs unchanged.
@@ -777,17 +555,11 @@ impl SessionExtensions {
             // its models show depends on its credentials. Its init,
             // commands and hooks stay off, so it takes the provider-only
             // arm: validation and provider handles, then out before
-            // prompts, process startup, lazy commands, init, registration
+            // prompts, lazy commands, init, registration
             // and settlement, tools, search, watchers and the loaded set.
             // An ordinary disabled personal package stays out, as the
             // filter kept it out; an approved copy keeps its activation.
             if !crate::is_enabled(config, &name) && !manifest.providers.is_empty() {
-                if manifest.process.is_some() {
-                    // A disabled process package starts no child: its
-                    // static provider data loads through `Providers`, never
-                    // here.
-                    continue;
-                }
                 let Some(scripts) =
                     Self::validated_provider_scripts(&mut session, &name, &dir, &manifest)
                 else {
@@ -832,7 +604,6 @@ impl SessionExtensions {
                     manifest,
                     prompt: None,
                     extension,
-                    package: None,
                     declared: None,
                     commands: Vec::new(),
                     tools: Vec::new(),
@@ -862,69 +633,6 @@ impl SessionExtensions {
                 },
                 None => None,
             };
-            // A process extension loads without a VM: its registrations
-            // arrive as messages once its process starts, so it is
-            // admitted with none yet, and its `.lua` files never run
-            // (`docs/extensions.md`, "Process extensions"). Only its data
-            // providers need declaring, as for a Lua extension.
-            if manifest.process.is_some() {
-                // A session activation starts the child; every other load
-                // only reads the package, as before.
-                if let Some(start) = start {
-                    Self::start_process(
-                        &mut session,
-                        &clock,
-                        &locks,
-                        config,
-                        home,
-                        &host,
-                        start,
-                        debug.clone(),
-                        name,
-                        version,
-                        slug,
-                        dir,
-                        manifest,
-                        prompt,
-                        &mut started,
-                    );
-                    continue;
-                }
-                // A process package loads through the package seam on the
-                // session's runtime, so its references resolve where the
-                // session dispatches them. A package the seam refuses is
-                // not loaded, with the refusal's notice.
-                let package = match crate::package::Package::load_with_runtime(
-                    crate::package::PackageOptions {
-                        dir: dir.clone(),
-                        clock: Arc::clone(&clock),
-                    },
-                    session.runtime.clone(),
-                ) {
-                    Ok(package) => package,
-                    Err(e) => {
-                        session.failed(&name, &e);
-                        continue;
-                    }
-                };
-                started.push(Started {
-                    name,
-                    version,
-                    slug,
-                    dir,
-                    manifest,
-                    prompt,
-                    extension: None,
-                    package: Some(package),
-                    declared: None,
-                    commands: Vec::new(),
-                    tools: Vec::new(),
-                    backends: Vec::new(),
-                    providers: Vec::new(),
-                    lazy: None,
-                });
-                continue;
-            }
             let mut entry = Started {
                 name,
                 version,
@@ -933,7 +641,6 @@ impl SessionExtensions {
                 manifest,
                 prompt,
                 extension: None,
-                package: None,
                 declared: None,
                 commands: Vec::new(),
                 tools: Vec::new(),
@@ -1028,17 +735,12 @@ impl SessionExtensions {
         }
         let metas: Vec<Meta> = started
             .iter()
-            .filter_map(|s| {
-                if s.extension.is_some() {
-                    Some(Meta {
-                        extension: s.name.clone(),
-                        replaces: s.manifest.replaces.clone(),
-                        commands: s.commands.clone(),
-                        tools: s.tools.iter().map(|tool| tool.definition().name).collect(),
-                    })
-                } else {
-                    s.process_meta()
-                }
+            .filter(|s| s.extension.is_some())
+            .map(|s| Meta {
+                extension: s.name.clone(),
+                replaces: s.manifest.replaces.clone(),
+                commands: s.commands.clone(),
+                tools: s.tools.iter().map(|tool| tool.definition().name).collect(),
             })
             .collect();
         let settled = settle::settle(&metas, config, home, &clock);
@@ -1051,16 +753,12 @@ impl SessionExtensions {
         let real_sources: Vec<CommandSource> = started
             .iter()
             .filter_map(|s| {
-                if let Some(lua) = s.extension.as_ref() {
-                    Some(CommandSource {
-                        extension: s.name.clone(),
-                        replaces: s.manifest.replaces.clone(),
-                        commands: s.commands.clone(),
-                        runner: crate::commands::CommandRunner::Lua(Arc::clone(lua)),
-                    })
-                } else {
-                    s.process_command_source(&session.runtime)
-                }
+                s.extension.as_ref().map(|lua| CommandSource {
+                    extension: s.name.clone(),
+                    replaces: s.manifest.replaces.clone(),
+                    commands: s.commands.clone(),
+                    lua: Arc::clone(lua),
+                })
             })
             .collect();
         session.commands = SessionCommands::build(&real_sources, config);
@@ -1085,11 +783,9 @@ impl SessionExtensions {
                     backend_choices.push(crate::search::SearchSource {
                         extension: s.name.clone(),
                         name: backend.clone(),
-                        backend: crate::search::SearchBackendKind::Lua(Arc::clone(lua)),
+                        lua: Arc::clone(lua),
                     });
                 }
-            } else if s.package.is_some() {
-                backend_choices.extend(s.process_search_sources(&session.runtime));
             }
         }
         let setting = config
@@ -1116,12 +812,6 @@ impl SessionExtensions {
             ) {
                 session.failed(&s.name, &e);
                 continue;
-            }
-            // Every kept VM registers behind the runtime exactly once, so
-            // hooks and watchers mint their references under one
-            // generation: a second registration would stale the first.
-            if let Some(lua) = &s.extension {
-                session.runtime.register_owner(&s.name, Some(lua));
             }
             // A lazy extension's VM stays unstarted but joins the session's
             // walks, which only set what `host.drive`, `host.model` and
@@ -1169,18 +859,9 @@ impl SessionExtensions {
                 }
                 if !declared.watchers.is_empty() {
                     for (index, watcher) in declared.watchers.iter().enumerate() {
-                        let made = session.runtime.register_function(
-                            &s.name,
-                            contract::CommandId(format!("lua:{}:watcher:{index}", s.name)),
-                            "run".to_owned(),
-                            FunctionTarget::Lua(LuaBinding {
-                                extension: Arc::downgrade(lua),
-                                kind: LuaKind::Watcher { index },
-                            }),
-                        );
                         session.watchers.push(WatcherRegistration {
                             name: s.name.clone(),
-                            watcher: made,
+                            extension: Arc::clone(lua),
                             index,
                             kinds: watcher.kinds.clone(),
                             entry: watcher.entry.clone(),
@@ -1191,15 +872,7 @@ impl SessionExtensions {
                     }
                 }
             }
-            // Stage the directory for provider metadata before admission;
-            // a refused process package must not remain in the loaded set.
             session.dirs.push((s.name.clone(), s.dir));
-            if let Some(package) = &s.package
-                && !session.admit_process(&s.name, package, &mut chain, &settled.tools)
-            {
-                drop(session.dirs.pop());
-                continue;
-            }
             if let Some(opening) = s.manifest.opening {
                 session.openings.push((s.name.clone(), s.slug, opening));
             }
@@ -1308,182 +981,6 @@ impl SessionExtensions {
             return None;
         }
         Some(scripts)
-    }
-
-    /// Starts one process package for a session activation: the child
-    /// runs with the start context's identity, reason, workspace, data
-    /// directories and folded state, answering through session-backed
-    /// services. The pump runs on its own thread while the load waits
-    /// for `ready` under the extension's startup allowance; a child that
-    /// misses it is reaped and left out, required ones failing the
-    /// session at the composition gate. An optional package with no
-    /// program loads empty, as without a session.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one candidate's activation carries the loader's context"
-    )]
-    fn start_process(
-        session: &mut Self,
-        clock: &Arc<dyn Clock>,
-        locks: &Arc<dyn PathLock>,
-        config: &Config,
-        home: &Path,
-        host: &Option<Arc<crate::host::script::HostScript>>,
-        start: &StartContext,
-        debug: Option<Arc<dyn DebugLog>>,
-        name: String,
-        version: String,
-        slug: String,
-        dir: PathBuf,
-        manifest: config::Manifest,
-        prompt: Option<String>,
-        started: &mut Vec<Started>,
-    ) {
-        let Some(process) = manifest.process.as_ref() else {
-            return;
-        };
-        let required = process.required;
-        let exit_timeout = Duration::from_millis(process.exit_timeout_ms);
-        let store = session.state.store(&name);
-        let project = config.extensions().project().clone();
-        let data_dirs = contract::events::ExtensionDataDirs {
-            machine: config::extension_data_dir(&start.data_dirs.home, &slug)
-                .display()
-                .to_string(),
-            project: config::project_data_dir(&start.data_dirs.home, &project, &slug)
-                .display()
-                .to_string(),
-        };
-        let mut folded = Map::new();
-        for key in store.keys() {
-            if let Some(value) = store.get(&key) {
-                folded.insert(key, value);
-            }
-        }
-        // A session start never carries reason `call`: a contradictory
-        // start leaves the extension out instead of loading it.
-        let reason = match contract::events::SessionReason::try_from(start.reason) {
-            Ok(reason) => reason,
-            Err(_) => {
-                Self::process_failed(
-                    session,
-                    &name,
-                    &(
-                        contract::ErrorCode::ExtensionFailed,
-                        format!("{name}: a session start never carries reason `call`"),
-                    ),
-                    required,
-                );
-                return;
-            }
-        };
-        let package = match crate::package::canonicalize_package_dir(&dir) {
-            Ok(package) => package,
-            Err(error) => {
-                Self::process_failed(session, &name, &error, required);
-                return;
-            }
-        };
-        let context = crate::process::context::ProcessContext {
-            run: crate::process::context::ProcessRun::Session {
-                session_id: start.session_id.clone(),
-                reason,
-            },
-            workspace: start.workspace.clone(),
-            package,
-            data_dirs,
-            state: folded,
-            extension: name.clone(),
-            home: home.to_path_buf(),
-        };
-        let allowance = config
-            .get(&format!("extensions.\"{}\".startup_timeout_ms", name), None)
-            .and_then(|(value, _)| value.as_u64())
-            .unwrap_or(5000);
-        let started_provider = match crate::package::Package::load_process_provider_with(
-            crate::package::PackageOptions {
-                dir: dir.clone(),
-                clock: Arc::clone(clock),
-            },
-            crate::package::ProcessProviderMode::Session(crate::package::ProcessProviderSession {
-                runtime: session.runtime.clone(),
-                context,
-                state: Arc::clone(&store),
-                drive: start.drive.clone(),
-                clock: Arc::clone(clock),
-                startup_timeout: Duration::from_millis(allowance),
-                diagnostics: debug,
-            }),
-            Some(crate::package::ProcessProviderHost {
-                home: home.to_path_buf(),
-                cwd: start.workspace.clone(),
-                browser: Arc::clone(&session.browser) as Arc<dyn crate::oauth::Browser>,
-                host_script: host.clone(),
-                session: Some(crate::host::Session {
-                    config: config.clone(),
-                    repo_settings: manifest.repo_settings.clone(),
-                    locks: Arc::clone(locks),
-                }),
-            }),
-        ) {
-            Ok(started) => started,
-            Err(error) => {
-                Self::process_failed(session, &name, &error, required);
-                return;
-            }
-        };
-        let package = started_provider.package;
-        let services = started_provider.services;
-        // One entry for the started package: a start failure surfaces as
-        // `Err` above, so only an owner reaches this entry, and the
-        // shutdown below owns the child from here; `finish_processes`
-        // reaps it at the end.
-        let entry = Started {
-            name,
-            version,
-            slug,
-            dir,
-            manifest,
-            prompt,
-            extension: None,
-            package: Some(package),
-            declared: None,
-            commands: Vec::new(),
-            tools: Vec::new(),
-            backends: Vec::new(),
-            providers: Vec::new(),
-            lazy: None,
-        };
-        let Some(owner) = entry
-            .package
-            .as_ref()
-            .and_then(|package| package.extension().cloned())
-        else {
-            return;
-        };
-        session.processes.push(ProcessLive {
-            name: entry.name.clone(),
-            owner,
-            services,
-            exit_timeout,
-        });
-        lock(&session.forwarded).insert(entry.name.clone(), start.event_cursor);
-        started.push(entry);
-    }
-
-    /// Records a process startup failure: the extension is left out with
-    /// the failure's notice, and a required miss carries the required
-    /// code the composition gate fails the session with.
-    fn process_failed(session: &mut Self, name: &str, error: &(ErrorCode, String), required: bool) {
-        let (code, message) = error;
-        let code = if required {
-            ErrorCode::ExtensionRequiredFailed
-        } else {
-            code.clone()
-        };
-        session
-            .notices
-            .push(notice(code, message.clone(), Some(name)));
     }
 
     /// Fiber home, which anchors the catalog cache and extension data directories.
@@ -1672,22 +1169,18 @@ impl SessionExtensions {
     /// nothing, so released or removed ids never run. Runs on whatever
     /// thread appended the line, before the watcher fan-out below.
     fn observe_delegate(&self, event: &Event) {
-        let routed = if let Event::DelegateFinished(finished) = event {
-            self.lua
-                .iter()
-                .any(|extension| extension.hub().hold_delegate_finish(finished))
+        if let Event::DelegateFinished(finished) = event {
+            for extension in &self.lua {
+                if extension.hub().hold_delegate_finish(finished) {
+                    break;
+                }
+            }
         } else if let Event::JobCompleted(completed) = event {
-            self.lua.iter().any(|extension| {
-                extension
+            for extension in &self.lua {
+                if extension
                     .hub()
                     .push_delegate_run(extension.name(), completed)
-            })
-        } else {
-            return;
-        };
-        if !routed {
-            for extension in &self.processes {
-                if extension.owner.observe_delegate(event) {
+                {
                     break;
                 }
             }
@@ -1698,10 +1191,7 @@ impl SessionExtensions {
     /// watcher with a delivery queued or running — a watcher that falls
     /// behind loses ephemeral events — while a durable one always queues,
     /// never losing one. On `Some` seq the cursor of every watcher offered
-    /// advances to it; an ephemeral offer carries none. Watchers of live
-    /// process owners fan out through [`SessionExtensions::deliver_event`]
-    /// instead, which tracks their owner's durable cursor first: each
-    /// watcher still runs exactly once per offer. No-op when the session
+    /// advances to it; an ephemeral offer carries none. No-op when the session
     /// holds no watchers.
     pub fn deliver(&self, event: &Event, seq: Option<Seq>) {
         self.observe_delegate(event);
@@ -1718,101 +1208,18 @@ impl SessionExtensions {
             if !watcher.kinds.iter().any(|kind| kind == event.kind()) {
                 continue;
             }
-            if self.processes.iter().any(|live| live.name == watcher.name) {
+            if ephemeral && watcher.extension.is_watcher_busy(watcher.index) {
                 continue;
             }
-            if ephemeral && self.runtime.is_watcher_busy(&watcher.watcher) {
-                continue;
-            }
-            if self
-                .runtime
-                .push_watcher(&watcher.watcher, arg.clone(), None)
+            if watcher
+                .extension
+                .push_watcher(watcher.index, arg.clone())
                 .is_some()
                 && let Some(seq) = seq
             {
                 cursors.insert((watcher.name.clone(), watcher.index), seq);
             }
         }
-    }
-
-    /// Forwards one live session event envelope to every live process
-    /// owner, in arrival order: each owner's durable cursor advances past
-    /// durable lines whether or not any watcher wants the kind, and only
-    /// matching watcher callbacks dispatch, as Lua's kinds filter does.
-    /// Ephemeral skips a busy watcher, as [`SessionExtensions::deliver`]
-    /// does. The process owner reads the original envelope, with its
-    /// schema version and durable `seq`, while Lua watchers keep the
-    /// filtered `kind`/`payload` argument [`SessionExtensions::deliver`]
-    /// offers them.
-    pub fn deliver_event(&self, event: &Event, line: &contract::Envelope) {
-        self.observe_delegate(event);
-        self.forward_process(event, line);
-    }
-
-    /// Replays one stored durable line to every live process owner, in
-    /// sequence order: a line at or below an owner's cursor never
-    /// forwards twice. Unknown lines are skipped, as the log drain does.
-    pub fn deliver_line(&self, line: &contract::Envelope) {
-        if line.seq.is_none() {
-            return;
-        }
-        let Ok(Some(event)) = Event::from_envelope(line) else {
-            return;
-        };
-        self.forward_process(&event, line);
-    }
-
-    /// Forwards `line` to each live process owner's matching watchers,
-    /// advancing each owner's durable cursor past its `seq`: the per-owner
-    /// stream position replay resumes from. A line without `seq` forwards
-    /// live ephemeral events without moving any cursor.
-    fn forward_process(&self, event: &Event, line: &contract::Envelope) {
-        if self.processes.is_empty() {
-            return;
-        }
-        let ephemeral = event.class() == Class::Ephemeral;
-        let envelope = serde_json::to_value(line).unwrap_or(Value::Null);
-        let mut forwarded = lock(&self.forwarded);
-        for live in &self.processes {
-            if let Some(seq) = line.seq.map(|seq| seq.0) {
-                if seq <= forwarded.get(&live.name).copied().unwrap_or(0) {
-                    continue;
-                }
-                forwarded.insert(live.name.clone(), seq);
-            }
-            for watcher in self
-                .watchers
-                .iter()
-                .filter(|watcher| watcher.name == live.name)
-            {
-                if !watcher.kinds.iter().any(|kind| kind == event.kind()) {
-                    continue;
-                }
-                if ephemeral && self.runtime.is_watcher_busy(&watcher.watcher) {
-                    continue;
-                }
-                let _ = self
-                    .runtime
-                    .push_watcher(&watcher.watcher, envelope.clone(), None);
-            }
-        }
-    }
-
-    /// Shuts every live process owner down: the in-flight requests drain
-    /// first under each manifest's own finish allowance, and a failure
-    /// collects for the exit report, never a notice.
-    pub fn finish_processes(&self, cancel: &dyn contract::tool::Cancel) -> Vec<WatcherError> {
-        let mut errors = Vec::new();
-        for live in &self.processes {
-            if let Err((code, message)) = live.owner.finish(live.exit_timeout, cancel) {
-                errors.push(WatcherError {
-                    extension: live.name.clone(),
-                    callback: "finish".to_owned(),
-                    message: format!("{code:?}: {message}"),
-                });
-            }
-        }
-        errors
     }
 
     /// Records the log end when the subscription is registered: what an
@@ -1837,24 +1244,34 @@ impl SessionExtensions {
         // A durable delivery the live offer already covered runs before the
         // drain replays past it: the cursor advanced when it queued, so the
         // drain's range skips it, and the teardown after the drain would lose
-        // it still queued or running. One wait per owner; the hub wakes
+        // it still queued or running. One wait per extension; the hub wakes
         // on every finish and on the stop, which ends the wait and is then
         // refused as `Stopped` by the drain's own push, never lost silent.
-        let mut owners = Vec::new();
-        let mut seen = BTreeSet::new();
+        let mut waited: Vec<&Arc<LuaExtension>> = Vec::new();
+        let mut errors = Vec::new();
+        let mut failed = BTreeSet::new();
         for watcher in &self.watchers {
-            if let Some(owner) = self.runtime.owner_name(&watcher.watcher)
-                && seen.insert(owner.clone())
+            if !waited
+                .iter()
+                .any(|held| Arc::ptr_eq(held, &watcher.extension))
             {
-                owners.push(owner);
+                for (index, messages) in watcher.extension.wait_for_watchers_idle() {
+                    if !watcher.extension.watcher_replay_available() {
+                        failed.insert((watcher.name.clone(), index));
+                    }
+                    for message in messages {
+                        errors.push(WatcherError {
+                            extension: watcher.name.clone(),
+                            callback: format!("watcher:{index}"),
+                            message,
+                        });
+                    }
+                }
+                waited.push(&watcher.extension);
             }
-        }
-        for owner in &owners {
-            self.runtime.wait_for_watchers_idle(owner);
         }
         let offered = lock(&self.cursors).clone();
         let watermark = *lock(&self.watermark);
-        let mut errors = Vec::new();
         let mut replay = Vec::new();
         // The range ends at `end`, the session-end count, so nothing can
         // slip in while the drain runs.
@@ -1908,12 +1325,15 @@ impl SessionExtensions {
                     continue;
                 }
             };
-            replay.push((seq, event, line));
+            replay.push((seq, event));
         }
         let mut advanced = BTreeMap::new();
         let mut stopped = false;
         'watchers: for watcher in &self.watchers {
             let key = (watcher.name.clone(), watcher.index);
+            if failed.contains(&key) {
+                continue;
+            }
             // A cursor names the last offered `seq`, so the next one is
             // the bound; the watermark is already the log count at
             // registration, so the first line after it is the bound.
@@ -1925,19 +1345,14 @@ impl SessionExtensions {
             else {
                 continue;
             };
-            // A process owner reads the original envelope, as the live
-            // forwarding does; a Lua watcher keeps its filtered argument.
-            let process = self.processes.iter().any(|live| live.name == watcher.name);
-            for (seq, event, line) in &replay {
+            for (seq, event) in &replay {
                 if *seq < from || !watcher.kinds.iter().any(|kind| kind == event.kind()) {
                     continue;
                 }
-                let arg = if process {
-                    serde_json::to_value(line).unwrap_or(Value::Null)
-                } else {
-                    watcher_arg(event)
-                };
-                match self.runtime.drain_watcher(&watcher.watcher, arg, None) {
+                match watcher
+                    .extension
+                    .drain_watcher(watcher.index, watcher_arg(event))
+                {
                     Ok(()) => {}
                     Err(Error::Stopped { .. }) => {
                         stopped = true;
@@ -1963,9 +1378,6 @@ impl SessionExtensions {
         {
             *lock(&self.emitter) = Some(Arc::clone(&emit));
         }
-        // Process failures have no VM to carry the sink: the runtime keeps
-        // it for the waiter's report.
-        self.runtime.set_emit(Arc::clone(&emit));
         #[cfg(test)]
         self.at_late(LatePoint::Stored);
         for extension in self.attached_vms() {
@@ -1986,27 +1398,17 @@ impl SessionExtensions {
         }
     }
 
-    /// Hands the in-process driver to every extension's `host.drive`:
-    /// Lua VMs take it directly, live process owners take it before any
-    /// dispatch reaches them, as the late installation their spawn orders.
+    /// Hands the in-process driver to every extension's `host.drive`.
     pub fn drive_to(&self, drive: Arc<dyn contract::extension::Drive>) {
         for extension in &self.lua {
             extension.set_driver(Arc::clone(&drive));
         }
-        for live in &self.processes {
-            live.owner.set_drive(Arc::clone(&drive));
-        }
     }
 
-    /// Hands the session's model to every extension's `host.model`: Lua
-    /// VMs take it directly, live process owners through their late-born
-    /// services, before any dispatch reaches them.
+    /// Hands the session's model to every extension's `host.model`.
     pub fn model_to(&self, model: Arc<dyn contract::model::HostModel>) {
         for extension in &self.lua {
             extension.set_model(Arc::clone(&model));
-        }
-        for live in &self.processes {
-            *lock(&live.services.model) = Some(Arc::clone(&model));
         }
     }
 
@@ -2029,14 +1431,10 @@ impl SessionExtensions {
     /// Hands the session's delegate starter to every extension's
     /// `host.delegate`, then stops the running delegates of extensions no
     /// longer loaded: at session start nothing runs, so nothing stops, and
-    /// on a reload a dropped extension's delegates end cancelled. Live
-    /// process owners take the starter through their late-bound services.
+    /// on a reload a dropped extension's delegates end cancelled.
     pub fn delegate_to(&self, delegate: Arc<dyn contract::extension::HostDelegate>) {
         for extension in &self.lua {
             extension.set_delegate(Arc::clone(&delegate));
-        }
-        for live in &self.processes {
-            *lock(&live.services.delegate) = Some(Arc::clone(&delegate));
         }
         let loaded: Vec<String> = self.loaded_names();
         delegate.retain(&loaded);
@@ -2131,9 +1529,7 @@ impl SessionExtensions {
     }
 
     /// Records `name`'s registrations: a notice per hook that did not
-    /// register, and its hooks onto `chain`, each behind the session's
-    /// runtime. The caller registered the VM first, so the references mint
-    /// under its current generation.
+    /// register, and its hooks onto `chain`.
     fn register(
         &mut self,
         name: &str,
@@ -2149,102 +1545,7 @@ impl SessionExtensions {
             ));
         }
         self.any |= declared.by_point.values().any(|hooks| !hooks.is_empty());
-        chain.push(&self.runtime, name, lua, &declared);
-    }
-
-    /// Folds a process `package` into the session: its refusals become
-    /// notices, its tools join the settled tools, and its hooks and
-    /// watchers run behind the references its registry minted. A package
-    /// one call failed stays out, with the failure's notice, as a load
-    /// failure does. Returns whether the package stays in the session.
-    fn admit_process(
-        &mut self,
-        name: &str,
-        package: &Package,
-        chain: &mut chain::Builder,
-        settled_tools: &BTreeSet<(String, String)>,
-    ) -> bool {
-        let Some(registry) = package.registry() else {
-            return true;
-        };
-        if let Some((code, message)) = registry.failure() {
-            self.notices.push(notice(code, message, Some(name)));
-            self.reject(name);
-            return false;
-        }
-        for problem in registry
-            .problems()
-            .iter()
-            .chain(registry.watch_problems().iter())
-        {
-            self.notices.push(notice(
-                ErrorCode::ExtensionFailed,
-                problem.clone(),
-                Some(name),
-            ));
-        }
-        let runtime = self.runtime.clone();
-        if !registry.providers().is_empty()
-            && let Some(live) = self.processes.iter().find(|live| live.name == name)
-        {
-            let Some((_, dir)) = self.dirs.iter().rev().find(|(owner, _)| owner == name) else {
-                return false;
-            };
-            let metadata = Arc::new(LuaExtension::new(
-                name,
-                dir,
-                &self.home,
-                Arc::clone(&live.services.clock),
-            ));
-            for (provider_name, entry) in registry.providers() {
-                let mut provider = LuaProvider::new(Arc::clone(&metadata), provider_name);
-                // `new` returns a unique handle. Bind the backend before
-                // publishing any clone to session or routing consumers.
-                let Some(handle) = Arc::get_mut(&mut provider) else {
-                    return false;
-                };
-                handle.process = Some(crate::lua_provider::ProcessProvider {
-                    runtime: runtime.clone(),
-                    runs: Mutex::new(entry.runs.clone()),
-                    owner: Arc::clone(&live.owner),
-                });
-                self.process_providers.insert(
-                    (name.to_owned(), provider_name.clone()),
-                    Arc::clone(&provider),
-                );
-                self.lua_providers.push((name.to_owned(), provider));
-            }
-        }
-        for (tool, entry) in registry.tools() {
-            if settled_tools.contains(&(name.to_owned(), tool.clone())) {
-                self.tools.push((
-                    name.to_owned(),
-                    Arc::new(ProcessTool::new(
-                        runtime.clone(),
-                        name.to_owned(),
-                        entry.declared.clone(),
-                        entry.run.clone(),
-                        entry.effects.clone(),
-                    )),
-                ));
-            }
-        }
-        let hooks = registry.hooks();
-        self.any |= hooks.by_point.values().any(|hooks| !hooks.is_empty());
-        chain.push_process(name, hooks, registry.hook_runs());
-        for (index, watcher) in registry.watchers().watchers.iter().enumerate() {
-            let Some(run) = registry.watcher_runs().get(&index) else {
-                continue;
-            };
-            self.watchers.push(WatcherRegistration {
-                name: name.to_owned(),
-                watcher: run.clone(),
-                index,
-                kinds: watcher.kinds.clone(),
-                entry: watcher.entry.clone(),
-            });
-        }
-        true
+        chain.push(name, lua, &declared);
     }
 
     /// An extension that failed to load: a notice, and it is not loaded.
@@ -2282,11 +1583,7 @@ impl Hooks for SessionExtensions {
             let chain = self
                 .after_tool
                 .iter()
-                .filter_map(|entry| {
-                    self.runtime
-                        .owner_name(&entry.hook)
-                        .map(|name| (name, entry.blocking))
-                })
+                .map(|entry| (entry.extension.clone(), entry.blocking))
                 .collect::<Vec<_>>();
             return contract::hook::not_regular_answer(&chain);
         }
@@ -2297,10 +1594,8 @@ impl Hooks for SessionExtensions {
         let mut notices = Vec::new();
         let mut pending = Vec::new();
         for entry in &self.after_tool {
-            let Some(name) = self.runtime.owner_name(&entry.hook) else {
-                continue;
-            };
-            if let Some(failure) = self.runtime.runs_own_command(&entry.hook, AFTER_TOOL) {
+            let name = entry.extension.as_str();
+            if let Some(failure) = entry.own_command_failure() {
                 return AfterToolAnswer {
                     outcome: AfterToolOutcome::Failed(failure),
                     notices,
@@ -2312,10 +1607,9 @@ impl Hooks for SessionExtensions {
                 content.as_deref().unwrap_or(call.content),
                 details.as_ref().or(call.details),
             );
-            let returned = self
-                .runtime
-                .hook_with(&entry.hook, arg, None, |value| {
-                    let change = decode(&name, value)?;
+            let returned = entry
+                .call(arg, |value| {
+                    let change = decode(name, value)?;
                     let changed = change.content.is_some()
                         || change.details.is_some()
                         || change.artifact.is_some();
@@ -2345,11 +1639,11 @@ impl Hooks for SessionExtensions {
                         changed = true;
                     }
                     if changed {
-                        name_once(&mut changed_by, &name);
+                        name_once(&mut changed_by, name);
                     }
                 }
                 Err(_) if entry.blocking => {
-                    name_once(&mut changed_by, &name);
+                    name_once(&mut changed_by, name);
                     return AfterToolAnswer {
                         outcome: AfterToolOutcome::Withheld {
                             extension: name.to_owned(),
@@ -2361,7 +1655,7 @@ impl Hooks for SessionExtensions {
                 Err(e) => notices.push(notice(
                     ErrorCode::HookFailed,
                     format!("The `{AFTER_TOOL}` hook failed, so its change was dropped: {e}"),
-                    Some(&name),
+                    Some(name),
                 )),
             }
         }
@@ -2435,7 +1729,6 @@ impl Hooks for SessionExtensions {
         // flushes what ended before the first one. The guard drops before
         // the sweep, so a concurrent late start never waits on this lock.
         *lock(&self.inbox) = Some(inbox.clone());
-        self.runtime.set_inbox(inbox.clone());
         // Collected under the weak-map lock and released before handing the
         // sender over, deduped so a shared VM is handed it once.
         for extension in self.attached_vms() {

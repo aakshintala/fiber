@@ -50,7 +50,7 @@ use fakes::{Scripted, ScriptedProvider, StubJobs};
 use log::{Log, Watcher};
 use serde_json::{Map, Value, json};
 
-use super::{OrphanEnd, line_text, notice_text};
+use super::{OrphanEnd, PendingReason, line_text, notice_text, pending_text};
 use crate::{Loop, Model};
 
 /// Reads `watcher` on its own thread with blocking `recv` until `done`
@@ -163,6 +163,15 @@ fn delegate_finished(id: &str, text: String) -> DelegateFinished {
         changed_by: None,
         branches: None,
     }
+}
+
+#[test]
+fn an_empty_delegate_message_names_no_final_message_or_file() {
+    let mut finished = delegate_finished("j_empty", String::new());
+    finished.artifact_absolute = Some("/session/artifacts/final.md".into());
+    let text = super::delegate_text(&finished);
+    assert!(text.contains("no final message"), "{text}");
+    assert!(!text.contains("final.md"), "{text}");
 }
 
 /// `id`'s end as a delegate notice: its finish rides with its completion.
@@ -327,6 +336,7 @@ impl Tool for Sends {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -374,6 +384,7 @@ impl Tool for Settles {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Reads],
                 reversible: true,
@@ -428,6 +439,7 @@ impl Tool for PersonApproval {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,
@@ -473,6 +485,7 @@ impl Tool for Gated {
 
     fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
         Ok(Effects {
+            deny_paths: Vec::new(),
             declared: DeclaredEffects {
                 effects: vec![Effect::Executes],
                 reversible: false,
@@ -1744,6 +1757,7 @@ fn failed_provider() -> JobCompleted {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "content cannot be empty if is_error is true".into(),
@@ -1794,6 +1808,7 @@ fn a_notice_skips_an_empty_provider_message() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "  ".into(),
@@ -1844,6 +1859,7 @@ fn a_notice_keeps_a_providers_trailing_whitespace_verbatim() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "oops  ".into(),
@@ -1859,6 +1875,7 @@ fn a_notice_keeps_a_providers_trailing_whitespace_verbatim() {
         message: "pa answered HTTP 400.".into(),
         retry_after_ms: None,
         provider: Some(ProviderFailure {
+            code: None,
             name: "pa".into(),
             status: Some(400),
             message: "oops\n".into(),
@@ -7771,4 +7788,27 @@ fn two_claims_of_one_delegate_finish_write_the_file_once() {
         std::fs::read(final_file(session.path())).unwrap(),
         RAW.as_bytes()
     );
+}
+
+#[test]
+fn the_pending_notices_leave_out_the_tools_that_are_off() {
+    let ids = [JobId("j_1".to_owned())];
+    let off = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let pending = |names: &[&str]| pending_text(&ids, PendingReason::Ending, &off(names));
+    let check = |names: &[&str]| pending_text(&ids, PendingReason::Unattended, &off(names));
+    assert_eq!(
+        pending(&["jobs"]),
+        "Fiber: this session is about to end, and these background jobs are still running: j_1. A job doing the work you were asked to do will be waited for; don't stop it. A process meant to outlive the session must be started with `shell` and `detach: true`. The rest will be waited for, and each one's end wakes you with its result."
+    );
+    assert_eq!(
+        pending(&["jobs", "shell"]),
+        "Fiber: this session is about to end, and these background jobs are still running: j_1. A job doing the work you were asked to do will be waited for; don't stop it. The rest will be waited for, and each one's end wakes you with its result."
+    );
+    assert!(pending(&["shell"]).contains("`jobs stop` only jobs"));
+    assert!(!pending(&["shell"]).contains("detach"));
+    assert_eq!(
+        check(&["jobs"]),
+        "Fiber: no one has prompted this session for a while, and these background jobs are still running: j_1. Read each job's output file."
+    );
+    assert!(check(&[]).contains("stop with `jobs stop` any that look hung"));
 }

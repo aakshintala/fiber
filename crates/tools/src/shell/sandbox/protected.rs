@@ -893,9 +893,11 @@ fn call_was_open(dir: &baseline::StatePaths) -> bool {
 /// Creates the mark if absent; never truncates it.
 #[cfg(any(target_os = "linux", test))]
 fn mark_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(call_open_marker(dir))
         .map(drop)
 }
@@ -1015,13 +1017,7 @@ fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) -> bo
     let marker = restore_failed_marker(dir);
     let written = serde_json::to_vec(&report.failed)
         .map_err(io::Error::other)
-        .and_then(|bytes| {
-            let temp = marker.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
-            std::fs::write(&temp, bytes)?;
-            std::fs::rename(&temp, &marker).inspect_err(|_| {
-                let _removed = std::fs::remove_file(&temp);
-            })
-        });
+        .and_then(|bytes| support::private_fs::write_private_file(&marker, &bytes));
     let Err(source) = written else {
         return true;
     };
@@ -1326,6 +1322,124 @@ fn sorted(values: &[u64]) -> Vec<u64> {
 #[cfg(test)]
 mod deferred_tests {
     use super::*;
+
+    #[test]
+    fn restore_failed_marker_is_private() {
+        if !fakes::under_group_writable_umask(concat!(
+            module_path!(),
+            "::restore_failed_marker_is_private"
+        )) {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = fakes::TempDir::new("restore-marker-private");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        let mut report = Report {
+            restored: vec![],
+            failed: vec![RestoreFailure {
+                path: "x".into(),
+                message: "failed".into(),
+            }],
+        };
+        assert!(record_restore_failure(&dir, &mut report));
+        assert_eq!(
+            std::fs::metadata(restore_failed_marker(&dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    // A failed marker write can refuse later commands; exercise its stale-file case directly.
+    #[test]
+    fn restore_failed_marker_survives_a_leftover_temp_file() {
+        if !fakes::under_group_writable_umask(concat!(
+            module_path!(),
+            "::restore_failed_marker_survives_a_leftover_temp_file"
+        )) {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = fakes::TempDir::new("restore-marker-leftover");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        std::fs::write(
+            temp.path()
+                .join(format!(".restore-failed-{}.tmp", std::process::id())),
+            b"leftover",
+        )
+        .unwrap();
+        let mut report = Report {
+            restored: vec![],
+            failed: vec![RestoreFailure {
+                path: "x".into(),
+                message: "failed".into(),
+            }],
+        };
+        assert!(record_restore_failure(&dir, &mut report), "{report:?}");
+        let marker = restore_failed_marker(&dir);
+        let recorded: Vec<RestoreFailure> =
+            serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+        assert_eq!(recorded, report.failed);
+        // `docs/state.md`, "File permissions": files are created with mode 0600.
+        assert_eq!(
+            std::fs::metadata(marker).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn call_open_marker_is_private() {
+        if !fakes::under_group_writable_umask(concat!(
+            module_path!(),
+            "::call_open_marker_is_private"
+        )) {
+            return;
+        }
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = fakes::TempDir::new("protected-marker-private");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        mark_call_open(&dir).unwrap();
+        assert_eq!(
+            std::fs::metadata(call_open_marker(&dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn open_or_defer_uses_existing_project_state() {

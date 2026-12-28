@@ -91,17 +91,9 @@ impl Steered {
             }
             let mut scratch = Rows::default();
             self.builtin_rows(w, zone, layout, &mut scratch);
-            let (rows, _) = scratch.into_parts();
-            rows.into_iter()
-                .map(|(line, _)| crate::ext::spans::from_ratatui(&line.spans))
-                .collect()
+            scratch.into_spans()
         };
-        let rendered = match out.fills_for("steer") {
-            crate::ext::SlotSelection::Draw { extension } => {
-                out.ext_lines("steer", &extension, &wrapped, width, &builtin)
-            }
-            crate::ext::SlotSelection::Absent | crate::ext::SlotSelection::Suppressed => None,
-        };
+        let rendered = out.slot_lines("steer", &wrapped, width, &builtin);
         match rendered {
             Some(fitted) => {
                 for line in fitted.iter() {

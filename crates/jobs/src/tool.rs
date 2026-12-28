@@ -147,6 +147,7 @@ fn effects_of(action: Action) -> Effects {
         Action::Stop => (Vec::new(), false),
     };
     Effects {
+        deny_paths: Vec::new(),
         declared: DeclaredEffects {
             effects,
             reversible,

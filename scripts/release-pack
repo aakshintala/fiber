@@ -52,10 +52,17 @@
 #   draft-upload <version> <file>...
 #   draft-publish <version>
 #   publish-release [--prerelease] <notes-file>, with VERSION and RELEASE_COMMIT set
+#   publish-release --candidate <tree> <handoff> <notes-file>, with VERSION and RELEASE_COMMIT set
+#   candidate-files <tree> <version> <commit> <handoff>
+#   verify-candidate-files <assets> <SHA256SUMS>
 #   draft-delete <version>
+#   candidate-draft <tree> <notes-file> <digest-file>, with VERSION and RELEASE_COMMIT set
+#   candidate-publish, with VERSION set
+#   candidate-cleanup <version>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
 #   rehearsal-target <tree> <github-sha>
+#   candidate-preflight <tree> <event> <ref> <commit> <version>
 #   parse-time-l <file>
 #   parse-footprint <file>
 set -euo pipefail
@@ -291,10 +298,23 @@ version_not_decreased() {
   '
 }
 
-# Prints the line of the first changelog section for $2, or nothing.
-changelog_section() {
-  awk -v wanted="$2" '
-    /^##[[:space:]]/ {
+# Reads a CHANGELOG.md on standard input and prints how many note lines the
+# first section for $1 holds. A note line is a non-blank line that is not a
+# heading. Prints nothing when no section has that version.
+# With "raw" as $2, the heading must be exactly "## $1" and a section ends at
+# the next "## " line: the form /release-notes reads in the running binary
+# (crates/tui/src/release_notes.rs, section).
+# The input is read to its end and never cut short: an early exit closes the
+# pipe while a writer such as cat or git show still has output, which fails the
+# pipeline under pipefail and discards the count. Only the first match counts.
+changelog_notes() {
+  awk -v wanted="$1" -v mode="${2:-}" '
+    mode == "raw" && /^## / {
+      if (found) { found = 0; done = 1 }
+      else if (!done && $0 == "## " wanted) found = 1
+      next
+    }
+    mode != "raw" && /^##[[:space:]]/ {
       header = substr($0, 4)
       sub(/^[[:space:]]+/, "", header)
       if (substr(header, 1, 1) == "[") {
@@ -305,9 +325,13 @@ changelog_section() {
         header = parts[1]
       }
       sub(/^v/, "", header)
-      if (header == wanted) { print NR; exit }
+      if (found) { found = 0; done = 1 }
+      else if (!done && header == wanted) found = 1
+      next
     }
-  ' "$1/CHANGELOG.md" 2> /dev/null || true
+    found && /[^[:space:]]/ && !/^#/ { notes++ }
+    END { if (found || done) print notes + 0 }
+  '
 }
 
 # Requests one JSON response three times with one authentication mode. A
@@ -393,116 +417,294 @@ refuse_published_release() {
   esac
 }
 
-# Refuses unless the selected commit has a published nightly whose latest
-# release-workflow attempt completed the install smoke successfully.
-nightly_smoke_ready() {
-  local selected=$1 tag=$2 api_root=$3 temp=$4 release_file runs_file jobs_file
-  local result release_tag draft prerelease target runs_url run_ids run_id jobs_url
-  local publisher_count smoke_count smoke_status smoke_conclusion published_run=0
-  release_file=$temp/release.json
-  result=0
-  if api_read_json "$api_root/releases/tags/$tag" \
-    'type == "object" and (.tag_name | type == "string") and (.draft | type == "boolean") and (.prerelease | type == "boolean") and (.target_commitish | type == "string")' \
-    "$release_file"; then
-    :
-  else
-    result=$?
-    case $result in
-      2) fail "nightly release is missing for $tag." ;;
-      *) fail "could not read nightly release evidence after retries for $selected." ;;
-    esac
-  fi
-  release_tag=$(jq -r '.tag_name' "$release_file")
-  draft=$(jq -r '.draft' "$release_file")
-  prerelease=$(jq -r '.prerelease' "$release_file")
-  target=$(jq -r '.target_commitish' "$release_file")
-  [ "$draft" = false ] || fail "nightly release is a draft for $selected."
-  if [ "$release_tag" != "$tag" ] || [ "$prerelease" != true ] || [ "$target" != "$selected" ]; then
-    fail "nightly release does not match the selected commit $selected."
-  fi
-
-  runs_file=$temp/runs.json
-  runs_url="$api_root/actions/workflows/release.yml/runs?head_sha=$selected&per_page=100"
-  if api_read_json "$runs_url" 'type == "object" and (.workflow_runs | type == "array")' "$runs_file"; then
-    :
-  else
-    result=$?
-    case $result in
-      2) fail "nightly publishing run is missing for $selected." ;;
-      *) fail "could not read nightly release evidence after retries for $selected." ;;
-    esac
-  fi
-  run_ids=$(jq -r --arg commit "$selected" '
-    .workflow_runs[]
-    | select(.head_sha == $commit and (.event == "schedule" or .event == "workflow_dispatch"))
-    | .id // empty
-  ' "$runs_file")
-  [ -n "$run_ids" ] || fail "nightly publishing run is missing for $selected."
-
-  while IFS= read -r run_id; do
-    [ -n "$run_id" ] || continue
-    case $run_id in *[!0-9]*) continue ;; esac
-    jobs_file=$temp/jobs-$run_id.json
-    jobs_url="$api_root/actions/runs/$run_id/jobs?filter=latest&per_page=100"
-    if api_read_json "$jobs_url" 'type == "object" and (.jobs | type == "array")' "$jobs_file"; then
-      :
-    else
-      result=$?
-      [ "$result" -eq 2 ] || published_run=2
-      continue
-    fi
-    publisher_count=$(jq '[.jobs[] | select(.name == "Nightly publish" and .status == "completed" and .conclusion == "success")] | length' "$jobs_file")
-    [ "$publisher_count" -gt 0 ] || continue
-    published_run=1
-    smoke_count=$(jq '[.jobs[] | select(.name == "Nightly install smoke")] | length' "$jobs_file")
-    if [ "$smoke_count" -eq 0 ]; then
-      # Jobs can become visible after publication; retry the latest-attempt
-      # listing before classifying the smoke as missing.
-      attempt=1
-      while [ "$attempt" -lt 3 ] && [ "$smoke_count" -eq 0 ]; do
-        if api_read_json "$jobs_url" 'type == "object" and (.jobs | type == "array")' "$jobs_file"; then
-          smoke_count=$(jq '[.jobs[] | select(.name == "Nightly install smoke")] | length' "$jobs_file")
-        fi
-        attempt=$((attempt + 1))
-      done
-    fi
-    [ "$smoke_count" -eq 1 ] || fail "nightly install smoke is missing for $selected."
-    smoke_status=$(jq -r '[.jobs[] | select(.name == "Nightly install smoke")][0].status // empty' "$jobs_file")
-    smoke_conclusion=$(jq -r '[.jobs[] | select(.name == "Nightly install smoke")][0].conclusion // empty' "$jobs_file")
-    if [ "$smoke_status" != completed ]; then
-      fail "nightly install smoke is still running for $selected (status ${smoke_status:-missing})."
-    fi
-    case $smoke_conclusion in
-      success) return 0 ;;
-      failure | timed_out | action_required | stale | neutral) fail "nightly install smoke failed for $selected ($smoke_conclusion)." ;;
-      cancelled) fail "nightly install smoke was cancelled for $selected." ;;
-      skipped) fail "nightly install smoke was skipped for $selected." ;;
-      *) fail "nightly install smoke is missing for $selected." ;;
-    esac
-  done <<EOF
-$run_ids
-EOF
-  if [ "$published_run" -eq 2 ]; then
-    fail "could not read nightly release evidence after retries for $selected."
-  fi
-  if [ "$published_run" -eq 1 ]; then
-    fail "nightly install smoke is missing for $selected."
-  fi
-  fail "nightly publishing run is missing for $selected."
+# Reads every page of a listing into $4 as one JSON array: $1 is the URL
+# without its page number, $2 the field that holds the page's array and $3
+# the jq filter each page passes. Returns as `api_read_json` does.
+api_read_pages() {
+  local url=$1 field=$2 filter=$3 out=$4 page=1 result count
+  printf '[]\n' > "$out"
+  while :; do
+    [ "$page" -le 100 ] || return 1
+    result=0
+    api_read_json "$url&page=$page" "$filter" "$out.page" || result=$?
+    [ "$result" -eq 0 ] || return "$result"
+    jq -s --arg field "$field" '.[0] + .[1][$field]' "$out" "$out.page" > "$out.merged"
+    mv "$out.merged" "$out"
+    count=$(jq --arg field "$field" '.[$field] | length' "$out.page")
+    [ "$count" -eq 100 ] || return 0
+    page=$((page + 1))
+  done
 }
 
-# Validates the selected source and its published nightly before any stable
-# build can start. Version and changelog inputs come from the release merge.
+# Reads the latest attempt's jobs of run $1 into $3, through $2 as the API
+# root. Returns as `api_read_json` does.
+read_jobs() {
+  api_read_pages "$2/actions/runs/$1/jobs?filter=latest&per_page=100" jobs \
+    'type == "object" and (.jobs | type == "array")' "$3"
+}
+
+# How many jobs in the listing $1 are named $2.
+job_count() {
+  jq --arg name "$2" '[.[] | select(.name == $name)] | length' "$1"
+}
+
+# Appends the install smoke of run $2 to the evidence file $5 as
+# `<start> <kind> <status> <conclusion>`, from the jobs listing $4. $1 is
+# `nightly` or `candidate`, $3 the API root and $6 the commit. A smoke that
+# is not there refuses.
+record_smoke() {
+  local kind=$1 run_id=$2 api_root=$3 jobs=$4 evidence=$5 selected=$6 name attempt=1
+  case $kind in
+    nightly) name='Nightly install smoke' ;;
+    *) name='Candidate install smoke' ;;
+  esac
+  # Jobs can become visible after publication; retry the latest-attempt
+  # listing before classifying the smoke as missing.
+  while [ "$attempt" -lt 3 ] && [ "$(job_count "$jobs" "$name")" -eq 0 ]; do
+    read_jobs "$run_id" "$api_root" "$jobs" ||
+      fail "could not read $kind release evidence after retries for $selected."
+    attempt=$((attempt + 1))
+  done
+  [ "$(job_count "$jobs" "$name")" -eq 1 ] || fail "$kind install smoke is missing for $selected."
+  jq -r --arg name "$name" --arg kind "$kind" '.[] | select(.name == $name)
+    | [(.started_at // "-" | tostring), $kind, (.status // "-"), (.conclusion // "-" | if . == "" then "-" else . end)] | join(" ")' \
+    "$jobs" >> "$evidence"
+}
+
+# Prints why the smoke of the $1 build of $4, with status $2 and conclusion
+# $3, does not pass, or nothing when it passed.
+smoke_refusal() {
+  local kind=$1 status=$2 conclusion=$3 selected=$4
+  if [ "$status" != completed ]; then
+    [ "$status" != - ] || status=missing
+    printf '%s install smoke is still running for %s (status %s).' "$kind" "$selected" "$status"
+    return 0
+  fi
+  case $conclusion in
+    success) ;;
+    failure | timed_out | action_required | stale | neutral)
+      printf '%s install smoke failed for %s (%s).' "$kind" "$selected" "$conclusion" ;;
+    cancelled) printf '%s install smoke was cancelled for %s.' "$kind" "$selected" ;;
+    skipped) printf '%s install smoke was skipped for %s.' "$kind" "$selected" ;;
+    *) printf '%s install smoke is missing for %s.' "$kind" "$selected" ;;
+  esac
+}
+
+# Refuses published stable releases equal to or above the selected version.
+# Listings are paginated and fail closed, including malformed later pages.
+stable_order() {
+  local version=$1 root=$2 temp=$3 page=1 count name prior highest
+  while :; do
+    [ "$page" -le 100 ] || fail "the stable release list is longer than 100 pages."
+    api_read_json "$root/releases?per_page=100&page=$page" \
+      'type == "array" and all(.[]; (.tag_name | type == "string") and (.draft | type == "boolean") and (.prerelease | type == "boolean"))' \
+      "$temp/stables.json" || fail "could not list stable releases after retries."
+    while IFS= read -r name; do
+      [[ "$name" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || continue
+      prior=${name#v}
+      highest=$(printf '%s\n%s\n' "$version" "$prior" | sort -V | tail -n 1)
+      [ "$highest" = "$version" ] && [ "$prior" != "$version" ] ||
+        fail "stable $name is equal to or higher than $version; use the next version."
+    done < <(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' "$temp/stables.json")
+    count=$(jq length "$temp/stables.json")
+    [ "$count" -eq 100 ] || return 0
+    page=$((page + 1))
+  done
+}
+
+# Qualifies only candidate-$2, never another build of the same source. The
+# page's attempt proves publication; the latest attempt proves smoke, allowing
+# a smoke-only rerun without moving digest provenance to a different run.
+# Evidence is written beside, never inside, the upload directory.
+qualify_candidate() {
+  local tree=$1 version=$2 selected=$3 temp=$4 repo root tag refs target link run attempt start kind status conclusion refusal
+  [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "promotion needs a full 40-character lowercase commit id."
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
+  [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "promotion needs a final version."
+  root="https://api.github.com/repos/$repo"
+  tag=candidate-$version
+  mkdir -p "$temp"
+  refs=$(git -C "$tree" ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}") || fail "could not list candidate tags at origin."
+  target=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '$2 == ref {direct=$1} $2 == ref "^{}" {peeled=$1} END {print peeled ? peeled : direct}')
+  [ -n "$target" ] || fail "candidate tag $tag is missing."
+  [ "$target" = "$selected" ] || fail "candidate tag $tag does not point at $selected."
+  api_read_json "$root/releases/tags/$tag" \
+    'type == "object" and (.id | type == "number") and (.tag_name | type == "string") and (.draft | type == "boolean") and (.prerelease | type == "boolean")' \
+    "$temp/candidate.json" || fail "candidate release $tag is missing or unreadable."
+  [ "$(jq -r --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == true' "$temp/candidate.json")" = true ] ||
+    fail "candidate release $tag must be a published pre-release."
+  link=$(jq -r '.body // ""' "$temp/candidate.json" | tr -d '\r' | grep '^Run: ' || true)
+  link=${link#"Run: https://github.com/$repo/actions/runs/"}
+  [[ "$link" =~ ^([0-9]+)/attempts/([0-9]+)$ ]] || fail "candidate release $tag has a malformed, foreign or ambiguous run link."
+  run=${BASH_REMATCH[1]}
+  attempt=${BASH_REMATCH[2]}
+  api_read_json "$root/actions/runs/$run" 'type == "object" and (.path | type == "string")' "$temp/run.json" || fail "could not read candidate publishing run."
+  [ "$(jq -r --arg repo "$repo" --argjson id "$run" '(.id == $id) and (.path | split("@")[0]) == ".github/workflows/release.yml" and .event == "workflow_dispatch" and .head_branch == "main" and .repository.full_name == $repo' "$temp/run.json")" = true ] ||
+    fail "candidate publishing run is not a release dispatch from main in $repo."
+  api_read_pages "$root/actions/runs/$run/attempts/$attempt/jobs?per_page=100" jobs \
+    'type == "object" and (.jobs | type == "array")' "$temp/publisher.json" || fail "could not read candidate publishing attempt."
+  [ "$(jq '[.[] | select(.name == "Candidate publish" and .status == "completed" and .conclusion == "success")] | length' "$temp/publisher.json")" -eq 1 ] ||
+    fail "candidate publishing attempt has no unique successful publish."
+  read_jobs "$run" "$root" "$temp/jobs.json" || fail "could not read candidate install smoke after retries."
+  if [ "$(job_count "$temp/jobs.json" 'Candidate publish')" -ne 0 ]; then
+    [ "$(job_count "$temp/jobs.json" 'Candidate publish')" -eq 1 ] &&
+      [ "$(jq '[.[] | select(.name == "Candidate publish" and .status == "completed" and .conclusion == "success")] | length' "$temp/jobs.json")" -eq 1 ] ||
+      fail "candidate publishing run has an unsuccessful or ambiguous latest publish."
+  fi
+  : > "$temp/smoke"
+  record_smoke candidate "$run" "$root" "$temp/jobs.json" "$temp/smoke" "$selected"
+  read -r start kind status conclusion < "$temp/smoke"
+  refusal=$(smoke_refusal candidate "$status" "$conclusion" "$selected")
+  [ -z "$refusal" ] || fail "$refusal"
+  [[ "$start" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "candidate install smoke has no readable start time."
+  stable_order "$version" "$root" "$temp"
+  jq -n --arg tag "$tag" --arg commit "$selected" --argjson run "$run" --argjson attempt "$attempt" \
+    --argjson release "$(jq .id "$temp/candidate.json")" \
+    '{tag:$tag, commit:$commit, run:$run, attempt:$attempt, release:$release}' > "$temp/provenance.json"
+}
+
+# Requires the independent artifact of the publishing run, not page sidecars.
+# Its retention deadline is checked again immediately before publication.
+candidate_digest_artifact() {
+  local temp=$1 repo root run tag
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  root="https://api.github.com/repos/$repo"
+  run=$(jq -r .run "$temp/provenance.json")
+  tag=$(jq -r .tag "$temp/provenance.json")
+  api_read_pages "$root/actions/runs/$run/artifacts?per_page=100" artifacts \
+    'type == "object" and (.artifacts | type == "array")' "$temp/artifacts.json" ||
+    fail "candidate digests are unreadable; use the next version."
+  jq --arg tag "$tag" '[.[] | select(.name == $tag)]' "$temp/artifacts.json" > "$temp/matching.json"
+  [ "$(jq length "$temp/matching.json")" -eq 1 ] || fail "candidate digests are missing or ambiguous; use the next version."
+  jq -e --argjson run "$run" '.[0] | (.id | type == "number") and .expired == false and .workflow_run.id == $run and
+    (.expires_at | type == "string") and (try (.expires_at | fromdateiso8601) catch 0) > now' "$temp/matching.json" > /dev/null ||
+    fail "candidate digests are expired or have invalid provenance; use the next version."
+  jq '.[0] | {id, name, expires_at, workflow_run}' "$temp/matching.json" > "$temp/artifact.json"
+}
+
+# The manifest and assets are deliberately separate. Python's standard library
+# checks directory entries without following links and hashes bytes directly.
+verify_candidate_files() {
+  [ "$#" -eq 2 ] || fail "usage: release-pack verify-candidate-files <assets> <SHA256SUMS>." 2
+  python3 - "$1" "$2" <<'PY'
+import hashlib
+import pathlib
+import re
+import stat
+import sys
+
+
+def refuse(reason):
+    sys.exit("release-pack: candidate files " + reason + "; use the next version.")
+
+
+assets, manifest = map(pathlib.Path, sys.argv[1:])
+archives = {"fiber-" + name + ".tar.gz" for name in (
+    "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
+    "aarch64-apple-darwin", "docs", "extensions")}
+expected = {"install.sh"} | archives | {name + ".sha256" for name in archives}
+try:
+    if not stat.S_ISREG(manifest.lstat().st_mode):
+        refuse("manifest is not a regular file")
+    hashes = {}
+    for line in manifest.read_text(encoding="ascii").splitlines():
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]([A-Za-z0-9_.-]+)", line)
+        if not match or match[2] in (".", ".."):
+            refuse("manifest is malformed or unsafe")
+        digest, name = match.groups()
+        if name in hashes:
+            refuse("manifest has duplicate names")
+        hashes[name] = digest.lower()
+    if set(hashes) != expected:
+        refuse("manifest is empty or incomplete")
+    if {entry.name for entry in assets.iterdir()} != expected:
+        refuse("have missing or extra entries")
+    for name, digest in hashes.items():
+        path = assets / name
+        if not stat.S_ISREG(path.lstat().st_mode):
+            refuse("include a nonregular entry")
+        with path.open("rb") as source:
+            actual = hashlib.file_digest(source, "sha256").hexdigest()
+        if actual != digest:
+            refuse("changed: " + name)
+except (OSError, UnicodeError) as error:
+    refuse("cannot be read: " + str(error))
+PY
+}
+
+# Download into a fresh dedicated directory; validate API names before allowing
+# gh to use them as local paths. IDs and names are compared across acquisition.
+download_candidate_files() {
+  local temp=$1 out=$2 tag
+  tag=$(jq -r .tag "$temp/provenance.json")
+  jq -e '.assets | type == "array" and length == 11 and all(.[];
+    (.id | type == "number") and
+    (.name | test("^(install\\.sh|fiber-(x86_64-unknown-linux-musl|aarch64-unknown-linux-musl|aarch64-apple-darwin|docs|extensions)\\.tar\\.gz(\\.sha256)?)$"))) and
+    ([.[].name] | unique | length == 11)' "$temp/candidate.json" > /dev/null || fail "candidate asset listing is incomplete or unsafe."
+  mkdir "$out"
+  gh release download "$tag" --dir "$out" || fail "could not download candidate files."
+}
+
+# Handoff holds only unchanged files and their independent retained evidence.
+candidate_files() {
+  [ "$#" -eq 4 ] || fail "usage: release-pack candidate-files <tree> <version> <commit> <handoff>." 2
+  local tree=$1 version=$2 selected=$3 out=$4 temp artifact repo
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  [ ! -e "$out" ] || fail "candidate handoff already exists."
+  mkdir -p "$out/evidence"
+  temp=$out/evidence
+  qualify_candidate "$tree" "$version" "$selected" "$temp"
+  candidate_digest_artifact "$temp"
+  artifact=$(jq -r .id "$temp/artifact.json")
+  # Download the validated ID, not a name whose meaning could change. Inspect
+  # the zip before extraction; no archive path is ever used as a destination.
+  gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$out/digests.zip" ||
+    fail "could not download candidate digests; use the next version."
+  python3 - "$out/digests.zip" "$temp/SHA256SUMS" <<'PY'
+import pathlib
+import stat
+import sys
+import zipfile
+
+try:
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        entries = archive.infolist()
+        if len(entries) != 1 or entries[0].filename != "SHA256SUMS":
+            raise ValueError("unexpected contents")
+        mode = entries[0].external_attr >> 16
+        if entries[0].is_dir() or (stat.S_IFMT(mode) not in (0, stat.S_IFREG)):
+            raise ValueError("nonregular manifest")
+        pathlib.Path(sys.argv[2]).write_bytes(archive.read(entries[0]))
+except (OSError, ValueError, zipfile.BadZipFile) as error:
+    sys.exit("release-pack: candidate digest artifact has " + str(error) + "; use the next version.")
+PY
+  rm "$out/digests.zip"
+  download_candidate_files "$temp" "$out/assets"
+  mkdir "$out/recheck"
+  qualify_candidate "$tree" "$version" "$selected" "$out/recheck"
+  candidate_digest_artifact "$out/recheck"
+  [ "$artifact" = "$(jq -r .id "$out/recheck/artifact.json")" ] || fail "candidate digest identity changed."
+  cmp "$temp/provenance.json" "$out/recheck/provenance.json" || fail "candidate identity changed."
+  cmp <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$out/recheck/candidate.json") || fail "candidate assets changed during download."
+  verify_candidate_files "$out/assets" "$temp/SHA256SUMS"
+  rm -rf "$out/recheck"
+}
+
+# Validates the selected source and its published candidate before stable
+# promotion can start. The version comes from the release merge; the changelog
+# section must be in the merge (which publishes it) and in the selected source
+# (whose binaries report it).
 stable_preflight() {
   [ "$#" -eq 3 ] || fail "usage: release-pack stable-preflight <tree> <before-sha> <merge-sha>." 2
-  local tree=$1 before=$2 merge=$3 head version selected base_version header tags nightly_tags tag_sha tag_ref nightly_tag
-  local matching_tag api_root api_temp repo
+  local tree=$1 before=$2 merge=$3 head version selected base_version merge_notes source_notes tags
+  local api_temp
   [ -d "$tree" ] || fail "$tree is not a release tree."
   head=$(git -C "$tree" rev-parse --verify 'HEAD^{commit}' 2> /dev/null) || fail "could not read the release merge commit."
   [ "$head" = "$merge" ] || fail "release tree HEAD does not match the release merge $merge."
   version=$(tree_version "$tree")
   [ -n "$version" ] || fail "$tree/crates/main/Cargo.toml names no version."
-  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $version."
+  [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "a release version is three dot-separated numbers, not $version."
   case $before in
     0000000000000000000000000000000000000000) base_version= ;;
     *) base_version=$(version_at "$tree" "$before") ;;
@@ -511,8 +713,8 @@ stable_preflight() {
     [[ "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "a release version is three dot-separated numbers, not $base_version to $version."
     version_not_decreased "$base_version" "$version" || fail "release version decreased from $base_version to $version."
   fi
-  header=$(changelog_section "$tree" "$version")
-  [ -n "$header" ] || fail "$tree/CHANGELOG.md has no section for $version."
+  merge_notes=$(cat "$tree/CHANGELOG.md" 2> /dev/null | changelog_notes "$version") || merge_notes=
+  [ -n "$merge_notes" ] || fail "$tree/CHANGELOG.md has no section for $version."
 
   tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$version") || fail "could not list tags at origin."
   if [ -n "$tags" ]; then
@@ -531,30 +733,83 @@ stable_preflight() {
   git -C "$tree" diff --quiet "$selected" "$merge" -- .github/workflows/ ||
     fail "release commit has different or unreadable .github/workflows/ files from the release merge; name a commit at or after the last workflow change."
 
-  nightly_tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*-nightly.*') || fail "could not list nightly tags at origin."
-  matching_tag=
-  while read -r tag_sha tag_ref; do
-    [ -n "${tag_sha:-}" ] || continue
-    nightly_tag=${tag_ref#refs/tags/}
-    case $nightly_tag in *'^{}') nightly_tag=${nightly_tag%???} ;; esac
-    if [[ "$nightly_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}$ ]] && [ "$tag_sha" = "$selected" ]; then
-      matching_tag=$nightly_tag
-      break
-    fi
-  done <<EOF
-$nightly_tags
-EOF
-  [ -n "$matching_tag" ] || fail "no published nightly was built from $selected."
-  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
-  [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
-  api_root="https://api.github.com/repos/$repo"
+  # The binaries report the notes in the selected source, not the merge's, so
+  # the source must hold this version's section itself, headed exactly as the
+  # binary reads it.
+  source_notes=$(git -C "$tree" show "$selected:CHANGELOG.md" 2> /dev/null | changelog_notes "$version" raw) || source_notes=
+  [ -n "$source_notes" ] || fail "release commit $selected has no CHANGELOG.md section headed \"## $version\"; its binaries would report no notes for $version."
+  [ "$source_notes" -gt 0 ] || fail "release commit $selected has an empty CHANGELOG.md section for $version; its binaries would report no notes for $version."
   api_temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-release-preflight.XXXXXX") || fail "could not create release preflight scratch."
   # The preflight is one process; its response files are private to this run.
   # shellcheck disable=SC2064 # the scratch path is fixed when the trap is set
   trap "rm -rf '$api_temp'" EXIT
-  refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
-  nightly_smoke_ready "$selected" "$matching_tag" "$api_root" "$api_temp"
+  [ -n "$GH_REPO" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
+  refuse_published_release "$version" "https://api.github.com/repos/$GH_REPO" "$api_temp/stable-release.json"
+  qualify_candidate "$tree" "$version" "$selected" "$api_temp"
   printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
+}
+
+# Validates a candidate dispatch before anything builds. Every published
+# candidate spends its final version, so the next must exceed every stable
+# release and earlier candidate.
+candidate_preflight() {
+  [ "$#" -eq 5 ] || fail "usage: release-pack candidate-preflight <tree> <event> <ref> <commit> <version>." 2
+  local tree=$1 event=$2 ref=$3 selected=$4 version=$5
+  local tags release_tags all_release_tags highest name prior repo api_root api_temp page count result
+  [ "$event" = workflow_dispatch ] || fail "a candidate is built only by a manual dispatch."
+  [ "$ref" = refs/heads/main ] || fail "a candidate is dispatched from main, not $ref."
+  [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "candidate commit is not a full 40-character lowercase commit id."
+  [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    fail "a candidate version is three dot-separated numbers, not ${version:-empty}."
+  [ -d "$tree" ] || fail "$tree is not a release tree."
+  git -C "$tree" cat-file -e "$selected^{commit}" 2> /dev/null || fail "candidate commit does not exist: $selected."
+  git -C "$tree" merge-base --is-ancestor "$selected" HEAD 2> /dev/null || fail "candidate commit is not on main: $selected."
+  git -C "$tree" diff --quiet "$selected" HEAD -- .github/workflows/ ||
+    fail "candidate commit has different or unreadable .github/workflows/ files from main; name a commit at or after the last workflow change."
+
+  tags=$(git -C "$tree" ls-remote --tags origin 'refs/tags/v*' 'refs/tags/candidate-*') ||
+    fail "could not list tags at origin."
+  tags=$(printf '%s\n' "$tags" | awk '{ sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2 }')
+  if printf '%s\n' "$tags" | grep -Fxq -- "v$version"; then
+    fail "v$version is already released."
+  fi
+  repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
+  [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
+  api_root="https://api.github.com/repos/$repo"
+  api_temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-release-candidate.XXXXXX") || fail "could not create release preflight scratch."
+  # shellcheck disable=SC2064 # the scratch path is fixed when the trap is set
+  trap "rm -rf '$api_temp'" EXIT
+  refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
+
+  release_tags=
+  all_release_tags=
+  page=1
+  while :; do
+    [ "$page" -le 100 ] || fail "the release list is longer than 100 pages."
+    result=0
+    api_read_json "$api_root/releases?per_page=100&page=$page" \
+      'type == "array" and all(.[]; (.tag_name | type == "string") and (.draft | type == "boolean"))' "$api_temp/releases.json" || result=$?
+    [ "$result" -eq 0 ] || fail "could not list releases after retries."
+    all_release_tags=$all_release_tags$(jq -r '.[].tag_name' "$api_temp/releases.json")$'\n'
+    release_tags=$release_tags$(jq -r '.[] | select(.draft == false) | .tag_name' "$api_temp/releases.json")$'\n'
+    count=$(jq length "$api_temp/releases.json")
+    [ "$count" -eq 100 ] || break
+    page=$((page + 1))
+  done
+
+  if printf '%s\n%s\n' "$tags" "$all_release_tags" | grep -Fxq -- "candidate-$version"; then
+    fail "candidate-$version already exists; use the next version."
+  fi
+  highest=
+  while IFS= read -r name; do
+    [[ "$name" =~ ^(v|candidate-)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || continue
+    prior=${name#candidate-}
+    prior=${prior#v}
+    highest=$(printf '%s\n%s\n' "$version" "$prior" | sort -V | tail -n 1)
+    [ "$version" = "$highest" ] && [ "$version" != "$prior" ] ||
+      fail "candidate version $version must be above $name; use the next version."
+  done < <(printf '%s\n%s\n' "$tags" "$release_tags")
+  printf 'candidate-version=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
 # Prints the nightly pre-release version for the fiber crate in the tree at
@@ -666,7 +921,7 @@ draft_begin() {
 draft_upload() {
   version=$1
   shift
-  gh release upload "v$version" "$@" --clobber
+  gh release upload "v$version" "$@" --clobber || fail "could not upload release files."
 }
 
 # Publishes the draft `v$1` with the notes it was created with: this last
@@ -681,8 +936,55 @@ draft_publish() {
 # target come only from VERSION and RELEASE_COMMIT, so neither job's call
 # names a target of its own. `created=true` goes to the step's outputs once
 # this execution has created the draft, for the rehearsal's cleanup.
+# A promotion rechecks independently retained evidence around the shared publish
+# path. The late check redownloads the page's current files: replacing an archive
+# together with its sidecar cannot replace the run's retained manifest.
+promotion_check() {
+  local tree=$1 handoff=$2 temp=$3 stable_tag
+  stable_tag=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not list stable tags at origin."
+  if [ -z "${4:-}" ]; then
+    [ -z "$stable_tag" ] || fail "v$VERSION already has a stable tag; refusing promotion."
+  else
+    [ "$stable_tag" = "${5:-}" ] || fail "stable tag appeared or changed during promotion."
+    if [ -n "$stable_tag" ]; then
+      [ "${stable_tag%%[[:space:]]*}" = "$RELEASE_COMMIT" ] || fail "stable tag target changed during promotion."
+    fi
+  fi
+  qualify_candidate "$tree" "$VERSION" "$RELEASE_COMMIT" "$temp"
+  candidate_digest_artifact "$temp"
+  cmp "$handoff/evidence/provenance.json" "$temp/provenance.json" || fail "candidate provenance changed."
+  cmp "$handoff/evidence/artifact.json" "$temp/artifact.json" || fail "candidate digest evidence changed."
+  verify_candidate_files "$handoff/assets" "$handoff/evidence/SHA256SUMS"
+  download_candidate_files "$temp" "$temp/assets"
+  verify_candidate_files "$temp/assets" "$handoff/evidence/SHA256SUMS"
+  qualify_candidate "$tree" "$VERSION" "$RELEASE_COMMIT" "$temp/recheck"
+  candidate_digest_artifact "$temp/recheck"
+  cmp "$temp/provenance.json" "$temp/recheck/provenance.json" || fail "candidate identity changed during promotion."
+  cmp "$temp/artifact.json" "$temp/recheck/artifact.json" || fail "candidate digest identity changed during promotion."
+  cmp <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/candidate.json") <(jq -S '.assets | map({id, name, size, updated_at, digest}) | sort_by(.id)' "$temp/recheck/candidate.json") || fail "candidate assets changed during promotion."
+}
+
+promotion_cleanup() {
+  local result=$? cleanup=$1 id=$2 root=$3
+  trap - EXIT
+  if [ -n "$id" ] && api_read_json "$root/releases/$id" \
+    'type == "object" and (.id | type == "number")' "$cleanup/cleanup.json"; then
+    if [ "$(jq -r --argjson id "$id" '.id == $id and .draft == true' "$cleanup/cleanup.json")" = true ]; then
+      gh release delete "v$VERSION" --cleanup-tag -y || true
+    fi
+  fi
+  rm -rf "$cleanup"
+  exit "$result"
+}
+
 publish_release() {
-  prerelease_flag=
+  local prerelease_flag='' tree='' handoff='' temp='' owned='' owned_tag='' root='' notes
+  if [ "${1:-}" = --candidate ]; then
+    [ "$#" -eq 4 ] || fail "usage: release-pack publish-release --candidate <tree> <handoff> <notes-file>." 2
+    tree=$(absolute "$2")
+    handoff=$(absolute "$3")
+    shift 3
+  fi
   if [ "${1:-}" = --prerelease ]; then
     prerelease_flag=$1
     shift
@@ -690,12 +992,131 @@ publish_release() {
   [ "$#" -eq 1 ] || fail "usage: release-pack publish-release [--prerelease] <notes-file>." 2
   [ -n "${VERSION:-}" ] || fail "publish-release needs VERSION."
   [ -n "${RELEASE_COMMIT:-}" ] || fail "publish-release needs RELEASE_COMMIT."
-  draft_begin ${prerelease_flag:+"$prerelease_flag"} "$VERSION" "$RELEASE_COMMIT" "$1"
+  notes=$(absolute "$1")
+  if [ -n "$handoff" ]; then
+    temp=$(mktemp -d "${TMPDIR:-/tmp}/fiber-promotion.XXXXXX")
+    root="https://api.github.com/repos/$GH_REPO"
+    # owned changes only after this invocation creates and identifies its draft.
+    # shellcheck disable=SC2064 # Capture cleanup paths and draft ownership before these locals leave scope.
+    trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
+    git -C "$tree" merge-base --is-ancestor "$RELEASE_COMMIT" HEAD || fail "release commit is not an ancestor of the release merge."
+    git -C "$tree" diff --quiet "$RELEASE_COMMIT" HEAD -- .github/workflows/ || fail "release workflows changed since the candidate."
+    promotion_check "$tree" "$handoff" "$temp/initial"
+    cd "$handoff/assets"
+  fi
+  draft_begin ${prerelease_flag:+"$prerelease_flag"} "$VERSION" "$RELEASE_COMMIT" "$notes"
+  if [ -n "$handoff" ]; then
+    if ! gh release view "v$VERSION" --json databaseId,isDraft > "$temp/own.json"; then
+      fail "could not identify this invocation's draft."
+    fi
+    if ! jq -e 'type == "object" and .isDraft == true and (.databaseId | type == "number")' "$temp/own.json" > /dev/null; then
+      fail "could not identify this invocation's draft."
+    fi
+    owned=$(jq -r .databaseId "$temp/own.json")
+    # shellcheck disable=SC2064 # Capture the identified draft and cleanup paths before these locals leave scope.
+    trap "$(printf 'promotion_cleanup %q %q %q' "$temp" "$owned" "$root")" EXIT
+    owned_tag=$(git -C "$tree" ls-remote --tags origin "refs/tags/v$VERSION") || fail "could not read this draft's tag state."
+  fi
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "created=true" >> "$GITHUB_OUTPUT"
   fi
-  draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  if [ -n "$handoff" ]; then
+    local files=() _digest name
+    while read -r _digest name; do files+=("${name#\*}"); done < "$handoff/evidence/SHA256SUMS"
+    draft_upload "$VERSION" "${files[@]}"
+    promotion_check "$tree" "$handoff" "$temp/late" "$owned" "$owned_tag"
+    api_read_json "$root/releases/$owned" 'type == "object" and (.id | type == "number") and (.draft | type == "boolean")' "$temp/current-draft.json" || fail "could not recheck this invocation's draft."
+    [ "$(jq -r --argjson id "$owned" '.id == $id and .draft == true' "$temp/current-draft.json")" = true ] || fail "this invocation no longer owns the unpublished draft."
+  else
+    draft_upload "$VERSION" install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  fi
   draft_publish "$VERSION"
+  if [ -n "$temp" ]; then
+    owned=
+    trap - EXIT
+    rm -rf "$temp"
+  fi
+}
+
+# The exact line a candidate's release page holds for the run attempt that
+# built it. Cleanup and stable preflight both read it.
+candidate_run_line() {
+  [ -n "${GITHUB_RUN_ID:-}" ] && [ -n "${GITHUB_RUN_ATTEMPT:-}" ] ||
+    fail "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are needed to link the run."
+  printf 'Run: https://github.com/%s/actions/runs/%s/attempts/%s\n' \
+    "$GH_REPO" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+}
+
+# Prints the draft flag of `candidate-$1`, or `missing`. Any other lookup failure
+# fails: a release that cannot be read may exist.
+candidate_release_state() {
+  local err state
+  err=$(mktemp) || fail "could not stage the release lookup error file."
+  if state=$(gh release view "candidate-$1" --json isDraft --jq .isDraft 2> "$err"); then
+    printf '%s\n' "$state"
+  elif grep -qiE 'not found|could not find|no release|404' "$err"; then
+    echo missing
+  else
+    cat "$err" >&2
+    rm -f "$err"
+    fail "could not check whether candidate-$1 exists."
+  fi
+  rm -f "$err"
+}
+
+# Creates the candidate draft and records exactly the files uploaded. Publishing
+# is separate so the workflow can retain the digests before creating the tag.
+candidate_draft() {
+  [ "$#" -eq 3 ] || fail "usage: release-pack candidate-draft <tree> <notes-file> <digest-file>." 2
+  local tree=$1 notes=$2 digests=$3 state tags run
+  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-draft needs a final VERSION."
+  [[ "${RELEASE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "candidate-draft needs RELEASE_COMMIT."
+  run=$(candidate_run_line)
+  state=$(candidate_release_state "$VERSION")
+  [ "$state" = missing ] || fail "candidate-$VERSION already exists; refusing to replace it."
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/candidate-$VERSION") || fail "could not list tags at origin."
+  [ -z "$tags" ] || fail "the tag candidate-$VERSION already exists; refusing to replace it."
+  set -- install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
+  mkdir -p "$(dirname "$digests")"
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$@" > "$digests"
+  else
+    shasum -a 256 "$@" > "$digests"
+  fi
+  {
+    printf '%s\nCommit: %s\n\n' "$run" "$RELEASE_COMMIT"
+    cat "$notes"
+  } > candidate-notes.md
+  gh release create "candidate-$VERSION" --draft --prerelease --target "$RELEASE_COMMIT" \
+    --title "candidate-$VERSION" --notes-file candidate-notes.md
+  gh release upload "candidate-$VERSION" "$@"
+}
+
+candidate_publish() {
+  [ "$#" -eq 0 ] || fail "usage: release-pack candidate-publish." 2
+  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-publish needs a final VERSION."
+  gh release edit "candidate-$VERSION" --draft=false
+}
+
+# Deletes the draft `candidate-$1` this run attempt created, with its tag, after a
+# failed or cancelled publish. A published release, or a draft that does not
+# link this attempt, stays.
+candidate_cleanup() {
+  [ "$#" -eq 1 ] || fail "usage: release-pack candidate-cleanup <version>." 2
+  local state run body
+  run=$(candidate_run_line)
+  state=$(candidate_release_state "$1")
+  case $state in
+    missing) return 0 ;;
+    true) ;;
+    *) echo "candidate-$1 is published; leaving it."; return 0 ;;
+  esac
+  body=$(gh release view "candidate-$1" --json body --jq .body) || fail "could not read the draft candidate-$1."
+  if printf '%s\n' "$body" | tr -d '\r' | grep -Fxq -- "$run"; then
+    gh release delete "candidate-$1" --cleanup-tag -y
+  else
+    echo "the draft candidate-$1 is not this run's; leaving it."
+  fi
 }
 
 # Deletes the draft `v$1` and the tag its creation made, for the failure
@@ -811,7 +1232,8 @@ command=${1:-}
 [ -n "$command" ] || fail "usage: release-pack <command> [args]." 2
 shift
 case $command in
-  draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup)
+  draft-begin | draft-upload | draft-publish | draft-delete | publish-release | rehearsal-cleanup | \
+    candidate-draft | candidate-publish | candidate-cleanup)
     [ -n "$GH_REPO" ] || fail "GH_REPO is unset and GITHUB_REPOSITORY is unset." ;;
 esac
 case $command in
@@ -827,9 +1249,15 @@ case $command in
   draft-publish) draft_publish "$@" ;;
   publish-release) publish_release "$@" ;;
   draft-delete) draft_delete "$@" ;;
+  candidate-draft) candidate_draft "$@" ;;
+  candidate-publish) candidate_publish "$@" ;;
+  candidate-cleanup) candidate_cleanup "$@" ;;
   rehearsal-cleanup) rehearsal_cleanup "$@" ;;
   rehearsal-target) rehearsal_target "$@" ;;
   stable-preflight) stable_preflight "$@" ;;
+  candidate-files) candidate_files "$@" ;;
+  verify-candidate-files) verify_candidate_files "$@" ;;
+  candidate-preflight) candidate_preflight "$@" ;;
   parse-time-l) parse_time_l "$@" ;;
   parse-footprint) parse_footprint "$@" ;;
   *) fail "unknown command $command." 2 ;;

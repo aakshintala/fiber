@@ -198,6 +198,12 @@ fn a_closed_session_resumed_by_the_launch_gets_the_held_message() {
     ));
     assert_eq!(app.draft(), "");
     accept_full(&mut app, &full, 1);
+    assert_eq!(app.tail_due(), Some(SessionId(SESSION.to_owned())));
+    app.tail_ended(None);
+    app.install_tail();
+    let raise = app.take_raise().expect("full raise after tail read");
+    let raise = subscribe_id(&parsed(&[raise]));
+    accept_full(&mut app, &raise, 1);
     assert_unsent(&parsed(&app.on_line(turn_started(0))));
     let lines = parsed(&app.on_line(turn_completed(1)));
     assert_message(&lines, "prompt", "resume please");
@@ -520,4 +526,17 @@ fn a_first_run_holds_the_message_instead_of_opening_the_login() {
     assert_eq!(enter(&mut app, "resume please"), Effect::None);
     assert_eq!(app.draft(), "");
     assert_message(&open_idle(&mut app), "prompt", "resume please");
+}
+
+#[test]
+fn a_message_after_new_before_the_hello_does_not_go_to_the_named_session() {
+    let mut app = resuming();
+    let _ = enter(&mut app, "/new");
+    let _ = enter(&mut app, "for a new session");
+    let lines = parsed(&app.on_line(hello()));
+    assert!(
+        !lines.iter().any(|line| line["session_id"] == SESSION),
+        "{lines:?}"
+    );
+    assert_eq!(app.session(), None);
 }

@@ -24,7 +24,19 @@ Choose how Fiber should handle calls that would otherwise reach the reviewer:
 
 ## Choose a model
 
-`fiber ask --model <model>` picks the model for that run ([Commands and flags](../invocation.md#commands-and-flags), [Choosing the model](../model-routing.md#choosing-the-model)). `fiber models` lists what you can name. It works even when [`fiber doctor`](doctor.md) says no default model is chosen.
+`fiber ask --model <model>` picks the model for that run ([Commands and flags](../invocation.md#commands-and-flags), [Choosing the model](../model-routing.md#choosing-the-model)). There is no per-run base URL flag. `fiber models` lists what you can name. It works even when [`fiber doctor`](doctor.md) says no default model is chosen.
+
+Proxy variables in the client's environment reach `fiber ask`. A session started by the hub instead uses the hub's environment, not the client's; see [A session's environment](../invocation.md#a-sessions-environment) and [proxies](../dependencies.md#proxies).
+
+## Close standard input
+
+With no prompt argument, `fiber ask` takes its prompt from standard input and reads until it closes. A CI job that leaves standard input open therefore waits. Pass the prompt as an argument, which never reads standard input, or give it input that ends:
+
+```sh
+fiber ask < brief.md
+```
+
+With a terminal as standard input and no prompt, it is a usage error. See [getting a prompt in](../invocation.md#getting-a-prompt-in).
 
 ## Ask, then ask again
 
