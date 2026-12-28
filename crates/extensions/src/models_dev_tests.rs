@@ -1532,9 +1532,7 @@ fn package_web_search_survives_discovery_for_package_rows() {
 
 #[test]
 fn a_live_list_of_dated_snapshots_keeps_the_generated_alias() {
-    let row = |id: &str| {
-        json!({"id": id, "protocol": "anthropic-messages", "base_url": "https://api.anthropic.com/v1"})
-    };
+    let row = |id: &str| json!({"id": id, "protocol": "anthropic-messages", "base_url": "https://api.anthropic.com/v1"});
     let listed = |id: &str| -> config::ModelData { serde_json::from_value(row(id)).unwrap() };
     let metadata = super::ProviderMetadata {
         generated: vec![
