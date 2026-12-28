@@ -44,6 +44,7 @@ mod prompt_history;
 mod prune;
 mod read_file;
 mod recent;
+mod recent_worker;
 mod rejoin;
 mod relay;
 mod resume;
@@ -81,7 +82,7 @@ pub use crate::error::StartError;
 pub use crate::machine::{
     DeviceLogin, FileSearch, KeeperProbe, Machine, PruneFailure, PruneOutcome, ShowCode,
 };
-pub use crate::recent::{Left, RecentError, RecentRow, append, append_exited};
+pub use crate::recent::{Left, RecentError, RecentIndex, RecentRow, append, append_exited};
 pub use crate::spawn::{HUB_SESSION_MARKER, SpawnStarter};
 
 /// What the hub reads from the configuration when it starts.
@@ -379,6 +380,16 @@ pub fn serve(
     });
     hub.diag
         .line(Severity::Info, None, "hub_started", "The hub started.");
+    // Who started this hub, read while the client that did still waits for
+    // it: a parent that has exited reads as the process that adopted it.
+    hub.diag.debug_event(
+        "hub_process",
+        "The hub's process and its parent.",
+        &serde_json::json!({
+            "pid": std::process::id(),
+            "parent_pid": rustix::process::getppid().map(|pid| pid.as_raw_pid()),
+        }),
+    );
     // The first capture runs beside the hub: binding comes first, since a
     // client that started the hub waits only 5 seconds for it to answer.
     // A thread that cannot start publishes the fallback at once.

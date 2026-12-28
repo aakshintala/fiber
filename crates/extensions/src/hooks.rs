@@ -1248,18 +1248,30 @@ impl SessionExtensions {
         // on every finish and on the stop, which ends the wait and is then
         // refused as `Stopped` by the drain's own push, never lost silent.
         let mut waited: Vec<&Arc<LuaExtension>> = Vec::new();
+        let mut errors = Vec::new();
+        let mut failed = BTreeSet::new();
         for watcher in &self.watchers {
             if !waited
                 .iter()
                 .any(|held| Arc::ptr_eq(held, &watcher.extension))
             {
-                watcher.extension.wait_for_watchers_idle();
+                for (index, messages) in watcher.extension.wait_for_watchers_idle() {
+                    if !watcher.extension.watcher_replay_available() {
+                        failed.insert((watcher.name.clone(), index));
+                    }
+                    for message in messages {
+                        errors.push(WatcherError {
+                            extension: watcher.name.clone(),
+                            callback: format!("watcher:{index}"),
+                            message,
+                        });
+                    }
+                }
                 waited.push(&watcher.extension);
             }
         }
         let offered = lock(&self.cursors).clone();
         let watermark = *lock(&self.watermark);
-        let mut errors = Vec::new();
         let mut replay = Vec::new();
         // The range ends at `end`, the session-end count, so nothing can
         // slip in while the drain runs.
@@ -1319,6 +1331,9 @@ impl SessionExtensions {
         let mut stopped = false;
         'watchers: for watcher in &self.watchers {
             let key = (watcher.name.clone(), watcher.index);
+            if failed.contains(&key) {
+                continue;
+            }
             // A cursor names the last offered `seq`, so the next one is
             // the bound; the watermark is already the log count at
             // registration, so the first line after it is the bound.

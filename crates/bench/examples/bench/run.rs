@@ -21,6 +21,22 @@ use serde_json::Value;
 /// after each signal.
 pub(crate) const STOP: Duration = Duration::from_secs(5);
 
+/// The bounds a test shortens so it need not sit out [`STOP`]; a run of the
+/// bench uses [`STOP`] for both.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    /// How long a stopped process, then its group, gets before SIGKILL.
+    /// The waits after a SIGKILL are always [`STOP`].
+    pub(crate) grace: Duration,
+    /// How long a stopped command's output may stay open.
+    pub(crate) output: Duration,
+}
+
+pub(crate) const LIMITS: Limits = Limits {
+    grace: STOP,
+    output: STOP,
+};
+
 /// The pause between two probes of a condition the harness polls.
 pub(crate) const PROBE: Duration = Duration::from_millis(5);
 
@@ -138,17 +154,23 @@ impl Proc {
     /// Ends the process: SIGTERM, then SIGKILL after [`STOP`], then waits
     /// for its group to empty and stands the watchdog down.
     #[track_caller]
-    pub(crate) fn stop(mut self, clock: &dyn Clock) -> Result<(), String> {
+    pub(crate) fn stop(self, clock: &dyn Clock) -> Result<(), String> {
+        self.stop_after(clock, STOP)
+    }
+
+    /// [`Proc::stop`], escalating to SIGKILL after `grace`.
+    #[track_caller]
+    pub(crate) fn stop_after(mut self, clock: &dyn Clock, grace: Duration) -> Result<(), String> {
         if !self.exits(clock, Duration::ZERO)? {
             signal(self.group, "TERM")?;
         }
-        if !self.exits(clock, STOP)? {
+        if !self.exits(clock, grace)? {
             signal(self.group, "KILL")?;
             if !self.exits(clock, STOP)? {
                 return Err(format!("process {} survived SIGKILL", self.group));
             }
         }
-        if !fakes::group_empties(self.group, fakes::Deadline::after(STOP)) {
+        if !fakes::group_empties(self.group, fakes::Deadline::after(grace)) {
             signal(self.group, "KILL")?;
             // It returns once the group is seen empty or the bound passes,
             // never while a member may still be dying unreported.
@@ -190,6 +212,18 @@ pub(crate) fn run_to_end(
     within: Duration,
     what: &str,
 ) -> Result<Finished, String> {
+    run_to_end_limited(command, clock, within, what, LIMITS)
+}
+
+/// [`run_to_end`] with its stop and output bounds given.
+#[track_caller]
+pub(crate) fn run_to_end_limited(
+    command: &mut Command,
+    clock: &dyn Clock,
+    within: Duration,
+    what: &str,
+    limits: Limits,
+) -> Result<Finished, String> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -207,7 +241,7 @@ pub(crate) fn run_to_end(
         .try_wait()
         .map_err(|err| format!("waiting for {what}: {err}"))?;
     // Signals reach the group in real time, whatever clock times the run.
-    let stopped = proc.stop(&System);
+    let stopped = proc.stop_after(&System, limits.grace);
     // The deadline is the cause when the run timed out; a failed cleanup
     // follows it rather than replacing it.
     let Some(status) = status else {
@@ -223,7 +257,7 @@ pub(crate) fn run_to_end(
             clippy::disallowed_methods,
             reason = "the bench's real-time bound on a stopped process's output closing, timed like its signals"
         )]
-        let text = text.recv_timeout(STOP);
+        let text = text.recv_timeout(limits.output);
         text.map_err(|_| format!("the output of {what} stayed open"))
     };
     Ok(Finished {

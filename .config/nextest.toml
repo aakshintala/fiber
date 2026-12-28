@@ -19,6 +19,12 @@ fail-fast = { max-fail = 1, terminate = "immediate" }
 # "Proving a test bites").
 [[profile.mutants.overrides]]
 filter = 'kind(lib) | kind(bin)'
+priority = 99
+
+# Remote::delete_stored_with_selection replaced by a constant: run its wire
+# test before other unit tests consume the mutant's 120 s timeout.
+[[profile.mutants.overrides]]
+filter = 'test(=remote::tests::delete_stored_carries_selection_note_separately)'
 priority = 100
 
 # continue_session.rs:46:5 replace session_continues -> i32 with 1.

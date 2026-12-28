@@ -457,7 +457,9 @@ pub(crate) fn run_with(
     };
     spawn_hub(
         connect,
-        Feed::new(tx.clone(), terminal.hub.credits()).routed(Arc::clone(&router)),
+        Feed::new(tx.clone(), terminal.hub.credits())
+            .routed(Arc::clone(&router))
+            .with_diag(Arc::clone(&terminal.diag)),
         retry,
         Arc::clone(&terminal.clock),
     );
@@ -679,8 +681,6 @@ impl<B: Backend> Loop<B> {
             // changed line, and the batch settles once at its end, when
             // the counts are exact.
             let held = batchable(first.first());
-            #[cfg(test)]
-            pause::page_zero_before(&self.app, first.first());
             // The batch's inputs already folded, in arrival order.
             if held {
                 self.app.begin_batch();
@@ -704,6 +704,8 @@ impl<B: Backend> Loop<B> {
                     pause::before_fold();
                 }
                 for input in batch {
+                    #[cfg(test)]
+                    pause::page_zero_before(&self.app, &input);
                     taken = taken.saturating_add(1);
                     if let Input::Bytes(bytes) = input {
                         let events = self.parser.feed(&bytes);

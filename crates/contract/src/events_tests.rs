@@ -784,7 +784,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "session_status",
             json!({"name": "n", "named": true, "workspace": "/w", "parent": "s0", "supervised": true, "model": "p/m", "thinking": "high",
-            "state": "idle", "started": 0, "calls": 0, "turns": 0, "since": 1, "spend": usage, "delegates": 0, "jobs": 0, "project": "-w", "project_path": "/w/.git", "clients": 0}),
+            "state": "idle", "started": 0, "process_started": 1, "calls": 0, "turns": 0, "since": 1, "spend": usage, "delegates": 0, "jobs": 0, "project": "-w", "project_path": "/w/.git", "clients": 0}),
         ),
         (
             "session_status",
@@ -1141,7 +1141,8 @@ fn samples() -> Vec<(&'static str, Value)> {
             "cache_lifetime": "1h", "credential": "work", "system_prompt": "s",
             "tools": [{"name": "read", "registered_by": "e", "deferred": false,
             "definition": {"type": "object"}}],
-            "replaced": [{"name": "read", "from": "builtin", "to": "e"}]}),
+            "replaced": [{"name": "read", "from": "builtin", "to": "e"}],
+            "built_in_off": true}),
         ),
         (
             "model_changed",

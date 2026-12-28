@@ -450,7 +450,8 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   (`docs/state.md`, "What each part holds"), and sends it live to attached clients
   and `fiber ask` as an `extension_log` event (`docs/events.md`). Fiber
   records the line as given. People attach `logs/` to bug reports, so an
-  extension never logs a secret, a token or a person's content.
+  extension never logs a secret, a token or a person's content. The built-in
+  terminal does not draw the event, a hook's line included.
 
 ### Running a tool
 
@@ -1302,8 +1303,10 @@ registers each one as a real hook or watcher, so a declared hook follows every
 rule on this page. Installing Fiber installs it ("A fresh install"), and it
 loads only in a session whose configuration has a `hooks` key.
 
-If a person removed `hooks` and configuration still declares hooks, they are
-not silently dropped. When any entry is `blocking`, a headless run fails with
+`fiber extension remove hooks` also deletes the declarations in Fiber home,
+global and per project. If a person removed `hooks` and configuration still
+declares hooks, from another layer such as the repository's or a file written
+later, they are not silently dropped. When any entry is `blocking`, a headless run fails with
 `extension_missing`, and the terminal offers to install `hooks` before the
 session starts, so a guard never fails open. When every entry is
 `non-blocking`, the session starts and a `notice` names the missing
@@ -1482,7 +1485,8 @@ multi-select, text input and form, raised with `host.ask`. A model picker is
 a multi-select and a setup wizard is a series of forms. `host.status` sets one
 line of status and `host.widget` sets a named block of lines. Both are data:
 each client shows them or not, and a client that attaches late gets the
-latest of each. In a session nobody can answer, such as one started by
+latest of each. The built-in terminal shows a widget as a card in its panel
+and does not show the status line. In a session nobody can answer, such as one started by
 `fiber ask`, `host.ask` returns declined.
 
 A session never sends drawing code to a client. An extension that draws
@@ -1825,6 +1829,10 @@ rest is a path inside it. A name can mark where the repository ends with a
 `gitlab.com/group/subgroup/repo.git/path`. A name whose repository or tag does
 not exist fails with `extension_not_found`.
 
+A git address has no `https://`, `ssh://` or `git@host:` form. Fiber fetches
+`https://<repository>`, so SSH is used only when your git configuration rewrites
+that URL.
+
 Every first-party extension also has a short name: its last path segment.
 First-party means every extension Fiber builds and ships, so every package
 under `providers/` or `extensions/` in Fiber's own repository has one, and a
@@ -1879,22 +1887,17 @@ tag meets. A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 
-A candidate version, such as `v1.2.0-rc.1`, is the exception. It sorts above
-the nightlies and below the stable release on its base, and its number compares
-as a number, so `rc.10` is above `rc.9`. No search over tags picks a candidate,
-even when a minimum is a nightly. A candidate is no valid minimum: it is refused
-as the `fiber` version or a dependency's minimum in a manifest, as either bound
-of `tui.session_versions`, and as a record's floor. The exact match stays: a
-first-party short name on a candidate binary selects the candidate's own tag.
-An update leaves an installed candidate as it is when no tag it allows is newer,
-and updating everything keeps the floor the extension had instead of recording a
-candidate.
+A candidate reports the final version it is for, such as `1.2.0`. Its tag,
+`candidate-1.2.0`, is no version tag, so no search picks it; nor does a search
+pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
+released. Until `v1.2.0` exists, a first-party short name on that binary
+installs from the newest stable tag.
 
-A release's own archives are checked against the base version of a nightly or
-candidate, on a fresh install and on an update, so a bundled extension that
-needs `1.2.0` installs with `1.2.0-rc.1`. The record keeps the version that was
-installed. An extension a person installs, or one a repository declares, is
-checked against the running version as it is.
+A release's own archives are checked against the base version of a nightly,
+on a fresh install and on an update, so a bundled extension that needs
+`1.2.0` installs with `1.2.0-nightly.20261226`. The record keeps the version
+that was installed. An extension a person installs, or one a repository
+declares, is checked against the running version as it is.
 
 Fiber records the exact commit it installed and loads only that. Nothing is
 signed. The fetch runs over TLS or SSH, and a binary is checked against the

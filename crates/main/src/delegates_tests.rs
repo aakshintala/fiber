@@ -2626,7 +2626,10 @@ fn window(name: &str, used: f64, resets_at: Option<u64>) -> Window {
 fn quota_text_of_a_loading_view_is_quota_loading() {
     let view = QuotaView::Loading;
     // The loading state renders before any per-label entry.
-    assert_eq!(quota_text(&view), "Quota: loading");
+    assert_eq!(
+        quota_text(&view),
+        "Quota: loading. Call delegate_models again in a few seconds."
+    );
 }
 
 #[test]
@@ -2896,7 +2899,10 @@ fn models_renders_the_reader_each_call() {
         }
     });
     let models = models_rig("CAT").with_quota(reader).models();
-    assert_eq!(models_text(&models), "CAT\nQuota: loading");
+    assert_eq!(
+        models_text(&models),
+        "CAT\nQuota: loading. Call delegate_models again in a few seconds."
+    );
     assert_eq!(models_text(&models), "CAT\nQuota: none");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
@@ -2928,7 +2934,10 @@ fn models_says_quota_loading_while_the_reader_is_held_then_lists_the_label() {
         let first = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&got)
             .expect("the models call never returned");
-        assert_eq!(first, "CAT\nQuota: loading");
+        assert_eq!(
+            first,
+            "CAT\nQuota: loading. Call delegate_models again in a few seconds."
+        );
     });
     // After the release the next call lists the label's entry.
     release.send(()).unwrap();

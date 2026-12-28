@@ -92,8 +92,9 @@ box stay there. With an empty box, a `1` or `2` pressed before the hub connects
 still imports once it does, so an early answer is never lost. Esc puts the offer
 aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
-import runs (`docs/configuration.md`, "Importing"). The offer fires once: answering it, or running
-`fiber import` first, writes the receipt, and the offer never shows again.
+import runs (`docs/configuration.md`, "Importing"). The offer shows on each
+launch until an import completes, from the offer or from `fiber import`; that
+writes the receipt, and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -200,7 +201,7 @@ the missing steps itself, in this order, each one only if it is not done:
    `docs/model-routing.md`). Once the login's last step saves, the overlay
    closes and the model picker opens ("The model picker"), with no row
    chosen for the person. Saving writes the config default.
-3. **The import offer** shows on home as above, once.
+3. **The import offer** shows on home as above, until an import completes.
 
 A login opened this way closes when its last step saves. A `/login` the
 person typed goes back to the provider list as described in "Logging in".
@@ -331,6 +332,17 @@ then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
 Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+
+The first archived page replaces that project's loaded archived rows, keeping
+keys for sessions still present; later pages append. A session deleted elsewhere
+while the terminal was disconnected therefore disappears on the fresh answer.
+
+A crashed row accepts a status only from a process with a later `process_started`,
+regardless of its `since`: replay may restore a state older than the dead
+process's last retry. A late status from the crashed process does not clear
+CRASHED. When neither status has `process_started`, the row instead compares
+`(since, ts)` with the held status, accepting a strictly greater pair.
+Home and the rail use the same row state.
 
 Clicking a row, or Enter on it, opens the session: an exited one is resumed by
 the hub. A session whose workspace is gone and cannot be made again opens
@@ -1304,9 +1316,8 @@ install still running.
   switches, this project and everywhere, that write that source's
   `tools.enabled` and `tools.disabled` in the project's or the global file
   (`docs/configuration.md`). A change takes effect on reload, and the view
-  says what the reload's cache rebuild costs. Built-in tools have no switch:
-  they are always declared, so every session sends the same tool list, and
-  the view shows them as rows without a switch.
+  says what the reload's cache rebuild costs. Built-in tools have no switch
+  in this view; tools that are on appear as rows without a switch.
   Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
   notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
   then " · this project " and its switch and " · everywhere " and its switch.
@@ -1318,6 +1329,7 @@ install still running.
   and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
+  when any built-in is off, the first sentence is omitted.
   the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
@@ -1371,7 +1383,11 @@ install still running.
     Sessions, Advanced. The open tab is bold on an `accent` fill with the
     `background` colour for its text; the other tabs are dim. ←→ moves
     between tabs from any row, never changes a value, and wraps from the last tab to the first and back. The
-    view opens on Appearance.
+    view opens on Appearance. When the tabs are wider than the view, the row
+    wraps onto further rows, breaking only between tabs, so no tab is cut
+    across its width, and the list below gives up the rows. A frame too short
+    for every tab row and the list keeps the row with the open tab. An open
+    search keeps as many rows as the tabs, so the list does not move.
   - **Tabs:** each key with no `*` in its path belongs to exactly one tab,
     named in its `KEYS` entry, unless a screen row covers it: then that row
     draws it, and the key has no row of its own. Every `KEYS` entry has a
@@ -1774,7 +1790,8 @@ so a stalled hub can't freeze the screen or input.
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
   Text streamed before Esc interrupts the turn remains in the transcript and can
-  be reached by scrolling or PageUp. The conversation follows new output and
+  be reached by scrolling or PageUp, until the session is reopened
+  (`docs/events.md`). The conversation follows new output and
   pauses when the person scrolls up. The
   mouse wheel over the conversation scrolls it 3 rows a step, a starting
   point, not a measurement; PageUp and PageDown page it ("Keys"). The
@@ -2086,7 +2103,9 @@ Notices are rows at the bottom of the conversation, above the working line,
 one row each until dismissed with ✕, oldest first: "  ⚠ " and the code in
 `attention`, " · " and the message dim, cut with "…", and a dim "✕"
 right-aligned. A long path in a notice is cut from the left, then within its
-last component if it must be, so the rest stays whole when it fits. Clicking a
+last component if it must be, so the rest stays whole when it fits. A path
+with a space in it runs to the last ": " after it, so the reason after that
+stays whole. Clicking a
 notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
@@ -2733,7 +2752,8 @@ when set, else `$VISUAL` when set and not empty, else `$EDITOR`. The
 command runs on the person's terminal, so on a remote terminal it is the
 client's. With none of the three set, Ctrl+G opens nothing and shows the
 notice "No editor set. Choose one in /settings: Editor."; a click on it
-opens `/settings` with the Editor row focused.
+opens `/settings` with the Editor row focused. When the draft or a paste
+token comes back, the cursor is at the end of the draft.
 
 ### The input box
 
@@ -2909,9 +2929,13 @@ Each binding is one row over three columns that start at the same cell on
 every row: the area dim, the action with any condition dim in parentheses
 after it, and the keys dim, alternatives comma-separated and other paths
 after " · ". Each column wraps inside its own width. The first row is
-focused. When rows hide below, a dim ↓ takes the last shown row's gutter; a
+focused. When rows hide below, a dim ↓ takes the last shown row's gutter. A
+focused last row keeps its "›": the ↓ goes in the gutter of its last shown
+line, or, when it is one line and nothing hides above, the last line reads
+"↓ N more" dim; with one row for bindings only the focused row shows. A
 screen too short for them scrolls, and its last line reads "↑ 4 more · ↓ 12
-more" dim. The footer is "↑↓ move · ←→ tabs · Esc close".
+more" dim, which marks the rows below without a second mark. The footer is
+"↑↓ move · ←→ tabs · Esc close".
 
 Hints that name a key, on home, name the action's
 bound key from this table, leaving the key out when the action is unbound.
@@ -3243,11 +3267,14 @@ height and shares its width, so the overlay does not jump between the steps.
 Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
 body and footer. Esc goes back to the list deleting nothing.
 
-Confirming deletes the stored file only, leaving `providers."<name>".credential` as
-is, then re-lists the rows with the overlay still open: the deleted row is gone,
-and "Removed credentials/acme/work." shows below the list, with ", which beta also
-reads" when siblings share the stored directory. When a configured source covers
-the deleted label its dim row remains, and later sessions use that source. A
+Confirming deletes the stored file and clears the matching global
+`providers."<name>".credential` selection, leaving a project selection untouched.
+The overlay re-lists the rows with the deleted row gone, and "Removed
+credentials/acme/work." shows below the list, with ", which beta also reads" when
+siblings share the stored directory. If the global selection was cleared, stored
+labels remain, and no project selection applies, a separate message says to use
+`/credential` to choose one. When a configured source covers the deleted label
+its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
 list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc

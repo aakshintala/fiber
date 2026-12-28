@@ -683,6 +683,25 @@ fn search_backends_uses_the_configure_rpc_and_decodes_sorted_names() {
 }
 
 #[test]
+fn delete_stored_carries_selection_note_separately() {
+    let hub = Hub::new(Arc::new(Fake::new(vec![])));
+    assert_eq!(
+        hub.call(
+            "delete_stored",
+            json!({"workspace":"/remote/ws","name":"acme","label":"work"}),
+            json!({"path":"credentials/acme/work","selection_note":true}),
+            |r| r.delete_stored_with_selection(
+                Path::new("/remote/ws"),
+                "acme",
+                Some("work".to_owned())
+            ),
+        )
+        .unwrap(),
+        ("credentials/acme/work".to_owned(), true)
+    );
+}
+
+#[test]
 fn delete_stored_returns_the_hubs_path() {
     let hub = Hub::new(Arc::new(Fake::new(vec![])));
     assert_eq!(

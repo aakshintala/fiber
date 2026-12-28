@@ -251,6 +251,9 @@ fn report_lines(report: &DoctorReport) -> Vec<String> {
             provider.name,
             readiness_text(provider.readiness)
         ));
+        if let Some(warning) = &provider.models_dev_warning {
+            lines.push(warning.clone());
+        }
         for credential in &provider.credentials {
             let marker = if provider.is_default
                 && report.model.credential.as_ref().is_some_and(|selected| {

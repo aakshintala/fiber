@@ -101,6 +101,9 @@ pub(crate) struct Parts {
     /// (`docs/tools.md`, "Stale files"). Empty for a new session; a resume
     /// or continuation fills it from the fold through its point.
     pub(crate) seen_files: BTreeMap<PathBuf, u64>,
+    /// A rewind's or fork's parent tools list, from
+    /// [`r#loop::Resumed::listed_tools`].
+    pub(crate) inherited_tools: Option<(bool, std::collections::BTreeSet<String>)>,
     pub(crate) mcp: mcp_servers::Specs,
     /// MCP starts while the session extensions load; joined before tools register.
     pub(crate) pending_mcp: Option<mcp_servers::PendingMcp>,
@@ -848,6 +851,7 @@ fn parts_inner(
     ));
     prompt.credential = crate::scripted::credential(model.provider, label);
     prompt.deferrals = patch.deferrals;
+    prompt.modes = patch.modes;
     prompt.cache_lifetime = patch.cache_lifetime;
     prompt.thinking = thinking;
     // The startup notices are written with the MCP notices, after
@@ -925,6 +929,7 @@ fn parts_inner(
         resolve: crate::delegates::resolver(&providers, &config, &model.reference()),
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
+        inherited_tools: None,
     })
 }
 
@@ -1082,6 +1087,7 @@ pub(crate) fn reload_inputs(
             extension_sections: extensions.sections(project),
             skills_disabled: config.union_list("skills.disabled"),
             deferrals: settings::deferrals(config, notices),
+            modes: settings::tool_modes(config),
             cache_lifetime: settings::cache_lifetime(config, reference),
         },
         r#loop::ReloadSettings {

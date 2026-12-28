@@ -57,7 +57,7 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 - A delegate's final message is in its own session's `artifacts/final.md`,
   and the wake and `jobs wait` name that path when the message is not empty.
 - If a delegate fails before its session exists, `jobs list` shows its error and omits the missing log path.
-- Every tool is declared from the first request of a session and never removed.
+- Every tool that is on is declared from the first request of a session and never removed.
   A tool that cannot be used, such as a delegate tool at the depth cap, fails
   its call with a stable code.
 
@@ -237,8 +237,8 @@ final message, any questions, usage totals and worktree state. Their keys are
 - Depth is capped at 2: the root session is depth 0, its delegates depth 1,
   theirs depth 2. At depth 2, the delegate tools stay declared and fail with
   `depth_exceeded`.
-- A session runs at most 10 delegates at once. The eleventh start fails with a
-  message saying so; nothing is queued.
+- A session runs at most 10 delegates at once. The eleventh start fails with code
+  `tool_error` and a message saying so; nothing is queued.
 - Both limits are local. A delegate is told its depth when it starts, and each
   session counts only its own delegates, so no state is shared across the tree.
   The worst case for one root is 10 + 100 = 110 delegates.

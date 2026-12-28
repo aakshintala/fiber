@@ -17,9 +17,48 @@ reference.
 
 For a deployed Linux hub, enable systemd linger for the account that runs it. Otherwise, systemd stops the hub and its sessions when that user's last login session ends. Run `loginctl enable-linger` on the hub's machine. Fiber does not enable linger because it changes a system setting outside Fiber.
 
+## Name a remote hub
+
+`fiber hub add <name> <address>` adds a hub to this client's list, and `--hub <name>` uses it. A name is 1 to 64 ASCII letters, digits, `.`, `-` or `_`. It cannot start with `.`, end in `.lock` or `.tmp`, or be `local`. The address is `ws://host[:port]`, `wss://host[:port]` or `unix:/absolute/path`. For a websocket address it asks for a pairing code.
+
 ## The first exchange
 
 Every connection opens with a [`hub_hello`](../events.md#the-envelope) line carrying the hub's [`schema_version`](../events.md#the-envelope), its Fiber version and, when the build knows it, its commit ([The envelope](../events.md#the-envelope)). On the port, the connection's first command is [`authenticate`](../invocation.md#remote-clients) with its device token, or [`pair`](../invocation.md#remote-clients) with a pairing code ([Remote clients](../invocation.md#remote-clients)). Anything else there is answered [`unauthenticated`](../invocation.md#remote-clients) and the connection closes; a wrong, used, or old pairing code is rejected [`pairing_failed`](../invocation.md#remote-clients).
+
+## Over a websocket
+
+On the hub's machine, `fiber hub install --port 7777` makes the hub listen on `127.0.0.1:7777`, and `fiber hub pair laptop` prints a pairing code. Reach the port from elsewhere through `ssh -L` or a TLS proxy ([The hub](../invocation.md#the-hub)). Each text message is one line of the protocol. This script uses the third-party Python `websockets` package to trade the code for a device token:
+
+```python
+import asyncio, json, sys
+from websockets.asyncio.client import connect
+
+async def main():
+    async with connect("ws://127.0.0.1:7777") as ws:
+        print(await ws.recv())  # hub_hello
+        await ws.send(json.dumps({"id": "c_pair", "command": "pair",
+                                  "args": {"code": sys.argv[1]}}))
+        print(await ws.recv())  # command_accepted, with the token
+
+asyncio.run(main())
+```
+
+Keep the token secret. Later connections send `{"id": "c_auth", "command": "authenticate", "args": {"token": "..."}}` first.
+
+The hub closes a websocket with these codes:
+
+| Code | Why |
+|---|---|
+| 1000 | The connection ended normally |
+| 1001 | The hub is stopping |
+| 1002 | A websocket protocol error |
+| 1003 | A binary message; send text |
+| 1007 | Text that is not valid UTF-8 |
+| 1008 | A refused first command (not authenticated or a failed pairing), or `busy`: too many connections or unanswered commands |
+| 1009 | A message too large |
+| 1011 | A failure inside the hub |
+
+See [Remote clients](../invocation.md#remote-clients).
 
 ## Worked example
 

@@ -17,12 +17,13 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::hub_start::EndsWithChild;
 use crate::support;
 
 use contract::HubEventKind;
 
 use contract::clock::Clock;
-use fakes::ProviderServer;
+use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use std::fs;
 use std::net::TcpListener;
@@ -229,8 +230,10 @@ fn await_hello(
         }
         let until = SystemClock.now() + left.saturating_sub(REPORT_MARGIN).min(HELLO_SLICE);
         let home = setup.home();
+        // The slice ends as soon as the hub has exited.
+        let clock = EndsWithChild(process.child.as_ref().map(std::process::Child::id));
         let slice = bounded(setup.deadline, "the installed hub's hello", move || {
-            doors::hub::connect_until(&home, &mut || Ok(()), &SystemClock, until, &mut || {})
+            doors::hub::connect_until(&home, &mut || Ok(()), &clock, until, &mut || {})
         });
         let error = match slice {
             Ok(hub) => return Ok((hub, process)),
@@ -280,6 +283,11 @@ fn world(default: bool) -> World {
 
 /// [`world`], with the hub's port drawn from `ports`.
 fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
+    world_replying(default, ports, vec![support::hello()])
+}
+
+/// [`world_with`], with the hub's model answering `replies` in order.
+fn world_replying(default: bool, ports: &mut dyn FnMut() -> u16, replies: Vec<Response>) -> World {
     let a = Setup::new();
     let b = Setup::new();
     // The listed hub must ignore the client's repository scope, so the
@@ -345,7 +353,7 @@ fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
     fs::create_dir_all(&session_dir).unwrap();
     fs::write(a.home().join("recent.jsonl"), format!("{row}\n")).unwrap();
     let mut port = ports();
-    let server = ProviderServer::start([support::hello()]).unwrap();
+    let server = ProviderServer::start(replies).unwrap();
     provider_with_port(&a, &server, port);
     // The hub machine already imported: the first-run offer reads the
     // hub's receipts, and these cases cover the picker and resume
@@ -747,6 +755,33 @@ fn resume_on_a_listed_hub_reopens_the_session() {
     assert!(
         !world.b.hub_socket().exists(),
         "no hub starts on the client"
+    );
+    reap(world, &ws, guard);
+}
+
+/// The edit asked for from another device lands in the hub's workspace
+/// file and changes only the asked text; the client's file of the same
+/// name is left alone (`docs/tools.md`, "edit").
+#[test]
+fn an_edit_from_another_device_changes_only_the_asked_text_on_the_hub() {
+    let edit = stream(&[function_call(
+        "e1",
+        "edit",
+        &json!({"path": "notes.txt", "edits": [{"old_text": "bravo", "new_text": "BRAVO"}]}),
+    )]);
+    let world = world_replying(true, &mut free_port, vec![edit, support::hello()]);
+    let before = "alpha\nbravo\ncharlie\n";
+    fs::write(world.a.workspace().join("notes.txt"), before).unwrap();
+    fs::write(world.b.workspace().join("notes.txt"), before).unwrap();
+    let (_, guard) = start_on_hub(&world);
+    let ws = world.a.workspace().display().to_string();
+    assert_eq!(
+        fs::read_to_string(world.a.workspace().join("notes.txt")).unwrap(),
+        "alpha\nBRAVO\ncharlie\n"
+    );
+    assert_eq!(
+        fs::read_to_string(world.b.workspace().join("notes.txt")).unwrap(),
+        before
     );
     reap(world, &ws, guard);
 }
