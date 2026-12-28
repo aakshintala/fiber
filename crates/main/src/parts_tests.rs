@@ -425,7 +425,10 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     )
     .unwrap();
     assert_eq!(first.model.reference, "acme/retired");
-    let notice = first.notice.expect("first deprecated switch is noticed");
+    let notice = first
+        .notices
+        .first()
+        .expect("first deprecated switch is noticed");
     assert_eq!(notice.code, ErrorCode::ModelDeprecated);
     assert!(notice.message.contains("acme/retired"));
 
@@ -441,7 +444,13 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
     )
     .unwrap();
     assert_eq!(second.model.reference, "acme/later");
-    assert!(second.notice.is_none(), "one notice per session");
+    assert!(
+        second
+            .notices
+            .iter()
+            .all(|notice| notice.code != ErrorCode::ModelDeprecated),
+        "one notice per session"
+    );
 }
 
 #[test]
@@ -739,4 +748,72 @@ fn the_labelled_provider_forwards_what_the_inner_provider_answers() {
     let wire = on.wire_tools(&[tool]);
     assert_eq!(wire.len(), 1);
     assert_eq!(wire[0]["name"], json!("read"));
+}
+
+#[test]
+fn a_model_the_catalog_names_is_not_noticed() {
+    let temp = fakes::TempDir::new("fiber-named-by-catalog");
+    let home = temp.path().join("home");
+    let workspace = temp.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+    install_extension(
+        &home,
+        "extensions/acme-ext",
+        json!({"name":"acme-ext", "version":"v1.0.0", "fiber":"0.1.0", "api":extensions::API,
+               "providers":{"acme":["http://127.0.0.1:1/v1"]}}),
+        &[(
+            "acme",
+            json!({"name":"acme", "models":[], "models_dev":{"source":"acme"}}),
+        )],
+    );
+    config::write_model_cache(
+        &home,
+        "acme",
+        &json!([{"id":"nova", "protocol":"openai-responses", "base_url":"http://127.0.0.1:1/v1"}]),
+    )
+    .unwrap();
+    config::store_credential(
+        &home,
+        "acme",
+        "default",
+        &config::Secret::new("test".into()),
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model":"acme/nova"}).to_string(),
+    )
+    .unwrap();
+    let guessed = || {
+        parts_in(
+            home.clone(),
+            workspace.clone(),
+            Vec::new(),
+            None,
+            Labels::default(),
+            None,
+            fakes::clock::FakeClock::new(),
+            None,
+            None,
+            Arc::new(crate::switch::Reads::default()),
+            log::diag::Process::Session,
+            extensions::StateSeed::new(),
+            RepositoryScope::default(),
+        )
+        .unwrap()
+        .mcp
+        .notices
+        .iter()
+        .filter(|notice| notice.code == ErrorCode::ModelGuessed)
+        .count()
+    };
+    let catalog = |rows| {
+        fakes::write_models_dev(&home, &fakes::models_dev_catalog::nested("acme", rows)).unwrap();
+    };
+
+    catalog(json!({}));
+    assert_eq!(guessed(), 1);
+    catalog(json!({"nova":{"limit":{"context":4096,"output":256}}}));
+    assert_eq!(guessed(), 0);
 }

@@ -19,7 +19,7 @@ use contract::tool::{Ask, Bound, Cancel, Effects, Output, Tool};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::error::{ShellError, ToolError};
+use crate::error::{ShellError, ToolError, bare_wait_message};
 use crate::tool_util::{cancelled_before, errored};
 
 mod background;
@@ -650,11 +650,6 @@ impl Tool for Shell {
         Ok(effects)
     }
 
-    /// Runs the call with the exact prepared `effects`: the decision
-    /// `tool_call_started` declared. A declared-confined call either
-    /// applies the sandbox or fails before its command; a reload in between
-    /// never makes it run unconfined, and there is no unconfined retry. A
-    /// declared-not-confined call never applies a newly enabled policy.
     fn run_with_effects(
         &self,
         arguments: &Map<String, Value>,
@@ -663,38 +658,9 @@ impl Tool for Shell {
         emit: &dyn Emit,
         ask: &dyn Ask,
     ) -> Output {
-        let _ = ask;
-        if !effects.declared.confined {
-            // Declared unconfined: force the policy off, so a reload that
-            // turned the sandbox on after the decision cannot confine it.
-            let off = sandbox::Settings {
-                enabled: false,
-                allow_write: Vec::new(),
-                deny_read: Vec::new(),
-                fiber_home: PathBuf::new(),
-            };
-            return self.run_inner(arguments, &off, cancel, emit, Some(effects));
-        }
-        // Declared confined: the frozen settings either still apply, or the
-        // call fails here, before any spawn.
-        let settings = self.selected();
-        if let Err(unavailable) = sandbox::check_available(&settings, &self.workspace) {
-            let cause = unavailable.to_string();
-            return match parse(
-                arguments,
-                &self.workspace,
-                self.max_timeout_ms,
-                self.no_timeout,
-            ) {
-                Ok(parsed) => {
-                    let mut output = errored(ShellError::SandboxApply { cause });
-                    output.details = Some(details(&parsed.command, None));
-                    output
-                }
-                Err(error) => errored(error),
-            };
-        }
-        self.run_inner(arguments, &settings, cancel, emit, Some(effects))
+        let mut output = self.confined_run(arguments, effects, cancel, emit);
+        without_off_tools(&mut output, arguments, ask);
+        output
     }
 
     fn run(&self, arguments: &Map<String, Value>, cancel: &dyn Cancel, emit: &dyn Emit) -> Output {
@@ -770,6 +736,51 @@ impl Tool for Shell {
 }
 
 impl Shell {
+    /// Runs the call with the exact prepared `effects`: the decision
+    /// `tool_call_started` declared. A declared-confined call either
+    /// applies the sandbox or fails before its command; a reload in between
+    /// never makes it run unconfined, and there is no unconfined retry. A
+    /// declared-not-confined call never applies a newly enabled policy.
+    fn confined_run(
+        &self,
+        arguments: &Map<String, Value>,
+        effects: &Effects,
+        cancel: &dyn Cancel,
+        emit: &dyn Emit,
+    ) -> Output {
+        if !effects.declared.confined {
+            // Declared unconfined: force the policy off, so a reload that
+            // turned the sandbox on after the decision cannot confine it.
+            let off = sandbox::Settings {
+                enabled: false,
+                allow_write: Vec::new(),
+                deny_read: Vec::new(),
+                fiber_home: PathBuf::new(),
+            };
+            return self.run_inner(arguments, &off, cancel, emit, Some(effects));
+        }
+        // Declared confined: the frozen settings either still apply, or the
+        // call fails here, before any spawn.
+        let settings = self.selected();
+        if let Err(unavailable) = sandbox::check_available(&settings, &self.workspace) {
+            let cause = unavailable.to_string();
+            return match parse(
+                arguments,
+                &self.workspace,
+                self.max_timeout_ms,
+                self.no_timeout,
+            ) {
+                Ok(parsed) => {
+                    let mut output = errored(ShellError::SandboxApply { cause });
+                    output.details = Some(details(&parsed.command, None));
+                    output
+                }
+                Err(error) => errored(error),
+            };
+        }
+        self.run_inner(arguments, &settings, cancel, emit, Some(effects))
+    }
+
     /// Runs the call under `settings`, shared by direct and loop calls. The
     /// settings are a frozen snapshot: `check_available` inside spawn sees
     /// the same value this call was decided on, never a newer reload.
@@ -1711,6 +1722,71 @@ pub(crate) fn timeout_line(timeout_ms: u64, has_pipe: bool) -> String {
         )
     } else {
         line
+    }
+}
+
+/// Takes the clauses telling the model to use a tool that is off out of a
+/// job's receipt and of the bare-wait refusal (`docs/tools.md`, "Which tools
+/// the model sees"). Only Fiber's own words change: the refusal is written
+/// again from the command in `arguments`, and a receipt's clauses are on the
+/// one line naming the job, never in the output it quotes. The shell's
+/// definition and guidelines keep their bytes.
+fn without_off_tools(output: &mut Output, arguments: &Map<String, Value>, ask: &dyn Ask) {
+    let (jobs, read) = (!ask.is_off("jobs"), !ask.is_off("read"));
+    if !jobs {
+        without_jobs_wait(output, arguments);
+    }
+    let started = output.jobs.iter().find_map(|record| match record {
+        JobRecord::Started(started) => Some(started.job_id.0.as_str()),
+        JobRecord::DelegateStarted(_)
+        | JobRecord::DelegateFinished(_)
+        | JobRecord::Completed(_) => None,
+    });
+    let (Some(id), Some(ContentPart::Text { text })) = (started, output.content.first_mut()) else {
+        return;
+    };
+    let Some(start) = text.find(&format!("Job {id}. Output: ")) else {
+        return;
+    };
+    let end = text[start..].find('\n').map_or(text.len(), |at| start + at);
+    // Fiber's clauses end the line, after the path, so only an ending is
+    // cut: the path may hold the same words.
+    let wait = " Read it with `read`; `jobs wait` waits for it.";
+    let stop = format!(" Stop it with `jobs stop {id}`.");
+    let endings = [
+        (!jobs && !read, wait, ""),
+        (!jobs, stop.as_str(), ""),
+        (
+            !jobs,
+            " Type into it with `jobs write`; `jobs wait` waits for it.",
+            "",
+        ),
+        (!jobs, wait, " Read it with `read`."),
+        (!read, wait, " `jobs wait` waits for it."),
+    ];
+    let line = &text[start..end];
+    let cut = endings.iter().find_map(|(off, ending, kept)| {
+        let head = line.strip_suffix(ending).filter(|_| *off)?;
+        Some(format!("{head}{kept}"))
+    });
+    if let Some(cut) = cut {
+        text.replace_range(start..end, &cut);
+    }
+}
+
+/// Writes a bare-wait refusal again without its `jobs wait` clause.
+fn without_jobs_wait(output: &mut Output, arguments: &Map<String, Value>) {
+    let (Some(error), Some(Value::String(command))) =
+        (output.error.as_mut(), arguments.get("command"))
+    else {
+        return;
+    };
+    if error.message != bare_wait_message(command, true) {
+        return;
+    }
+    error.message = bare_wait_message(command, false);
+    if let Some(ContentPart::Text { text }) = output.content.first_mut() {
+        *text = format!("{}\n", error.message);
     }
 }
 

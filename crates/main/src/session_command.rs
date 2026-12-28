@@ -706,6 +706,7 @@ pub(crate) fn run_new(
             // The continuation keeps what the point's history saw, as a
             // resume does (`docs/tools.md`, "Stale files").
             composed.seen_files = folded.seen_files().clone();
+            composed.inherited_tools = folded.listed_tools();
             composed
         }
         None => {
@@ -895,8 +896,7 @@ impl WorkspaceIdentityWrite {
 }
 
 /// Starts a fresh top-level loop with the session's accepted environment.
-/// Both assembly paths use this dispatch so supervised starts cannot fall
-/// through to the plain loop.
+/// A supervised start cannot fall through to the plain loop.
 fn start_fresh_loop(
     session: r#loop::Session,
     worktree: Option<Worktree>,
@@ -909,6 +909,28 @@ fn start_fresh_loop(
     } else {
         Loop::start_with_env(session, worktree, env, overrides)
     }
+}
+
+/// Whether the `tools` answer lists `name` before the loop publishes its rows.
+fn listed_early(
+    name: &str,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> bool {
+    inherited.map_or_else(|| modes.on(name), |(_, declared)| declared.contains(name))
+}
+
+/// The `tools` answer before the loop publishes its rows: the rows listed
+/// and whether a built-in is off. A rewind or fork has its parent's tools,
+/// not this configuration's (`docs/tools.md`, "Which tools the model sees").
+fn early_tools(
+    mut infos: Vec<contract::events::ToolInfo>,
+    modes: &r#loop::ToolModes,
+    inherited: Option<&(bool, std::collections::BTreeSet<String>)>,
+) -> (Vec<contract::events::ToolInfo>, bool) {
+    infos.retain(|info| listed_early(&info.name, modes, inherited));
+    let built_in_off = inherited.map_or_else(|| modes.any_built_in_off(), |(off, _)| *off);
+    (infos, built_in_off)
 }
 
 /// One function assembles every session after its [`Parts`] are built:
@@ -966,6 +988,7 @@ pub(crate) fn assemble_session(
         resolve,
         web_search,
         seen_files,
+        inherited_tools,
     } = parts;
     let assembly = match start {
         Start::Resume(resume) => {
@@ -1112,6 +1135,8 @@ pub(crate) fn assemble_session(
         case_inputs,
         seed,
     } = assembly;
+    // An opener on a resume means the worktree was rebuilt from `HEAD`.
+    let rebuilt = opened.is_some();
     // A resumed process keeps the mode in the session's initial events. A
     // continuation loop writes its inherited preamble itself, so it records
     // a disabled mode before that preamble rather than here after construction.
@@ -1290,6 +1315,8 @@ pub(crate) fn assemble_session(
         ),
         _ => unreachable!("one session tool startup path is selected"),
     };
+    // The `tools` answer lists only tools that are on, from the first ask.
+    let (infos, built_in_off) = early_tools(infos, &prompt_inputs.modes, inherited_tools.as_ref());
     let delegates = Arc::new(delegates);
     let permissions = ask_permissions(
         &home,
@@ -1376,6 +1403,7 @@ pub(crate) fn assemble_session(
             return Err(Failure::from(error));
         }
     };
+    session.built_in_off_setter()(built_in_off);
     let _keeper_completions = keeper.observe(&log);
     if let Some(query) = signals.lifeline_query() {
         session.lifeline_query(query);
@@ -1404,26 +1432,15 @@ pub(crate) fn assemble_session(
         session.mcp_servers(Arc::clone(&startup_providers.refresh));
         session.mcp_login(Arc::clone(&startup_providers.login));
 
-        let fresh = match seed {
-            Seed::Fresh(fresh) => *fresh,
-            Seed::Resume { .. } => {
-                let failure = failed(
-                    ErrorCode::IoFailed,
-                    "MCP startup was deferred for a resumed session",
-                );
-                startup_flights.clear();
-                startup_providers.fail(failure.clone());
-                let _ = extensions.finish_processes(&support::cancel::Token::new());
-                provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
-                return Err(failure);
-            }
+        let Seed::Fresh(fresh) = seed else {
+            unreachable!("MCP startup is deferred only for a fresh start")
         };
         let FreshSeed {
             parent,
             rewound,
             worktree,
             inherited,
-        } = fresh;
+        } = *fresh;
         let switching = {
             switching.set_delegates(&delegates);
             Arc::new(switching.diagnostics(Arc::clone(&diag)))
@@ -1531,7 +1548,9 @@ pub(crate) fn assemble_session(
                 let declare = session.declarer();
                 // Every early row is in the joined set from session_tools_pending, so these declarations replace each one.
                 for info in &infos {
-                    declare(&info.name, Some(info.clone()));
+                    let on =
+                        listed_early(&info.name, &prompt_inputs.modes, inherited_tools.as_ref());
+                    declare(&info.name, on.then(|| info.clone()));
                 }
                 diag.attach(&id);
                 let hosted_stands = crate::switch::hosted_stands(&tools);
@@ -1624,7 +1643,7 @@ pub(crate) fn assemble_session(
                     };
                     started.and_then(|looped| {
                         identity_start.start();
-                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
+                        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false, Vec::new())?;
                         crate::session_extensions::written(&log, &current.get())?;
                         let notices =
                             crate::session_extensions::unwritten(mcp.notices, &current.get());
@@ -1669,6 +1688,7 @@ pub(crate) fn assemble_session(
                             .tool_rows(crate::builtin::tool_rows(
                                 session.declarer(),
                                 session.state_setter(),
+                                session.built_in_off_setter(),
                             ))
                     }),
                     &log,
@@ -1741,51 +1761,42 @@ pub(crate) fn assemble_session(
     // The jobs a keeper still runs are this session's again: recorded
     // in the registry, whose inbox is wired, and no longer candidates
     // for `orphaned`. Their runners start just before the first turn.
-    let (seed, handed) = match seed {
-        Seed::Resume {
-            log,
-            mut folded,
-            mut handover,
-        } => {
-            let handed = match handover.take() {
-                Some(handover) if !handover.running().is_empty() => {
-                    match crate::keeper_restore::take(
-                        &keeper,
-                        &jobs,
-                        &dir,
-                        handover,
-                        &clock,
-                        folded.as_mut(),
-                    ) {
-                        Ok(handed) => Some(handed),
-                        Err(error) => {
-                            session_servers.servers.stop();
-                            return Err(failed(
-                                ErrorCode::IoFailed,
-                                format!(
-                                    "The jobs the keeper held could not be taken back: {error}."
-                                ),
-                            ));
-                        }
-                    }
+    let Seed::Resume {
+        log: seed_log,
+        mut folded,
+        handover,
+    } = seed
+    else {
+        unreachable!("a fresh start defers MCP startup and returned above")
+    };
+    // `log` above is this same log: hold no second reference past here.
+    drop(seed_log);
+    let handed = match handover {
+        Some(handover) if !handover.running().is_empty() => {
+            match crate::keeper_restore::take(
+                &keeper,
+                &jobs,
+                &dir,
+                handover,
+                &clock,
+                folded.as_mut(),
+            ) {
+                Ok(handed) => Some(handed),
+                Err(error) => {
+                    session_servers.servers.stop();
+                    return Err(failed(
+                        ErrorCode::IoFailed,
+                        format!("The jobs the keeper held could not be taken back: {error}."),
+                    ));
                 }
-                Some(handover) => {
-                    // A keeper with nothing left to hand over has released the log and exits.
-                    drop(handover);
-                    None
-                }
-                None => None,
-            };
-            (
-                Seed::Resume {
-                    log,
-                    folded,
-                    handover,
-                },
-                handed,
-            )
+            }
         }
-        Seed::Fresh(fresh) => (Seed::Fresh(fresh), None),
+        Some(handover) => {
+            // A keeper with nothing left to hand over has released the log and exits.
+            drop(handover);
+            None
+        }
+        None => None,
     };
     // The model switch rebuilds the delegate resolver around its
     // model when it applies; hand it the session's delegates first.
@@ -1890,53 +1901,56 @@ pub(crate) fn assemble_session(
             ),
         );
     }
-    // Only a resume writes its opening before the turn: the loop it
+    // A resume writes its opening before the turn: the loop it
     // continues was built by the earlier process.
-    if matches!(&seed, Seed::Resume { .. }) {
-        match signals.commit(|| {
-            r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true)
-                .and_then(|()| crate::session_extensions::written(&log, &current.get()))
-                .and_then(|()| {
-                    // The providers load reports the same shadow the
-                    // session's load reported: `written` wrote that half.
-                    // Only one opening runs, so this resume-only write clones them.
-                    let notices =
-                        crate::session_extensions::unwritten(mcp.notices.clone(), &current.get());
-                    r#loop::mcp_servers_started(&log, server_failures.clone(), notices)
-                })
-        }) {
-            Err(code) => {
-                servers.stop();
-                return close_result(
-                    Ok(code),
-                    (
-                        session,
-                        log,
-                        &home,
-                        dir.path(),
-                        &workspace,
-                        &*clock,
-                        &keeper,
-                    ),
-                );
-            }
-            Ok(Err(e)) => {
-                servers.stop();
-                return close_result(
-                    Err(failed(e.code(), e)),
-                    (
-                        session,
-                        log,
-                        &home,
-                        dir.path(),
-                        &workspace,
-                        &*clock,
-                        &keeper,
-                    ),
-                );
-            }
-            Ok(Ok(())) => {}
+    let gone = if rebuilt {
+        crate::resume::gone_changes(dir.path(), &workspace)
+    } else {
+        Vec::new()
+    };
+    match signals.commit(|| {
+        r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), true, gone)
+            .and_then(|()| crate::session_extensions::written(&log, &current.get()))
+            .and_then(|()| {
+                // The providers load reports the same shadow the
+                // session's load reported: `written` wrote that half.
+                // Only one opening runs, so this resume-only write clones them.
+                let notices =
+                    crate::session_extensions::unwritten(mcp.notices.clone(), &current.get());
+                r#loop::mcp_servers_started(&log, server_failures.clone(), notices)
+            })
+    }) {
+        Err(code) => {
+            servers.stop();
+            return close_result(
+                Ok(code),
+                (
+                    session,
+                    log,
+                    &home,
+                    dir.path(),
+                    &workspace,
+                    &*clock,
+                    &keeper,
+                ),
+            );
         }
+        Ok(Err(e)) => {
+            servers.stop();
+            return close_result(
+                Err(failed(e.code(), e)),
+                (
+                    session,
+                    log,
+                    &home,
+                    dir.path(),
+                    &workspace,
+                    &*clock,
+                    &keeper,
+                ),
+            );
+        }
+        Ok(Ok(())) => {}
     }
     let inbox_wake = session.inbox_wake();
     let rewrites = session.rewrites();
@@ -2001,14 +2015,6 @@ pub(crate) fn assemble_session(
         startup_admission
     };
     let run_one_turn = startup_admission != StartupAdmission::Serve;
-    let workspace_identity = matches!(&seed, Seed::Fresh(_)).then(|| {
-        Arc::new(WorkspaceIdentityWrite::new(
-            Arc::clone(&log),
-            workspace.clone(),
-            Arc::clone(&clock),
-        ))
-    });
-    let identity_start = workspace_identity.clone();
     let code = run_turn(
         &session,
         &log,
@@ -2018,9 +2024,8 @@ pub(crate) fn assemble_session(
         cancel,
         &diag,
         &current,
-        workspace_identity,
+        None,
         |inbox, cancel, slot| {
-            // The turn runs the resume's fold or the fresh start's variants.
             let loop_session = r#loop::Session {
                 log: Arc::clone(&log),
                 provider,
@@ -2030,70 +2035,10 @@ pub(crate) fn assemble_session(
                 tools: r#loop::capped(tools, &caps),
                 permissions,
             };
-            let started = match seed {
-                Seed::Resume { folded, .. } => {
-                    // A resume that fails leaves no loop to take the summary from:
-                    // the earlier process's open requests still reach the exit.
-                    *slot = Some(folded.exit_seed());
-                    Loop::resume(loop_session, *folded)
-                }
-                Seed::Fresh(fresh) => {
-                    let FreshSeed {
-                        parent,
-                        rewound,
-                        worktree,
-                        inherited,
-                    } = *fresh;
-                    // The commit writes the session's first lines together, so a
-                    // signal recorded before them writes nothing: `Loop::start`
-                    // writes `session_started`, which `fiber_started` follows
-                    // (`docs/events.md`); a rewind's start writes the
-                    // `session_started` that continues the old log instead, and a
-                    // delegate opens through `Loop::delegate`, naming its parent.
-                    match signals.commit(|| {
-                        let started = match (rewound, parent) {
-                            (Some(mut start), _) => {
-                                let is_fork = start.how.is_fork();
-                                start.how = start.how.with_reviewer_enabled(reviewer_enabled);
-                                if is_fork {
-                                    Loop::fork_with_added(loop_session, start, worktree, inherited)
-                                } else {
-                                    Loop::rewound_with_worktree(loop_session, start, worktree)
-                                }
-                            }
-                            // A fresh spawn records its inherited roots here,
-                            // after `session_started` and before the opening. A
-                            // fork's roots are seeded in its point-continuation arm.
-                            (None, Some(parent)) => {
-                                Loop::delegate_with_added(loop_session, parent, worktree, inherited)
-                            }
-                            (None, None) => start_fresh_loop(
-                                loop_session,
-                                worktree,
-                                session_env.clone(),
-                                overrides.clone(),
-                                supervised,
-                            ),
-                        };
-                        started.and_then(|looped| {
-                            if let Some(identity_start) = &identity_start {
-                                identity_start.start();
-                            }
-                            r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
-                            session_extensions::written(&log, &current.get())?;
-                            // The providers load reports the same shadow the
-                            // session's load reported: `written` wrote that half.
-                            let notices =
-                                crate::session_extensions::unwritten(mcp.notices, &current.get());
-                            r#loop::mcp_servers_started(&log, server_failures, notices)?;
-                            Ok(looped)
-                        })
-                    }) {
-                        Err(code) => return Ok(Some(code)),
-                        Ok(started) => started,
-                    }
-                }
-            };
+            // A resume that fails leaves no loop to take the summary from:
+            // the earlier process's open requests still reach the exit.
+            *slot = Some(folded.exit_seed());
+            let started = Loop::resume(loop_session, *folded);
             finish(
                 started.map(|looped| {
                     let looped =
@@ -2128,6 +2073,7 @@ pub(crate) fn assemble_session(
                         .tool_rows(crate::builtin::tool_rows(
                             session.declarer(),
                             session.state_setter(),
+                            session.built_in_off_setter(),
                         ))
                 }),
                 &log,
@@ -2148,8 +2094,6 @@ pub(crate) fn assemble_session(
             .map(|()| None)
         },
     );
-    // Do not retain the session log past close through the startup writer.
-    drop(identity_start);
     if let Some(case_driver) = case_driver {
         match case_driver.join() {
             Ok(()) => {}

@@ -1,8 +1,7 @@
 //! `/logout` (`docs/tui.md`, "Logging out"): the stored provider labels
 //! and the declared secrets, a confirm step, and the same delete steps as
-//! `fiber logout`. The delete removes the file only, leaving
-//! `providers."<name>".credential` as is; no key or secret reaches a
-//! notice or a log.
+//! `fiber logout`. Deleting a selected label clears the matching global
+//! selection; no key or secret reaches a notice or a log.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -37,14 +36,7 @@ enum Mode {
 #[derive(Debug)]
 pub(crate) struct Logout {
     rows: Vec<LogoutRow>,
-    items: Vec<Item>,
-    /// The focused row, an index into `items`: a target whenever one
-    /// exists, else 0. Headings, the gap and the note never take it.
-    selected: usize,
-    /// The first body row shown: the wheel moves it three rows a step,
-    /// and the keys move it only as far as needed to keep the focus
-    /// shown.
-    top: usize,
+    list: crate::login_logout_view::ListState,
     mode: Mode,
     /// What the last action said, shown below the rows.
     said: Vec<String>,
@@ -63,9 +55,7 @@ impl Logout {
         };
         let mut logout = Self {
             rows,
-            items,
-            selected: 0,
-            top: 0,
+            list: crate::login_logout_view::ListState::new(items),
             mode: Mode::Rows,
             said,
         };
@@ -76,7 +66,8 @@ impl Logout {
     /// Focuses the first deletable target; with none the first target,
     /// with no target 0, where the note sits.
     fn refocus(&mut self) {
-        self.selected = self
+        self.list.selected = self
+            .list
             .items
             .iter()
             .position(|item| match item {
@@ -84,7 +75,8 @@ impl Logout {
                 Item::Heading(_) | Item::Gap | Item::Note => false,
             })
             .or_else(|| {
-                self.items
+                self.list
+                    .items
                     .iter()
                     .position(|item| matches!(item, Item::Target(_)))
             })
@@ -93,7 +85,7 @@ impl Logout {
 
     fn rebuild_items(&mut self) {
         let provider_rows: Vec<bool> = self.rows.iter().map(is_provider).collect();
-        self.items = build(&provider_rows);
+        self.list.items = build(&provider_rows);
     }
 
     /// Handles one key.
@@ -112,7 +104,7 @@ impl Logout {
             return Act::Close;
         }
         if key.is_enter_or_space() {
-            self.ask_delete(self.selected);
+            self.ask_delete(self.list.selected);
             return Act::Stay;
         }
         if !matches!(*key, Key::Up | Key::Down | Key::PageUp | Key::PageDown) {
@@ -121,48 +113,7 @@ impl Logout {
         let area = area_from_size(ctx.height, ctx.width);
         let footer = shared_list_footer(false, area.width);
         let shown = shared_shown_body_rows(area, "Log out", &footer);
-        // With no body row shown both selections stay put.
-        if shown == 0 {
-            return Act::Stay;
-        }
-        let targets = self.target_rows();
-        if targets.is_empty() {
-            return Act::Stay;
-        }
-        let before = self.selected;
-        if *key == Key::Up {
-            // The nearest target above, wrapping to the last.
-            self.selected = crate::swapped::step_target(&targets, before, false);
-        } else if *key == Key::Down {
-            // The nearest target below, wrapping to the first.
-            self.selected = crate::swapped::step_target(&targets, before, true);
-        } else {
-            // A page is the shown body rows less one, at least one.
-            let page = shown.saturating_sub(1).max(1);
-            if *key == Key::PageUp {
-                let land = before.saturating_sub(page);
-                // The nearest target at or above the landing row, else
-                // the first target below it.
-                self.selected = targets
-                    .iter()
-                    .copied()
-                    .rfind(|at| *at <= land)
-                    .or(targets.first().copied())
-                    .unwrap_or(before);
-            } else {
-                let land = before
-                    .saturating_add(page)
-                    .min(self.items.len().saturating_sub(1));
-                // The nearest target at or below the landing row, else
-                // the last target above it.
-                self.selected = targets
-                    .iter()
-                    .copied()
-                    .find(|at| *at >= land)
-                    .or(targets.last().copied())
-                    .unwrap_or(before);
-            }
-        }
+        self.list.move_focus(key, shown);
         Act::Stay
     }
 
@@ -178,11 +129,11 @@ impl Logout {
         let area = area_from_size(ctx.height, ctx.width);
         let footer = shared_list_footer(false, area.width);
         let shown = shared_shown_body_rows(area, "Log out", &footer);
-        let targets = self.target_rows();
-        (self.selected, self.top) = crate::swapped::wheel_targets_window(
+        let targets = self.list.target_rows();
+        (self.list.selected, self.list.top) = crate::swapped::wheel_targets_window(
             up,
-            self.selected,
-            self.top,
+            self.list.selected,
+            self.list.top,
             self.body_len(ctx.width),
             shown,
             &targets,
@@ -193,7 +144,7 @@ impl Logout {
     /// How many body rows the provider list holds at `width` wide, shared
     /// with `/login` so both windows shift alike.
     fn body_len(&self, width: usize) -> usize {
-        crate::swapped::body_len(self.items.len(), &self.said, width)
+        crate::swapped::body_len(self.list.items.len(), &self.said, width)
     }
 
     /// A key over the confirm: delete the confirmed row, or go back to
@@ -224,22 +175,32 @@ impl Logout {
             self.mode = Mode::Rows;
             return;
         };
-        match ctx
-            .seam
-            .delete_stored(row.name(), row.label().map(str::to_owned))
-        {
-            Ok(path) => {
+        match ctx.seam.delete_stored_with_selection(
+            ctx.workspace,
+            row.name(),
+            row.label().map(str::to_owned),
+        ) {
+            Ok((path, selection_note)) => {
                 let mut line = format!("Removed {path}");
                 if !row.siblings().is_empty() {
                     line.push_str(&format!(", which {} also reads", row.siblings().join(", ")));
                 }
                 line.push('.');
+                let note = selection_note.then(|| {
+                    format!(
+                        "No credential is selected for {}; use /credential to choose one.",
+                        row.name()
+                    )
+                });
                 match ctx.seam.logout_rows() {
                     Ok(rows) => {
                         self.rows = rows;
                         self.rebuild_items();
                         self.refocus();
                         self.said = vec![line];
+                        if let Some(note) = note {
+                            self.said.push(note);
+                        }
                     }
                     Err(error) => {
                         // The delete landed but the re-list failed: the
@@ -249,7 +210,11 @@ impl Logout {
                         });
                         self.rebuild_items();
                         self.refocus();
-                        self.said = vec![line, error.message];
+                        self.said = vec![line];
+                        if let Some(note) = note {
+                            self.said.push(note);
+                        }
+                        self.said.push(error.message);
                     }
                 }
             }
@@ -260,26 +225,16 @@ impl Logout {
         self.mode = Mode::Rows;
     }
 
-    /// The target rows' indices in display order.
-    // debt: keep the projection local until navigation state is shared; revisit with that state.
-    fn target_rows(&self) -> Vec<usize> {
-        self.items
-            .iter()
-            .enumerate()
-            .filter_map(|(at, item)| matches!(item, Item::Target(_)).then_some(at))
-            .collect()
-    }
-
     /// Opens confirmation for the deletable target at `item_at`, an index
     /// into `items`, keeping it distinct from the target's source-row index.
     fn ask_delete(&mut self, item_at: usize) {
-        let Some(Item::Target(row_at)) = self.items.get(item_at).copied() else {
+        let Some(Item::Target(row_at)) = self.list.items.get(item_at).copied() else {
             return;
         };
         if !self.rows.get(row_at).is_some_and(|row| row.deletable()) {
             return;
         }
-        self.selected = item_at;
+        self.list.selected = item_at;
         self.said.clear();
         self.mode = Mode::Confirm { target: row_at };
     }
@@ -337,7 +292,7 @@ impl Logout {
         // One choice row per target, each exactly one row: the cut
         // names leave every tag a single row at any area width.
         let mut cut: Vec<(usize, String, bool)> = Vec::new();
-        for (at, item) in self.items.iter().enumerate() {
+        for (at, item) in self.list.items.iter().enumerate() {
             if let Item::Target(t) = *item
                 && let Some(row) = self.rows.get(t)
             {
@@ -348,7 +303,7 @@ impl Logout {
             cut.iter().map(|(_, name, _)| (name.as_str(), "")).collect();
         let focused = cut
             .iter()
-            .position(|(at, _, _)| *at == self.selected)
+            .position(|(at, _, _)| *at == self.list.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
         // Only a deletable target's drawn text takes clicks; headings,
@@ -373,7 +328,7 @@ impl Logout {
         }
         let mut choices = choices.into_iter();
         let mut body: Vec<overlay::Row> = Vec::new();
-        for item in &self.items {
+        for item in &self.list.items {
             match *item {
                 Item::Heading(Group::Providers) => body.push(text_row("Providers", dim)),
                 Item::Heading(Group::Secrets) => body.push(text_row("Secrets", dim)),
@@ -432,8 +387,8 @@ impl Logout {
             0
         } else {
             let end = body.len().saturating_sub(shown);
-            let low = self.selected.saturating_add(1).saturating_sub(shown);
-            self.top.clamp(low, self.selected).min(end)
+            let low = self.list.selected.saturating_add(1).saturating_sub(shown);
+            self.list.top.clamp(low, self.list.selected).min(end)
         };
         let end = start.saturating_add(shown).min(body.len());
         let framed = overlay::Overlay {

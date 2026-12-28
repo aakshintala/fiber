@@ -26,6 +26,9 @@ const OP: Duration = Duration::from_secs(10);
 /// most every millisecond, so a still-waiting operation stays silent well
 /// past this.
 const QUIET: Duration = Duration::from_millis(200);
+/// The shutdown bound of a test whose serving thread is stuck until the test
+/// ends, so shutdown is meant to run it out.
+const STUCK: Duration = Duration::from_millis(200);
 
 /// Waits until at least `count` persistent windows expired idle.
 fn await_idle(server: &HttpServer, count: usize, within: Duration) -> bool {
@@ -2269,6 +2272,7 @@ fn repeated_shutdowns_after_a_failed_join_stay_unjoined() {
         .expect("the request writes");
     Deadline::after(OP).recv_or_fail(&started_rx, "the stuck handler");
     let probe = server.drop_probe();
+    server.test_shutdown_within(STUCK);
     let limit = SHUTDOWN_WITHIN + Duration::from_secs(5);
     let (first_tx, first_rx) = mpsc::channel();
     thread::scope(|scope| {
@@ -2515,6 +2519,7 @@ fn shutdown_reports_a_stuck_handler() {
         .write_all(b"GET /stuck HTTP/1.1\r\nHost: fake\r\n\r\n")
         .expect("the request writes");
     Deadline::after(OP).recv_or_fail(&started_rx, "the stuck handler");
+    server.test_shutdown_within(STUCK);
     assert!(
         !server.shutdown(),
         "shutdown reports the stuck handler instead of hanging"

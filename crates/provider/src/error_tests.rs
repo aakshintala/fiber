@@ -1881,6 +1881,26 @@ fn connection_failure_names_the_host_and_the_cause() {
 }
 
 #[test]
+fn a_withdrawn_model_404_does_not_advise_changing_the_base_url() {
+    // `docs/errors.md`, "Registry": model_not_found asks for another model.
+    let error = Error::Status {
+        status: 404,
+        body: r#"{"error":{"message":"The model x is no longer available"}}"#.to_owned(),
+        retry_after: None,
+        should_retry: None,
+        url: "api.example.test/v1/chat/completions".to_owned(),
+        error_type: None,
+    };
+    let failure = error.failure("provider", crate::LoginAdvice::Advised, &Secrets::default());
+    assert!(
+        !failure.message.contains("Check the base URL"),
+        "withdrawn model hint: {}",
+        failure.message
+    );
+    assert_eq!(failure.code, ErrorCode::ModelNotFound);
+}
+
+#[test]
 fn a_404_that_names_the_model_keeps_the_provider_wording() {
     let message = recorded("provider-errors/raw/muse-messages.unknown-model.json")
         .failure("muse", crate::LoginAdvice::Advised, &Secrets::default())

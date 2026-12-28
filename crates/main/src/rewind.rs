@@ -280,7 +280,8 @@ pub(crate) fn session_forked(
             } else {
                 r#loop::fork_workspace(&workspace.to_string_lossy(), parent_workspace)
             };
-            r#loop::fork_task(&parent.session_id, depth, prompt, &notice)
+            let ask_user = folded.declares("ask_user");
+            r#loop::fork_task(&parent.session_id, depth, prompt, &notice, ask_user)
         });
     match super::session_command::run_new(
         new,

@@ -3,6 +3,18 @@
 How the suite is run, and how a flaky test is worked. It is part of `docs/testing.md`.
 Which behaviour a test checks, and at which level, is `docs/testing.md`, "What a test is for".
 
+## Integration test programs
+
+`main`, `doors`, `log`, `xtask`, `tools` and `fakes` collect integration
+modules in `tests/integration/main.rs`; `tui` uses `tests/jigs/main.rs`.
+Shared helpers are declared once at the program root. `tools` keeps allocation
+measurements together in `tests/alloc/main.rs`, and `fakes` keeps `tests/alloc.rs`:
+those programs install a counting global allocator, unlike ordinary tests.
+`main_journeys` remains a separate, explicitly selected post-merge program.
+Module paths, not additional test programs, distinguish files. For example,
+run main's reload file with `cargo nextest run -p main --test integration
+-E 'test(/^session_turns::reload::/)'`.
+
 ## Running tests
 
 Nextest writes a JUnit report for default-profile runs to `target/nextest/default/junit.xml`.
@@ -29,7 +41,7 @@ watchdog, started beside Fiber, kills Fiber's process group when the test
 process dies. A shell test's fixtures stop themselves (a stop file, 120 s at most) and the test signals no process.
 A filter that matches no
 tests fails: nextest exits 4 with "no tests to run", where `cargo test` prints
-"0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)`: `scripts/check` reads the CPU count (`getconf _NPROCESSORS_ONLN`) and the one-minute load (`/proc/loadavg`, or `sysctl -n vm.loadavg` on macOS) and passes both to `cargo xtask threads <cpus> <load>`, which prints N. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
+"0 passed" and exits 0. `--test` takes a test target's name, such as `integration`, not a file path. To run one program, pass `-E 'binary(=<target>)'`; for one file in it, also select its module path. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)`: `scripts/check` reads the CPU count (`getconf _NPROCESSORS_ONLN`) and the one-minute load (`/proc/loadavg`, or `sysctl -n vm.loadavg` on macOS) and passes both to `cargo xtask threads <cpus> <load>`, which prints N. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`. A partition run (`docs/ci.md`, "Test partitions") does the same on any host.
 
 The full `scripts/check` run exports `FIBER_CHECK_RUN`, and
 `scripts/leak-scan` fails that run when a process still carries it after the
@@ -55,6 +67,8 @@ requires the scan to name its PID. The probe names the same packages as the
 test build and picks its binary with a filterset, so it reuses that build.
 Rules mode (`scripts/check --rules-by-path`) runs neither the leak scan nor
 the leak probe.
+Each test partition (`docs/ci.md`, "Test partitions") runs the leak scan, not
+the leak probe.
 On macOS `ps` withholds the environment of some processes, such as
 `sh` and `sleep`, so the nonce scan cannot name them. After it the scan
 reads the user's processes reparented to init that started after
@@ -65,11 +79,12 @@ run, without changing the exit status. Neither case sends a signal. An
 orphan that is neither is still invisible on macOS: it is caught by the
 test's own cleanup above, not the scan.
 
-The Linux cross-version stop test needs `FIBER_OLDER_BIN`, an absolute path to
-an executable built from Part 1. An unset, invalid, non-executable path, or a
-path to the current binary (including a hard link), fails the test rather
-than skipping it. The test never builds or fetches another version. CI
-provides the pinned binary through a cache. To build it locally from the
+The Linux cross-version stop test, and the test on Linux and macOS that an
+older Fiber's session reopens after `fiber update`, need `FIBER_OLDER_BIN`, an
+absolute path to an executable built from Part 1. An unset or unusable path,
+or one to the current build, fails the test rather than skipping it. Neither
+test builds or fetches another version. CI provides the pinned binary through
+a cache. To build it locally from the
 repository root:
 
 ```sh
@@ -146,21 +161,25 @@ exceeds its 10-second bound is killed with its process group, then its worker
 thread is joined. The panic keeps the original wait name in every case.
 
 A failed binary-level test retries once. The binary-level tests are the test
-binaries in `crates/main/tests/`: one per area directory,
-`crates/main/tests/<area>/main.rs`, which declares each of the area's files as
-a module so a test's name is `<file>::<test>`, and the single-file binaries a
-CI step or script runs by name (`hub_service`, `leak_probe`, `look_diff`, and
-`main_journeys`, which runs after merge). A new binary-level test file joins an
-area: it goes in the area's directory and is declared in its `main.rs`. No
+binaries in `crates/main/tests/`: `integration` collects the area directories
+and formerly single-file programs, while `main_journeys` stays separate for
+its opt-in post-merge run. Each area's `mod.rs` declares its files, so a test
+is named `<area>::<file>::<test>` in `integration`. A new binary-level test
+file joins its area's `mod.rs`; shared support is declared once by
+`tests/integration/main.rs`. No
 other test retries, including the unit tests in `crates/main/src/`. A pass on retry does not block the
 merge, unless the pull request added or changed that test, in which case
 the test job fails (`docs/ci.md`). Flakes are tracked per test file. CI opens one flake issue for the file,
 naming the test and its failure, or comments on the file's open issue. The
 issue's title is `Flaky tests: ` followed by the file's key: an area
-binary names its first test-module segment, the file, so
-`main::extension_host reviewer_setup::the_setup_saves` files
-`Flaky tests: main::reviewer_setup`. A root-level test in an area binary falls
-back to its binary title, as in `Flaky tests: main::extension_host`. A unit-test id
+binary retains its file key after consolidation, so
+`main::integration extension_host::reviewer_setup::the_setup_saves` files
+`Flaky tests: main::reviewer_setup`. A root-level test in an area module falls
+back to its area title, as in `Flaky tests: main::extension_host`. Old binary
+ids keep matching these same titles. Consolidated non-main binaries, including
+the `integration` binaries of `config`, `extensions` and `provider`, are keyed
+by file module under the package: `extensions::integration lua::case` gives
+`Flaky tests: extensions::lua`. A unit-test id
 is its module path without the test name or a trailing `tests` module,
 because inline `mod tests` lives in its parent's file. Its key appends that
 path to the binary: `extensions

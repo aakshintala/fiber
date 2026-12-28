@@ -1296,6 +1296,7 @@ fn disconnect(hub: &Hub, n: u64) {
 #[derive(Default)]
 struct Remote {
     search: crate::file_search::Search,
+    pages: crate::recent_worker::Pages,
     login: crate::device_login::Login,
     fed: Option<u64>,
 }
@@ -1453,12 +1454,7 @@ fn on_command(
             hub.complete_command(writer, &line.id.0, accepted);
         }
         "dismiss" => answer(writer, hub, &line.id, hub.feed.dismiss(&line.args)),
-        "recent" => answer(
-            writer,
-            hub,
-            &line.id,
-            crate::feed::recent_for_hub(hub, &line.args),
-        ),
+        "recent" => remote.pages.submit(line.id, line.args, hub, writer),
         "sessions" => {
             // The hub's own writer and clock travel as one pair, and only
             // at debug: at info no callable is built and no stamp is taken.

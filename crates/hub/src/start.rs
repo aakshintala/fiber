@@ -23,6 +23,26 @@ use crate::connection::{Hub, Refused};
 /// How long a session started by `start` has to bind `run/<id>` or exit.
 pub(crate) const START_DEADLINE: Duration = Duration::from_secs(30);
 
+/// [`START_DEADLINE`], or a debug build's `FIBER_BIND_BOUND_MS` when it
+/// parses, so a binary-level test need not sit out the whole deadline.
+#[cfg(debug_assertions)]
+fn start_deadline() -> Duration {
+    std::env::var("FIBER_BIND_BOUND_MS")
+        .ok()
+        .and_then(|text| text.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(START_DEADLINE)
+}
+
+/// [`START_DEADLINE`]: release builds read no override.
+// Exempt: tests build with debug assertions, so this is never compiled
+// where mutants run (`docs/testing/mutants.md`, "Proving a test bites").
+#[cfg(not(debug_assertions))]
+#[cfg_attr(false, mutants::skip)]
+fn start_deadline() -> Duration {
+    START_DEADLINE
+}
+
 /// How often `start` retries the session's socket on the injected clock:
 /// the step the bind-wait tests park on.
 pub(crate) const START_POLL: Duration = Duration::from_millis(10);
@@ -306,7 +326,7 @@ pub(crate) fn await_bind(
     kept: &dyn Fn() -> bool,
 ) -> Bind {
     let began = hub.clock.now();
-    let deadline = began + START_DEADLINE;
+    let deadline = began + start_deadline();
     let _waiting = support::clock::waiting("hub.bind", deadline);
     loop {
         if started.exited().is_some() {

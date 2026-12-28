@@ -332,6 +332,9 @@ impl Doctor {
                 Ink::Plain,
                 width,
             );
+            if let Some(warning) = &provider.models_dev_warning {
+                push(&mut rows, warning.clone(), Ink::Plain, width);
+            }
             for credential in &provider.credentials {
                 let selected = provider.is_default
                     && self

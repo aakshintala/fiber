@@ -417,9 +417,14 @@ fn case_file(setup: &Setup, name: &str, value: &Value) -> String {
 }
 
 fn run_case(setup: &Setup, name: &str, value: &Value) -> Output {
+    run_case_with(setup, name, value, &[])
+}
+
+fn run_case_with(setup: &Setup, name: &str, value: &Value, env: &[(&str, &str)]) -> Output {
     let path = case_file(setup, name, value);
     let mut command = setup.fiber(&["extension-case", &path]);
     command.current_dir(setup.workspace());
+    command.envs(env.iter().copied());
     support::run_to_exit(setup.deadline, "the extension case child", command)
 }
 
@@ -754,7 +759,13 @@ fn slow_script_fragments_need_one_advance_each() {
         {"advance_ms": 200},
         {"after": {"kind": "assistant_message_delta", "nth": 2}, "advance_ms": 400}
     ]);
-    let output = run_case(&setup, "mismatched-advance", &value);
+    // This advance is never reached, so the runner's wait for it is short.
+    let output = run_case_with(
+        &setup,
+        "mismatched-advance",
+        &value,
+        &[("FIBER_ADVANCE_BOUND_MS", "2000")],
+    );
     assert_failure(&output, "no waiter parked");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("clock advance[2] was not reached"),

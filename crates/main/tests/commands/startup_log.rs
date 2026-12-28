@@ -19,7 +19,12 @@ use support::{KillGroup, Setup, spawn_watched};
 
 const SECRET: &str = "sk-planted-secret-4242";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_ask(&self, args: &[&str]) -> Option<i32>;
+    fn logs(&self) -> Vec<String>;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` under the test's deadline and returns its
     /// exit code.
     #[track_caller]

@@ -183,10 +183,9 @@ impl Remote {
         };
         let model: Option<String> =
             text("model").and_then(|text| serde_json::from_str::<String>(&text).ok());
-        let thinking: Option<String> = model.as_deref().and_then(|model| {
-            text(&crate::app::model_picker::canonical_thinking_key(model))
-                .and_then(|text| serde_json::from_str::<String>(&text).ok())
-        });
+        let thinking: Option<String> = model
+            .as_deref()
+            .and_then(|model| crate::app::model_picker::effective_thinking(&rows, model));
         let reviewer_enabled = text("reviewer.enabled")
             .and_then(|text| serde_json::from_str::<bool>(&text).ok())
             .ok_or_else(|| decode::io_error("settings"))?;
@@ -842,6 +841,31 @@ impl Configure for Remote {
             Value::Object(args),
             Caller::Loop,
             decode::deleted,
+        )
+    }
+    fn delete_stored_with_selection(
+        &self,
+        workspace: &Path,
+        name: &str,
+        label: Option<String>,
+    ) -> Result<(String, bool), ConfigureError> {
+        let mut args = Map::from_iter([
+            ("name".into(), json!(name)),
+            ("workspace".into(), json!(self.workspace(workspace)?)),
+        ]);
+        if let Some(label) = label {
+            drop(args.insert("label".into(), json!(label)));
+        }
+        self.call(
+            "delete_stored",
+            Value::Object(args),
+            Caller::Loop,
+            |value| {
+                Some((
+                    value.get("path")?.as_str()?.to_owned(),
+                    value.get("selection_note")?.as_bool()?,
+                ))
+            },
         )
     }
     fn store_key(

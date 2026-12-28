@@ -19,7 +19,7 @@ fake_curl() {
   printf '%s\n' "$url" >> "$CANDIDATE_TEST_CALLS"
   case $url in
     http://127.0.0.1:*) exec "$CANDIDATE_TEST_CURL" "$@" ;;
-    https://github.com/aakshintala/fiber/releases/download/v1.2.0-rc.3/*)
+    https://github.com/aakshintala/fiber/releases/download/candidate-1.2.0/*)
       cp "$CANDIDATE_TEST_ASSETS/${url##*/}" "$out" 2> /dev/null || exit 22
       exit 0
       ;;
@@ -41,7 +41,7 @@ fail() {
   exit 1
 }
 
-version=1.2.0-rc.3
+version=1.2.0
 calls=$tmp/calls
 assets=$tmp/assets
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/scratch" "$tmp/payload"
@@ -53,7 +53,7 @@ real_curl=$(command -v curl)
 cat > "$tmp/payload/fiber" <<'STUB'
 #!/bin/sh
 case $1 in
-  --version) echo 'fiber 1.2.0-rc.3 (abc1234)' ;;
+  --version) echo 'fiber 1.2.0 (abc1234)' ;;
   release-install)
     printf '%s %s %s\n' "$1" "$2" "$3" >> "$CANDIDATE_TEST_FIBER"
     curl -fsS -o /dev/null "$4/download/v$2/fiber-extensions.tar.gz" || exit 1
@@ -140,7 +140,7 @@ expect_cleanup 'a passing install'
 
 run "v$version" --no-setup --no-path || fail "a leading v was refused: $(cat "$tmp/out")"
 
-for bad in '' 1.2.0 1.2.0-nightly.20261211 1.2.0-rc 1.2.0-rc.0 1.2.0-rc.01 1.2-rc.1 '1.2.0-rc.1/..'; do
+for bad in '' 1.2.0-rc.1 candidate-1.2.0 1.2 01.2.0 1.2.0-nightly.20261211 '1.2.0/..'; do
   if run "$bad"; then fail "accepted version '$bad'"; fi
   grep -Fq 'not a candidate version' "$tmp/out" || fail "'$bad' was not named: $(cat "$tmp/out")"
   [ ! -s "$calls" ] || fail "'$bad' made a request."

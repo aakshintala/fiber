@@ -723,7 +723,9 @@ JSON line per session that exited, appended by the session itself as it
 exits. Its keys are `session_id`, `ts`, `project` (the project's key), `workspace`,
 `name`, `how`, `status`, the session's last `session_status`, which says
 what it stopped on and carries `parent` for a delegate, and `archived`, true on
-an archived session's row and absent otherwise. A session whose
+an archived session's row and absent otherwise. `name` and `status.name` hold at
+most the stored-name limit (`docs/tools.md`, "Naming the session"), whoever
+writes the row, and a longer name in an old row is cut as it is read. A session whose
 process died cannot append, so the hub appends its row when it sees the
 crash (`docs/invocation.md`, "The hub"). Archiving a session appends its
 row again with `archived` true, and its next exit appends one without it; a
@@ -731,8 +733,10 @@ session's newest row is its state (`docs/invocation.md`, "Archiving"). A session
 appends whether or not a hub is running, and nothing rewrites it, so an
 append is never lost to a rewrite. Deleting a session leaves its row, and
 every reader skips a row whose session directory is gone. The hub reads its tail at start and keeps
-the newest 100. It grows by about 400 to 600 bytes per exited session: 10,000
-sessions is about 5 MB. It is a derived index, rebuildable from the logs, and never the
+the newest 100. For listings and archiving it reads the file once, a line at a
+time, then only what was appended; a file replaced or shortened from outside is
+read again from its start. It grows by about 1 KB per exited session: 10,000
+sessions is about 10 MB. It is a derived index, rebuildable from the logs, and never the
 truth ([ADR 0001](adr/0001-session-log-is-the-only-state-of-record.md)).
 
 **Prompt history.** Per project, `history.jsonl`: one JSON line per prompt,

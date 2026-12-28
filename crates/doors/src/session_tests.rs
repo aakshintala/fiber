@@ -1607,6 +1607,7 @@ fn status(name: &str) -> Event {
         output_at: None,
         tool_output_at: None,
         started: 0,
+        process_started: None,
         calls: 0,
         repeats: None,
         turns: Some(0),
@@ -4633,6 +4634,7 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     assert!(
@@ -4688,6 +4690,7 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     assert!(
@@ -4725,6 +4728,7 @@ fn close_keeps_an_unprompted_session_ending_moved() {
         Event::FiberStarted(FiberStarted {
             version: "0.0.0".into(),
             resumed: false,
+            gone: Vec::new(),
         })
     };
     let moved = Event::Moved(Moved {
@@ -8189,6 +8193,8 @@ enum Ending {
     /// A process whose output spilled to a partial file that cannot be
     /// removed.
     SpillUnremovable(std::path::PathBuf),
+    /// A process whose output spilled to this kept file.
+    SpillKept(std::path::PathBuf),
 }
 
 /// A driver shell that asks to start, as the shell tool does, then streams
@@ -8301,6 +8307,21 @@ impl Tool for Starting {
                     file: Err(contract::tool::Unsaved {
                         message: "the output could not be kept".to_owned(),
                         left: Some(missing.clone()),
+                    }),
+                }),
+                ..Output::default()
+            },
+            Ending::SpillKept(path) => Output {
+                process: Some(exit_zero()),
+                spilled: Some(contract::tool::Spilled {
+                    head: "head".to_owned(),
+                    tail: "tail".to_owned(),
+                    head_bytes: 4,
+                    tail_bytes: 4,
+                    removed: 8,
+                    file: Ok(contract::tool::SpillFile {
+                        path: path.clone(),
+                        size: 16,
                     }),
                 }),
                 ..Output::default()
@@ -8682,7 +8703,20 @@ fn ended_after_start(
     contract::events::ShellCommand,
     bool,
 ) {
+    ended_with_read(ending, false)
+}
+
+/// [`ended_after_start`] on a session whose `read` is off when `read_off`.
+fn ended_with_read(
+    ending: Ending,
+    read_off: bool,
+) -> (
+    contract::inbox::Answer,
+    contract::events::ShellCommand,
+    bool,
+) {
     let opened = Opened::open(Vec::new());
+    opened.log.set_read_off(read_off);
     opened
         .session
         .shell(Starting::new(true, vec!["partial\n"], ending));
@@ -8773,4 +8807,18 @@ fn a_shell_that_never_asks_to_start_sends_no_start_request() {
         })
         .unwrap();
     close_within(opened.session, opened.log);
+}
+
+/// `docs/tools.md`, "Bounded results": with `read` off the cut notice names
+/// no tool.
+#[test]
+fn a_spilled_shell_names_read_only_when_read_is_on() {
+    for read_off in [true, false] {
+        let dir = fakes::TempDir::new("fd-spill-read-off");
+        let kept = dir.path().join("kept");
+        std::fs::write(&kept, "0123456789abcdef").unwrap();
+        let (_, end, _) = ended_with_read(Ending::SpillKept(kept), read_off);
+        assert!(end.output.contains("8 bytes cut"), "{}", end.output);
+        assert_eq!(end.output.contains("read it with"), !read_off);
+    }
 }

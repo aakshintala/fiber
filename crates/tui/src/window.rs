@@ -612,6 +612,21 @@ impl Pages {
             EventKind::TurnStarted | EventKind::StepStarted | EventKind::SessionStarted
         );
         let mut cut = Cut::None;
+        // Before the cut closes the old session's page: it holds the line.
+        if kind == EventKind::SessionStarted
+            && envelope
+                .payload
+                .get("rewind")
+                .is_some_and(|rewind| !rewind.is_null())
+            && crate::turn::crash::drop_rewound_line(
+                &mut self.open.turns,
+                &mut self.open.fold,
+                &envelope.session_id.0,
+            )
+        {
+            self.index.invalidate(self.residency.len());
+            self.count(self.residency.len());
+        }
         if early && let Some(seq) = envelope.seq {
             cut = self
                 .index
