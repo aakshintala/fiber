@@ -1416,18 +1416,8 @@ pub(crate) fn assemble_session(
         session.mcp_servers(Arc::clone(&startup_providers.refresh));
         session.mcp_login(Arc::clone(&startup_providers.login));
 
-        let fresh = match seed {
-            Seed::Fresh(fresh) => fresh,
-            Seed::Resume { .. } => {
-                let failure = failed(
-                    ErrorCode::IoFailed,
-                    "MCP startup was deferred for a resumed session",
-                );
-                startup_flights.clear();
-                startup_providers.fail(failure.clone());
-                provisional_close(session, Arc::clone(&log), dir.path(), &keeper);
-                return Err(failure);
-            }
+        let Seed::Fresh(fresh) = seed else {
+            unreachable!("MCP startup is deferred only for a fresh start")
         };
         let FreshSeed {
             parent,
