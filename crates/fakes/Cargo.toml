@@ -16,7 +16,7 @@ serde_json.workspace = true
 libc = "0.2"
 
 # The jig (`docs/testing.md`, "Jigs"): a binary jig tested by
-# `tests/provider_server_jig.rs`, which runs the built binary.
+# `tests/integration/provider_server_jig.rs`, which runs the built binary.
 [[example]]
 name = "provider-server"
 

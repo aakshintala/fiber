@@ -5519,7 +5519,7 @@ fn resumed_thinking_seeds_the_session_choice_for_the_next_switch() {
                     provider: None,
                 }),
                 web_search: r#loop::Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,

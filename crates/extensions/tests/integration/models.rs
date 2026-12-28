@@ -171,6 +171,7 @@ fn admission_clears_the_new_marker_for_generated_and_fetched_models() {
         .find(|model| model.id == "table-known")
         .unwrap();
     assert!(!table.is_new);
+    assert_eq!(table.guessed, config::Guessed::default());
     assert_eq!(table.context_window, Some(4096));
     assert_eq!(table.max_output_tokens, Some(128));
     assert_eq!(table.input, ["text", "image"]);
@@ -179,6 +180,7 @@ fn admission_clears_the_new_marker_for_generated_and_fetched_models() {
         .find(|model| model.id == "catalog-known")
         .unwrap();
     assert!(!fetched.is_new);
+    assert_eq!(fetched.guessed, config::Guessed::default());
     assert_eq!(fetched.context_window, Some(8192));
     assert_eq!(fetched.max_output_tokens, Some(256));
     assert_eq!(fetched.input, ["text"]);
@@ -216,6 +218,7 @@ fn a_later_catalog_replaces_stale_cautious_values() {
     assert_eq!(cautious[0].context_window, Some(128_000));
     assert_eq!(cautious[0].max_output_tokens, Some(8_192));
     assert_eq!(cautious[0].input, ["text"]);
+    assert!(cautious[0].guessed.context_window && cautious[0].guessed.cost);
 
     fakes::write_models_dev(
         &setup.home(),
@@ -230,6 +233,7 @@ fn a_later_catalog_replaces_stale_cautious_values() {
         true,
     );
     assert!(!known[0].is_new);
+    assert_eq!(known[0].guessed, config::Guessed::default());
     assert_eq!(known[0].context_window, Some(4096));
     assert_eq!(known[0].max_output_tokens, None);
     assert_eq!(known[0].input, ["text", "image"]);

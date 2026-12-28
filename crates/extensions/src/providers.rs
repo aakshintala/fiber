@@ -540,12 +540,15 @@ impl Providers {
     /// Reads every installed provider merged with the repository set,
     /// with no enabled filter: every personal install loads, as
     /// [`Providers::load`] reads, with approved repository entries merged
-    /// in. An empty set loads what `load` loads.
+    /// in. An empty set loads what `load` loads. With `credentials`, a
+    /// logged-out provider raises no `model_omitted`; a caller with no
+    /// configuration to read them from passes `None`.
     pub fn load_all_repository(
         home: &Path,
         repository: &crate::RepositorySet,
+        credentials: Option<config::Credentials>,
     ) -> Result<(Self, Vec<Notice>), Error> {
-        Self::load_with(home, |_: &str| true, repository, false, None)
+        Self::load_with(home, |_: &str| true, repository, false, credentials)
     }
 
     /// Reads the provider table an install will put in place before committing.

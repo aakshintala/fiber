@@ -57,8 +57,8 @@ pub use credential_origin::{Origin, Presence};
 pub use editable::is_editable_config_path;
 pub use error::ConfigError;
 pub use extension::{
-    Binary, CredentialFrom, CredentialLabelSources, CredentialPath, DeclaredSettings, Login,
-    Manifest, ModelData, Opening, Placeholder, Protocol, ProviderData, declared_settings_in,
+    Binary, CredentialFrom, CredentialLabelSources, CredentialPath, DeclaredSettings, Guessed,
+    Login, Manifest, ModelData, Opening, Placeholder, Protocol, ProviderData, declared_settings_in,
     has_manifest, host_shape, installed_dir, provider_files, read_manifest, read_package_text,
     read_providers,
 };

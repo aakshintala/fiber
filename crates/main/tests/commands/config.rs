@@ -21,7 +21,12 @@ use serde_json::{Value, json};
 use support::repo_provider::declare_repo_provider;
 use support::{Deadline, KillGroup, Output, Setup, hello, is_status, run_to_exit, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fc_root() -> Self;
+    fn run_in_workspace(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_fc_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fc");

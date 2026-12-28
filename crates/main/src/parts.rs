@@ -644,6 +644,8 @@ fn parts_inner(
     if let Some(notice) = model_deprecations.notice_for(&model.reference()) {
         startup_notices.push(notice);
     }
+    let model_guesses = Arc::new(extensions::models_dev::ModelGuesses::default());
+    startup_notices.extend(model_guesses.notice_for(&model.reference(), model.model));
     let context_window = settings::context_window(model.model, &model.reference())?;
     let label = labels.label(&config, model.provider)?;
     let lua = providers.lua(&model.provider.name);
@@ -820,7 +822,8 @@ fn parts_inner(
         loader,
         reads,
     )
-    .deprecations(Arc::clone(&model_deprecations));
+    .deprecations(Arc::clone(&model_deprecations))
+    .guesses(model_guesses);
     // The model's provider file loads at its credential read; other
     // provider files wait for their own first use.
     // The session log's path is set by the caller, which mints the session
