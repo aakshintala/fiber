@@ -191,7 +191,7 @@ pub(super) fn acquire_protection(
     // This bound is for a real git child, independent of the shell clock.
     match protection {
         Some(handle) if sandbox_settings.enabled => handle
-            .begin(
+            .begin_tracked(
                 sandbox_workspace,
                 "git",
                 super::sandbox::protected::baseline::BASELINE_IDENTITY_BOUND,

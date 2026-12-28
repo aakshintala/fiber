@@ -42,6 +42,7 @@
 
 pub(crate) mod baseline;
 pub(crate) mod pinned;
+pub(crate) mod provenance;
 mod raw_names;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod registry;
@@ -52,19 +53,15 @@ mod restore;
 mod registry {
     use std::path::Path;
 
-    use super::baseline::{Entry, StatePaths};
+    use super::baseline::{Baseline, StatePaths};
     use super::{Report, restore};
 
     // Exempted from mutation testing: mutants run on Linux, where this
     // off-Linux shim is not compiled; macOS tests build the real registry, so
     // the shim only forwards to the compare.
     #[cfg_attr(false, mutants::skip)]
-    pub(crate) fn restore_entries(
-        entries: &[Entry],
-        _dir: &StatePaths,
-        _workspace: &Path,
-    ) -> Report {
-        restore::compare_restore_entries(entries)
+    pub(crate) fn restore_entries(held: &Baseline, _dir: &StatePaths, _workspace: &Path) -> Report {
+        restore::compare_restore_entries(&held.entries)
     }
 
     // Exempted from mutation testing: mutants run on Linux, where this
@@ -104,7 +101,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use contract::clock::Clock;
 
-type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
+type PendingBaselines = Arc<Mutex<HashMap<PathBuf, baseline::Baseline>>>;
 
 /// Failed restores of this session whose marker failed to persist and whose
 /// baseline could not be set aside, by state directory. The only signal a
@@ -218,8 +215,8 @@ pub enum ProtectedPathsOpenError {
 }
 
 fn pending_lock(
-    pending: &Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>,
-) -> MutexGuard<'_, HashMap<PathBuf, Vec<baseline::Entry>>> {
+    pending: &Mutex<HashMap<PathBuf, baseline::Baseline>>,
+) -> MutexGuard<'_, HashMap<PathBuf, baseline::Baseline>> {
     pending
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -228,9 +225,9 @@ fn pending_lock(
 fn pending_entries(
     pending: &PendingBaselines,
     dir: &baseline::StatePaths,
-) -> Option<Vec<baseline::Entry>> {
-    let entries = pending_lock(pending).get(&dir.dir).cloned()?;
-    baseline::belongs_to_project(&entries, &dir.identity_marker).then_some(entries)
+) -> Option<baseline::Baseline> {
+    let held = pending_lock(pending).get(&dir.dir).cloned()?;
+    baseline::belongs_to_project(&held.entries, &dir.identity_marker).then_some(held)
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -242,8 +239,8 @@ fn unrestored_lock(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn set_pending(pending: &PendingBaselines, dir: &Path, entries: Vec<baseline::Entry>) {
-    pending_lock(pending).insert(dir.to_path_buf(), entries);
+fn set_pending(pending: &PendingBaselines, dir: &Path, held: baseline::Baseline) {
+    pending_lock(pending).insert(dir.to_path_buf(), held);
 }
 
 fn clear_pending(pending: &PendingBaselines, dir: &Path) {
@@ -388,17 +385,39 @@ impl ProtectedPaths {
         }
     }
 
-    /// Takes or reuses the project baseline for a confined call in
-    /// `workspace` and returns the guard that owns the call's end. Fails
-    /// before spawn when protection cannot be established, so the call
-    /// never runs unprotected.
-    #[cfg(any(target_os = "linux", test))]
+    /// Legacy full-restore fixture for tests that supply no write grants.
+    /// Production Linux calls use `begin_tracked` and record `prepare`'s grants.
+    #[cfg(test)]
     pub(crate) fn begin(
         &self,
         workspace: &Path,
         program: &str,
         bound: std::time::Duration,
         clock: &dyn Clock,
+    ) -> Result<Begin, SetupError> {
+        self.begin_inner(workspace, program, bound, clock, false)
+    }
+
+    /// Linux calls record their exact prepared grants before spawning.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn begin_tracked(
+        &self,
+        workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+    ) -> Result<Begin, SetupError> {
+        self.begin_inner(workspace, program, bound, clock, true)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    fn begin_inner(
+        &self,
+        workspace: &Path,
+        program: &str,
+        bound: std::time::Duration,
+        clock: &dyn Clock,
+        track_folders: bool,
     ) -> Result<Begin, SetupError> {
         let requested = workspace
             .canonicalize()
@@ -454,9 +473,14 @@ impl ProtectedPaths {
                         let report = if was_open {
                             registry::quarantine_entries(&entries, &dir, workspace, stamp)
                         } else {
-                            restore::compare_restore_entries(&entries)
+                            restore::compare_restore_baseline(&entries, &dir.identity.path)
                         };
-                        baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                        baseline::write_with_folders(
+                            &dir.baseline,
+                            &entries.entries,
+                            entries.writable_folders.clone(),
+                        )
+                        .map_err(setup)?;
                         clear_pending(&self.pending, &dir.dir);
                         report
                     }
@@ -479,7 +503,17 @@ impl ProtectedPaths {
                 unrestored_lock(&self.unrestored).remove(&dir.dir);
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
-                baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                #[cfg(target_os = "linux")]
+                if track_folders {
+                    baseline::write_snapshot(&dir.baseline, &entries).map_err(setup)?;
+                } else {
+                    baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = track_folders;
+                    baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                }
                 mark_call_open(&dir).map_err(setup)?;
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
@@ -501,8 +535,13 @@ impl ProtectedPaths {
                 // is compatible with the ending calls' own shared holds, and
                 // the holders of a brief exclusive take never wait, so this
                 // cannot deadlock.
-                if let Some(entries) = pending_entries(&self.pending, &dir) {
-                    baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
+                if let Some(held) = pending_entries(&self.pending, &dir) {
+                    baseline::write_with_folders(
+                        &dir.baseline,
+                        &held.entries,
+                        held.writable_folders,
+                    )
+                    .map_err(setup)?;
                     clear_pending(&self.pending, &dir.dir);
                 } else {
                     match baseline::read_baseline(&dir.baseline) {
@@ -623,8 +662,8 @@ impl ProtectedPaths {
         &self,
         dir: &baseline::StatePaths,
     ) -> Result<Option<Vec<baseline::Entry>>, String> {
-        if let Some(entries) = pending_entries(&self.pending, dir) {
-            return Ok(Some(entries));
+        if let Some(held) = pending_entries(&self.pending, dir) {
+            return Ok(Some(held.entries));
         }
         match baseline::read_baseline(&dir.baseline) {
             Ok(baseline)
@@ -649,8 +688,15 @@ impl ProtectedPaths {
         dir: &baseline::StatePaths,
         entries: Vec<baseline::Entry>,
     ) -> Result<(), String> {
-        set_pending(&self.pending, &dir.dir, entries.clone());
-        if let Err(source) = baseline::write_baseline(&dir.baseline, &entries) {
+        let mut held = match pending_entries(&self.pending, dir) {
+            Some(held) => held,
+            None => baseline::read_baseline(&dir.baseline).map_err(|source| source.to_string())?,
+        };
+        held.entries = entries;
+        set_pending(&self.pending, &dir.dir, held.clone());
+        if let Err(source) =
+            baseline::write_with_folders(&dir.baseline, &held.entries, held.writable_folders)
+        {
             let message = match baseline::invalidate_baseline(&dir.baseline) {
                 Ok(()) => source.to_string(),
                 Err(invalidation) => {
@@ -771,7 +817,11 @@ impl Guard {
                     let report = match pending_entries(&pending, &dir) {
                         Some(entries) => {
                             let mut report = registry::restore_entries(&entries, &dir, &workspace);
-                            match baseline::write_baseline(&dir.baseline, &entries) {
+                            match baseline::write_with_folders(
+                                &dir.baseline,
+                                &entries.entries,
+                                entries.writable_folders.clone(),
+                            ) {
                                 Ok(()) => clear_pending(&pending, &dir.dir),
                                 Err(source) => {
                                     let message = match baseline::invalidate_baseline(&dir.baseline)
