@@ -9,8 +9,7 @@ pub(crate) const WORKFLOW: &str = ".github/workflows/ci.yml";
 pub(crate) const CI_DOC: &str = "docs/ci.md";
 /// Jobs that report without gating `ci` directly; named in `docs/ci.md`,
 /// "The merge gate".
-pub(crate) const REPORT_JOBS: [&str; 9] = [
-    "backstop_report",
+pub(crate) const REPORT_JOBS: [&str; 8] = [
     "bench_comment",
     "cache_prune",
     "flake_decide",

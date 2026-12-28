@@ -227,7 +227,7 @@ impl KeeperDeath {
         );
         let session = Some(
             handle
-                .begin(
+                .begin_tracked(
                     work.path(),
                     "git",
                     crate::BASELINE_IDENTITY_BOUND,
@@ -400,6 +400,14 @@ impl Drop for KeeperDeath {
 fn startup_recovery_waits_for_the_live_writer() {
     let mut death = KeeperDeath::start("simple");
     let baseline = std::fs::read(&death.baseline).expect("the baseline reads");
+    let recorded = baseline::read_baseline(&death.baseline).expect("the baseline decodes");
+    assert!(
+        recorded
+            .writable_folders
+            .as_ref()
+            .is_some_and(|folders| !folders.is_empty()),
+        "the earlier writer's grants must be recorded before it starts"
+    );
     death.kill_keeper();
     let (_, startup) = ProtectedPaths::open(
         &death.state_home,
