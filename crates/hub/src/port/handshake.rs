@@ -7,7 +7,8 @@ use std::io::{BufRead, Read};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ring::digest;
+
+pub(crate) use support::websocket::accept_key;
 
 /// The most bytes the handshake request (request line, headers and the
 /// blank line) may hold: past it the hub answers 400. The request is read
@@ -85,16 +86,6 @@ pub(crate) fn read_request(read: &mut impl BufRead, origins: &[String]) -> Resul
         return Err(Refusal::Forbidden);
     }
     Ok(accept_key(key.trim()))
-}
-
-/// The `Sec-WebSocket-Accept` answer for `key`: SHA-1 of the key and the
-/// websocket GUID, base64-encoded (RFC 6455, 1.3).
-pub(crate) fn accept_key(key: &str) -> String {
-    let concat = format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-    STANDARD.encode(digest::digest(
-        &digest::SHA1_FOR_LEGACY_USE_ONLY,
-        concat.as_bytes(),
-    ))
 }
 
 /// The 101 answer carrying `accept`.
