@@ -9,7 +9,7 @@ use contract::JobId;
 use contract::events::JobStarted;
 use contract::jobs::JobRecord;
 use contract::shapes::ContentPart;
-use contract::tool::Output;
+use contract::tool::{Output, Tool as _};
 use serde_json::{Map, json};
 
 use super::super::{detached, without_off_tools};
@@ -116,6 +116,33 @@ fn a_detached_receipt_drops_the_stop_clause_when_jobs_is_off() {
 }
 
 #[test]
+fn a_path_holding_a_clause_keeps_every_byte() {
+    let path =
+        "/tmp/Read it with `read`; `jobs wait` waits for it. Stop it with `jobs stop j_1`./j_1.log";
+    let moved = receipt(
+        &started(),
+        Path::new(path),
+        &MoveReason::StartedInBackground,
+        None,
+    );
+    assert_eq!(
+        text(moved, &["jobs"]),
+        format!("Started in the background.\nJob j_1. Output: {path}. Read it with `read`.\n")
+    );
+    let detached = Output {
+        content: vec![ContentPart::Text {
+            text: detached::receipt(Path::new(path), "j_1"),
+        }],
+        jobs: vec![JobRecord::Started(started())],
+        ..Output::default()
+    };
+    assert_eq!(
+        text(detached, &["jobs", "read"]),
+        format!("Started detached. Job j_1. Output: {path}.\n")
+    );
+}
+
+#[test]
 fn a_bare_wait_refusal_leaves_out_jobs_wait() {
     let refused = || {
         errored(ShellError::BareWait {
@@ -125,6 +152,24 @@ fn a_bare_wait_refusal_leaves_out_jobs_wait() {
     assert!(text_of(refused(), "sleep 30", &[]).contains(", then wait for it with `jobs wait`."));
     let off = text_of(refused(), "sleep 30", &["jobs"]);
     assert!(off.contains("and the command `sleep 30`. To wait"), "{off}");
+}
+
+#[test]
+fn a_shell_call_with_jobs_off_does_not_name_jobs_wait() {
+    let dir = fakes::TempDir::new("fiber-shell-off-tools");
+    let shell = super::super::Shell::new(dir.path().to_path_buf(), fakes::clock::FakeClock::new());
+    let arguments = Map::from_iter([("command".to_owned(), json!("sleep 30"))]);
+    let effects = shell.effects(&arguments).unwrap();
+    let output = shell.run_with_effects(
+        &arguments,
+        &effects,
+        &fakes::CancelToken::new(),
+        &fakes::Recorder::default(),
+        &Off(&["jobs"]),
+    );
+    let message = output.error.unwrap().message;
+    assert!(message.contains("`sleep 30`. To wait"), "{message}");
+    assert!(!message.contains("jobs wait"), "{message}");
 }
 
 #[test]

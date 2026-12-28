@@ -22,7 +22,12 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{KillGroup, Run, Setup, run_from, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn provider_with_gemini(&self, server: &ProviderServer);
+    fn ask_model(&self, model: &str) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Installs a provider `fake` with a Gemini `gem` and a plain `plain`
     /// model, both `openai-completions` at the fake server, and makes
     /// `fake/gem` the configured model; the test picks per run with

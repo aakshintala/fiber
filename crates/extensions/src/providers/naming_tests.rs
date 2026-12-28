@@ -20,6 +20,7 @@ use crate::{Error, Providers, START_ONLY};
 fn model(id: &str) -> ModelData {
     ModelData {
         is_new: false,
+        guessed: Default::default(),
         id: id.to_owned(),
         wire_model: None,
         name: None,

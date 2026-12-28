@@ -130,6 +130,14 @@ outside one it is every project. With `--hub`, `continue`, `sessions archive`, `
 and `sessions prune` never read this machine's directory or logs: their scope
 is every project on that hub. `sessions --all` lists every project.
 
+`sessions` shows at most 80 characters of a name: a longer one is cut at a word
+boundary where there is one and ends in `…` (`docs/tools.md`, "Naming the
+session"). `sessions search --json` prints nothing when there are no hits, and
+exits 0. A rewound session is named `fork of <source name>`, when the source has
+a name, with 0 turns until its first prompt. That prompt then becomes its name
+unless a person or the model has named it, and its turn count counts only its
+own turns.
+
 `models` filters cached lists by credential presence on every read
 (`docs/model-routing.md`, "Credentials"). Installed providers without presence
 show no models, even with a cache. An installed but logged-out provider is
@@ -206,7 +214,10 @@ the default model, its provider, selected credential label and source.
 Providers report each credential label and source, never its value. The
 provider used by the default model appears first. Other providers are ordered
 by readiness: key found, not checked, then no key. Names are alphabetical
-within each readiness class. An environment variable counts as present only
+within each readiness class. When models.dev is enabled and its cached catalog
+lists a provider's source but matches none of its models, the provider warns
+`models.dev: 0 of N <provider> models matched`. This warning does not block
+startup. An environment variable counts as present only
 when it is set and non-empty.
 
 Hub reports whether the local hub is running. When available, it reports the
@@ -333,7 +344,7 @@ pairing code, list devices and revoke one, through the hub commands
 | `hub token list` | Lists paired devices: name, when paired, last connection. |
 | `hub token revoke <device>` | Revokes a device's token and closes its live connections. |
 | `hub refresh` | Rebuilds the selected hub's environment for future sessions and reports whether the login-shell capture succeeded. When it targets the local hub, it starts one if none is running. |
-| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
+| `hub add [--default] <name> <address>` | Adds a hub to this client's list. For a `ws://` or `wss://` address, it asks for a pairing code and stores the returned device token. It reads the code from standard input, so a script can pipe it in. The typed code is hidden only when standard input and standard error are both terminals: with standard error redirected, the terminal shows it. A `unix:` address followed by a socket path needs no pairing code or token. `--default` makes it the hub this client uses without `--hub`. Successful add prints nothing. |
 | `hub remove <name>` | Removes a hub from this client's list, deletes its local device token, and clears `hub.default` when it names that hub. It does not revoke the paired device on the hub. |
 
 Every command that talks to the hub takes `--hub <name>` to use a hub from
@@ -1231,7 +1242,9 @@ Every client reaches sessions through the hub, the local terminal included.
   runs and nothing is read back.
 - **A client starts it** when none is running. That hub listens on its local
   socket only and exits once no client has been connected for
-  `hub.idle_exit_ms` (`docs/configuration.md`). A second on-demand
+  `hub.idle_exit_ms` (`docs/configuration.md`). `fiber stop` stops
+  it, after every session and keeper ("Commands and flags"). SIGTERM to the
+  hub's process stops the hub alone ("Shutdown"). A second on-demand
   `fiber hub serve` for the same home exits successfully while the first
   holds the run lock; it leaves the owner's socket and sessions alone.
 - **At start it raises its open-file soft limit to the hard limit** (capped at
@@ -1555,14 +1568,16 @@ to session artifacts.
   `--address`; a paired client asks for one with `pairing_code`. A client sends
   the code with `pair` within 10 minutes and receives a device token named
   after the device. The code then stops working. A wrong, used or old code is
-  rejected `pairing_failed`.
+  rejected `pairing_failed`. After a successful `pair` the connection stays open,
+  authenticated as that device.
   A device name is 1 to 64 ASCII letters, digits, dots, hyphens or underscores,
   does not start with a dot, and is not `local` in any capitalization.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
   A listener allows 60 failed `pair` attempts in any sliding 60-second window.
   Once 60 failures are in that window, the listener refuses another attempt
-  as `pairing_failed` and closes the connection. The hub allows at most 32
+  as `pairing_failed` and closes the connection. A throttled attempt and an expired
+  code get the same answer and close as a wrong code. The hub allows at most 32
   pending pairing codes. A request to mint another code is refused
   `invalid_arguments` with `Too many pending pairing codes: use or revoke one first.`
 - **A device token is presented, never placed in a URL.** A remote
@@ -1635,6 +1650,13 @@ Unauthenticated clients count toward the port's 32-connection limit. The
 websocket close code 1008 (`busy`). The first unauthenticated WebSocket text
 message is limited to 65,536 payload bytes across fragments; a larger message
 closes the connection with code 1009.
+
+The hub's websocket close codes are 1000 when it ends a connection normally,
+1001 when a signal stops the hub, 1002 for a protocol error, 1003 for a binary
+message, 1007 for text that is not UTF-8, 1008 for `unauthenticated`,
+`pairing_failed` or `busy` (the close reason says which), 1009 for a message over
+the cap and 1011 for a failure inside the hub. A close the client sends is
+answered with its own code.
 
 ### Several hubs
 
@@ -1870,7 +1892,7 @@ session:
   a workspace move each point at the session they continue (`forked_from` on their
   `session_started`; `docs/delegates.md`, "Forks"; `docs/events.md`,
   "Rewind", "Change workspace"). `--cascade` deletes them too, and whatever points at them; it is
-  refused if any of them is held. Finding them reads the first line of each
+  refused if any of them is held. A delegate started with `delegate_spawn` is not a dependent, so `--cascade` leaves it; one started with `delegate_fork` has `forked_from` and is one. Finding them reads the first line of each
   session log and follows `moved.workspace` for a child in another project.
 - **When `expect` is supplied, a cascade removes only the sessions the person confirmed.** A client sends them in `delete`'s `expect` ("The hub"): the session and everything `--cascade` adds. When the sessions the hub would remove differ, such as a fork made while the question was open, the delete is rejected `stale_request`, the message names the sessions it would remove now, and nothing is deleted. `fiber sessions delete --hub` and `fiber sessions prune --hub` without `--yes` send the set their dry run named; otherwise the command line sends no `expect`.
 - **Delete is permanent.** It removes the session directory, including its log
@@ -1940,6 +1962,9 @@ that hold nothing to lose:
 - **What it frees.** `--dry-run` prints what prune would delete and the space
   it would free, and deletes nothing. Otherwise prune prints the same list,
   asks as delete does (`--yes` confirms), deletes, and prints the space freed.
+- **Exit code with `--cascade`.** A set holding a session another process has
+  is listed as refused. `--dry-run` still exits 0. A real run that is confirmed
+  deletes the rest, reports each refused session and exits 1.
 - **With `--hub`, the hub prunes its own machine.** The command asks that
   hub to prune, and the hub runs everything above on its machine across
   every project, with the same flags. Without `--yes` the command first asks

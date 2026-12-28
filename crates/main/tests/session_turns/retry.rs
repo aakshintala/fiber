@@ -23,7 +23,15 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{Deadline, HELLO_KINDS, KillGroup, Run, Setup, is_status, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_started_deadline() -> Self;
+    fn within(deadline: Deadline) -> Self;
+    fn provider_with_retry(&self, server: &ProviderServer, protocol: &str, attempts: u64);
+    fn retry_ask(&self) -> Run;
+    fn ask_with(&self, extra: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
         Self::within(Deadline::start())
@@ -152,7 +160,14 @@ impl From<Output> for Run {
     }
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn last(&self) -> &Value;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+    fn retried(&self) -> Vec<&str>;
+    fn scheduled(&self) -> Vec<&Value>;
+}
+
+impl RunExt for Run {
     fn last(&self) -> &Value {
         self.lines.last().expect("stdout has a line")
     }

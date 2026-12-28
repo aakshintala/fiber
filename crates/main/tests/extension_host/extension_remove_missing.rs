@@ -20,7 +20,13 @@ use std::thread;
 use serde_json::json;
 use support::{Deadline, Output, Setup, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_home() -> Self;
+    fn extension_remove_missing_source(&self) -> String;
+    fn extension_remove_missing_extension(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_home() -> Self {
         let setup = Self {
             deadline: Deadline::start(),

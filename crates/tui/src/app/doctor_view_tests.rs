@@ -84,6 +84,7 @@ fn provider(name: &str, is_default: bool, readiness: DoctorReadiness) -> DoctorP
         readiness,
         credentials: vec![credential("API_KEY", readiness)],
         is_default,
+        models_dev_warning: None,
     }
 }
 
@@ -112,6 +113,19 @@ fn line(screen: &[String], contains: &str) -> usize {
         .iter()
         .position(|row| row.contains(contains))
         .unwrap_or_else(|| panic!("missing {contains:?} in {screen:#?}"))
+}
+
+#[test]
+fn models_dev_warning_renders_under_its_provider() {
+    let mut report = report();
+    report.providers[0].models_dev_warning =
+        Some("models.dev: 0 of 1 zeta models matched".to_owned());
+    let lines = screen(&Doctor::open(report), 100, 40);
+    let provider_row = line(&lines, "zeta: key found");
+    assert!(
+        lines[provider_row + 1].contains("models.dev: 0 of 1 zeta models matched"),
+        "{lines:?}"
+    );
 }
 
 #[test]
