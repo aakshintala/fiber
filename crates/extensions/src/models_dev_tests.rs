@@ -483,6 +483,24 @@ fn cautious_model_fills_only_the_fields_the_provider_left_missing() {
     assert_eq!(zeroed.max_output_tokens, Some(8_192));
     assert_eq!(zeroed.input, ["text"]);
     assert!(zeroed.is_new);
+
+    let guessed = |input, context_window, max_output_tokens, cost| config::Guessed {
+        input,
+        context_window,
+        max_output_tokens,
+        cost,
+    };
+    assert_eq!(window_only.guessed, guessed(true, false, true, true));
+    assert_eq!(output_only.guessed, guessed(true, true, false, true));
+    assert_eq!(input_only.guessed, guessed(false, true, true, true));
+    assert_eq!(zeroed.guessed, guessed(true, true, true, true));
+    let priced = super::cautious_model(model(json!({"cost": {"input": 1.0, "output": 2.0}})));
+    assert_eq!(priced.guessed, guessed(true, true, true, false));
+    // A second pass sees the filled values and keeps the record.
+    assert_eq!(
+        super::cautious_model(zeroed.clone()).guessed,
+        zeroed.guessed
+    );
 }
 
 // models.dev serves each source's rows under `models`, beside the source's

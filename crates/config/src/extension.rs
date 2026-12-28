@@ -384,6 +384,21 @@ pub enum Login {
     Browser,
 }
 
+/// Which of a new model's fields hold Fiber's guess rather than a value
+/// its provider gave (`docs/model-routing.md`, "Which models exist, and
+/// what Fiber knows about them").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Guessed {
+    /// The input kinds.
+    pub input: bool,
+    /// The context window.
+    pub context_window: bool,
+    /// The output token limit.
+    pub max_output_tokens: bool,
+    /// The price, which stays absent.
+    pub cost: bool,
+}
+
 /// One model in a provider's data (`docs/model-routing.md`, "What a provider
 /// extension declares").
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -391,6 +406,9 @@ pub struct ModelData {
     /// Whether Fiber found no metadata source for this vendor-listed model.
     #[serde(skip)]
     pub is_new: bool,
+    /// Which fields of a new model Fiber filled with a guess.
+    #[serde(skip)]
+    pub guessed: Guessed,
     /// The model's id, as the vendor spells it.
     pub id: String,
     /// The model name sent in provider requests; absent means the `id`.

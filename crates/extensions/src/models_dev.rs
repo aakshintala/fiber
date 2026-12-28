@@ -677,6 +677,11 @@ fn cautious(models: Vec<ModelData>) -> Vec<ModelData> {
 
 fn cautious_model(mut model: ModelData) -> ModelData {
     model.is_new = true;
+    // Only ever set: a second pass sees the values the first one filled.
+    model.guessed.input |= model.input.is_empty();
+    model.guessed.context_window |= model.context_window.is_none_or(|value| value == 0);
+    model.guessed.max_output_tokens |= model.max_output_tokens.is_none_or(|value| value == 0);
+    model.guessed.cost |= model.cost.is_none();
     if model.input.is_empty() {
         model.input = vec!["text".to_owned()];
     }
@@ -712,6 +717,7 @@ fn enrich(
             let mut model = if let Some(table) = table {
                 let mut model = table.clone();
                 model.is_new = false;
+                model.guessed = Default::default();
                 // A discovered Some, non-empty, or true value wins; unset values keep the package value.
                 model.id = discovered.id;
                 model.protocol = discovered.protocol;
@@ -764,6 +770,7 @@ fn enrich(
             } else {
                 let mut model = discovered;
                 model.is_new = false;
+                model.guessed = Default::default();
                 model
             };
             if fetched.is_some() {
