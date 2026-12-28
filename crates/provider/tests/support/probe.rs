@@ -1,7 +1,7 @@
 //! What the `probe` jig shares with its binary test: the probe's logic
 //! (argument parsing, request builders, the three-step run, verdicts,
 //! report lines, exit code). The jig includes this file with `#[path]`,
-//! and `tests/probe_jig.rs` does the same; the unit tests live in
+//! and `tests/integration/probe_jig.rs` does the same; the unit tests live in
 //! `probe_tests.rs`, so they run inside that binary.
 
 #![allow(dead_code, reason = "each user of this module needs only part of it")]
