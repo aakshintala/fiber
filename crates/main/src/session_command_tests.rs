@@ -1263,3 +1263,34 @@ fn a_hub_connection_ended_before_fiber_exited_is_not_a_crash() {
         "a cleanly closed session is recorded as crashed:\nsession_left: {left}\nrecent.jsonl:\n{rows}"
     );
 }
+
+#[test]
+fn a_rewinds_early_tools_list_is_its_parents() {
+    let info = |name: &str| contract::events::ToolInfo {
+        name: name.to_owned(),
+        source: contract::events::ToolSource::Builtin,
+        state: contract::events::ToolState::Full,
+        bytes: 1,
+        tokens: None,
+    };
+    let listed = |modes: &r#loop::ToolModes, parent| {
+        let (infos, built_in_off) =
+            super::early_tools(vec![info("read"), info("write")], modes, parent);
+        let names: Vec<_> = infos.into_iter().map(|info| info.name).collect();
+        (names, built_in_off)
+    };
+    let off = r#loop::ToolModes {
+        tools: [("read".to_owned(), false)].into(),
+        default_off: false,
+    };
+    let on = r#loop::ToolModes::default();
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let both = (false, names(&["read", "write"]));
+    assert_eq!(
+        listed(&off, Some(&both)),
+        (vec!["read".into(), "write".into()], false)
+    );
+    let without = (true, names(&["write"]));
+    assert_eq!(listed(&on, Some(&without)), (vec!["write".into()], true));
+    assert_eq!(listed(&off, None), (vec!["write".into()], true));
+}

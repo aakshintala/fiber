@@ -1201,6 +1201,17 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
             "root_level_test",
             "Flaky tests: extensions::integration",
         ),
+        (
+            "config::integration",
+            "credentials::case",
+            "Flaky tests: config::credentials",
+        ),
+        (
+            "provider::integration",
+            "responses::case",
+            "Flaky tests: provider::responses",
+        ),
+        ("provider::wiring", "case", "Flaky tests: provider::wiring"),
     ] {
         assert_eq!(flake_title(binary, test), title, "{binary} {test}");
     }
