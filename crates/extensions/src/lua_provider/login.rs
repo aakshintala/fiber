@@ -103,11 +103,8 @@ impl LuaProvider {
     }
 
     /// How long a login waits: the declared `credential()` timeout. `None`
-    /// for a process provider or when the registration cannot be read.
+    /// when the registration cannot be read.
     pub fn login_timeout(&self) -> Option<std::time::Duration> {
-        if self.process.is_some() {
-            return None;
-        }
         self.extension.ensure_provider(&self.name).ok()?;
         self.extension.provider_timeout(&self.name, "credential")
     }
