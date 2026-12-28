@@ -217,8 +217,9 @@ fn run(argv: &[String]) -> Result<(), String> {
             let mut reports = Vec::with_capacity(models.len());
             let budget = Arc::new(sweep::RequestBudget::new());
             // A live command prints its count on every exit from here on,
-            // error exits included. A dump counts its requests but sends none.
-            let _requests_line = live.then(|| RequestsLine(Arc::clone(&budget)));
+            // error exits included. A dump sends no request, so it prints none.
+            let _requests_line =
+                (live && dump.is_none()).then(|| RequestsLine(Arc::clone(&budget)));
             for model in &models {
                 let (provider, sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
                     let dumper = sweep::DumpProvider::new(dir)?;

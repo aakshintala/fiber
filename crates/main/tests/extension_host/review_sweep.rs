@@ -414,6 +414,82 @@ fn unreadable_notes_fail_before_provider_setup() {
     }
 }
 
+/// A live run whose provider refuses a request still ends with its count: the
+/// last line is `requests_sent=<n> limit=170`, with n the reviewer requests
+/// the provider received (`docs/testing/fakes.md`, "Live calls and evals").
+#[test]
+fn a_live_run_ends_with_the_count_after_a_refused_request() {
+    let server = ProviderServer::start_responding(|request| match request.path.as_str() {
+        "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+        "/v1/responses" => Response::status(400, "{\"error\":\"refused\"}"),
+        _ => Response::status(500, "unrouted"),
+    })
+    .unwrap();
+    let setup = Setup::without_provider();
+    install_test_provider_with_headers(&setup, &server.url(), &[], &[]);
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "test/m1"}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("a_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "test/m1", "--set", &set_path, "--runs", "1", "--live",
+        ],
+        &setup,
+    );
+    let received = server
+        .requests()
+        .iter()
+        .filter(|request| request.path == "/v1/responses")
+        .count();
+    assert!(received >= 1, "the reviewer request reached the provider");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout.lines().last(),
+        Some(format!("requests_sent={received} limit=170").as_str()),
+        "stdout: {stdout}"
+    );
+}
+
+/// A live `--dump` sends no request, so it prints no count
+/// (`docs/testing/fakes.md`, "Live calls and evals").
+#[test]
+fn a_live_dump_prints_no_request_count() {
+    let setup = Setup::new();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "model_lists": {"models_dev": false}}),
+    );
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let dump = setup.root.path().join("requests");
+    let output = run_sweep_with_home(
+        &[
+            "--models",
+            "fake/m",
+            "--set",
+            &set.display().to_string(),
+            "--runs",
+            "1",
+            "--dump",
+            &dump.display().to_string(),
+            "--live",
+        ],
+        &setup,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("requests_sent="), "stdout: {stdout}");
+}
+
 #[test]
 fn help_lists_sweep_configuration_flags() {
     let output = run_sweep(&["--help"]);
