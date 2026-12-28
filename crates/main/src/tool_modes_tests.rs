@@ -20,6 +20,10 @@ fn absent_keys_leave_every_tool_on() {
 #[test]
 fn the_default_and_each_name_are_read() {
     let rig = Rig::new("fiber-tool-modes");
+    assert_eq!(
+        modes(&rig, &["tools_default=script_only"]).default,
+        ToolMode::ScriptOnly
+    );
     let read = modes(
         &rig,
         &[

@@ -417,6 +417,7 @@ impl Loop {
         self.load_after_reload = true;
         self.invalidate_sandbox(PreambleReason::Reload)?;
         if self.opened {
+            self.skills.set_skill_on(self.lists_skills());
             let skills = self.skills.reload_check();
             for notice in group_notices(skills.notices, grouped_lead) {
                 self.write(&Event::Notice(notice), None, None)?;

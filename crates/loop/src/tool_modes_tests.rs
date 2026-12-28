@@ -940,6 +940,39 @@ fn notices(lines: &[Envelope]) -> Vec<&str> {
 }
 
 #[test]
+fn code_mode_only_default_hides_builtins_but_keeps_the_runner() {
+    let ran = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    let seen = turn(
+        vec![Scripted::text("done")],
+        vec![outer, Arc::new(Fake::new("read", &ran))],
+        ToolModes {
+            default: ToolMode::ScriptOnly,
+            ..ToolModes::default()
+        },
+    );
+    assert_eq!(
+        seen.requests[0]
+            .tools
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect::<Vec<_>>(),
+        ["codemode"]
+    );
+    assert!(
+        seen.requests[0]
+            .system_prompt
+            .contains("# Script-only tools")
+    );
+    assert!(seen.requests[0].system_prompt.contains("read"));
+    assert!(
+        notices(&seen.lines)
+            .iter()
+            .any(|n| n.contains("tool_search") && n.contains("script_only"))
+    );
+}
+
+#[test]
 fn a_script_only_tool_is_not_declared_and_a_script_calls_and_looks_it_up() {
     let ran: Arc<Mutex<Vec<&'static str>>> = Arc::default();
     let (outer, returned) = runner(&ran, Some("read"), Some("read"));
