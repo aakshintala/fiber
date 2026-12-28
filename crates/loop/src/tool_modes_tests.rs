@@ -1255,3 +1255,91 @@ fn a_command_calls_a_script_only_tool_and_not_an_off_one() {
     }
     assert_eq!(*ran.lock().unwrap(), ["read"]);
 }
+
+#[test]
+fn skills_are_not_listed_before_a_build_when_no_declared_tool_runs_scripts() {
+    let ran = Arc::default();
+    let (outer, _) = runner(&ran, None, None);
+    let looped = Builder::new(Vec::new())
+        .tools(vec![
+            outer,
+            Arc::new(Fake::new("skill", &ran)),
+            Arc::new(Fake::new("read", &ran)),
+        ])
+        .wire(|mut looped| {
+            looped.prompt.modes = script_only(&["skill"]);
+            looped
+                .prompt
+                .modes
+                .tools
+                .insert("codemode".into(), ToolMode::Off);
+            looped
+        })
+        .build()
+        .looped;
+    assert!(!looped.lists_skills());
+}
+
+#[test]
+fn a_rewind_does_not_count_declared_non_scripts_or_an_off_runner() {
+    let ran = Arc::default();
+    let tools = || {
+        let (outer, _) = runner(&ran, None, None);
+        vec![
+            outer,
+            Arc::new(Fake::new("skill", &ran)) as Arc<dyn Tool>,
+            Arc::new(Fake::new("read", &ran)),
+        ]
+    };
+    let mut modes = script_only(&["skill"]);
+    modes.tools.insert("codemode".into(), ToolMode::Off);
+    let parent = parent(tools(), modes);
+    let (looped, _) = rewound(
+        &parent,
+        tools(),
+        ToolModes::default(),
+        Arc::new(ScriptedProvider::new(Vec::new())),
+        None,
+    );
+    assert!(!looped.lists_skills());
+}
+
+#[test]
+fn an_inner_unknown_tool_lists_callable_tools_but_not_off_tools() {
+    let ran = Arc::default();
+    let mut looped = Builder::new(Vec::new())
+        .tools(vec![
+            Arc::new(Fake::new("read", &ran)),
+            Arc::new(Fake::new("write", &ran)),
+        ])
+        .wire(|mut looped| {
+            looped.prompt.modes = script_only(&["read"]);
+            looped
+                .prompt
+                .modes
+                .tools
+                .insert("write".into(), ToolMode::Off);
+            looped
+        })
+        .build()
+        .looped;
+    let (answer, answered) = std::sync::mpsc::channel();
+    looped
+        .run_alone(contract::inbox::InnerCallRequest {
+            extension: "ext".into(),
+            command: CommandId("c_1".into()),
+            name: "missing".into(),
+            arguments: json!({}),
+            cancel: Arc::new(fakes::CancelToken::new()),
+            taken: Box::new(|| {}),
+            answer: Box::new(move |done| answer.send(done).unwrap()),
+        })
+        .unwrap();
+    let done = answered.try_recv().unwrap();
+    let error = done.error.unwrap();
+    assert_eq!(error.code, contract::ErrorCode::UnknownTool);
+    assert_eq!(
+        error.message,
+        "No tool is named `missing`. The tools are `read`."
+    );
+}

@@ -1006,10 +1006,7 @@ pub const KEYS: &[Key] = &[
         Count,
         YES,
         Some("5000"),
-        untabbed(
-            "Extension startup timeout",
-            "Milliseconds a process extension has to start.",
-        ),
+        untabbed("Extension startup timeout", "Nothing reads this setting."),
     ),
     key(
         "extensions.*.commands.*",

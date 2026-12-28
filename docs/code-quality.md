@@ -5,8 +5,7 @@ is what is true now, not a plan. It is settled by
 [Code quality: what makes Rust code mergeable](https://github.com/aakshintala/fiber/issues/64);
 that ticket's resolution holds the rationale and the rejected alternatives.
 
-It covers Fiber's own code. An extension's Lua or a process extension's
-program is its author's. How tests are written is `docs/testing.md`, which
+It covers Fiber's own code. An extension's Lua is its author's. How tests are written is `docs/testing.md`, which
 crates may be used is `docs/dependencies.md`, and who implements and reviews
 a change is `docs/workflow.md`.
 
@@ -129,7 +128,6 @@ the code and the list disagree.
 | `fakes` | `crates/fakes/src/alloc.rs` | the counting allocator implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System` |
 | `main` | `crates/main/src/alloc_stats.rs` | the counting allocator implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System` |
 | `diag` | `crates/diag/src/alloc_stats_tests.rs` | the test-only counting mirror implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System`; the test calls it explicitly, never installing it |
-| `fakes` | `crates/fakes/examples/process-extension.rs` | the SIGTERM marker handler registers with `signal-hook` and writes its file with async-signal-safe `libc` calls |
 | `main` | `crates/main/tests/support/mod.rs` | the test-only Linux child spawn grants its parent ptrace access before exec when timeout stacks are enabled |
 | `main` | `crates/main/tests/support/mod.rs` | the test-only hub-log wait registers its `kqueue` vnode watch and parks for a hub.log write on macOS; the vnode fd is the watch's own open file and each event buffer is stack-owned |
 

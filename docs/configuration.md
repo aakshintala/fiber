@@ -181,7 +181,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `mcp.servers."<name>"` | none | yes, with approval | An MCP server ("MCP servers"). |
 | `repository_extensions` | none | yes, with approval | The extension packages the repository ships: a list of objects with `path`, inside the repository, and `required`, default false (`docs/extensions.md`, "Code a repository ships"). Set anywhere but the repository's file, it is ignored with a `notice`. |
 | `extensions."<name>".enabled` | true | no | Whether an installed extension's non-provider parts load; `false` globally and `true` in a project's file scopes those parts to that project (`docs/extensions.md`, "Code a repository ships"). Provider data and discovery ignore this key: credential presence is their switch. In a mixed package, `false` still suppresses init, commands and hooks. |
-| `extensions."<name>".startup_timeout_ms` | 5000 | yes | A process extension's startup deadline. |
+| `extensions."<name>".startup_timeout_ms` | 5000 | yes | Nothing reads it. |
 | `extensions."<name>".commands."<command>"` | none | yes | A new name for one of the extension's commands, when two extensions clash. |
 | `extensions."<name>".tools.enabled`, `extensions."<name>".tools.disabled` | none | yes | Lists of the extension's tool names to declare or leave out, as an MCP server's `tools.enabled` and `tools.disabled` do ("MCP servers"); the terminal's `/tools` switch writes them (`docs/tui.md`, "Swapped views"). |
 | `extensions."<name>".providers.disabled` | none | yes | The extension's provider names to leave out. |
@@ -566,12 +566,6 @@ holds what `docs/extensions.md` ("What a package holds") lists:
   "binaries": {
     "darwin-arm64": { "url": "https://...", "sha256": "..." }
   },
-  "process": {
-    "program": "node",
-    "args": ["dist/main.js"],
-    "required": false,
-    "exit_timeout_ms": 2000
-  },
   "install": ["npm", "ci"],
   "memory_mib": 8,
   "repo_settings": ["workspace_url"],
@@ -591,8 +585,7 @@ holds what `docs/extensions.md` ("What a package holds") lists:
 
 `fiber` is the lowest Fiber version it runs on. `api` is the extension API's
 major version it was written for; Fiber loads it only when that is Fiber's own
-(`docs/extensions.md`, "The extension API version"). `process` is present only for
-a process extension, and `exit_timeout_ms` has no default. Its `program` follows the same rule as a Lua `host.exec` program: a path containing `/` that is not absolute resolves against the package directory and must stay inside it, a bare name resolves on `PATH`, and an absolute path is used as written. A Lua extension's
+(`docs/extensions.md`, "The extension API version"). A Lua extension's
 entry script is `init.lua` at the top of its directory; its provider's Lua is
 `providers/<name>.lua`. Each `providers` key must be one filename, not a path.
 A TUI extension's entry script is `tui/init.lua`. Its manifest declares `tui.session_versions`, the session-half version range the TUI extension works with (`docs/extensions.md`, "Client halves"). The range is an object: `min` is required and inclusive, `before` is optional and exclusive, and both are version tags in the form `docs/extensions.md`, "Versions", uses (`v1.4.0`) that compare as SemVer. A candidate version is refused as either bound; a session half that runs one is compared with the range like any other. With no `before`, the range has no upper bound. A session half's version `v` is in the range when `min <= v`, and also `v < before` when `before` is given. Any other version follows "Client halves": the client half is inert for that session, the built-in draws, and one notice names the extension and both versions. An install reads the range without running Lua, and refuses a range with a missing `min`, a value that is not a version tag, or `before` at or below `min`.
