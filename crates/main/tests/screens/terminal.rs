@@ -3508,8 +3508,7 @@ fn log_in_as(run: &mut support::pty::Run, label: &str) {
 /// One person's two accounts from a terminal attached to `hub`'s sessions:
 /// log both in, take a turn, switch, take a turn, log the second out, and
 /// start a new session. `client` is the other device, or `None` for a
-/// terminal on the hub's own machine (`docs/testing/journeys.md`, "Sign in
-/// and out, or switch accounts").
+/// terminal on the hub's own machine (see `docs/testing/journeys.md`).
 fn account_journey(hub: &support::Setup, server: &ProviderServer, client: Option<&support::Setup>) {
     let mut run = match client {
         Some(client) => terminal(client, 120, 32, &["--hub", "box"], &[]),
