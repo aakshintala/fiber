@@ -102,6 +102,7 @@ impl Repo {
             .arg(script)
             .args(base)
             .env("PATH", path)
+            .env("RELEASE_SWITCH_XTASK", env!("CARGO_BIN_EXE_xtask"))
             .env("RUNNER_TEMP", self.temp.path())
             .env("FAKE_CARGO_FAIL_IN", fail_in)
             .env("FAKE_CARGO_LOG", self.temp.path().join("cargo-targets"))
@@ -336,6 +337,43 @@ fn a_head_that_does_not_build_fails_the_script() {
     assert!(
         !out.contains("release-size: base"),
         "the base is never reached: {out}"
+    );
+}
+
+#[test]
+fn debug_controls_in_either_head_binary_refuse_the_cache() {
+    for binary in ["fiber", "fiber-keeper"] {
+        let repo = Repo::new();
+        let tools = TempDir::new("release-switch-strip");
+        tools.write("strip", "#!/usr/bin/env bash\nset -euo pipefail\ncp \"$3\" \"$2\"\nif [ \"${3##*/}\" = \"$CONTAMINATE\" ]; then printf FIBER_TEST_CLOCK >> \"$2\"; fi\n");
+        fs::set_permissions(
+            tools.path().join("strip"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let (code, out) = repo.release_size_with_tools(
+            None,
+            NEVER,
+            &[("CONTAMINATE", binary)],
+            Some(tools.path()),
+        );
+        assert_ne!(code, Some(0), "{out}");
+        assert!(
+            out.contains(&format!(
+                "head/{binary}: contains debug-only FIBER_TEST_CLOCK"
+            )),
+            "{out}"
+        );
+        assert!(!repo.temp.path().join("release/cache").exists());
+    }
+    let repo = Repo::new();
+    let (code, out) = repo.release_size(None, NEVER, &[]);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        repo.temp
+            .path()
+            .join("release/cache/fiber-keeper")
+            .is_file()
     );
 }
 

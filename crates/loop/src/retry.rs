@@ -329,6 +329,7 @@ impl crate::Loop {
     /// that lands before the park is still seen. The reviewer shares it for
     /// its one retry wait (`docs/permissions.md`, "Its verdict").
     pub(crate) fn wait_retry(&self, until: std::time::Instant) -> bool {
+        let _waiting = support::clock::waiting("session.retry", until);
         let wake = Arc::new(SharedWake::default());
         let keeper: Arc<dyn Wake> = wake.clone();
         let clock = self.log.clock().clone();

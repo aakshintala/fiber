@@ -783,6 +783,7 @@ impl Hub {
         };
         // Held into the park: a change or a signal that lands after the
         // checks wakes this thread instead of nobody.
+        let _waiting = until.map(|until| support::clock::waiting("hub.idle", until));
         self.tick.park(self.clock.as_ref(), guard, until);
         Idle::Woken
     }

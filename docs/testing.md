@@ -185,10 +185,13 @@ comparing. Behaviour that depends on time, such as a monitor's deadline or a
 retry's backoff, is tested at crate level under an injected clock. No test
 sleeps on the wall clock (`docs/tools.md`, "Background jobs"), except `main`'s
 test of the real clock's own `sleep`: it sleeps 1 ms and asserts the clock
-advanced at least that much. The rule binds a test's own waits. Fiber's own
-bounded retry, such as `doors::hub::connect` retrying the hub's socket on the
-injected clock, runs on the real clock when a binary-level test drives it
-against a real process.
+advanced at least that much. The rule binds a test's own waits. A binary-level
+test moves the program's clock past a limit Fiber keeps itself, using
+`MovedClock` on the debug build (`docs/testing/fakes.md`, "Fakes"). A new test
+does not sit out such a limit unless real time is its subject. This includes
+Fiber's bounded retry, such as `doors::hub::connect` retrying the hub's socket.
+Only child processes receive the clock switch: the test's own `Deadline`
+stays on real time.
 
 A timeout the kernel keeps for each socket call, such as a connect or read
 timeout, reads no clock in Fiber. It is tested by injecting a short limit
@@ -300,7 +303,13 @@ A test receives from a channel through a `Deadline`, never with a raw `recv_time
 
 A test advances a fake clock only after a signal that the code under test is
 waiting on that clock (past its own clock check); a parked caller alone is not
-that signal. A test advances a fake clock to a named park only through
+that signal. For the real program under `MovedClock`, mark a named limit before
+triggering the action, wait for its new clock record, then move. The record is
+written inside the wait, after the program's clock check and its done check,
+while holding the mutex a clock wake needs. A computed deadline is not that
+signal. Moves wake subscribed waiters; kernel timeouts and time spent in other
+programs stay real.
+A test advances a fake clock to a named park only through
 `fakes::clock::FakeClock::advance_when_parked`, naming the expected instant;
 a poll driver that is the clock's only mover uses
 `fakes::clock::FakeClock::try_advance_when_parked` instead. Raw

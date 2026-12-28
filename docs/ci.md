@@ -711,7 +711,10 @@ every push ("The backstop on `main`").
 
 One more Linux x86_64 job builds the release profile for the target that
 ships, `x86_64-unknown-linux-musl` (`docs/releasing.md`), at the pushed
-commit (`scripts/release-size`). It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
+commit (`scripts/release-size`). On each head it builds, the script runs
+`cargo xtask release-switch` on the stripped `fiber` and `fiber-keeper` to
+refuse a debug clock control in either artifact, before writing the cache.
+It checks the stripped `fiber` binary is under 30 MiB (31,457,280 bytes) and the `fiber-keeper` binary is under 3,622,720 bytes, then
 runs the benchmarks that judge each push, every row at 5 runs including the
 10-busy-turns workload (`docs/performance.md`). A breach
 fails the backstop, which files an issue instead of stopping a merge. A
@@ -966,8 +969,11 @@ workflow publishes anything, it:
 - runs the full test suite, with no selection, on all three platforms, with
   binary-level tests run against the unpacked `fiber` and matching
   `fiber-keeper` from those exact artifacts, except the keeper cases that
-  shorten the post-crash bound, which need a debug-only setting
-  (`docs/tools.md`, "The keeper") and run against the gate's debug build;
+  shorten the post-crash bound and the moved-clock cases, which need
+  debug-only controls (`docs/tools.md`, "The keeper", and
+  `docs/testing/fakes.md`, "Fakes") and run against the gate's debug build;
+  the suite also checks that neither shipped binary contains the debug
+  clock control and that both debug binaries do contain it;
   this includes the built binary's fresh-home install of the docs and
   extensions archives
 - uses the release merge's version and `CHANGELOG.md` section, while the tag

@@ -307,6 +307,7 @@ pub(crate) fn await_bind(
 ) -> Bind {
     let began = hub.clock.now();
     let deadline = began + START_DEADLINE;
+    let _waiting = support::clock::waiting("hub.bind", deadline);
     loop {
         if started.exited().is_some() {
             return Bind::Exited;

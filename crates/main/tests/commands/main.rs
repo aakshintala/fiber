@@ -35,6 +35,7 @@ mod pwd;
 mod release_install;
 mod release_notes;
 mod release_pack;
+mod release_switch;
 mod resume;
 mod setup;
 mod slash_aliases;

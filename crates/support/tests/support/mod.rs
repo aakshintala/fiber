@@ -6,6 +6,8 @@
     reason = "shared helpers have callers in separate test binaries"
 )]
 
+pub(crate) mod jig;
+
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
