@@ -3482,6 +3482,134 @@ fn credential_with_a_label_switches_and_saves() {
     credential_journey(None);
 }
 
+/// Stores `<label>-key` under `label` through the open `/login` list, then
+/// leaves the reviewer step without saving, back on the list.
+#[track_caller]
+fn log_in_as(run: &mut support::pty::Run, label: &str) {
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the key entry", |grid| shows(grid, "Key for fake:"));
+    run.write(format!("{label}-key").as_bytes());
+    run.write(b"\t");
+    let mark = run.write(label.as_bytes());
+    run.wait_screen(mark, "the typed label", |grid| shows(grid, label));
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the reviewer step", |grid| {
+        shows(grid, "Enter/Space save")
+    });
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the provider list again", |grid| {
+        shows(grid, "Enter log in")
+    });
+}
+
+/// One person's two accounts from a terminal attached to `hub`'s sessions:
+/// log both in, take a turn, switch, take a turn, log the second out, and
+/// start a new session. `client` is the other device, or `None` for a
+/// terminal on the hub's own machine (`docs/testing/journeys.md`, "Sign in
+/// and out, or switch accounts").
+fn account_journey(hub: &support::Setup, server: &ProviderServer, client: Option<&support::Setup>) {
+    let mut run = match client {
+        Some(client) => terminal(client, 120, 32, &["--hub", "box"], &[]),
+        None => terminal(hub, 120, 32, &[], &[]),
+    };
+    run.wait_screen_any("the first-run login", |grid| shows(grid, "Log in"));
+    run.ready();
+    log_in_as(&mut run, "home");
+    log_in_as(&mut run, "work");
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the login list closed", |grid| !shows(grid, "Log in"));
+    if client.is_some() {
+        // Another device carries no workspace of the hub's: choose one.
+        let mark = run.write(b"w");
+        run.wait_screen(mark, "the focused hub workspace", |grid| shows(grid, "› w"));
+        let mark = run.write(b"\r");
+        run.wait_screen(mark, "the chosen hub workspace", |grid| {
+            !shows(grid, "Workspaces") && !shows(grid, "[no workspace]")
+        });
+    }
+    assert!(server.requests().is_empty(), "logging in bills nothing");
+
+    let mark = run.write(b"first\r");
+    run.turn_finished(mark);
+    assert_eq!(server.requests().len(), 1);
+    assert_fingerprint(&server.requests()[0], "Bearer home-key");
+
+    let mark = run.write(b"/credential work\r");
+    run.wait_screen(mark, "the cache rebuild notice", |grid| {
+        shows(grid, "cache_rebuild")
+    });
+    let mark = run.write(b"second\r");
+    assert!(server.await_requests(2, hub.deadline), "the second request");
+    run.turn_finished(mark);
+    assert_eq!(server.requests().len(), 2);
+    assert_fingerprint(&server.requests()[1], "Bearer work-key");
+
+    let mark = run.write(b"/logout\r");
+    run.wait_screen(mark, "the logout list", |grid| shows(grid, "Enter delete"));
+    // The account in use, `work`, is listed first and focused.
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the confirmation", |grid| {
+        shows(grid, "Delete fake/work?")
+    });
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the removed account", |grid| {
+        shows(grid, "Removed credentials/fake/work")
+    });
+    assert!(!hub.home().join("credentials/fake/work").exists());
+    assert!(hub.home().join("credentials/fake/home").exists());
+    let mark = run.write(b"\x1b[27u");
+    run.wait_screen(mark, "the logout list closed", |grid| {
+        !shows(grid, "Enter delete")
+    });
+
+    // A new session asks for the account this one was using: it is refused,
+    // and the other account is not billed in its place.
+    let mark = run.write(b"/clear\r");
+    run.wait_screen(mark, "the refused new session", |grid| {
+        shows(grid, "credential_missing")
+    });
+    assert_eq!(server.requests().len(), 2, "nothing sent after logout");
+    quit_live(run);
+}
+
+/// A hub-side provider whose only keys are the ones `/login` stores, with
+/// the first-run import offer already answered.
+fn account_provider(setup: &support::Setup, server: &ProviderServer) {
+    provider_full(setup, &json!({}), server, None, "FIBER_TEST_NO_KEY");
+    for receipt in ["import-claude-code.json", "import-codex.json"] {
+        write_json(
+            &setup.home().join(receipt),
+            &json!({"source": receipt, "imported_at": 1}),
+        );
+    }
+}
+
+#[test]
+fn each_account_is_billed_after_a_switch_and_not_after_logout() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    account_provider(&setup, &server);
+    account_journey(&setup, &server, None);
+}
+
+#[test]
+fn each_account_is_billed_after_a_switch_and_not_after_logout_from_another_device() {
+    let hub = support::Setup::new();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    account_provider(&hub, &server);
+    let served = installed_hub(&hub);
+    let client = paired_client(&hub, &served, false);
+    let _session = support::SessionGuard::arm(
+        hub.deadline,
+        &hub.home(),
+        &hub.workspace().to_string_lossy(),
+    );
+    account_journey(&hub, &server, Some(&client));
+    // The other device stored neither account.
+    assert!(!client.home().join("credentials/fake").exists());
+    reap_served(served);
+}
+
 /// Installs both credential-taking providers in one extension.
 fn credential_provider_pair(setup: &support::Setup, server: &ProviderServer) {
     let source = setup.root.path().join("credential-pair");
