@@ -36,6 +36,25 @@ fn import(setup: &Setup, args: &[&str]) -> Output {
     Output::from(run_to_exit(setup.deadline, "fiber import", command))
 }
 
+/// An import that finds nothing still says so, on a first run and again
+/// once its receipt stands.
+#[test]
+fn an_empty_import_says_what_it_did() {
+    for source in ["claude-code", "codex"] {
+        let setup = Setup::new();
+        for expected in ["nothing to import from", "already imported from"] {
+            let out = import(&setup, &["import", source]);
+            assert_eq!(out.code, Some(0), "{}", out.stderr);
+            let dir = if source == "codex" {
+                "~/.codex"
+            } else {
+                "~/.claude"
+            };
+            assert_eq!(out.stdout, format!("{expected} {dir}\n"), "{}", out.stderr);
+        }
+    }
+}
+
 /// Writes `content` to `rel` under the test root, creating parents.
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);
