@@ -131,10 +131,11 @@ impl Browser for Attended {
             return;
         };
         if let Ok(mut out) = self.out.lock() {
-            let minutes = within.as_secs().div_ceil(60);
+            let minutes = within.as_millis().div_ceil(60_000);
+            let unit = if minutes == 1 { "minute" } else { "minutes" };
             writeln!(
                 out,
-                "Waiting up to {minutes} minutes for the code; press Ctrl+C to cancel."
+                "Waiting up to {minutes} {unit} for the code; press Ctrl+C to cancel."
             )
             .unwrap_or(());
         }

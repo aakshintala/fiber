@@ -839,23 +839,6 @@ fn steps_without_an_answer_print_their_skip_lines() {
         "skipped providers: run fiber login\n"
     );
     let mut err = Vec::new();
-    assert_eq!(
-        step_import(
-            &setup.home(),
-            &flags,
-            &config::no_personal_sources,
-            &test_clock(),
-            None,
-            &mut err
-        )
-        .unwrap(),
-        0
-    );
-    assert_eq!(
-        String::from_utf8(err).unwrap(),
-        "skipped import: run fiber import\n"
-    );
-    let mut err = Vec::new();
     assert_eq!(step_completions(&flags, None, &mut err).unwrap(), 0);
     assert_eq!(
         String::from_utf8(err).unwrap(),
@@ -1298,6 +1281,17 @@ fn setup_import_terminal_reports_done_and_skips_when_nothing_pends() {
         )
         .unwrap();
         child_report("skip", code);
+        child_case_marker("bare");
+        let code = step_import(
+            &home,
+            &flags,
+            &config::no_personal_sources,
+            &test_clock(),
+            None,
+            &mut std::io::stderr(),
+        )
+        .unwrap();
+        child_report("bare", code);
         fs::write(
             home.join("import-claude-code.json"),
             "{\"source\":\"claude-code\"}",
@@ -1345,18 +1339,17 @@ fn setup_import_terminal_reports_done_and_skips_when_nothing_pends() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(child_result(&stdout, "skip"), 0);
+    assert_eq!(child_result(&stdout, "bare"), 0);
     assert_eq!(child_result(&stdout, "done"), 0);
     assert_eq!(child_result(&stdout, "piped"), 0);
     assert_eq!(
         child_segment(&stderr, "### case piped\n"),
         "Claude Code: already imported (done)\n"
     );
-    // Without `!` the nothing-pending case prints no skip line; with the
-    // receipt the done case prints a skip line it must not.
-    assert_eq!(
-        child_segment(&stderr, "### case skip\n"),
-        "skipped import: run fiber import\n"
-    );
+    // With no source directory nothing waits, so nothing is said to be
+    // skipped, at a terminal or piped.
+    assert_eq!(child_segment(&stderr, "### case skip\n"), "");
+    assert_eq!(child_segment(&stderr, "### case bare\n"), "");
     assert_eq!(
         child_segment(&stderr, "### case done\n"),
         "Claude Code: already imported (done)\n"
@@ -1891,6 +1884,7 @@ fn setup_without_answers_skips_every_step() {
         return;
     }
     let setup = Setup::new();
+    fs::create_dir_all(setup.root.path().join("person/.claude")).unwrap();
     let output = spawn_child(
         &setup,
         "setup_without_answers_skips_every_step",
@@ -2088,7 +2082,6 @@ fn setup_terminal_run_without_answers_skips_every_step() {
     assert_eq!(
         child_segment(&stderr, "### case blank\n"),
         "skipped providers: run fiber login\n\
-         skipped import: run fiber import\n\
          skipped model: run fiber setup --model <model>\n\
          skipped completions: run fiber setup --completions <shell>\n\
          Register the hub as a login service? [y/N]: "

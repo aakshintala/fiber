@@ -893,7 +893,11 @@ fn classify_server(
         let agrees = match kind {
             RawValue::Text(kind) if kind == "http" => url.is_some(),
             RawValue::Text(kind) if kind == "stdio" => command.is_some(),
-            _ => false,
+            RawValue::Text(_)
+            | RawValue::Flag(_)
+            | RawValue::List(_)
+            | RawValue::Table(_)
+            | RawValue::Unsupported => false,
         };
         if !agrees {
             refuse("`type` does not match a `url` or `command` Fiber imports".into());

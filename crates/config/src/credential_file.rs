@@ -67,18 +67,26 @@ impl CredentialFile {
     }
 
     /// Takes the lock without waiting. `None` when another holder has it.
-    /// Checks both the credential and lock directories for symbolic links;
+    /// Checks the lock file and both the credential and lock directories for
+    /// symbolic links;
     /// the lock's parent is created mode 0700 when absent. Hub-list locks
     /// persist under `locks/hub-list/`, separate from device tokens.
     pub fn try_lock(&self) -> Result<Option<CredentialLock>, ConfigError> {
         check_directories(&self.path)?;
         check_directories(&self.lock_path)?;
+        let lock_file = lock_name(&self.lock_path);
         loop {
+            // A link, which the open would follow, is never the lock file.
+            plain(&lock_file, false)?;
             let file = open_lock(&self.lock_path, LOCK_MODE)?;
+            #[cfg(test)]
+            if let Some(hook) = AFTER_OPEN.take() {
+                hook();
+            }
             match file.try_lock() {
                 // A holder may have discarded the file between the open
                 // and the lock: a lock on an unlinked file excludes nobody.
-                Ok(()) if !names(&lock_name(&self.lock_path), &file)? => {}
+                Ok(()) if !names(&lock_file, &file)? => {}
                 Ok(()) => {
                     return Ok(Some(CredentialLock {
                         _lock: file,
@@ -96,6 +104,15 @@ impl CredentialFile {
             }
         }
     }
+}
+
+/// What a test runs once, between opening the lock file and locking it.
+#[cfg(test)]
+type Hook = Box<dyn FnOnce()>;
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_OPEN: std::cell::Cell<Option<Hook>> = const { std::cell::Cell::new(None) };
 }
 
 /// The lock file beside `path`.

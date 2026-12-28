@@ -322,3 +322,30 @@ fn a_discarded_lock_leaves_no_file_and_still_excludes() {
     assert!(file.try_lock().unwrap().is_none());
     drop(held);
 }
+
+#[test]
+fn a_lock_opened_before_a_discard_never_joins_the_next_holder() {
+    let home = TempDir::new("credential-discard-race");
+    let file = open(home.path());
+    let first = file.try_lock().unwrap().unwrap();
+    let next = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (other, taken) = (file.clone(), std::rc::Rc::clone(&next));
+    AFTER_OPEN.set(Some(Box::new(move || {
+        first.discard().unwrap();
+        *taken.borrow_mut() = other.try_lock().unwrap();
+    })));
+    assert!(file.try_lock().unwrap().is_none());
+    assert!(next.borrow().is_some());
+}
+
+#[test]
+fn a_lock_file_that_is_a_symbolic_link_is_refused() {
+    let home = TempDir::new("credential-lock-link");
+    let file = open(home.path());
+    drop(file.try_lock().unwrap());
+    let lock_file = home.path().join("credentials/acme/default.lock");
+    fs::remove_file(&lock_file).unwrap();
+    fs::write(home.path().join("target"), "").unwrap();
+    std::os::unix::fs::symlink(home.path().join("target"), &lock_file).unwrap();
+    assert!(matches!(file.try_lock(), Err(ConfigError::NotPlain { .. })));
+}

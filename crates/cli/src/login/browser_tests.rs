@@ -534,6 +534,9 @@ fn a_failed_global_write_deletes_the_stored_file() {
     ));
     assert!(matches!(error, CliError::Config(_)), "{error:?}");
     assert!(setup.stored(EMAIL).is_none());
+    let lock = setup.home().join(format!("credentials/codex/{EMAIL}.lock"));
+    assert!(!lock.exists(), "{}", lock.display());
+    assert!(lock.parent().unwrap().is_dir(), "the lock was taken");
 }
 
 #[test]
@@ -718,16 +721,20 @@ fn attended_browser_delegates_open_and_show_to_its_inner_browser() {
     attended.open("https://auth.example/authorize");
     attended.login_waits(Duration::from_secs(900));
     attended.show("https://auth.example/device", "ABCD-1234");
+    attended.login_waits(Duration::from_millis(500));
+    attended.show("https://auth.example/device", "ABCD-1234");
 
     assert_eq!(
         String::from_utf8(written.0.lock().unwrap().clone()).unwrap(),
-        "Waiting up to 15 minutes for the code; press Ctrl+C to cancel.\n"
+        "Waiting up to 15 minutes for the code; press Ctrl+C to cancel.\n\
+         Waiting up to 1 minute for the code; press Ctrl+C to cancel.\n"
     );
 
     assert_eq!(
         inner.calls.lock().unwrap().as_slice(),
         [
             "open:https://auth.example/authorize",
+            "show:https://auth.example/device:ABCD-1234",
             "show:https://auth.example/device:ABCD-1234"
         ]
     );
