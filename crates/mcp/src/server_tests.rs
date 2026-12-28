@@ -1150,10 +1150,23 @@ fn a_stop_during_a_held_spawn_ends_the_start() {
     let watchdog = fakes::Watchdog::matching(&marker);
     let (held, result) = starting_held(&setup, &marker, Duration::from_secs(600));
     crate::registry::stop_every_start();
+    let grace = setup
+        .fake
+        .now()
+        .checked_add(support::group::GRACE)
+        .expect("grace");
+    setup.fake.advance_when_parked(
+        Some(grace),
+        None,
+        support::group::GRACE,
+        &Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+    );
     assert_shutdown_failed(
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&result)
-            .unwrap_or_else(|_| panic!("the held start ends at the stop within {WITHIN:?}")),
+            .unwrap_or_else(|_| {
+                panic!("the held start ends once the grace passes within {WITHIN:?}")
+            }),
     );
     release_and_await_the_late_reap(held);
     assert!(support::group::live().is_empty());
@@ -1212,7 +1225,11 @@ fn a_stop_while_a_running_server_is_handed_over_sends_it_sigterm() {
             .unwrap_or_else(|_| panic!("the stopped start ends within {WITHIN:?}")),
     );
     let got = std::fs::read_to_string(&marker);
-    assert_eq!(got.ok().as_deref(), Some("term\n"), "the server saw SIGTERM");
+    assert_eq!(
+        got.ok().as_deref(),
+        Some("term\n"),
+        "the server saw SIGTERM"
+    );
     assert!(support::group::live().is_empty());
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
