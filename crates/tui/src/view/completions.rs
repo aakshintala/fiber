@@ -23,12 +23,10 @@ const PREFER: u16 = 96;
 
 /// One dim body row.
 fn dim_row(text: String) -> Row {
-    Row {
-        spans: vec![Span::styled(text, Style::new().add_modifier(Modifier::DIM))],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text,
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The range line for the entries actually drawn: where the rows shown

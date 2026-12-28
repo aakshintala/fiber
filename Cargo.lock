@@ -994,7 +994,6 @@ dependencies = [
  "libc",
  "rustix",
  "serde_json",
- "signal-hook",
  "support",
 ]
 

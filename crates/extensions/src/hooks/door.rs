@@ -3,6 +3,7 @@
 
 use super::{SessionExtensions, notice};
 use contract::ErrorCode;
+use std::sync::Arc;
 use support::lock;
 
 impl contract::extension::ExtensionDoor for SessionExtensions {
@@ -13,18 +14,18 @@ impl contract::extension::ExtensionDoor for SessionExtensions {
         text: &str,
     ) -> Result<Box<dyn FnOnce() + Send>, contract::inbox::Rejection> {
         let admitted = self.commands.admit_with(id, name, text)?;
-        let wait = admitted.wait().clone();
-        let emit = admitted.emit_target();
+        let queued = Arc::clone(admitted.wait());
+        let lua = Arc::clone(admitted.lua());
         let extension = admitted.extension().to_owned();
         let command = name.to_owned();
         // One waiter thread per admitted command waits for the call's end;
         // an `Err` gives a `notice` naming the extension through the
-        // late-bound emitter.
+        // extension's late-bound emitter.
         std::thread::Builder::new()
             .name(format!("command {name}"))
             .spawn(move || {
-                if let Err(e) = wait.wait() {
-                    emit.emit(contract::events::Event::Notice(notice(
+                if let Err(e) = queued.wait() {
+                    lua.emit(contract::events::Event::Notice(notice(
                         ErrorCode::ExtensionFailed,
                         format!("Command `{command}` failed: {e}"),
                         Some(&extension),
@@ -35,7 +36,7 @@ impl contract::extension::ExtensionDoor for SessionExtensions {
                 code: ErrorCode::IoFailed,
                 message: format!("cannot start a thread: {e}"),
             })?;
-        let release = admitted.wait().clone();
+        let release = Arc::clone(admitted.wait());
         Ok(Box::new(move || release.release()))
     }
 
@@ -46,20 +47,18 @@ impl contract::extension::ExtensionDoor for SessionExtensions {
         for extension in self.attached_vms() {
             extension.seal();
         }
-        for live in &self.processes {
-            *lock(&live.services.model) = None;
-            *lock(&live.services.delegate) = None;
-        }
     }
 
     fn reply(
         &self,
-        reply: contract::commands::Reply,
-        ack: contract::inbox::Ack,
+        mut reply: contract::commands::Reply,
+        mut ack: contract::inbox::Ack,
     ) -> Option<(contract::commands::Reply, contract::inbox::Ack)> {
-        // In load order: the owner holding the request takes it. Process
-        // owners hold no requests yet, so the reply passes them by.
-        self.runtime.answer(reply, ack)
+        // In load order: the extension holding the request takes it.
+        for extension in &self.lua {
+            (reply, ack) = extension.answer(reply, ack)?;
+        }
+        Some((reply, ack))
     }
 }
 
@@ -68,8 +67,8 @@ impl SessionExtensions {
     /// while the live `attended` reader returns true.
     pub fn browse_with(
         &self,
-        browser: std::sync::Arc<dyn crate::Browser>,
-        attended: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
+        browser: Arc<dyn crate::Browser>,
+        attended: Arc<dyn Fn() -> bool + Send + Sync>,
     ) {
         self.browser.set(browser, attended);
     }

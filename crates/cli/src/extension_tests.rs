@@ -1166,11 +1166,9 @@ fn install_from_a_path_without_a_terminal_installs_and_names_it() {
 #[test]
 fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
     let setup = Setup::new();
-    let mut manifest = manifest(NAME_A);
-    manifest["process"] = serde_json::json!({"program": "prog-acme", "args": ["--serve", "8080"], "exit_timeout_ms": 0});
     let source = setup.source(
         "aaa",
-        &manifest,
+        &manifest(NAME_A),
         &[provider(
             "p",
             &["http://b.test/v1", "http://a.test/v1", "http://b.test/v1"],
@@ -1194,7 +1192,6 @@ fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
             "Install {NAME_A} from {}\n\
              Version v1.0.0\n\
              Provider p: http://a.test/v1, http://b.test/v1\n\
-             Runs the program: prog-acme --serve 8080\n\
              Go ahead? [y/N/s to show the full source] fiber: installed {NAME_A}\n",
             shown.display(),
         )

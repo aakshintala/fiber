@@ -22,7 +22,6 @@ mod jig_start;
 mod models_dev;
 mod oauth_server;
 mod overridden_clock;
-mod process_extension;
 mod process_group;
 pub mod process_read;
 mod provider_server;
@@ -61,7 +60,6 @@ pub use hold::Hold;
 pub use http_server::server::DropProbe;
 pub use models_dev::{models_dev_url, write_models_dev};
 pub use oauth_server::{OauthReply, OauthRequest, OauthServer, jwt};
-pub use process_extension::ProcessFixture;
 pub use process_group::{
     POLL, ProcessRow, WATCHDOG_SCRIPT, group_alive, group_empties, kill_group, kill_matching,
     kill_pid, matching, matching_exits, pid_alive, pids_exit, process_row, try_matching_exits,

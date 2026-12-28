@@ -29,15 +29,10 @@ fn dim_lines() -> (String, String) {
 
 /// One dim body row.
 fn dim_row(text: &str) -> Row {
-    Row {
-        spans: vec![Span::styled(
-            text.to_owned(),
-            Style::new().add_modifier(Modifier::DIM),
-        )],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text.to_owned(),
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The tabs, greedily packed into rows with a two-column gap. Each tab's
@@ -49,12 +44,7 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
     keymap::tab_layout(inner)
         .into_iter()
         .map(|cells| {
-            let mut row = Row {
-                spans: Vec::new(),
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            };
+            let mut row = Row::of(Vec::new());
             let mut used = 0u16;
             for cell in cells {
                 if cell.start > used {
@@ -89,20 +79,15 @@ fn tabs_rows(tab: usize, inner: u16) -> Vec<Row> {
 /// cursor after it.
 fn search_row(query: &str) -> Row {
     let (symbol, style) = crate::view::cursor::cursor_cell(None, Role::Surface, Role::Text);
-    Row {
-        spans: vec![
-            Span::styled(
-                "Type to search shortcuts".to_owned(),
-                Style::new().add_modifier(Modifier::DIM),
-            ),
-            Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
-            Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
-            Span::styled(symbol, style),
-        ],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::styled(
+            "Type to search shortcuts".to_owned(),
+            Style::new().add_modifier(Modifier::DIM),
+        ),
+        Span::styled("› ".to_owned(), Style::new().add_modifier(Modifier::DIM)),
+        Span::styled(query.to_owned(), Style::new().add_modifier(Modifier::BOLD)),
+        Span::styled(symbol, style),
+    ])
 }
 
 /// One column's wrapped rows, each padded to the column's width.
@@ -255,12 +240,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
         body.push(dim_row(&counts));
     }
     if chrome.blank {
-        body.push(Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        });
+        body.push(Row::of(Vec::new()));
     }
     body.extend(tabs_rows(map.tab(), inner));
     body.push(search_row(map.query()));

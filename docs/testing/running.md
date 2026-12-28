@@ -96,7 +96,17 @@ used unchanged. To run either test without `scripts/check`, set
 Run the suite from a shell outside any Fiber session. Inside one, such as
 through a session's shell tool, a test that starts `fiber session` through
 the shared session-spawn test helper is refused before it starts a child,
-with the helper's ancestor diagnostic. A test that starts `fiber` and sends
+with the helper's ancestor diagnostic. In a Yard job running on Fiber this
+refusal is expected, not a host fault: run the tests that do not start a
+session, name the refused tests in the job report, and end done. The check
+step runs all the tests, including those refused in the job.
+
+When diagnosing a flaky test that the job cannot run for this reason, do not
+rerun it. Work from the code and the failed check's log, quoting the failing
+assertion in the diagnosis; let the check step prove the fix. If the log and
+code settle no cause, say what evidence would settle it.
+
+A test that starts `fiber` and sends
 a session `prompt` is refused with `from_session` only when the caller and
 target walks share a session process hosted by that hub
 (`docs/permissions.md`, "Sessions on the sockets"). A nested hub's prompt
