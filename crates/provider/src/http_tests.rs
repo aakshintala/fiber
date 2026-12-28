@@ -1262,7 +1262,7 @@ fn observed(
     cancel: &std::sync::Arc<super::Cancel>,
     clock: std::sync::Arc<dyn contract::clock::Clock>,
 ) -> (
-    Result<super::ObservedSend, super::ObservedFailure>,
+    Result<super::Sent, super::SendFailure>,
     crate::redact::Secrets,
 ) {
     observed_with(url, headers, body, signer, route, cancel, clock, None)
@@ -1284,7 +1284,7 @@ fn observed_with(
     clock: std::sync::Arc<dyn contract::clock::Clock>,
     timing: Option<contract::diag::Timing>,
 ) -> (
-    Result<super::ObservedSend, super::ObservedFailure>,
+    Result<super::Sent, super::SendFailure>,
     crate::redact::Secrets,
 ) {
     let headers = headers.to_vec();
@@ -1294,7 +1294,11 @@ fn observed_with(
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             let mut secrets = crate::redact::Secrets::default();
-            let sent = super::post_signed_observed(
+            let observe = super::SendObservation {
+                clock: &clock,
+                timing: timing.as_ref(),
+            };
+            let sent = super::send_signed(
                 &url,
                 &headers,
                 body,
@@ -1302,8 +1306,7 @@ fn observed_with(
                 &route,
                 &cancel,
                 &mut secrets,
-                &clock,
-                timing.as_ref(),
+                Some(&observe),
             );
             (sent, secrets)
         },
@@ -1363,18 +1366,19 @@ fn signing_completes_before_the_send_stamp() {
         Ok(sent) => sent,
         Err(failed) => panic!("the observed send failed: {:?}", failed.error),
     };
+    let stamps = sent.stamps.expect("an observed send is stamped");
     let order = order.lock().unwrap().clone();
     assert_eq!(order.len(), 1);
     assert_eq!(order[0].0, "sign");
     assert!(
-        order[0].1 < sent.start,
+        order[0].1 < stamps.start,
         "signing completes before the send stamp"
     );
     assert!(
-        sent.start < sent.headers_at,
+        stamps.start < stamps.headers_at,
         "the send stamp precedes the headers stamp"
     );
-    assert_eq!(sent.status, 200);
+    assert_eq!(stamps.status, 200);
 }
 
 #[test]
@@ -1501,7 +1505,7 @@ fn valid_fixed_headers_send_unchanged() {
         Ok(sent) => sent,
         Err(failed) => panic!("valid fixed headers failed to send: {:?}", failed.error),
     };
-    assert_eq!(sent.status, 200);
+    assert_eq!(sent.stamps.map(|stamps| stamps.status), Some(200));
     let requests = server.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].header("x-test"), Some("fine"));
@@ -1760,7 +1764,7 @@ fn an_observed_success_counts_the_body() {
     let mut text = String::new();
     std::io::Read::read_to_string(&mut stream, &mut text).unwrap();
     assert_eq!(text, "hi");
-    assert_eq!(stream.count(), 2);
+    assert_eq!(stream.consumed(), 2);
 }
 
 #[test]
@@ -2948,7 +2952,11 @@ fn an_observed_proxy_send_times_its_one_socket() {
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             let mut secrets = crate::redact::Secrets::default();
-            let sent = super::post_signed_observed(
+            let observe = super::SendObservation {
+                clock: &clock,
+                timing: Some(&timing),
+            };
+            let sent = super::send_signed(
                 &url,
                 &[],
                 b"{}",
@@ -2956,8 +2964,7 @@ fn an_observed_proxy_send_times_its_one_socket() {
                 &route,
                 &cancel,
                 &mut secrets,
-                &clock,
-                Some(&timing),
+                Some(&observe),
             );
             match sent {
                 Ok(mut sent) => {

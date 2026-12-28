@@ -131,6 +131,24 @@ pub mod counted {
             assert_eq!(counted.consumed(), 3);
         }
 
+        /// Claims `usize::MAX` bytes per read and writes none, to reach the
+        /// count's limit.
+        struct Huge;
+
+        impl Read for Huge {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Ok(usize::MAX)
+            }
+        }
+
+        #[test]
+        fn the_count_saturates_at_the_limit() {
+            let mut counted = Counted::new(Huge);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.consumed(), u64::MAX);
+        }
+
         struct ThenFail(bool);
 
         impl Read for ThenFail {
