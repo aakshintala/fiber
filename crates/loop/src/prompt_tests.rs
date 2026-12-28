@@ -240,8 +240,8 @@ fn messages_md_bytes_are_pinned() {
 fn reviewer_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/reviewer.md"),
-        17_952,
-        0x94f6044f28db4572,
+        17_951,
+        0xdab7b916bc62f39e,
     );
 }
 
@@ -249,7 +249,7 @@ fn reviewer_md_bytes_are_pinned() {
 fn the_reviewer_second_pass_asks_for_the_verdict_tool_and_keeps_the_prose_form() {
     let second = crate::reviewer::sections().second;
     assert!(second.contains(
-        "Give your verdict by calling the `verdict` tool. Fill in `reason` first, in one sentence, then `verdict`, which is `allow` or `block`. A `block` needs a reason."
+        "Give your verdict with the `verdict` tool. Fill in `reason` first, in one sentence, then `verdict`, which is `allow` or `block`. A `block` needs a reason."
     ));
     assert!(second.contains(
         "When no `verdict` tool is offered, state your reason first, in one sentence, then put the standalone verdict word `allow` or `block` on the last non-empty line."
