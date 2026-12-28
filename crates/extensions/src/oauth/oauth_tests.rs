@@ -560,9 +560,9 @@ fn a_request_whose_query_cannot_be_read_is_unreadable_reply() {
 fn a_lock_whose_file_cannot_be_written_is_io_failed() {
     use std::os::unix::fs::PermissionsExt;
     let dir = fakes::TempDir::new("fiber-oauth-lock");
-    let credentials = dir.path().join("credentials");
-    std::fs::create_dir(&credentials).unwrap();
-    std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let locks = dir.path().join("locks");
+    std::fs::create_dir(&locks).unwrap();
+    std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o555)).unwrap();
     let pair = crate::CredentialPair {
         credential: "acme".to_owned(),
         label: "default".to_owned(),
@@ -576,7 +576,7 @@ fn a_lock_whose_file_cannot_be_written_is_io_failed() {
     }));
     assert_eq!(code, contract::ErrorCode::IoFailed);
     assert!(message.starts_with("host.oauth.refresh: "), "{message}");
-    std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]
