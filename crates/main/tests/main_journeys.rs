@@ -24,6 +24,8 @@ mod support;
 
 #[path = "main_journeys/delegate_steering.rs"]
 mod delegate_steering;
+#[path = "main_journeys/session_flows.rs"]
+mod session_flows;
 
 use std::collections::HashMap;
 use std::fs;

@@ -25,7 +25,7 @@ use std::time::Duration;
 use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response, fingerprint};
 use serde_json::{Value, json};
 use support::journey::{
-    ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
+    ctx_size_drawn, decode_base64, dismiss_cache_rebuild, grid_text, install_picker_provider,
     install_vendor_picker_provider, only_session, provider_full, provider_heading, reply, shows,
     shows_row, stalled, stalled_with, tui_off, working_elapsed,
 };
@@ -2123,20 +2123,6 @@ fn find_cell(screen: &Grid, needle: &str) -> (u16, u16) {
         }
     }
     panic!("{needle:?} in\n{}", screen.contents);
-}
-
-/// Standard-base64 decode for OSC 52 payloads, which the clipboard
-/// always pads to a multiple of four (`docs/dependencies.md`: the
-/// `base64` crate covers the terminal's copy through OSC 52).
-fn decode_base64(bytes: &[u8]) -> String {
-    use base64::Engine;
-    assert!(bytes.len().is_multiple_of(4), "padded base64");
-    String::from_utf8(
-        base64::engine::general_purpose::STANDARD
-            .decode(bytes)
-            .expect("base64 payload"),
-    )
-    .expect("utf-8 copy")
 }
 
 #[test]
