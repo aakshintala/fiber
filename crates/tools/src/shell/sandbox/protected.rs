@@ -1441,6 +1441,79 @@ mod deferred_tests {
         );
     }
 
+    /// The last call's end, probing while a spawn of another process is
+    /// between fork and exec, clears the mark: the child holds a copy of the
+    /// call's lock until it execs, and that copy is not a live call.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "a pre_exec is the only way to stop a child between fork and exec"
+    )]
+    fn the_last_end_clears_the_mark_when_a_child_holds_its_lock() {
+        use std::io::{Read as _, Write as _};
+        use std::os::unix::process::CommandExt as _;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let temp = fakes::TempDir::new("protected-end-spawn-window");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        let active = baseline::open_lock(&dir.active_lock).unwrap();
+        active.lock_shared().unwrap();
+        mark_call_open(&dir).unwrap();
+        let marker = call_open_marker(&dir);
+
+        let (mut stopped_read, stopped_write) = std::io::pipe().unwrap();
+        let (go_read, mut go_write) = std::io::pipe().unwrap();
+        let mut command = std::process::Command::new("true");
+        // SAFETY: the closure runs in the child between fork and exec, where
+        // only async-signal-safe calls are sound. It calls only write and
+        // read, on descriptors it owns; it takes no lock and allocates nothing.
+        unsafe {
+            command.pre_exec(move || {
+                rustix::io::write(&stopped_write, b"s")
+                    .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+                let mut release = [0_u8; 1];
+                rustix::io::read(&go_read, &mut release)
+                    .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+                Ok(())
+            });
+        }
+        let spawning = std::thread::spawn(move || support::spawn::spawn(&mut command).unwrap());
+        let mut stopped = [0_u8; 1];
+        stopped_read.read_exact(&mut stopped).unwrap();
+
+        let (ended_tx, ended) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _sent = ended_tx.send(close_call(&dir, active));
+        });
+        // With the bug the end returns at once; a fixed end waits for the spawn.
+        let early = ended.recv_timeout(Duration::from_secs(1)).ok();
+        go_write.write_all(b"x").unwrap();
+        let mut child = spawning.join().unwrap();
+        child.wait().unwrap();
+        let outcome = match early {
+            Some(outcome) => outcome,
+            None => ended.recv_timeout(Duration::from_secs(10)).unwrap(),
+        };
+
+        assert_eq!(outcome, Ok(()));
+        assert!(
+            !marker.exists(),
+            "a child's copy of the lock is not a live call"
+        );
+    }
+
     #[test]
     fn open_or_defer_uses_existing_project_state() {
         let temp = fakes::TempDir::new("fiber-protected-existing-project-state");
