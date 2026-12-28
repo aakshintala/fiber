@@ -3,9 +3,10 @@
 //! directories `--runs` times per `--models` reviewer model (3 by default,
 //! back to back for cache reuse) through the public `routing::reviewer`
 //! seam and prints per-entry, per-run and per-model tables. A sweep stops
-//! before the next entry could exceed the 170-request budget. `--check`
-//! only parses and counts a file. Live calls are opt-in by running this
-//! example with `--live`; no test can enable one.
+//! before the next entry could exceed the 170-request budget. A live command
+//! ends by printing `requests_sent=<n> limit=<n>`. `--check` only parses and
+//! counts a file. Live calls are opt-in by running this example with
+//! `--live`; no test can enable one.
 
 #![allow(
     clippy::print_stdout,
@@ -83,6 +84,16 @@ fn cost_per_call(total: f64, calls: u64) -> Option<f64> {
         let calls = calls as f64;
         total / calls
     })
+}
+
+/// Prints `requests_sent=<n> limit=<n>` when dropped, so a live command ends
+/// with its count whichever way it exits.
+struct RequestsLine(Arc<sweep::RequestBudget>);
+
+impl Drop for RequestsLine {
+    fn drop(&mut self) {
+        println!("{}", sweep::requests_line(&self.0));
+    }
 }
 
 fn main() -> ExitCode {
@@ -205,6 +216,9 @@ fn run(argv: &[String]) -> Result<(), String> {
             let clock: Arc<dyn Clock> = Arc::new(fakes::clock::SystemClock);
             let mut reports = Vec::with_capacity(models.len());
             let budget = Arc::new(sweep::RequestBudget::new());
+            // A live command prints its count on every exit from here on,
+            // error exits included. A dump counts its requests but sends none.
+            let _requests_line = live.then(|| RequestsLine(Arc::clone(&budget)));
             for model in &models {
                 let (provider, sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
                     let dumper = sweep::DumpProvider::new(dir)?;

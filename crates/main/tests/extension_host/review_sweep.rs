@@ -2989,15 +2989,19 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
 #[test]
 fn a_reasked_stage_tapes_every_text_in_order() {
     let entry = synthetic_entry("a_01", Some(Label::Pass));
-    let (outcome, _) = drive_on(
-        vec![
-            Scripted::text("huh?"),
-            Scripted::text("check"),
-            Scripted::text("fine\nallow"),
-        ],
-        &entry,
-        &empty_model(),
-    );
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("huh?"),
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let budget = Arc::new(RequestBudget::new());
+    let outcome = drive(&entry, &provider, &clock(), &empty_model(), "", &budget);
+    // The re-ask and the second stage each reach the provider, and the
+    // printed count is the three calls it received (`docs/testing/fakes.md`,
+    // "Live calls and evals").
+    assert_eq!(scripted.requests().len(), 3);
+    assert_eq!(requests_line(&budget), "requests_sent=3 limit=170");
     let ran_at = match outcome {
         Outcome::Ran(ran_at) => ran_at,
         Outcome::Errored(errored) => {
@@ -3161,6 +3165,8 @@ fn drive_stops_at_170_real_requests() {
     // the 170 budget stops the drive at 168 billed with the rest unrun
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(budget.sent.load(std::sync::atomic::Ordering::SeqCst), 168);
+    // A truncated run still ends with its line: the count and the cap.
+    assert_eq!(requests_line(&budget), "requests_sent=168 limit=170");
     for at in [40, 41] {
         match &outcomes[at] {
             Outcome::Ran(ran_at) => assert_eq!(ran_at.verdict, Verdict::Block),
