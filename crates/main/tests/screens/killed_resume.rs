@@ -86,7 +86,8 @@ fn killed_mid_turn_with_a_torn_tail_resumes_in_terminal_and_ask() {
     resumed.wait();
 
     tear();
-    let ask = setup.fiber(&["ask", "--resume", &id, "Continue through ask."]);
+    let mut ask = setup.fiber(&["ask", "--resume", &id, "Continue through ask."]);
+    ask.current_dir(setup.workspace());
     let answer = support::run_from(support::run_to_exit(
         setup.deadline,
         "fiber ask --resume",
