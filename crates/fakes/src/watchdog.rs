@@ -8,6 +8,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use rustix::process::{Pid, WaitId, WaitIdOptions};
+
 use crate::deadline::Deadline;
 
 /// The least [`Watchdog::fire`] waits for the watchdog's kill: longer than
@@ -133,27 +135,56 @@ impl Watchdog {
     /// killed with its process group, so it signals nothing later. This
     /// never panics, so it is safe while a test unwinds.
     pub fn fire(self, deadline: Deadline) {
-        self.fire_within(deadline.left().max(FIRE_AT_LEAST));
+        let within = deadline.left().max(FIRE_AT_LEAST);
+        self.fire_within(within, || {}, kill_watchdog);
     }
 
-    fn fire_within(mut self, within: Duration) {
+    /// [`Watchdog::fire`] with its bound given. `before_report` runs on the
+    /// waiting thread once it has seen the exit, and `kill` takes the group
+    /// of a watchdog not reported within `within`. The watchdog is reaped
+    /// only after that, so its id cannot be another process's when killed.
+    fn fire_within(
+        mut self,
+        within: Duration,
+        before_report: impl FnOnce() + Send + 'static,
+        kill: impl FnOnce(u32),
+    ) {
         drop(self.stdin.take());
         let Some(mut child) = self.child.take() else {
             return;
         };
-        let group = child.id();
+        let pid = Pid::from_child(&child);
         let (done, finished) = mpsc::channel();
-        thread::spawn(move || match done.send(child.wait()) {
-            Ok(()) | Err(mpsc::SendError(_)) => {}
-        });
-        if Deadline::after(within).recv(&finished).is_err() {
-            match crate::kill_group(group, "KILL") {
-                Ok(_) | Err(_) => {}
+        thread::spawn(move || {
+            wait_without_reaping(pid);
+            before_report();
+            match done.send(()) {
+                Ok(()) | Err(mpsc::SendError(())) => {}
             }
-            match Deadline::after(FIRE_AT_LEAST).recv(&finished) {
+        });
+        let mut report = Deadline::after(within).recv(&finished);
+        if report.is_err() {
+            kill(child.id());
+            report = Deadline::after(FIRE_AT_LEAST).recv(&finished);
+        }
+        if report.is_ok() {
+            match child.wait() {
                 Ok(_) | Err(_) => {}
             }
         }
+    }
+}
+
+/// Waits for the child `pid` to exit and leaves it unreaped.
+fn wait_without_reaping(pid: Pid) {
+    let options = WaitIdOptions::EXITED.union(WaitIdOptions::NOWAIT);
+    while let Err(rustix::io::Errno::INTR) = rustix::process::waitid(WaitId::Pid(pid), options) {}
+}
+
+/// Kills the watchdog's process group.
+fn kill_watchdog(group: u32) {
+    match crate::kill_group(group, "KILL") {
+        Ok(_) | Err(_) => {}
     }
 }
 
