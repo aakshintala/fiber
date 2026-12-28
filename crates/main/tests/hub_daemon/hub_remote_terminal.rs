@@ -71,18 +71,24 @@ fn add(setup: &Setup, name: &str, address: &str, code: &str, default: bool) -> O
 /// Installs a provider `fake` with model `m` at the fake server on the
 /// hub machine, makes `fake/m` its configured model, and serves the hub
 /// on `port`, idling the hub out a second after its last client leaves.
-fn provider_with_port(setup: &Setup, server: &ProviderServer, port: u16) {
+/// The model declares `cost` as its prices, when given.
+fn provider_with_port(setup: &Setup, server: &ProviderServer, port: u16, cost: Option<Value>) {
     let source = setup.root.path().join("src");
     write_json(
         &source.join("extension.json"),
         &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1, "providers": {"fake": [format!("{}/v1", server.url())]}}),
     );
+    let mut model = json!({"id": "m", "protocol": "openai-responses",
+        "base_url": format!("{}/v1", server.url()), "context_window": 100000});
+    if let Some(cost) = cost {
+        model["cost"] = cost;
+    }
     write_json(
         &source.join("providers/fake.json"),
         &json!({
             "name": "fake",
             "credential": {"env": "FIBER_TEST_FAKE_KEY"},
-            "models": [{"id": "m", "protocol": "openai-responses", "base_url": format!("{}/v1", server.url()), "context_window": 100000}]
+            "models": [model]
         }),
     );
     let request = extensions::Request::Path(source);
@@ -283,6 +289,17 @@ fn world(default: bool) -> World {
 
 /// [`world`], with the hub's port drawn from `ports`.
 fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
+    let server = ProviderServer::start([support::hello()]).unwrap();
+    world_serving(default, ports, server, None)
+}
+
+/// [`world_with`], with the hub's model answered by `server` at `cost`.
+fn world_serving(
+    default: bool,
+    ports: &mut dyn FnMut() -> u16,
+    server: ProviderServer,
+    cost: Option<Value>,
+) -> World {
     let a = Setup::new();
     let b = Setup::new();
     // The listed hub must ignore the client's repository scope, so the
@@ -348,8 +365,7 @@ fn world_with(default: bool, ports: &mut dyn FnMut() -> u16) -> World {
     fs::create_dir_all(&session_dir).unwrap();
     fs::write(a.home().join("recent.jsonl"), format!("{row}\n")).unwrap();
     let mut port = ports();
-    let server = ProviderServer::start([support::hello()]).unwrap();
-    provider_with_port(&a, &server, port);
+    provider_with_port(&a, &server, port, cost);
     // The hub machine already imported: the first-run offer reads the
     // hub's receipts, and these cases cover the picker and resume
     // flows with the offer down, never the offer itself.
@@ -931,4 +947,74 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     }
     assert_eq!(draws, PORT_ATTEMPTS, "one port is drawn per attempt");
     drop(held);
+}
+
+#[test]
+fn a_limit_set_from_another_device_stops_the_turn_and_says_why() {
+    // Ten input tokens at $200,000 per million: the one call costs $2 and
+    // passes a $1 limit while in flight, so it completes and the request
+    // after its tool result is never sent (`docs/loop.md`, "Spending
+    // budget").
+    let server = ProviderServer::start([
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "read_it",
+                "read",
+                &json!({"path": "only-on-a.txt"}),
+            )],
+            json!({"input_tokens": 10, "output_tokens": 0}),
+        ),
+        support::hello(),
+    ])
+    .unwrap();
+    let world = world_serving(
+        true,
+        &mut free_port,
+        server,
+        Some(json!({"input": 200_000.0, "output": 0.0})),
+    );
+    let mut run = client(&world, &["--hub", "box"]);
+    run.ready();
+    let pushed = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    run.wait_screen(pushed, "the hub home picker", |screen| {
+        shows(screen, "Workspaces") && recents_row(screen)
+    });
+    run.write(&[0x7f; 64]);
+    let chosen = run.write(b"\r");
+    run.wait_screen(chosen, "the chosen hub workspace", |screen| {
+        shows(screen, "[w]") && !shows(screen, "Workspaces")
+    });
+    let ws = world.a.workspace().display().to_string();
+    let guard = support::SessionGuard::arm(world.a.deadline, &world.a.home(), &ws);
+
+    let opened = run.write(b"/settings\r");
+    run.wait_screen(opened, "the settings view", |screen| {
+        shows(screen, "Settings")
+    });
+    let searched = run.write(b"budget");
+    run.wait_screen(searched, "the budget row", |screen| {
+        shows(screen, "Spending budget")
+    });
+    let set = run.write(b"\r");
+    run.wait_screen(set, "the first step", |screen| shows(screen, "$1"));
+    // The first Esc clears the search, the second closes the view.
+    let closed = run.write(b"\x1b[27u\x1b[27u");
+    run.wait_screen(closed, "the closed settings", |screen| {
+        !shows(screen, "Settings")
+    });
+
+    let prompt = run.write(b"read the file\r");
+    run.wait_screen(prompt, "the stop and its reason", |screen| {
+        shows(screen, "spending budget of $1.00 (budget.usd)")
+    });
+    assert_eq!(world.server.requests().len(), 1);
+    // The limit was written on the hub's machine, not the client's.
+    let client_config = fs::read_to_string(world.b.home().join("config.json")).unwrap();
+    assert!(!client_config.contains("budget"), "{client_config}");
+    let quit = run.write(b"\x03\x03\r");
+    run.wait_screen(quit, "the restored primary screen", |screen| {
+        !screen.alternate_screen && !screen.hide_cursor
+    });
+    assert_eq!(run.wait().status.code(), Some(0));
+    reap(world, &ws, guard);
 }

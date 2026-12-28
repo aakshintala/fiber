@@ -38,6 +38,7 @@ mod reopen_closed;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
 mod shell_exit_line;
+mod spending_budget;
 mod steer_drawn;
 mod stopped_terminal;
 mod terminal;
