@@ -375,12 +375,59 @@ fn a_failed_case_prints_what_the_child_wrote_to_stderr() {
     let options = setup.options(fakes::clock::FakeClock::new(), script_prefix(&script));
     let receive = run_in_thread(setup.package.clone(), PathBuf::from("/bin/sh"), options);
 
-    let (code, out, _err) = Deadline::after(TEST_WAIT).recv(&receive).unwrap();
+    let (code, out, _err) = Deadline::after(WAIT).recv(&receive).unwrap();
     assert_eq!(code, 1);
     assert_eq!(
         out,
         "FAIL setup\n  session setup failed\n  fiber: keeper_missing\n0 passed, 1 failed\n"
     );
+}
+
+#[test]
+fn a_case_the_runner_could_not_supervise_still_prints_its_stderr() {
+    let setup = Setup::new();
+    setup.case("setup.json");
+    let ready = fakes::children::Ready::new(setup.root.path());
+    let block = setup.root.path().join("release.fifo");
+    let script = setup.root.path().join("stand-in.sh");
+    fs::write(
+        &script,
+        "printf 'fiber: keeper_missing\\n' >&2; mkfifo \"$2\"; printf '%s\\n' \"$$\" > \"$1\"; read -r _ < \"$2\"\n",
+    )
+    .unwrap();
+    let mut prefix = script_prefix(&script);
+    prefix.extend([
+        ready.path().as_os_str().to_owned(),
+        block.as_os_str().to_owned(),
+    ]);
+    let clock = fakes::clock::FakeClock::new();
+    let mut options = setup.options(Arc::clone(&clock) as Arc<dyn Clock>, prefix);
+    let case_limit = options.timeouts.case;
+    // The group dies, but the runner is told its signal failed.
+    options.group_signal = Arc::new(|group, _signal| {
+        support::group::signal(group, Signal::KILL)?;
+        Err(support::group::Error::Refused(group))
+    });
+    let receive = run_in_thread(setup.package.clone(), PathBuf::from("/bin/sh"), options);
+    let group = ready.wait(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+    let watchdog = Watchdog::group(group);
+
+    clock.advance_when_parked(
+        Some(clock.origin() + case_limit),
+        None,
+        case_limit,
+        &Deadline::after(WAIT),
+    );
+
+    let (code, out, _err) = Deadline::after(WAIT).recv(&receive).unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(
+        out,
+        format!(
+            "FAIL setup\n  sending SIGTERM to case group: refusing to signal process group or process {group}\n  fiber: keeper_missing\n0 passed, 1 failed\n"
+        )
+    );
+    watchdog.stand_down(fakes::Deadline::after(WAIT));
 }
 
 #[test]

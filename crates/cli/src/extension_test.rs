@@ -257,7 +257,11 @@ fn run_case(
         let stderr = directory.path.join("e");
         let output = match run_child(fiber, case, &home, &workspace, &stdout, &stderr, options) {
             Ok(output) => output,
-            Err(error) => return outcome(error),
+            Err(error) => {
+                let mut result = outcome(error);
+                append_stderr(&mut result, &stderr);
+                return result;
+            }
         };
         let mut result = match output {
             ChildOutcome::TimedOut { text } => {
@@ -289,17 +293,7 @@ fn run_case(
                 }
             }
         };
-        // A case that failed to set up says why only on stderr.
-        if let CaseOutcome::Failed { reasons, .. } = &mut result {
-            match read_output(&stderr) {
-                Ok(text) => reasons.extend(
-                    text.lines()
-                        .filter(|line| !line.trim().is_empty())
-                        .map(str::to_owned),
-                ),
-                Err(error) => reasons.push(error),
-            }
-        }
+        append_stderr(&mut result, &stderr);
         result
     })();
     if let Err(error) = directory.cleanup() {
@@ -316,6 +310,25 @@ fn run_case(
         };
     }
     result
+}
+
+/// Adds the case process's stderr lines to a failed case's reasons: a case
+/// that failed to set up says why only there. A runner that failed before it
+/// made the file has none to add.
+fn append_stderr(result: &mut CaseOutcome, stderr: &Path) {
+    let CaseOutcome::Failed { reasons, .. } = result else {
+        return;
+    };
+    match fs::read(stderr) {
+        Ok(bytes) => reasons.extend(
+            String::from_utf8_lossy(&bytes)
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_owned),
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => reasons.push(format!("reading case child stderr: {error}")),
+    }
 }
 
 fn install_package(
