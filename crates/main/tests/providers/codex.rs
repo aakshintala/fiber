@@ -25,7 +25,15 @@ use fakes::{ProviderServer, Request, Response, fingerprint};
 use serde_json::{Value, json};
 use support::{Deadline, KillGroup, Run, Setup, hello_inline_completed as hello};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_fx_root() -> Self;
+    fn install(&self, server: &ProviderServer);
+    fn store(&self, token: &str, account: &str);
+    fn codex_command(&self, args: &[&str]) -> Command;
+    fn codex_run_with_input(&self, args: &[&str], input: &str) -> Run;
+}
+
+impl SetupExt for Setup {
     fn new_with_fx_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fx");
@@ -125,7 +133,11 @@ impl Setup {
     }
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn codex_last(&self) -> &Value;
+}
+
+impl RunExt for Run {
     fn codex_last(&self) -> &Value {
         self.lines.last().unwrap()
     }

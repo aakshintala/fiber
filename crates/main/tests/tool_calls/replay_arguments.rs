@@ -32,7 +32,13 @@ use support::{Setup, StdoutRun, spawn_watched};
 /// closes, so the decoder keeps the raw text.
 const MALFORMED: &str = "{\"command\":\"ls\"]}";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn replay_arguments_provider_on(&self, server: &ProviderServer, protocol: &str);
+    fn replay_arguments_run(&self, args: &[&str]) -> StdoutRun;
+    fn run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     /// Installs a provider `fake` with model `m` on `protocol` at the fake
     /// server, and makes `fake/m` the configured model.
     fn replay_arguments_provider_on(&self, server: &ProviderServer, protocol: &str) {

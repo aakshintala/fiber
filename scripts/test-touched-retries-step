@@ -115,7 +115,7 @@ archive_case 'main log' 'main@1.0.0 log@0.0.0'
 grep -Fxq 'test-leak-probe -p main@1.0.0 -p log@0.0.0' "$tmp/trace" || fail "archive omitted the leak probe"
 ! grep -q '^cargo ' "$tmp/trace" || fail "archive rebuilt main"
 archive_case 'xtask' 'xtask@0.0.0'
-grep -Fxq 'cargo nextest archive -p main --test hub_service --archive-file ./hub-tests.tar.zst' "$tmp/trace" || fail "narrow archive omitted the ignored service test"
+grep -Fxq 'cargo nextest archive -p main --test integration --archive-file ./hub-tests.tar.zst' "$tmp/trace" || fail "narrow archive omitted the ignored service test"
 ! grep -q '^test-leak-probe ' "$tmp/trace" || fail "narrow archive ran an unselected probe"
 
 echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed'

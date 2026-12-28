@@ -176,11 +176,11 @@ fn clear_switches_to_a_new_empty_session_and_closes_the_old() {
     let mut run = Run::spawn(&setup, COLS, ROWS, &[], &[]);
     let __pty_mark_3 = run.ready();
     let __pty_mark_4 = run.write(b"run it\r");
-    crate::wait_started(&setup, started);
+    super::wait_started(&setup, started);
     let a = wait_stored(&setup, 1).into_iter().next().unwrap();
     let watch = Socket::connect(setup.deadline, &setup.hub_socket());
     let sub = subscribe(&watch, &a);
-    crate::move_to_job(&watch, &a);
+    super::move_to_job(&watch, &a);
     run.wait_screen(__pty_mark_4, "A's running shell job", |grid| {
         grid.rows
             .iter()

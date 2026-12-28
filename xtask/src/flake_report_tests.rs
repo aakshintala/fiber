@@ -1170,6 +1170,50 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
     // `docs/ci.md`, "The one-week trial": "An area binary in
     // `crates/main/tests/<area>/` is keyed by its first test-module segment".
     for (binary, test, title) in [
+        ("doors::integration", "hub::case", "Flaky tests: doors::hub"),
+        (
+            "log::integration",
+            "reading::case",
+            "Flaky tests: log::reading",
+        ),
+        ("xtask::integration", "cli::case", "Flaky tests: xtask::cli"),
+        (
+            "tools::integration",
+            "edit::case",
+            "Flaky tests: tools::edit",
+        ),
+        (
+            "tools::alloc",
+            "web_fetch_copies::case",
+            "Flaky tests: tools::web_fetch_copies",
+        ),
+        (
+            "fakes::integration",
+            "provider_server::case",
+            "Flaky tests: fakes::provider_server",
+        ),
+        ("tui::jigs", "draw_jig::case", "Flaky tests: tui::draw_jig"),
+        (
+            "doors::integration",
+            "root_case",
+            "Flaky tests: doors::integration",
+        ),
+        ("fakes::alloc", "case::nested", "Flaky tests: fakes::alloc"),
+        (
+            "main::integration",
+            "extension_host::reviewer_setup::the_setup_saves",
+            "Flaky tests: main::reviewer_setup",
+        ),
+        (
+            "main::integration",
+            "session_turns::reload::case",
+            "Flaky tests: main::reload",
+        ),
+        (
+            "main::integration",
+            "hub_service::helper_tests::case",
+            "Flaky tests: main::hub_service",
+        ),
         (
             "main::extension_host",
             "reviewer_setup::the_setup_saves",
@@ -1201,20 +1245,36 @@ fn flake_title_keys_area_binaries_by_file_and_leaves_the_rest() {
             "root_level_test",
             "Flaky tests: extensions::integration",
         ),
+        (
+            "config::integration",
+            "credentials::case",
+            "Flaky tests: config::credentials",
+        ),
+        (
+            "provider::integration",
+            "responses::case",
+            "Flaky tests: provider::responses",
+        ),
+        ("provider::wiring", "case", "Flaky tests: provider::wiring"),
     ] {
         assert_eq!(flake_title(binary, test), title, "{binary} {test}");
     }
 }
 
 #[test]
-fn main_test_areas_are_the_directories_with_a_main_rs() {
-    // A new area binary joins `MAIN_TEST_AREAS`, or its flakes would file
-    // under the binary title instead of the file.
+fn main_test_areas_are_the_directories_with_a_mod_rs() {
+    // The consolidated binary retains the area modules and their flake titles.
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/main/tests");
     let mut on_disk: Vec<String> = std::fs::read_dir(&tests)
         .expect("crates/main/tests reads")
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().join("main.rs").is_file())
+        .filter(|entry| entry.path().join("mod.rs").is_file())
+        .filter(|entry| {
+            !matches!(
+                entry.file_name().to_str(),
+                Some("support" | "extension_harness")
+            )
+        })
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     on_disk.sort();

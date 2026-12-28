@@ -234,7 +234,7 @@ crates/main/tests/hub_daemon/hub_remote_terminal.rs 5
 crates/main/tests/hub_daemon/hub_version.rs 11
 crates/main/tests/hub_daemon/stream_closed_notice.rs 13
 crates/main/tests/hub_daemon/support_helpers.rs 11
-crates/main/tests/look_diff.rs 6
+crates/main/tests/integration/look_diff.rs 6
 crates/main/tests/main_journeys.rs 63
 crates/main/tests/providers/cache_countdown.rs 2
 crates/main/tests/providers/credential_signals.rs 3
