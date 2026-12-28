@@ -1,0 +1,29 @@
+---
+source: crates/tui/src/view/../home_view_tests.rs
+assertion_line: 4287
+expression: "screen(&git_home(80, 24), 80, 24)"
+---
+▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
+▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.1
+▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
+▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
+
+
+
+
+
+
+                                No sessions yet.
+                    Type below and press Enter to start one.
+
+
+
+
+
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+  › /? for shortcuts
+
+  [w]  [ ] new worktree  [no model]  [thinking: default]  [reviewer: auto]  Ent…
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+        Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit

@@ -1,0 +1,27 @@
+---
+source: crates/tui/src/view/panel_tests.rs
+assertion_line: 1921
+expression: "super::super::text(&buf)"
+---
+
+ ┌───────────────────────────────┐
+ │ Session status          auto  │
+ │                               │
+ │                               │
+ │                               │
+ │ ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆          —  │
+ │ compacts at —              —  │
+ │ tokens in / out            —  │
+ │ cache hits                 —  │
+ │ cache resets in            —  │
+ │ cost                       —  │
+ │ cost on subscription       —  │
+ │ speed, last reply          —  │
+ │ turns                      0  │
+ └───────────────────────────────┘
+ │                               │
+ ┌───────────────────────────────┐
+ │ Jobs             2 running ▸  │
+ │   build the workspace         │
+ │   test the workspace          │
+ └───────────────────────────────┘

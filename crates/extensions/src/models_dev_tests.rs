@@ -1547,3 +1547,47 @@ fn package_web_search_survives_discovery_for_package_rows() {
         );
     }
 }
+
+#[test]
+fn a_new_model_is_named_once_with_only_the_guessed_values() {
+    let model = |extra: Value| -> config::ModelData {
+        let mut row = json!({
+            "id": "nova", "protocol": "openai-responses", "base_url": "https://example.test"
+        });
+        row.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value(row).unwrap()
+    };
+    let new = |extra: Value| super::cautious_model(model(extra));
+    let guesses = super::ModelGuesses::default();
+    let message = |reference: &str, model: &config::ModelData| {
+        guesses
+            .notice_for(reference, model)
+            .map(|notice| (notice.code, notice.message))
+    };
+
+    assert_eq!(message("acme/known", &model(json!({}))), None);
+    assert_eq!(
+        message("acme/nova-9", &new(json!({}))),
+        Some((
+            contract::ErrorCode::ModelGuessed,
+            "Fiber doesn't know acme/nova-9 yet, so it is guessing: 128000 tokens of context, \
+             8192 of output, text input only, price unknown. No thinking levels are available."
+                .to_owned()
+        ))
+    );
+    assert_eq!(message("acme/nova-9", &new(json!({}))), None);
+    let declared = new(json!({"context_window": 32000, "thinking_levels": ["low"]}));
+    assert_eq!(
+        message("acme/second", &declared).unwrap().1,
+        "Fiber doesn't know acme/second yet, so it is guessing: 8192 tokens of output, \
+         text input only, price unknown."
+    );
+    // A new session starts with its own tracker.
+    assert!(
+        super::ModelGuesses::default()
+            .notice_for("acme/nova-9", &new(json!({})))
+            .is_some()
+    );
+}

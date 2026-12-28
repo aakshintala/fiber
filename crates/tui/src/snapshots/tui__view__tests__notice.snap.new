@@ -1,0 +1,17 @@
+---
+source: crates/tui/src/view_tests.rs
+assertion_line: 722
+expression: screen(&app)
+---
+
+
+
+
+
+⋮
+⋮  ⚠ connection_failed · Could not reach the hub: refused  ✕
+⋮▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+   ›
+  ─────────────────────────────────────────────────────────
+  auto                                   ctx ▆▆▆▆▆▆▆▆ — · —
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

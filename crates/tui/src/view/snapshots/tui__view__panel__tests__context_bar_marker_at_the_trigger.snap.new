@@ -1,0 +1,21 @@
+---
+source: crates/tui/src/view/panel_tests.rs
+assertion_line: 1356
+expression: "super::super::text(&buf)"
+---
+
+ ┌───────────────────────────────┐
+ │ Session status          auto  │
+ │ /Users/you/work/fiber         │
+ │                               │
+ │ test/model              high  │
+ │ ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆│       500  │
+ │ compacts at 8… 50% of window  │
+ │ tokens in / out      500 / 0  │
+ │ cache hits                0%  │
+ │ cache resets in            —  │
+ │ cost                   $0.00  │
+ │ cost on subscription   $0.00  │
+ │ speed, last reply          —  │
+ │ turns                      0  │
+ └───────────────────────────────┘

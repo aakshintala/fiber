@@ -1,0 +1,18 @@
+---
+source: crates/tui/src/view/rail_tests.rs
+assertion_line: 1159
+expression: text(&rail(&app))
+---
+  fiber +                  $1.35 · 0 ✓
+┌─────────────────────────────────────┐
+│ 1 ✓ READY                       0s  │
+│ fix the parser                      │
+│                                     │
+│ $0.00                               │
+└─────────────────────────────────────┘
+┌─────────────────────────────────────┐
+│ 2 ! NEEDS INPUT                16s  │
+│ fix flaky lock test                 │
+│ question: which branch do I…        │
+│ $1.35 ▆▆░░░░░░░░░░░░░░░░░░░░░░ 12%  │
+└─────────────────────────────────────┘

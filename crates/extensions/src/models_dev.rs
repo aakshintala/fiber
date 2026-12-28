@@ -1008,6 +1008,59 @@ impl ModelDeprecations {
     }
 }
 
+/// Tracks the new models whose guessed limits one session process has
+/// already named (`docs/model-routing.md`, "Which models exist, and what
+/// Fiber knows about them").
+#[derive(Debug, Default)]
+pub struct ModelGuesses {
+    named: Mutex<BTreeSet<String>>,
+}
+
+impl ModelGuesses {
+    /// The notice for `model` under `reference`, once per new model: `None`
+    /// for a known model or one already named.
+    pub fn notice_for(&self, reference: &str, model: &ModelData) -> Option<Notice> {
+        if !model.is_new || !support::lock(&self.named).insert(reference.to_owned()) {
+            return None;
+        }
+        let guessed = model.guessed;
+        let mut values = Vec::new();
+        if let Some(window) = model.context_window.filter(|_| guessed.context_window) {
+            values.push(format!("{window} tokens of context"));
+        }
+        if let Some(output) = model
+            .max_output_tokens
+            .filter(|_| guessed.max_output_tokens)
+        {
+            let unit = if guessed.context_window {
+                ""
+            } else {
+                "tokens "
+            };
+            values.push(format!("{output} {unit}of output"));
+        }
+        if guessed.input {
+            values.push("text input only".to_owned());
+        }
+        if guessed.cost {
+            values.push("price unknown".to_owned());
+        }
+        let mut message = format!("Fiber doesn't know {reference} yet");
+        if !values.is_empty() {
+            message = format!("{message}, so it is guessing: {}", values.join(", "));
+        }
+        message.push('.');
+        if model.thinking_levels.is_empty() {
+            message.push_str(" No thinking levels are available.");
+        }
+        Some(Notice {
+            code: ErrorCode::ModelGuessed,
+            message,
+            extension: None,
+        })
+    }
+}
+
 fn catalog_requests(
     home: &Path,
     providers: &Providers,

@@ -1,0 +1,29 @@
+---
+source: crates/tui/src/view/offer_tests.rs
+assertion_line: 237
+expression: "draw(&app, 80, 24).0"
+---
+  Offer  repository code
+
+ ▸ MCP server db · declared in .fiber/config.json
+   MCP server: db
+   declared in: .fiber/config.json
+   runs: /bin/echo
+   ( ) approve   (•) skip for this session   ( ) never
+
+ A package's TUI files are never installed from a repository.
+
+ ↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers ·
+⋮PageUp/PageDown scroll · Esc puts it aside
+⋮  Send · 0 approve, 1 skip, 0 never
+⋮
+
+
+
+
+
+ ┌─────────────────────────────────────────────────────────────────────────────┐
+ │›                                                                            │
+ │─────────────────────────────────────────────────────────────────────────────│
+ │auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —│
+ └─────────────────────────────────────────────────────────────────────────────┘

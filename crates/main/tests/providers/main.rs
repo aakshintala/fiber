@@ -24,6 +24,7 @@ mod live_databricks;
 mod live_opencode;
 mod live_openrouter;
 mod login;
+mod model_guessed;
 mod model_picker_keys;
 mod model_picker_name;
 mod model_switch;

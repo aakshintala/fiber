@@ -1,0 +1,17 @@
+---
+source: crates/tui/src/view/request_tests.rs
+assertion_line: 536
+expression: shown
+---
+│Question from               │
+│s_aaaaaaaaaaaaaaaa · 2      │
+│questions, any can be       │
+│skipped Esc: chat about this│
+│                            │
+│←  ☐ Base    ✔ Name    ✔    │
+│Submit  →                   │
+│                            │
+│What name?                  │
+│                            │
+│▸ 1 ✎ s past thirty columns │
+│                            │

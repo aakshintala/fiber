@@ -1,0 +1,27 @@
+---
+source: crates/tui/src/view/panel/delegates_tests.rs
+assertion_line: 388
+expression: "crate::view::text(&buf)"
+---
+
+ ┌───────────────────────────┐
+ │ Session status      auto  │
+ │                           │
+ │                           │
+ │                           │
+ │ ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆      —  │
+ │ compacts at —          —  │
+ │ tokens in / out        —  │
+ │ cache hits             —  │
+ │ cache resets in        —  │
+ │ cost                   —  │
+ │ cost on subscription   —  │
+ │ speed, last reply      —  │
+ │ turns                  0  │
+ └───────────────────────────┘
+ │                           │
+ ┌───────────────────────────┐
+ │ Delegates      1 running  │
+ │ ● review the parser and…  │
+ │   anthropic/claude-opus…  │
+ └───────────────────────────┘

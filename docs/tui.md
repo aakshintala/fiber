@@ -2168,6 +2168,7 @@ and an expiry wakes the loop even with no input.
 | `io_failed` | event | Fades 10 s after it shows. |
 | `login_url` | condition | No automatic clear: finish the login in X, then dismiss with ✕. |
 | `malformed` | event | Fades 10 s after it shows. |
+| `model_guessed` | event | Fades 10 s after it shows. |
 | `model_invalid` | event | Fades 10 s after it shows. |
 | `model_omitted` | event | Fades 10 s after it shows. |
 | `model_unconfigured` | event | Fades 10 s after it shows. |

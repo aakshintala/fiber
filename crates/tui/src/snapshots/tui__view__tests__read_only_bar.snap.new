@@ -1,0 +1,17 @@
+---
+source: crates/tui/src/view_tests.rs
+assertion_line: 6610
+expression: shown
+---
+
+
+
+
+
+⋮
+⋮                                                 ▄▄▄▄▄▄▄▄▄
+⋮                                                  run it
+                                                  ▀▀▀▀▀▀▀▀▀
+                                                 you 00:00
+
+   `/w` no longer exists. Read only.      Fork to continue ›

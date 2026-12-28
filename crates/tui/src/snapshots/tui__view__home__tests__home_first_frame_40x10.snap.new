@@ -1,0 +1,15 @@
+---
+source: crates/tui/src/view/../home_view_tests.rs
+assertion_line: 1051
+expression: "screen(&home(40, 10), 40, 10)"
+---
+⌇ fiber 0.0.1
+
+
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+  › /? for shortcuts
+
+  [w]  [no model]  [thinking: default]…
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   Enter open · F1 keys · Ctrl+C quit

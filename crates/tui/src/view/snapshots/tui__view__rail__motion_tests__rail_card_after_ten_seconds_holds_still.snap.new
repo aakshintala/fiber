@@ -1,0 +1,18 @@
+---
+source: crates/tui/src/view/rail_motion_tests.rs
+assertion_line: 206
+expression: text(&rail(&app))
+---
+  w +            $0.00 · 0 ✓
+┌───────────────────────────┐
+│ 1 ! NEEDS INPUT      10s  │
+│ work                      │
+│ approval: shell           │
+│ $0.00                     │
+└───────────────────────────┘
+┌───────────────────────────┐
+│ 2 ✓ READY            10s  │
+│ work                      │
+│                           │
+│ $0.00                     │
+└───────────────────────────┘
