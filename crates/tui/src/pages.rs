@@ -356,9 +356,7 @@ impl Index {
                 | ExtensionKind::ExtensionUi
                 | ExtensionKind::ExtensionMessage
                 | ExtensionKind::ExtensionLog
-                | ExtensionKind::ExtensionExec
-                | ExtensionKind::ExtensionHello
-                | ExtensionKind::ExtensionRequest,
+                | ExtensionKind::ExtensionExec,
             ) => {}
             Section::Jobs(
                 SectionJobKind::JobStarted

@@ -16,7 +16,7 @@ uses many MCP servers on a work machine. Fiber serves no MCP for delegating to F
 ([ADR 0005](0005-the-delegation-supervisor-is-external.md)); this decision is
 about consuming servers.
 
-The owner considers extensions better than MCP. An extension registers through
+The owner considers extensions better than MCP. A Lua extension registers through
 the same seams a built-in does, carries its own effects function, and runs in
 Fiber's process with no protocol in between (`docs/extensions.md`). That is why
 building an MCP client into the binary is the surprising choice.

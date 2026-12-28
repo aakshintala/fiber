@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::events::Decision;
 use crate::shapes::True;
-use crate::{CommandId, ErrorCode, JobId, RequestId, Seq, SessionId};
+use crate::{CommandId, JobId, RequestId, Seq, SessionId};
 
 pub mod hub;
 
@@ -30,7 +30,7 @@ impl<'de> Deserialize<'de> for CommandLine {
         let value = Value::deserialize(deserializer)?;
         if let Some(args) = value.get("args")
             && let Some(map) = args.as_object()
-            && args_refuse_null(value.get("command").and_then(Value::as_str), map)
+            && map.values().any(contains_null)
         {
             return Err(D::Error::custom("an optional key is absent, never null"));
         }
@@ -81,21 +81,6 @@ fn contains_null(value: &Value) -> bool {
         Value::Object(map) => map.values().any(contains_null),
         Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
     }
-}
-
-/// Whether a command line's `args` object breaks the null rule: a null
-/// anywhere but the arbitrary-JSON positions the process wire carries — a
-/// `call`'s argument array and a `reply`'s `result`. A null in a control
-/// key, in any other position, or on any other command is still refused: an
-/// optional key is absent, never `null`.
-fn args_refuse_null(command: Option<&str>, args: &Map<String, Value>) -> bool {
-    args.iter().any(|(key, item)| {
-        let wired = matches!(
-            (command, key.as_str()),
-            (Some("call"), "args") | (Some("reply"), "result")
-        );
-        !wired && contains_null(item)
-    })
 }
 
 /// A driver command, keyed by `command`, with its keys under `args`.
@@ -175,11 +160,6 @@ pub enum Command {
     Close(CloseArgs),
     /// Reads one file listed by a pending repository offer.
     OfferedFile(OfferedFile),
-    /// Unused: rejected on every connection (`docs/invocation.md`,
-    /// "Driver commands").
-    Call(CallArgs),
-    /// Unused, as `call` is.
-    Ready,
     /// A command this Fiber does not build: never sent by a client type,
     /// answered `unknown_command` with the line's own command name.
     #[serde(other)]
@@ -197,20 +177,6 @@ pub const FROM_SESSION_COMMANDS: &[&str] = &["prompt", "steer", "reply", "sandbo
 /// Whether `command` is a wire name the `from_session` refusal covers.
 pub fn is_from_session_command(command: &str) -> bool {
     FROM_SESSION_COMMANDS.contains(&command)
-}
-
-/// The `args` of `call`: the call's name and its arguments as a JSON array.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CallArgs {
-    /// The call's name as Lua writes it, such as `fiber.tool`.
-    pub call: String,
-    /// The Lua call's arguments, as a JSON array; any JSON value allowed.
-    pub args: Vec<Value>,
-    /// The request answered, naming the call as made inside that request's
-    /// callback; absent before `ready` and on timer calls.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request_id: Option<RequestId>,
 }
 
 /// One file listed by a pending repository offer.
@@ -332,26 +298,6 @@ pub enum ReplyAnswer {
         /// `approve`, `skip` or `never` for each item.
         decisions: Vec<crate::events::OfferDecision>,
     },
-    /// Any JSON value, null included. No request takes one.
-    Value {
-        /// The return.
-        result: Value,
-    },
-    /// A failure. No request takes one.
-    Failure {
-        /// The failure, `{ code, message }`.
-        error: ProcessError,
-    },
-}
-
-/// The failure a [`ReplyAnswer::Failure`] carries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProcessError {
-    /// The failure's code.
-    pub code: ErrorCode,
-    /// Fiber's own sentence.
-    pub message: String,
 }
 
 /// One field's answer in a form reply. Unlike the logged

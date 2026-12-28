@@ -638,10 +638,6 @@ fn a_server_field_left_out_takes_its_default() {
         Some((json!(5000), Source::Default))
     );
     assert_eq!(
-        config.get("extensions.acme.startup_timeout_ms", None),
-        Some((json!(5000), Source::Default))
-    );
-    assert_eq!(
         config.get("extensions.acme.enabled", None),
         Some((json!(true), Source::Default))
     );
