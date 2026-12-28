@@ -44,7 +44,7 @@ pub(super) fn covers(folders: Option<&[WritableFolder]>, path: &Path) -> bool {
 /// Resolves the deepest existing ancestor without following the leaf: a
 /// protected symlink is itself an entry, not a grant to its target. Missing
 /// parents still need coverage when restoration has to recreate them.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 fn resolve_parent(path: &Path) -> Option<PathBuf> {
     let mut parent = path.parent()?;
     let mut suffix = vec![path.file_name()?.to_os_string()];
@@ -112,4 +112,39 @@ pub(super) fn removed_worktrees(
         }
     }
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_parent;
+
+    #[test]
+    fn missing_parents_keep_the_resolved_ancestor() {
+        let root = fakes::TempDir::new("fiber-provenance-missing");
+        let real = root.path().join("real");
+        std::fs::create_dir(&real).expect("real directory");
+        let alias = root.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).expect("directory alias");
+        let expected = std::fs::canonicalize(&real)
+            .expect("resolved directory")
+            .join("missing/inner/file");
+
+        assert_eq!(
+            resolve_parent(&alias.join("missing/inner/file")),
+            Some(expected),
+            "missing protected parents must still be mapped to their writable grant"
+        );
+    }
+
+    #[test]
+    fn a_non_directory_parent_keeps_full_protection() {
+        let root = fakes::TempDir::new("fiber-provenance-notdir");
+        std::fs::write(root.path().join("file"), b"not a directory").expect("file");
+
+        assert_eq!(
+            resolve_parent(&root.path().join("file/inner/protected")),
+            None,
+            "an unexpected resolution error must not classify protected data as outside"
+        );
+    }
 }
