@@ -14,7 +14,6 @@
 use crate::support;
 
 use std::fs::{self, File};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -61,7 +60,7 @@ const YOUNG: &str = "s_00000000000000d3";
 
 /// The hub idles out soon after the run's connection closes, so none
 /// lingers past the test.
-fn setup() -> Setup {
+pub(super) fn setup() -> Setup {
     let setup = Setup::new();
     write_json(
         &setup.home().join("config.json"),
@@ -96,7 +95,7 @@ fn probe(setup: &Setup) -> (PathBuf, SystemTime, u64) {
 
 /// Session `id` in the workspace's project, continuing `from`, its last
 /// line carrying `ts`: its log, an artifact and an unheld lock file.
-fn session(setup: &Setup, id: &str, from: Option<&str>, ts: u64) -> PathBuf {
+pub(super) fn session(setup: &Setup, id: &str, from: Option<&str>, ts: u64) -> PathBuf {
     let dir = project(setup).join("sessions").join(id);
     fs::create_dir_all(dir.join("artifacts")).unwrap();
     let workspace = fs::canonicalize(setup.workspace()).unwrap();
@@ -129,7 +128,7 @@ fn diag(home: &Path, kind: &str, name: &str, bytes: &[u8], at: SystemTime) {
 
 /// Runs `fiber sessions prune` with `args` in the workspace, stdin null.
 #[track_caller]
-fn prune(setup: &Setup, args: &[&str]) -> std::process::Output {
+pub(super) fn prune(setup: &Setup, args: &[&str]) -> std::process::Output {
     let mut all = vec!["sessions", "prune"];
     all.extend_from_slice(args);
     let mut command = setup.fiber(&all);
@@ -141,7 +140,7 @@ fn prune(setup: &Setup, args: &[&str]) -> std::process::Output {
 /// `what`: the hub holds the `run/` flock until `serve` returns, after
 /// unlinking the socket, so a returned flock means the hub is gone.
 #[track_caller]
-fn until_absent(deadline: Deadline, socket: &Path, what: &str) {
+pub(super) fn until_absent(deadline: Deadline, socket: &Path, what: &str) {
     let run = socket.parent().map(Path::to_owned);
     let socket = socket.to_owned();
     let what = what.to_owned();
@@ -158,7 +157,7 @@ fn until_absent(deadline: Deadline, socket: &Path, what: &str) {
     });
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(super) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -345,57 +344,6 @@ fn a_young_moved_child_blocks_then_cascade_removes_both() {
     let output = prune(&setup, &["--cascade", "--yes", "--older-than", "30d"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert!(!root.exists() && !moved.exists());
-    drop(client);
-    until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
-}
-
-/// Restores the run directory's writable mode if the test exits early.
-struct RunDirPermissions(PathBuf);
-
-impl Drop for RunDirPermissions {
-    fn drop(&mut self) {
-        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700)).unwrap_or(());
-    }
-}
-
-#[test]
-fn a_prune_that_cannot_bind_fails_then_meets_a_ready_one() {
-    // Spawn-sabotage repro for #2121: with the same `run/` mode and prune
-    // inputs, a cold-start cannot bind `run/hub`, while a held hub already
-    // bound there lets the prune pass. `doors::hub::connect` retries the
-    // absent socket only until its existing 5 s bind deadline, so the
-    // cold run fails deterministically; the `did not bind` error is the
-    // signal that the product reached that bounded failure. No stand-in,
-    // sleeps, raised deadlines or budgets.
-    let setup = setup();
-    let dir = session(&setup, ROOT, None, 0);
-    let run = setup.home().join("run");
-    fs::create_dir(&run).unwrap();
-    let _restore_run_permissions = RunDirPermissions(run.clone());
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o500)).unwrap();
-
-    let output = prune(&setup, &["--yes", "--older-than", "30d"]);
-    let stderr = text(&output.stderr);
-    assert_ne!(output.status.code(), Some(0), "{stderr}");
-    assert!(
-        stderr.contains("did not bind"),
-        "the cold-start hub could not bind run/hub: {stderr}"
-    );
-    assert!(dir.join("events.jsonl").is_file(), "nothing is deleted");
-
-    // Let the test start and hold a real hub, then restore the same
-    // unwritable run-directory condition before the identical prune.
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
-    let hub = Arc::new(Mutex::new(None));
-    let (client, _) = connect_hub(&setup, &hub);
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o500)).unwrap();
-    let output = prune(&setup, &["--yes", "--older-than", "30d"]);
-    let stderr = text(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{stderr}");
-    assert!(!dir.exists(), "the session is gone: {stderr}");
-
-    // The hub needs write permission to unlink its socket on idle exit.
-    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
     drop(client);
     until_absent(setup.deadline, &setup.hub_socket(), "the hub to idle out");
 }

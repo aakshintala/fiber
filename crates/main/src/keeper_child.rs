@@ -359,12 +359,14 @@ impl Runtime {
                     if let Some(pause) = &self.hooks.before_open {
                         pause();
                     }
+                    let until = self.clock.now() + TAKEOVER_LOCK_WAIT;
+                    let _waiting = support::clock::waiting("keeper.takeover", until);
                     match Log::open_as_takeover(
                         sessions,
                         self.id.clone(),
                         Arc::clone(&self.clock),
                         &format!("keeper {}", std::process::id()),
-                        self.clock.now() + TAKEOVER_LOCK_WAIT,
+                        until,
                     ) {
                         Ok(Some(held)) => {
                             #[cfg(test)]
@@ -889,6 +891,8 @@ impl Runtime {
     ) {
         let wake: Arc<dyn contract::clock::Wake> = parker.clone();
         self.clock.subscribe(Arc::downgrade(&wake));
+        // Names the limit for a test that moves the clock of the real program.
+        let _waiting = support::clock::waiting("keeper.bound", bound_at);
         loop {
             let seen = parker.generation();
             if self.bound.load(Ordering::Acquire) != generation {

@@ -28,6 +28,7 @@ mod rail_resume;
 mod rail_shown;
 mod rail_state_tints;
 mod reopen_closed;
+mod required_mcp_start;
 mod resume_bind_timeout;
 mod resume_missing_worktree;
 mod retry_backoff;
