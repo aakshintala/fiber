@@ -159,7 +159,9 @@ fn discover(stuck: Stuck, wait_until: Duration) -> (Vec<(ErrorCode, Option<Strin
             clock.advance_when_parked(
                 Some(asked + wait_until + GRACE),
                 None,
-                wait_until,
+                // Past the grace: the caller abandons the load now, not
+                // when the held request's real transfer bound ends it.
+                wait_until + GRACE,
                 &Deadline::after(MUST_SUCCEED_WITHIN),
             );
         }

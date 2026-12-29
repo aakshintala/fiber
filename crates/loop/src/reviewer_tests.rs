@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "1908e9d101cfb974b5bfbddb2445cdb0678572888f0016f0d28302ddaf4fa52d"
+        "91d80a019d726cb77425f6f5ecc964ee4720f21286530a7b9107dab4bc2e4915"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -228,7 +228,7 @@ fn the_second_pass_excludes_home_desktop_and_other_external_paths_from_scratch()
     assert!(
         sections()
             .second
-            .contains("`$HOME`, the Desktop and every other path are not part of this exception.")
+            .contains("`$HOME`, the Desktop and every other path are not part of the exception.")
     );
 }
 

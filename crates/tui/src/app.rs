@@ -615,7 +615,7 @@ impl App {
         // switch: the new session's fold answers only its own wait.
         self.pwd_pending = false;
         self.switch_session(&session);
-        self.switching.moved_to(Some(&session));
+        self.switch_moved_to(Some(&session));
         // Another session's stale rows end with the attachment; the open
         // session's own notice stands until `stream_reopened` ends it.
         self.notices
@@ -879,6 +879,8 @@ impl App {
                 Line::Session(envelope) => self.on_session(envelope, answer.as_ref()),
             },
         };
+        // A turn's end lets a message held on an account switch go.
+        lines.extend(self.credential_idle());
         lines.extend(self.home_outgoing());
         // The `sessions` snapshot cruises the fold: its id rides
         // paired, so a failed write settles by the carried id.
@@ -2657,6 +2659,9 @@ impl App {
         } else {
             Vec::new()
         };
+        // An account switch holds a message until it is answered, from
+        // whichever session is on screen by then.
+        send.extend(self.credential_released(envelope));
         // A `model` command's acceptance settles what it waited on,
         // from its own session: choosing may span a switch, but a late
         // accept after one, or another session's, names no row.
@@ -2718,6 +2723,12 @@ impl App {
             return send;
         }
         send.extend(self.panel_line(envelope, answer));
+        if envelope.kind() == EventKind::ModelChanged
+            && let Some(changed) = read!(envelope, contract::events::ModelChanged)
+        {
+            self.panel_state
+                .choice_folded(changed.after.credential.as_deref());
+        }
         self.pwd_arrived(envelope);
         self.first_block_notice(envelope);
         self.items_line(envelope);

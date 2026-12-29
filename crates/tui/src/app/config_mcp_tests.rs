@@ -147,28 +147,6 @@ fn the_answer_to_the_sent_id_fills_the_rows() {
 }
 
 #[test]
-fn enter_on_failed_sends_mcp_reconnect_and_its_answer_requeries() {
-    let mut app = connected(fake());
-    let id = open_mcp(&mut app);
-    answer_servers(&mut app, &id);
-    let lines = sent(app.on_key(Key::Enter, now()));
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["command"], "mcp_reconnect");
-    assert_eq!(lines[0]["args"]["server"], "down");
-    let reconnect = lines[0]["id"].as_str().unwrap_or_default().to_owned();
-    // The reconnect's answer carries no result: its id clears the wait
-    // and the rows query again.
-    let lines = sent_lines(app.on_line(session_line(
-        SESSION,
-        "command_accepted",
-        serde_json::json!({"command_id": reconnect}),
-        Some("a_1"),
-    )));
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["command"], "mcp_servers");
-}
-
-#[test]
 fn the_requery_after_a_reconnect_refills_the_rows() {
     // `expect` names the re-sent command: a mutant dropping it leaves
     // the rows stale, and the answered reconnect never shows.
@@ -177,6 +155,8 @@ fn the_requery_after_a_reconnect_refills_the_rows() {
     answer_servers(&mut app, &id);
     let lines = sent(app.on_key(Key::Enter, now()));
     assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "mcp_reconnect");
+    assert_eq!(lines[0]["args"]["server"], "down");
     let reconnect = lines[0]["id"].as_str().unwrap_or_default().to_owned();
     let lines = sent_lines(app.on_line(session_line(
         SESSION,

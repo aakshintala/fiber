@@ -736,7 +736,9 @@ append is never lost to a rewrite. Deleting a session leaves its row, and
 every reader skips a row whose session directory is gone. The hub reads its tail at start and keeps
 the newest 100. For listings and archiving it reads the file once, a line at a
 time, then only what was appended; a file replaced or shortened from outside is
-read again from its start. It grows by about 1 KB per exited session: 10,000
+read again from its start. When the file has been written since the last read,
+the hub first hashes the part already read, without parsing it, and reads the
+file again from its start if that part differs. It grows by about 1 KB per exited session: 10,000
 sessions is about 10 MB. It is a derived index, rebuildable from the logs, and never the
 truth ([ADR 0001](adr/0001-session-log-is-the-only-state-of-record.md)).
 

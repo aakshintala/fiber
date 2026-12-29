@@ -223,10 +223,24 @@ impl Setup {
     /// As [`start_with_images`], with a caller-given `within` for the
     /// guard; the default stays [`WITHIN`].
     #[track_caller]
-    pub(crate) fn start_with_images_within(
+    fn start_with_images_within(
         &self,
         specs: Vec<ServerSpec>,
         images: std::sync::Arc<FakeImages>,
+        within: Duration,
+    ) -> Started {
+        self.start_guarded(specs, images, &[], within)
+    }
+
+    /// As [`start_with_images_within`](Self::start_with_images_within), but
+    /// the guard's `within` begins only once every server in `after` has
+    /// reported, so a short guard cannot race those reports.
+    #[track_caller]
+    pub(crate) fn start_guarded(
+        &self,
+        specs: Vec<ServerSpec>,
+        images: std::sync::Arc<FakeImages>,
+        after: &[&str],
         within: Duration,
     ) -> Started {
         let workspace = self.workspace();
@@ -258,6 +272,15 @@ impl Setup {
                 .unwrap_or(());
             })
             .expect("a thread for the start");
+        for name in after.iter().map(|name| (*name).to_owned()) {
+            let progress = progress.clone();
+            await_until("a server reports before the guard", move || {
+                matches!(
+                    progress.state(&name),
+                    Some(StartState::Failed | StartState::Ready)
+                )
+            });
+        }
         match Deadline::after(within).recv(&finished) {
             Ok(started) => {
                 worker.join().expect("the MCP start worker exits");
