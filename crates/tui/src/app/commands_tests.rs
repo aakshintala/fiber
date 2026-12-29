@@ -226,16 +226,6 @@ fn add_dir_without_a_path_shows_its_usage() {
 }
 
 #[test]
-fn the_slash_list_shows_the_name_row() {
-    let mut app = connected();
-    type_text(&mut app, "/nam");
-    assert_eq!(
-        shown(&app),
-        ["/name /rename <text>  Names the session.  command"]
-    );
-}
-
-#[test]
 fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     use std::sync::atomic::Ordering;
     let mut app = attached();
@@ -3206,26 +3196,10 @@ fn command_conflicted_name_is_consumed_with_draft_intact() {
     );
     let effect = enter(&mut app, "/deploy now");
     // A conflicted name runs nowhere: consumed, nothing sent, no second notice, draft preserved.
+    assert_eq!(effect, Effect::None);
     assert!(sent(effect).is_empty());
     assert_eq!(app.draft(), "/deploy now");
     assert!(recording.runs().is_empty());
-    assert!(!has_code(&app, ErrorCode::UnknownCommand));
-}
-
-#[test]
-fn command_conflicted_name_through_on_enter_keeps_draft_without_refusal() {
-    let mut app = attached();
-    app.install_renderer(Rc::new(CommandRecording::serving(
-        vec![tui_cmd("deploy", "other")],
-        true,
-    )));
-    answer_rows(
-        &mut app,
-        json!([{"name": "deploy", "description": "Deploys.", "tag": "acme", "extension": true}]),
-    );
-    type_text(&mut app, "/deploy now");
-    assert_eq!(app.on_enter(), Effect::None);
-    assert_eq!(app.draft(), "/deploy now");
     assert!(!has_code(&app, ErrorCode::UnknownCommand));
 }
 

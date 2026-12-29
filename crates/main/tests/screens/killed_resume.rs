@@ -46,7 +46,9 @@ fn killed_mid_turn_with_a_torn_tail_resumes_in_terminal_and_ask() {
     first.wait_screen(pending, "the stalled reply", |grid| {
         grid.contents.contains("Working")
     });
-    let session_match = format!("--workspace={}", setup.workspace().display());
+    // Match the id, not the workspace path: the argv holds the resolved path,
+    // and macOS's temporary directory sits behind a symlink.
+    let session_match = format!("--id={id}");
     let pids = fakes::matching(&session_match, setup.deadline.left() / 2).unwrap();
     assert_eq!(pids.len(), 1, "one session process: {pids:?}");
     assert!(fakes::kill_pid(pids[0], "KILL").unwrap());

@@ -1400,8 +1400,11 @@ script short:
   refuse: `before_message`, `before_tool` and `before_model_call`.
 
 Any other exit, exit 2 at a point that cannot refuse, a signal or a timeout is
-a failure, which the entry's `on_failure` decides. A failure is never a pass,
-so a `blocking` guard fails closed. A watcher's answer is ignored.
+a failure, which the entry's `on_failure` decides. The failure names the entry;
+for a nonzero exit it includes at most the first 1024 bytes of standard error.
+A failure is never a pass, so a `blocking` guard fails closed. A watcher's
+answer is ignored. `fiber models` and `fiber config get` do not print hook
+registration notices.
 
 The extension registers its entries in name order, so declared hooks at the
 same point and phase run in name order. `hooks.order` places the `hooks`
@@ -2102,6 +2105,8 @@ session, or never. The offer is its own event pair, `repository_code_offered`
 and `repository_code_resolved`, never an interaction a model or an extension
 raises (`docs/events.md`, "Repository code"). Any client may answer, local or
 remote, and the first answer wins (`docs/invocation.md`, "Replying").
+An approved hook starts in the session that approved it, with no reload: it is
+loaded before that first request, so a `session_start` hook runs there.
 
 Whether the session waits depends on whether a client that can answer is
 connected, not on how the session started. A client that can answer is a

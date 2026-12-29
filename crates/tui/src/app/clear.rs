@@ -95,6 +95,13 @@ impl App {
         if self.clear.pending.is_some() {
             return Effect::None;
         }
+        // A message waiting on the account switch is for this session: it
+        // goes first.
+        if self.credential_holds_message() {
+            self.notice_not_sent("the account switch is still pending");
+            return Effect::None;
+        }
+        let switch = self.flush_credential_ask(&old);
         let mut overrides = Vec::new();
         if let Some(thinking) = status.thinking.as_deref() {
             overrides.push(format!(
@@ -139,8 +146,8 @@ impl App {
             crate::input::Draft::default(),
             sent.line.clone(),
         ) {
-            Some(_) => Effect::SendTracked(vec![sent]),
-            None => Effect::None,
+            Some(_) => Effect::SendTracked(switch.into_iter().chain([sent]).collect()),
+            None => switch.map_or(Effect::None, |switch| Effect::SendTracked(vec![switch])),
         };
         self.outbox.wait(&id, super::outbox::Waiting::ClearStart);
         self.switch_sent(&id, old.clone(), Switch::Clear);

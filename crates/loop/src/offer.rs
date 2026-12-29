@@ -105,11 +105,12 @@ pub(crate) struct State {
     /// The load ran in this process.
     pub(crate) loaded: bool,
     /// Prepares the session's extensions again once this process's offer
-    /// recorded an approval of an extension, before its first preamble.
+    /// recorded an approval of an extension or a hook, before its first
+    /// preamble.
     pub(crate) late: Option<crate::PrepareReload>,
-    /// This process's offer recorded an approval of an extension. The
-    /// late step runs once, then clears it.
-    pub(crate) approved_extension: bool,
+    /// This process's offer recorded an approval of an extension or a hook.
+    /// The late step runs once, then clears it.
+    pub(crate) approved_late: bool,
     /// The step ran in this process.
     done: bool,
 }
@@ -431,13 +432,14 @@ impl Loop {
                     return Ok(false);
                 }
             };
-            // An approval of an extension arms this process's late step:
-            // it runs once before the first preamble, then clears this.
+            // An approval of an extension or a hook arms this process's late
+            // step: it runs once before the first preamble, then clears this.
+            // Declared hooks run in the prepared extensions.
             if *decision == OfferDecision::Approve
-                && item.kind == OfferedKind::Extension
+                && matches!(item.kind, OfferedKind::Extension | OfferedKind::Hook)
                 && matches!(decided, Decided::Recorded)
             {
-                self.repository.approved_extension = true;
+                self.repository.approved_late = true;
             }
         }
         // A skip lives only in the log and this session, committed only
@@ -496,7 +498,7 @@ impl Loop {
     }
 
     /// Prepares the session's extensions again once this process's offer
-    /// recorded an approval of an extension, before its first preamble:
+    /// recorded an approval of an extension or a hook, before its first preamble:
     /// the late step writes `extensions_loaded` with the prepared set and
     /// its notices, and no `reloaded`. Unlike the post-offer load, it also
     /// runs on a loop that holds a logged preamble, whose build it drops.
@@ -548,8 +550,8 @@ impl Loop {
     /// what was registered before the load stands, with no replacement
     /// recorded. A later approved tool of a name an earlier approved tool
     /// took still replaces it and is recorded. Then the late step: when
-    /// this process's offer recorded an approval of an extension, the
-    /// late preparer installs before the first preamble, after the
+    /// this process's offer recorded an approval of an extension or a hook,
+    /// the late preparer installs before the first preamble, after the
     /// post-offer load's events. Returns whether the late step installed.
     pub(crate) fn load_approved(&mut self) -> Result<bool, Error> {
         if let Some(load) = self.repository.load.clone()
@@ -590,13 +592,13 @@ impl Loop {
         // server half never runs, but an approval in this process still
         // installs. Cleared before preparing, so a failure is not
         // retried; without a late preparer the flag simply stays armed.
-        if !self.repository.approved_extension {
+        if !self.repository.approved_late {
             return Ok(false);
         }
         let Some(prepare) = self.repository.late.clone() else {
             return Ok(false);
         };
-        self.repository.approved_extension = false;
+        self.repository.approved_late = false;
         let route = crate::ReloadRoute {
             model: self.model.reference.clone(),
             credential: self.prompt.credential.clone(),

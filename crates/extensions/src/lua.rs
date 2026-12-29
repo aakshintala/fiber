@@ -177,6 +177,11 @@ local function hook(point, spec)
       problems[#problems + 1] = "`" .. name .. "` hook not registered: " .. why
     end
   end
+  -- A declaring extension that already found an entry invalid gives the
+  -- reason itself.
+  if type(spec) == "table" and type(spec.refused) == "string" then
+    return refuse(spec.refused)
+  end
   if type(point) ~= "string" or not hook_points[point] then
     return refuse("`" .. name .. "` is not a hook point")
   end
@@ -493,6 +498,19 @@ impl LuaExtension {
                 .map(|fns| fns.keys().cloned().collect())
                 .unwrap_or_default()
         })
+    }
+
+    /// The timeout `function` of `provider` declared.
+    pub(crate) fn provider_timeout(&self, provider: &str, function: &str) -> Option<Duration> {
+        self.registered(|timeouts| {
+            timeouts
+                .providers
+                .get(provider)
+                .and_then(|functions| functions.get(function))
+                .copied()
+        })
+        .ok()
+        .flatten()
     }
 
     pub(crate) fn ensure_provider(&self, provider: &str) -> Result<bool, Error> {

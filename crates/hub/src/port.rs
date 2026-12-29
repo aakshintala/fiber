@@ -396,7 +396,7 @@ fn serve_client(web: Arc<Web>, hub: Arc<Hub>, n: u64, read: BufReader<TcpStream>
         hub.rollback(n);
         return;
     }
-    let (hub_end, bridge) = match UnixStream::pair() {
+    let (hub_end, bridge) = match support::spawn::socket_pair() {
         Ok(pair) => pair,
         Err(_) => {
             web.close(1011, "");

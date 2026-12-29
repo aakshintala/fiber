@@ -38,8 +38,9 @@ jobs:
     name: Selection
     runs-on: ubuntu-24.04
     # Median 44 s; the slowest passing run of the last 25 took 65 s, so the 5-minute
-    # floor covers twice it (docs/ci.md, "Job time limits").
-    timeout-minutes: 5
+    # floor covers twice it. Two 2-minute checkout attempts are added to it, rounded
+    # up (docs/ci.md, "Job time limits").
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: read
@@ -59,8 +60,19 @@ jobs:
       test_parts: ${{ steps.test_parts.outputs.parts }}
       test_part_total: ${{ steps.test_parts.outputs.total }}
     steps:
-      - &checkout-full
+      # A stalled fetch is cut off and tried once more; a second failure fails
+      # the job.
+      - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 2
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -273,7 +285,11 @@ jobs:
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps:
-      - *checkout-full
+      - &checkout-full
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - *toolchain
       - *cache-restore
       # The notices parity step in scripts/check never skips here.
@@ -1171,7 +1187,7 @@ jobs:
 
   # The tests the push touches, each run 30 times (100 when the
   # push fixes a flaky test), beside the test jobs on the backstop: one failure
-  # files an issue, so a test this push touches must not be flaky
+  # fails the run, so a test this push touches must not be flaky
   # (docs/ci.md, "On every pull request that changes code").
   stress:
     name: Stress the tests the push touches
@@ -2336,31 +2352,6 @@ jobs:
             fi
             gh issue create --title "$title" --body "$body" --label bug
           done <<< "$lines"
-
-  backstop_report:
-    name: Report a failed backstop
-    needs: [select, lint, test_linux, test, mutants, release, stress]
-    if: failure() && github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    # No history: it makes only gh calls.
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TITLE: Backstop failed on main
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-    steps:
-      - run: |
-          body="The backstop failed at $GITHUB_SHA: $RUN_URL"
-          number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
-            -q "map(select(.title == \"$TITLE\")) | .[0].number // empty")
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "$body"
-          else
-            gh issue create --title "$TITLE" --body "$body"
-          fi
 
   # Deletes the cache entries the backstop's save replaced and the release
   # binaries no pull request's base can reach (scripts/cache-prune). It holds

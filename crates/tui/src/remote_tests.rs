@@ -413,8 +413,9 @@ fn each_configure_operation_uses_the_hub_wire_shape() {
             warnings: vec!["warning".into()]
         }
     );
-    let rules=hub.call("rules",json!({"workspace":w}),json!({"global":{"file":"/hub/rules","rows":[]},"project":{"file":"/hub/project/rules","error":"broken"}}),move |r|r.rules(w)).unwrap();
+    let rules=hub.call("rules",json!({"workspace":w}),json!({"global":{"file":"/hub/rules","rows":[]},"project":{"file":"/hub/project/rules","error":"broken","bad":[2,5]}}),move |r|r.rules(w)).unwrap();
     assert_eq!(rules.1.rows, Err("broken".into()));
+    assert_eq!(rules.1.bad, [2, 5]);
     assert_eq!(
         hub.call(
             "revoke",

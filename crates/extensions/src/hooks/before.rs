@@ -83,12 +83,12 @@ pub(super) fn before_tool(
                 return BeforeToolAnswer {
                     outcome: BeforeToolOutcome::Failed(HookFailure {
                         extension: name.to_owned(),
-                        message: error.to_string(),
+                        message: entry.failure(&error),
                     }),
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &error)),
+            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &entry.failure(&error))),
         }
     }
     BeforeToolAnswer {
@@ -140,12 +140,12 @@ pub(super) fn check_tool(session: &SessionExtensions, call: &BeforeToolCall<'_>)
                 return CheckAnswer {
                     outcome: CheckOutcome::Failed(HookFailure {
                         extension: name.to_owned(),
-                        message: error.to_string(),
+                        message: entry.failure(&error),
                     }),
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &error)),
+            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &entry.failure(&error))),
         }
     }
     CheckAnswer {
@@ -212,12 +212,12 @@ pub(super) fn before_message(
                 return BeforeMessageAnswer {
                     outcome: BeforeMessageOutcome::Failed(HookFailure {
                         extension: name.to_owned(),
-                        message: error.to_string(),
+                        message: entry.failure(&error),
                     }),
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_MESSAGE, name, &error)),
+            Err(error) => notices.push(failed_notice(BEFORE_MESSAGE, name, &entry.failure(&error))),
         }
     }
     if content.is_some() || !context.is_empty() {
@@ -446,7 +446,7 @@ fn shown(call: &BeforeToolCall<'_>, arguments: &Map<String, Value>) -> Value {
 /// A `non-blocking` hook's failure: its change is dropped, the chain goes
 /// on, and this notice names it (`docs/extensions.md`, "When a hook
 /// fails").
-fn failed_notice(point: &str, extension: &str, error: &Error) -> Notice {
+fn failed_notice(point: &str, extension: &str, error: &str) -> Notice {
     notice(
         ErrorCode::HookFailed,
         format!("The `{point}` hook failed, so its change was dropped: {error}"),

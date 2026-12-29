@@ -15,8 +15,7 @@ use contract::jobs::Input;
 use contract::tool::Cancel;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::pty::{grantpt, ptsname, unlockpt};
 
 use super::drive::park;
 use super::output::{Shared, lock};
@@ -62,10 +61,7 @@ impl Read for Primary {
 /// Opens a terminal. The primary is close-on-exec, so no command inherits
 /// it, and not a controlling terminal of this process.
 pub(super) fn open() -> std::io::Result<Terminal> {
-    let primary = openpt(OpenptFlags::RDWR.union(OpenptFlags::NOCTTY))?;
-    // `openpt` has no close-on-exec flag on macOS, so it is set after, on
-    // every platform.
-    fcntl_setfd(&primary, FdFlags::CLOEXEC)?;
+    let primary = support::spawn::openpt()?;
     // The reader and the writer share the description, so both are
     // nonblocking.
     fcntl_setfl(&primary, fcntl_getfl(&primary)?.union(OFlags::NONBLOCK))?;

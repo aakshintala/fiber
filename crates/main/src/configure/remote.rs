@@ -258,6 +258,9 @@ fn setting(row: tui::SettingRow) -> Value {
 
 fn section(section: RulesSection) -> Value {
     let mut result = Map::from_iter([("file".to_owned(), json!(section.file))]);
+    if !section.bad.is_empty() {
+        drop(result.insert("bad".to_owned(), json!(section.bad)));
+    }
     match section.rows {
         Ok(rows) => drop(result.insert(
             "rows".to_owned(),
@@ -742,10 +745,11 @@ impl hub::Machine for Seam {
             // Whether the first-run offer shows on a remote terminal:
             // neither source has a completed receipt under the hub
             // machine's own Fiber home, as the hub's `import` writes
-            // them there, never under the terminal's home.
+            // them there, never under the terminal's home, and a source
+            // directory exists under the hub machine's `HOME`.
             "import_pending" => {
                 a.shape(&[], &[])?;
-                json!({"pending":config::import_pending(&self.home)})
+                json!({"pending":config::import_pending(&self.home, self.person_home.as_deref())})
             }
             _ => return Err(invalid()),
         };

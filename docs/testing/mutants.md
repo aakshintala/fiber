@@ -20,26 +20,6 @@ crate's own tests run, so a test in another crate, the binary's included,
 kills none of its mutants: each behaviour a listed file exposes is tested in
 its own crate. Outside the listed files a test in another package counts.
 
-Before it pushes, a lane names the test that catches each function and
-comparison its diff changes in a listed file, and writes the missing ones. For
-each such function the
-diff adds or changes, there is a test in that same crate that fails if the
-function returned a default value or did nothing. For each comparison it
-changes, there is one that fails if the comparison were flipped. Code marked
-`mutants::skip` with a written reason, and code not compiled on Linux, needs no
-test named for it under this rule, for its functions or its comparisons. The
-lane checks this by reading its own diff: mutation testing runs in CI only
-(`docs/workflow.md`, "The gate").
-
-After the push, the lane confirms this against CI's list. Selection writes the
-diff's full mutant list for the listed files to its job summary on every pull request event, drafts
-included, and prints it to the job's log
-(readable as soon as Selection finishes, before the run ends):
-`gh api --allow-escape-sequences repos/aakshintala/fiber/actions/jobs/<id>/logs`,
-with the id from `gh run view <run> -R aakshintala/fiber --json jobs`
-(`gh run view --log` waits for the whole run; the run's summary page shows the
-list in a browser).
-
 A function is extracted and tested alone only where a surviving mutant would
 signal the wrong process or lose data, such as the `kill(-1)` refusal
 (`docs/testing/running.md`, "Running tests"). Elsewhere a mutant that changes no behaviour a consumer

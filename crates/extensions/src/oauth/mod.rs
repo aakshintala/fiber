@@ -48,6 +48,9 @@ pub trait Browser: Send + Sync {
     fn open(&self, url: &str);
     /// Shows the device-code `code` to enter at `url`; opens nothing.
     fn show(&self, url: &str, code: &str);
+    /// Told before a device login how long it waits for the code to be
+    /// entered. A door that says nothing about it ignores this.
+    fn login_waits(&self, _within: std::time::Duration) {}
     /// Whether a person is attached to answer a login now. Read before each
     /// interactive step.
     fn attended(&self) -> bool;
@@ -56,6 +59,13 @@ pub trait Browser: Send + Sync {
     /// other process can take the port between choosing and binding it.
     fn callback_listener(&self, port: u16) -> io::Result<TcpListener> {
         TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+    }
+    /// How many polls in a row a callback connection may send nothing
+    /// before it is dropped. A test returns fewer, so it does not sit out
+    /// the production count.
+    #[doc(hidden)]
+    fn callback_silent_polls(&self) -> u32 {
+        SILENT_POLLS
     }
 }
 
@@ -490,12 +500,13 @@ pub(crate) fn listen(
             return Err(fail(&e));
         }
     };
+    let silent_polls = browser.callback_silent_polls();
     let (cancel, stop) = mpsc::channel();
     let send = Arc::clone(deliver);
     let spawned = thread::Builder::new()
         .name("oauth callback".to_owned())
         .spawn(move || {
-            if let Some(result) = serve(&listener, &stop, &path) {
+            if let Some(result) = serve(&listener, &stop, &path, silent_polls) {
                 send(Reply::Query(result));
             }
         });
@@ -513,11 +524,12 @@ fn serve(
     listener: &TcpListener,
     stop: &mpsc::Receiver<()>,
     path: &Option<String>,
+    silent_polls: u32,
 ) -> Option<Query> {
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = answer(stream, stop, path) {
+                if let Some(result) = answer(stream, stop, path, silent_polls) {
                     return Some(result);
                 }
             }
@@ -547,11 +559,12 @@ fn answer(
     mut stream: TcpStream,
     stop: &mpsc::Receiver<()>,
     path: &Option<String>,
+    silent_polls: u32,
 ) -> Option<Query> {
     // A BSD accept inherits the listener's non-blocking mode.
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(POLL)).ok()?;
-    let head = match read_head(&mut stream, stop) {
+    let head = match read_head(&mut stream, stop, silent_polls) {
         Head::Complete(head) => head,
         Head::TooLong(_) => {
             respond(&mut stream, "431 Request Header Fields Too Large");
@@ -588,10 +601,10 @@ fn answer(
 /// Reads through the blank line that ends the head, so closing the socket
 /// leaves nothing unread for the kernel to reset the reply over. A cancel
 /// ends the read as [`Head::Gone`].
-fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>) -> Head {
+fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>, silent_polls: u32) -> Head {
     let head = support::loopback::read_head(
         stream,
-        SILENT_POLLS,
+        silent_polls,
         || matches!(stop.try_recv(), Err(TryRecvError::Disconnected)),
         |_| {},
     );

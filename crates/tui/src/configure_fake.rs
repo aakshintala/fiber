@@ -311,10 +311,12 @@ impl Fake {
             global: file(Layer::Global),
             rules: Mutex::new(Ok((
                 RulesSection {
+                    bad: Vec::new(),
                     file: PathBuf::from("/home/rules"),
                     rows: Ok(Vec::new()),
                 },
                 RulesSection {
+                    bad: Vec::new(),
                     file: PathBuf::from("/home/projects/-w/rules"),
                     rows: Ok(Vec::new()),
                 },

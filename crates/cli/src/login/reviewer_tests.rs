@@ -407,6 +407,7 @@ fn the_saved_global_value_is_preselected_over_the_package_default() {
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("saved-m"));
+    assert!(choices.saved);
     assert!(choices.notices.is_empty(), "{:?}", choices.notices);
 }
 
@@ -427,6 +428,7 @@ fn without_a_saved_value_the_package_default_is_preselected() {
     let choices = setup.choices("acme");
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
+    assert!(!choices.saved);
 }
 
 #[test]
@@ -1018,6 +1020,7 @@ fn listed() -> ReviewerModels {
         models: ["m1".to_owned(), "org/fast".to_owned(), "v:2".to_owned()].to_vec(),
         recommended: Vec::new(),
         selected: None,
+        saved: false,
         notices: Vec::new(),
     }
 }
@@ -1028,8 +1031,18 @@ fn recommending() -> ReviewerModels {
         models: ["m1", "m2", "m3", "m4"].map(str::to_owned).to_vec(),
         recommended: ["m3", "m2"].map(str::to_owned).to_vec(),
         selected: None,
+        saved: false,
         notices: Vec::new(),
     }
+}
+
+#[test]
+fn a_package_default_is_not_marked_saved() {
+    let mut choices = listed();
+    choices.selected = Some("m1".to_owned());
+    let (_, out) = ask("acme", &choices, "\n");
+    assert!(out.contains("1) m1 (default)"), "{out}");
+    assert!(!out.contains("(saved)"), "{out}");
 }
 
 #[test]
@@ -1076,6 +1089,7 @@ fn a_saved_reviewer_stays_a_row_and_enter_keeps_it() {
     // Row order and count: `docs/model-routing.md`, "Recommended models".
     let mut choices = recommending();
     choices.selected = Some("m4".to_owned());
+    choices.saved = true;
     let (pick, out) = ask("acme", &choices, "\n");
     assert_eq!(pick, Pick::Chosen("m4".to_owned()));
     assert!(
@@ -1090,6 +1104,7 @@ fn a_saved_reviewer_that_leaves_nothing_behind_shows_no_other_row() {
     let mut choices = recommending();
     choices.recommended = vec!["m1".to_owned(), "m2".to_owned(), "m3".to_owned()];
     choices.selected = Some("m4".to_owned());
+    choices.saved = true;
     let (pick, out) = ask("acme", &choices, "\n");
     assert_eq!(pick, Pick::Chosen("m4".to_owned()));
     assert!(
@@ -1187,6 +1202,7 @@ fn invalid_answers_ask_again_until_a_listed_choice_eof_or_cancel() {
 fn enter_keeps_the_preselected_row() {
     let mut choices = listed();
     choices.selected = Some("org/fast".to_owned());
+    choices.saved = true;
     let (pick, out) = ask("acme", &choices, "\n");
     assert_eq!(pick, Pick::Chosen("org/fast".to_owned()));
     assert!(out.contains("2) org/fast (saved)"), "{out}");

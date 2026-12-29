@@ -6,7 +6,8 @@
 //! Either flag selects hub mode: --hub names an entry, else hub.default is
 //! used, else the local hub. A local target requires --fiber to start it.
 //! A listed hub answers `hub_hello` at once; one that does not answer
-//! within [`doors::hub::CONNECT_DEADLINE`] fails with a stderr line.
+//! within [`doors::hub::CONNECT_DEADLINE`] fails with a stderr line. A test
+//! shortens that wait with `CONNECT_JIG_HELLO_MS`.
 
 #![allow(
     clippy::print_stdout,
@@ -22,6 +23,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
+use std::time::Duration;
 
 const USAGE: &str = "usage: cargo run -p doors --example connect -- <socket path>\n       cargo run -p doors --example connect -- [--hub <name>] [--fiber <binary>]";
 
@@ -92,6 +94,10 @@ fn connect_listed(
     target: doors::hub::Target,
     hub: &str,
 ) -> io::Result<doors::hub::Hub> {
+    let within = std::env::var("CONNECT_JIG_HELLO_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(doors::hub::CONNECT_DEADLINE, Duration::from_millis);
     let hub = hub.to_owned();
     let home = home.to_path_buf();
     let (done, waiting) = std::sync::mpsc::channel();
@@ -108,14 +114,14 @@ fn connect_listed(
         })
         .map_err(io::Error::other)?;
     // One bounded wait through the test deadline type, never a bare receive.
-    let bound = fakes::Deadline::after(doors::hub::CONNECT_DEADLINE);
+    let bound = fakes::Deadline::after(within);
     match bound.recv(&waiting) {
         Ok(result) => result.map_err(io::Error::other),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(io::Error::new(
             io::ErrorKind::TimedOut,
             format!(
                 "the listed hub '{hub}' did not say hub_hello within {} s",
-                doors::hub::CONNECT_DEADLINE.as_secs()
+                within.as_secs_f64()
             ),
         )),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(io::Error::other(format!(

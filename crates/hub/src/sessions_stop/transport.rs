@@ -9,17 +9,18 @@
 //! `poll_ready`) stay on the same narrow surface.
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::io::{Errno, FdFlags, fcntl_setfd};
+use rustix::io::Errno;
 use rustix::net::{self, SocketAddrUnix, sockopt};
 use serde_json::Value;
 
 use crate::connection::Hub;
+
+pub(crate) use support::socket::nonblocking_socket as open_socket;
 
 /// One real `poll` slice inside a clock wait: short enough that a fake
 /// clock stays in charge of the bound, long enough that a live socket
@@ -276,14 +277,4 @@ pub(crate) fn read_ack(
             Err(_) => return Ack::Gone,
         }
     }
-}
-
-/// Opens a non-blocking, close-on-exec stream socket for one bounded
-/// connect: Apple has no `SOCK_NONBLOCK`, so blocking is cleared after
-/// opening, as the hub client's own socket is.
-pub(crate) fn open_socket() -> std::io::Result<OwnedFd> {
-    let fd = net::socket(net::AddressFamily::UNIX, net::SocketType::STREAM, None)?;
-    fcntl_setfl(&fd, fcntl_getfl(&fd)?.union(OFlags::NONBLOCK))?;
-    fcntl_setfd(&fd, FdFlags::CLOEXEC)?;
-    Ok(fd)
 }

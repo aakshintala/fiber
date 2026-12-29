@@ -630,7 +630,7 @@ fn a_skill_whose_file_is_gone_is_not_sent_and_the_new_listing_omits_it() {
     let message = resend[0].payload["message"].as_str().unwrap();
     assert!(
         message.starts_with(
-            "2 `invalid_arguments` notices: Skill alpha was not sent again after the compaction: "
+            "2 `invalid_arguments` notices:\n- Skill alpha was not sent again after the compaction: "
         ),
         "{message}"
     );

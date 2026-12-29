@@ -283,6 +283,19 @@ fn run_with_callback(
     clock: &Arc<fakes::clock::FakeClock>,
     query_for: impl Fn(&str) -> String + Send,
 ) -> Result<(), LoginError> {
+    run_with_callback_polls(server_url, files, clock, SILENT_POLLS, query_for)
+}
+
+/// [`run_with_callback`] with the callback's silent-poll count as a
+/// parameter, so the idle test does not sit out the production count.
+#[track_caller]
+fn run_with_callback_polls(
+    server_url: &str,
+    files: &FakeTokens,
+    clock: &Arc<fakes::clock::FakeClock>,
+    silent_polls: u32,
+    query_for: impl Fn(&str) -> String + Send,
+) -> Result<(), LoginError> {
     let (sent, received) = mpsc::channel();
     let (sent_done, received_done) = mpsc::channel();
     let clock = Arc::clone(clock);
@@ -294,11 +307,14 @@ fn run_with_callback(
         let login = scope.spawn({
             let clock = Arc::clone(&clock);
             move || {
-                let result = login(
+                let result = login_with_random(
                     files,
                     server_url,
                     &|url| sent.send(url.to_owned()).unwrap(),
                     &*clock,
+                    None,
+                    &|bytes| SystemRandom::new().fill(bytes),
+                    silent_polls,
                 );
                 sent_done.send(result).unwrap();
             }
@@ -1293,6 +1309,7 @@ fn a_failing_random_source_fails_closed_with_no_side_effects() {
         &*clock,
         None,
         &|_| Err(ring::error::Unspecified),
+        SILENT_POLLS,
     )
     .unwrap_err();
     assert!(matches!(error, LoginError::Random), "{error:?}");
@@ -1802,7 +1819,9 @@ fn an_idle_connection_is_dropped_and_a_later_callback_succeeds() {
     let files = FakeTokens::default();
     let clock = fakes::clock::FakeClock::new();
     let url = server_url(&server);
-    run_with_callback(&url, &files, &clock, |shown| {
+    // Ten polls of 20 ms; `the_callback_head_cap_is_8kib` pins the
+    // production count.
+    run_with_callback_polls(&url, &files, &clock, 10, |shown| {
         let redirect = query_param(shown, "redirect_uri").unwrap();
         let (_, rest) = redirect.split_once("://").unwrap();
         let (host, _) = rest.split_once('/').unwrap();
@@ -1960,11 +1979,12 @@ fn a_slow_drip_does_not_stop_the_900s_deadline() {
         // parked login before the scope joins, so the mutant fails fast
         // instead of hanging the suite.
         let reads = super::callback::tap_reads();
+        let silence = super::callback::tap_silence();
         let drips = fakes::Deadline::after(WITHIN);
-        // `drip` returns to the test and stays open across the advance
-        // below: the deadline interrupts the reader's blocked read, not
-        // an EOF from a dropped connection.
-        let drip = drive_releasing_on_panic(&clock, || {
+        // `drip` returns to the test and keeps dripping across the
+        // advance below: the deadline ends the head read, not an EOF or a
+        // silent drop.
+        let mut drip = drive_releasing_on_panic(&clock, || {
             let redirect = query_param(&shown, "redirect_uri").unwrap().to_owned();
             let (_, rest) = redirect.split_once("://").unwrap();
             let (host, _) = rest.split_once('/').unwrap();
@@ -1977,14 +1997,31 @@ fn a_slow_drip_does_not_stop_the_900s_deadline() {
             }
             drip
         });
-        clock.advance_when_parked(
-            Some(deadline),
-            None,
-            CALLBACK_WAIT,
-            &fakes::Deadline::after(WITHIN),
-        );
-        let result =
-            fakes::Deadline::after(WITHIN).recv_or_fail(&received_done, "the timed-out login");
+        // A silent poll proves the reader is inside its head read, past
+        // every byte sent: it is not parked on the clock there, so the
+        // clock is moved directly.
+        drips.recv_or_fail(&silence, "the callback reader's silent poll");
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "a poll-pause jump over a run proven parked at its poll (comment 6260728504)"
+        )]
+        clock.advance(CALLBACK_WAIT);
+        // Keep dripping until the login answers, far inside the silent
+        // bound, so only the deadline can end the head read. A reader
+        // that ignores it would take over a minute to fill the head.
+        let answered = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+        let result = loop {
+            // A closed connection refuses the write: the login is over.
+            let _written = drip.write_all(b"G");
+            match fakes::Deadline::after(Duration::from_millis(10)).recv(&received_done) {
+                Ok(result) => break result,
+                Err(mpsc::RecvTimeoutError::Timeout) => assert!(
+                    !answered.left().is_zero(),
+                    "waited until the deadline for the timed-out login"
+                ),
+                Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the login hung up"),
+            }
+        };
         assert!(matches!(result, Err(LoginError::Timeout)), "{result:?}");
         login.join().unwrap();
         drop(drip);
@@ -2455,6 +2492,7 @@ fn the_callback_wait_answers_one_valid_request() {
 #[test]
 fn the_callback_head_cap_is_8kib() {
     assert_eq!(super::callback::MAX_HEAD, 8 * 1024);
+    assert_eq!(SILENT_POLLS, 100);
 }
 
 /// A callback head of exactly `size` bytes: the request line carries the

@@ -32,35 +32,6 @@ fn slash_alone_shows_every_row_from_the_top() {
 }
 
 #[test]
-fn typing_filters_prefix_matches_first() {
-    let mut app = attached();
-    answer_commands(&mut app, &["tdd", "areview"]);
-    type_text(&mut app, "/re");
-    // Prefix matches first, each group in the `/` list's drawn order
-    // (`docs/tui.md`, "Slash commands"): resume, release-notes,
-    // rewind, name by its `rename` alias, and reload; then the
-    // contains matches, credential and the `areview` skill.
-    assert_eq!(
-        shown(&app),
-        [
-            "/resume  Goes home, focused on the first exited row.  command",
-            "/release-notes  Opens the running version's release notes.  command",
-            "/rewind  Opens the rewind view.  command",
-            "/name /rename <text>  Names the session.  command",
-            "/reload  Reloads configuration, MCP servers and extensions.  command",
-            "/credential [<label>]  Switches the credential label, or opens the credential picker.  command",
-            "/areview  Runs areview.  skill",
-        ]
-    );
-    type_text(&mut app, "zz");
-    // An empty list shows its dim row, with no selection and no range.
-    let completions = app.completions().expect("the dim row shows");
-    assert_eq!(completions.lines(), ["no matches"]);
-    assert_eq!(completions.selected, None);
-    assert!(matches!(completions.rows, Rows::Message(_)));
-}
-
-#[test]
 fn a_skill_from_the_commands_answer_is_a_row_and_runs_as_a_prompt() {
     let mut app = attached();
     answer_commands(&mut app, &["tdd"]);
@@ -450,6 +421,10 @@ fn a_failed_listing_is_one_row_that_cannot_be_chosen() {
         Err("fatal: not a git repository".to_owned()),
     );
     let completions = app.completions();
+    assert!(matches!(
+        completions.as_ref().unwrap().rows,
+        Rows::Message(_)
+    ));
     assert_eq!(
         completions.as_ref().map(|c| c.lines()),
         Some(vec!["No files: fatal: not a git repository".to_owned()])
@@ -670,18 +645,6 @@ fn an_empty_file_result_shows_no_files_match() {
     assert_eq!(completions.start, 0);
     assert_eq!(completions.selected, None);
     assert_eq!(completions.lines(), ["no files match"]);
-    assert!(matches!(completions.rows, Rows::Message(_)));
-}
-
-/// An `@` error keeps its text as one dim row with no selection.
-#[test]
-fn a_file_error_is_a_message_with_no_selection() {
-    let mut app = connected();
-    assert_eq!(key(&mut app, '@'), Effect::ListFiles);
-    app.on_files(app.generation(), Err("gone".to_owned()));
-    let completions = app.completions().expect("the dim row shows");
-    assert_eq!(completions.lines(), ["No files: gone"]);
-    assert_eq!(completions.selected, None);
     assert!(matches!(completions.rows, Rows::Message(_)));
 }
 

@@ -5,6 +5,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use super::Watchdog;
 use crate::deadline::Deadline;
@@ -88,6 +89,77 @@ fn stand_down_leaves_the_group_alive() {
         status.signal(),
         Some(15),
         "the watchdog signalled the group after stand_down"
+    );
+}
+
+#[test]
+fn firing_on_a_spent_deadline_still_finishes_the_kill_before_returning() {
+    let dir = crate::TempDir::new("wf");
+    let marker = dir.path().to_string_lossy().into_owned();
+    let mut child = marked(&marker);
+    let piped = Piped::new(child.stdout.take().unwrap());
+    piped.forked("the sleep to fork");
+    let watchdog = Watchdog::matching(&marker);
+    let watchdog_pid = watchdog.child.as_ref().expect("a running watchdog").id();
+    watchdog.fire(Deadline::after(Duration::ZERO));
+    assert!(
+        !crate::kill_pid(watchdog_pid, "0").unwrap(),
+        "fire returned with the watchdog still running"
+    );
+    // Closing stdout proves the group is gone before the shell is reaped.
+    piped.closed("the matching process's group to empty");
+    assert_eq!(child.wait().unwrap().signal(), Some(9));
+}
+
+#[test]
+fn firing_kills_a_watchdog_that_outlives_its_bound() {
+    // Stands for a watchdog whose kill is still to come.
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "read -r line || sleep 30"]);
+    let watchdog = Watchdog::spawn(shell);
+    let watchdog_pid = watchdog.child.as_ref().expect("a running watchdog").id();
+    watchdog.fire_within(Duration::ZERO, || {}, super::kill_watchdog);
+    assert!(
+        !crate::kill_pid(watchdog_pid, "0").unwrap(),
+        "fire left the watchdog able to signal later"
+    );
+}
+
+/// The watchdog may have exited just as the bound ran out. Its id must
+/// still be its own when the group is signalled, or the signal could reach
+/// an unrelated group that took the id.
+#[test]
+fn a_watchdog_that_exits_at_the_bound_still_holds_its_id_when_killed() {
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "read -r line || exit 0"]);
+    let watchdog = Watchdog::spawn(shell);
+    let watchdog_pid = watchdog.child.as_ref().expect("a running watchdog").id();
+    let (exited, seen) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let mut held = false;
+    watchdog.fire_within(
+        Duration::ZERO,
+        // Holds the report back, so the bound runs out after the exit.
+        move || {
+            exited.send(()).unwrap();
+            match Deadline::after(MUST_SUCCEED_WITHIN).recv(&released) {
+                Ok(()) | Err(_) => {}
+            }
+        },
+        |_| {
+            Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&seen, "the watchdog to exit");
+            // An exited child not yet reaped still answers a probe.
+            held = crate::kill_pid(watchdog_pid, "0").unwrap();
+            release.send(()).unwrap();
+        },
+    );
+    assert!(
+        held,
+        "the watchdog was reaped before its group was signalled"
+    );
+    assert!(
+        !crate::kill_pid(watchdog_pid, "0").unwrap(),
+        "fire did not reap the watchdog"
     );
 }
 

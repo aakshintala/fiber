@@ -11,12 +11,14 @@
 //! not a live socket, and binds `run/hub` mode 0600. The lock, not the
 //! connect probe, decides the race.
 
-use std::fs::{self, File, Permissions, TryLockError};
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+
+use support::socket::{bind_private, remove_socket, replaceable};
 
 use crate::StartError;
 
@@ -130,12 +132,7 @@ pub(crate) fn bind(_lock: &Lock, home: &Path) -> Result<Option<Bound>, StartErro
         Err(error) if replaceable(&socket, &error) => remove_socket(&socket),
         Err(error) => return Err(refused(&socket, error)),
     }
-    let listener = UnixListener::bind(&socket).map_err(|e| refused(&socket, e))?;
-    if let Err(e) = fs::set_permissions(&socket, Permissions::from_mode(0o600)) {
-        drop(listener);
-        remove_socket(&socket);
-        return Err(refused(&socket, e));
-    }
+    let listener = bind_private(&socket).map_err(|e| refused(&socket, e))?;
     let (dev, ino) = match fs::metadata(&socket) {
         Ok(meta) => (meta.dev(), meta.ino()),
         Err(e) => {
@@ -157,21 +154,6 @@ pub(crate) fn bind(_lock: &Lock, home: &Path) -> Result<Option<Bound>, StartErro
 /// operating system pick.
 pub(crate) fn bind_port(port: u16) -> io::Result<TcpListener> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-}
-
-/// Whether nothing live can hide behind `socket`, whose connect failed
-/// with `error`: a refusal, a missing path, or a regular file. A symlink,
-/// or a path whose type cannot be read, may lead to a live session.
-fn replaceable(socket: &Path, error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    ) || fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_file())
-}
-
-fn remove_socket(socket: &Path) {
-    // Nothing there is the usual case.
-    fs::remove_file(socket).unwrap_or(());
 }
 
 fn refused(path: &Path, source: io::Error) -> StartError {
