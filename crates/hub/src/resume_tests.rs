@@ -511,20 +511,6 @@ fn an_exited_session_resumes_in_its_recorded_workspace() {
 }
 
 #[test]
-fn a_running_session_is_attached_to_without_a_resume() {
-    let temp = Temp::new();
-    temp.recorded();
-    let run = temp.dir.join("run");
-    support::private_fs::create_private_dir(&run).unwrap();
-    let _running = UnixListener::bind(run.join(SID)).unwrap();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    assert!(resumed(&hub).is_ok());
-    assert!(starter.resumed().is_empty());
-    assert!(!temp.hub_log().contains("session_resumed"));
-}
-
-#[test]
 fn a_non_trusted_attempt_with_a_live_socket_looks_up_once() {
     let temp = Temp::new();
     temp.recorded();
@@ -611,6 +597,7 @@ fn a_running_session_resume_starts_nothing_and_asks_for_nothing() {
     assert!(resumed_with(&hub, Some("work")).is_ok());
     assert!(starter.resumed().is_empty());
     assert!(starter.asked().is_empty());
+    assert!(!temp.hub_log().contains("session_resumed"));
 }
 
 #[test]
