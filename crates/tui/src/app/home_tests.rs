@@ -9622,22 +9622,20 @@ fn forked_with_refused_full(code: &str, message: &str) -> App {
         panic!("/fork sends");
     };
     let rewind: Value = serde_json::from_str(&sent[0]).unwrap_or_else(|err| panic!("{err}"));
-    let lines = app.on_line(Line::Session(
-        crate::app::testkit::envelope_with_metadata(
-            EventKind::CommandAccepted,
-            SessionId(OLD.to_owned()),
-            0,
-            None,
-            None,
-            None,
-            [
-                ("command_id".to_owned(), rewind["id"].clone()),
-                ("result".to_owned(), json!({"new_session_id": FORK})),
-            ]
-            .into_iter()
-            .collect(),
-        ),
-    ));
+    let lines = app.on_line(Line::Session(crate::app::testkit::envelope_with_metadata(
+        EventKind::CommandAccepted,
+        SessionId(OLD.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        [
+            ("command_id".to_owned(), rewind["id"].clone()),
+            ("result".to_owned(), json!({"new_session_id": FORK})),
+        ]
+        .into_iter()
+        .collect(),
+    )));
     let full: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(full["args"]["level"], "full");
     app.on_line(session_refused(
