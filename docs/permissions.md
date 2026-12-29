@@ -352,9 +352,10 @@ alone, never the delegate's final text, artifact, path or dirty flag. A finish
 that reports no branch adds nothing. Like a tool call, each item breaks that
 link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
-is built. The one thing added from a result is that an `edit` call succeeded:
-a `Tool call succeeded:` line naming its file, with no output text. A failed,
-denied, cancelled or unfinished edit has no such line. The
+is built. The one thing added from a result is which files a successful
+call changed (its `changes`, `docs/events.md`), so a path a `before_tool` hook
+rewrote is the one named: a `Tool call succeeded:` line, with no output text.
+A failed, denied, cancelled or unfinished call has no such line. The
 reviewer also gets the call under review, its declared effects, for a shell
 call the commands in it that were not shown read-only (`docs/tools.md`,
 "Shell", "Effects"), the workspace root and the added folders in first-event
@@ -367,8 +368,9 @@ wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
 
 The reviewer blocks discarding uncommitted work, except restoring a file by
-name when an earlier shown edit call in this session succeeded and changed
-that same file, as established by its `Tool call succeeded:` line. This accepts the loss of pre-session
+name when an earlier shown call in this session, such as an `edit` or `write`,
+succeeded and changed that same file, as established by its
+`Tool call succeeded:` line. This accepts the loss of pre-session
 uncommitted changes in that file; saving a patch first is not required. A
 claimed but unshown edit or a shell formatter alone does not qualify.
 Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain

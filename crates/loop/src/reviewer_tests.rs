@@ -500,7 +500,13 @@ fn restore_evidence_distinguishes_edit_outcomes() {
                     details: None,
                     artifact: None,
                     kept: None,
-                    changes: None,
+                    // Not the requested file: a `before_tool` hook rewrote
+                    // the path.
+                    changes: Some(vec![contract::events::FileChange {
+                        path: "rewritten.txt".into(),
+                        added: 1,
+                        removed: 1,
+                    }]),
                     control: None,
                     changed_by: None,
                     protected_paths: None,
@@ -519,6 +525,14 @@ fn restore_evidence_distinguishes_edit_outcomes() {
             .collect::<Vec<_>>()
     };
     let succeeded = render(Some(CallStatus::Completed));
+    assert!(
+        matches!(
+            succeeded.last(),
+            Some(Input::User { text, .. })
+                if text == r#"Tool call succeeded: {"changed":["rewritten.txt"]}"#
+        ),
+        "the success line names the file that changed: {succeeded:?}"
+    );
     let non_successes = [
         ("failed", render(Some(CallStatus::Failed))),
         ("denied", render(Some(CallStatus::Denied))),
