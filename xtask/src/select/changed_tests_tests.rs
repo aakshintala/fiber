@@ -1481,22 +1481,43 @@ fn old_integration_ids_match_their_merged_test_names() {
 #[test]
 fn named_flakes_with_current_and_old_ids_stay_in_the_named_stress_set() {
     let cases = [
-        ("tui::jigs draw_jig::it_reports_usage_without_arguments", "tui", "draw_jig::it_reports_usage_without_arguments"),
-        ("tools::alloc web_fetch_copies::retry", "tools", "web_fetch_copies::retry"),
-        ("fakes::alloc one_large_block_from_alloc_counts_one", "fakes", "one_large_block_from_alloc_counts_one"),
-        ("config::credentials the_stored_credential_comes_first", "config", "credentials::the_stored_credential_comes_first"),
+        (
+            "tui::jigs draw_jig::it_reports_usage_without_arguments",
+            "tui",
+            "draw_jig::it_reports_usage_without_arguments",
+        ),
+        (
+            "tools::alloc web_fetch_copies::retry",
+            "tools",
+            "web_fetch_copies::retry",
+        ),
+        (
+            "fakes::alloc one_large_block_from_alloc_counts_one",
+            "fakes",
+            "one_large_block_from_alloc_counts_one",
+        ),
+        (
+            "config::credentials the_stored_credential_comes_first",
+            "config",
+            "credentials::the_stored_credential_comes_first",
+        ),
         ("extensions::loading retry", "extensions", "loading::retry"),
         ("provider::request retry", "provider", "request::retry"),
+        (
+            "main::main_journeys session_flows::retry",
+            "main",
+            "session_flows::retry",
+        ),
+        ("extensions::commit_identity retry", "extensions", "retry"),
+        ("extensions::moved_tags retry", "extensions", "retry"),
+        ("provider::wiring retry", "provider", "retry"),
     ];
     let actual: Vec<_> = cases
         .iter()
         .map(|(id, package, name)| {
             let body = format!("The test `{id}` passed after a retry.\n");
             let expected = refer(package, Some("integration"), false, name);
-            let (named, _) = super::split_named_tests(
-                &[expected],
-                &super::issue_test_names(&body),
-            );
+            let (named, _) = super::split_named_tests(&[expected], &super::issue_test_names(&body));
             (*id, !named.is_empty())
         })
         .collect();
