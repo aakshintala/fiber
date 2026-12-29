@@ -1186,7 +1186,10 @@ fn a_failed_resumed_turn_prints_its_error_on_stderr() {
     assert_eq!(exited["exit_code"], 1);
     assert_eq!(exited["error"]["code"], "provider_unavailable");
     let message = exited["error"]["message"].as_str().unwrap();
-    assert_eq!(run.stderr, format!("fiber: {message}\n"));
+    assert_eq!(
+        run.stderr,
+        format!("fiber: {message}\nProvider said: {{}}\n")
+    );
 }
 
 /// Sets `providers.fake.credential` to `label` and stores `labels` as
