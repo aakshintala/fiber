@@ -7,9 +7,9 @@
 //! Holding one lock across every spawn and every such creation closes the gap.
 //! The lock covers those calls alone: waiting on a child happens after it is
 //! released. On Linux a child copies every descriptor its parent has open at
-//! fork and keeps the copy until exec, so a probe of a file lock another thread
-//! holds must not run while a spawn is between fork and exec. The lock also
-//! covers those probes; see [`hold`].
+//! fork and shares any file lock held on it, so a lock is released with an
+//! explicit unlock, and a descriptor no other child may copy is opened and
+//! closed under the lock; see [`hold`] and [`spawn_last`].
 
 use std::io::{self, PipeReader, PipeWriter};
 use std::os::fd::OwnedFd;
@@ -29,10 +29,31 @@ static SPAWNING: Mutex<()> = Mutex::new(());
 /// When the program cannot start.
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
     let _one_at_a_time = hold();
+    start(command)
+}
+
+/// Starts `command` under the spawn lock the caller already holds, then drops
+/// `command` before releasing it. A descriptor opened under `held` and owned by
+/// `command` is so closed in this process before another child can be forked.
+///
+/// # Errors
+///
+/// When the program cannot start.
+pub fn spawn_last(held: MutexGuard<'static, ()>, mut command: Command) -> io::Result<Child> {
+    let child = start(&mut command);
+    drop(command);
+    drop(held);
+    child
+}
+
+fn start(command: &mut Command) -> io::Result<Child> {
     // Linux's posix_spawn fast path can return when exec releases the
-    // vfork parent, before close-on-exec descriptors have all closed. Use
-    // fork and Rust's exec-status pipe instead: its EOF certifies that the
-    // child has closed the descriptors before we release the spawn lock.
+    // vfork parent, before close-on-exec descriptors have left the child's
+    // table. Use fork and Rust's exec-status pipe instead. Its EOF shows that
+    // the child's descriptor of the pipe was closed, after the lower-numbered
+    // ones. It does not show that their files have been released: the kernel
+    // defers that, and can release the pipe first. A file lock is therefore
+    // never left to a child's exec to release.
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt as _;
@@ -48,14 +69,23 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
     command.spawn()
 }
 
-/// Holds the spawn lock: while the guard lives, no child this process starts
-/// is between fork and exec, and no pipe, socket pair or terminal is being
-/// opened through this module. A child forked earlier has already exec'd, since
-/// `spawn` returns only after the exec, so every close-on-exec descriptor it
-/// copied is closed. Hold it across a probe of a file lock that a child could
-/// have inherited, so the probe sees only real holders.
+/// Holds the spawn lock: while the guard lives, this process forks no child
+/// through this module and opens no pipe, socket pair or terminal through it.
+/// A descriptor opened and closed under one guard is therefore copied by no
+/// child. A child forked earlier may still share a file lock for a moment after
+/// its spawn returned, so a probe cannot rely on this guard to see only real
+/// holders: release a lock with an explicit unlock, which covers every copy.
 pub fn hold() -> MutexGuard<'static, ()> {
     crate::lock(&SPAWNING)
+}
+
+/// Whether the spawn lock is held, by this thread or another: for a test that
+/// checks a step runs under it.
+pub fn is_held() -> bool {
+    matches!(
+        SPAWNING.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    )
 }
 
 /// Makes a pipe, close-on-exec. Every pipe Fiber opens goes through here.

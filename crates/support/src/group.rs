@@ -363,7 +363,24 @@ impl Live {
 /// When the program cannot start, or the child's id is refused (never for a
 /// child the caller just spawned).
 pub fn spawn(cmd: &mut Command) -> Result<(Child, Listing), Error> {
-    let child = crate::spawn::spawn(cmd).map_err(Error::Spawn)?;
+    list(crate::spawn::spawn(cmd))
+}
+
+/// [`spawn`] under the spawn lock the caller holds, dropping `cmd` before the
+/// lock is released ([`crate::spawn::spawn_last`]).
+///
+/// # Errors
+///
+/// As [`spawn`].
+pub fn spawn_last(
+    held: std::sync::MutexGuard<'static, ()>,
+    cmd: Command,
+) -> Result<(Child, Listing), Error> {
+    list(crate::spawn::spawn_last(held, cmd))
+}
+
+fn list(spawned: std::io::Result<Child>) -> Result<(Child, Listing), Error> {
+    let child = spawned.map_err(Error::Spawn)?;
     let pgid = child.id();
     match live().list(pgid) {
         Some(listing) => Ok((child, listing)),

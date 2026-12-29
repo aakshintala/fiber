@@ -23,7 +23,8 @@
 //! while any child of a dead keeper still runs. A guardian above each confined
 //! command holds it too, for leftovers that closed theirs. Every active probe is
 //! non-blocking, so an ending call waiting on the baseline lock cannot
-//! deadlock a beginning call.
+//! deadlock a beginning call. Fiber unlocks each of its own holds and probes
+//! before closing it ([`ActiveLock`]).
 //!
 //! A `call-open` file beside the baseline tells a dead call's baseline from
 //! a finished one's. A call that finds no holder writes it with the fresh
@@ -137,6 +138,36 @@ pub(crate) struct Begin {
     pub guard: Guard,
 }
 
+/// Fiber's own hold or probe of `active.lock`, never one a child is meant to
+/// keep. A `flock` belongs to the open file description, which every child
+/// forked while it is open shares until the kernel releases that child's copy,
+/// possibly after the child's exec-status pipe has closed. Closing Fiber's
+/// descriptor therefore need not release the lock. `LOCK_UN` releases it for
+/// every copy before it returns, so dropping this unlocks first.
+#[derive(Debug)]
+pub(crate) struct ActiveLock(File);
+
+impl ActiveLock {
+    fn open(path: &Path) -> io::Result<Self> {
+        baseline::open_lock(path).map(Self)
+    }
+}
+
+impl std::ops::Deref for ActiveLock {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for ActiveLock {
+    fn drop(&mut self) {
+        // A failed unlock leaves the close that follows to release the lock.
+        let _unlocked = self.0.unlock();
+    }
+}
+
 /// Owns the call's active shared lock until its end. Consumed exactly once:
 /// the foreground path and the background job's common finish path each
 /// take it once, and dropping it without finishing only releases the lock.
@@ -145,7 +176,7 @@ pub(crate) struct Guard {
     /// The project's state files.
     pub(crate) dir: baseline::StatePaths,
     /// The active lock, shared for the call's life.
-    active: File,
+    active: ActiveLock,
     /// What a stale baseline left behind, restored on the way in and
     /// reported with the call's own end. Never holds a failure: a failed
     /// restore refuses the call before this guard exists.
@@ -453,7 +484,7 @@ impl ProtectedPaths {
         baseline::create_dir(&dir.dir).map_err(setup)?;
         let baseline_file = baseline::open_lock(&dir.baseline_lock).map_err(setup)?;
         baseline_file.lock().map_err(setup)?;
-        let active_file = baseline::open_lock(&dir.active_lock).map_err(setup)?;
+        let active_file = ActiveLock::open(&dir.active_lock).map_err(setup)?;
         let probe = {
             let _no_child_forking = support::spawn::hold();
             active_file.try_lock()
@@ -906,7 +937,7 @@ impl Guard {
             restored,
             failed: end.failed,
         };
-        // Releasing the descriptor releases the shared active take.
+        // Dropping the hold unlocks the shared active take.
         drop(active);
         report
     }
@@ -972,13 +1003,13 @@ fn remove_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
 /// another call is active and the mark stays for it. The probe is dropped
 /// before the caller releases the baseline lock.
 ///
-/// The probe runs under the spawn lock. A child another thread starts holds a
-/// copy of this call's descriptor until it execs, and a probe made then would
-/// read that copy as a live call and keep the mark for good.
-fn close_call(dir: &baseline::StatePaths, active: File) -> Result<(), String> {
+/// A child another thread starts may still hold a copy of this call's
+/// descriptor. Dropping `active` unlocks it for every copy, so the probe does
+/// not read that copy as a live call.
+fn close_call(dir: &baseline::StatePaths, active: ActiveLock) -> Result<(), String> {
     drop(active);
     let _no_child_forking = support::spawn::hold();
-    let probe = baseline::open_lock(&dir.active_lock).map_err(|source| source.to_string())?;
+    let probe = ActiveLock::open(&dir.active_lock).map_err(|source| source.to_string())?;
     match probe.try_lock() {
         Ok(()) => {
             remove_call_open(dir).map_err(|source| source.to_string())?;
@@ -1009,7 +1040,7 @@ fn recover(
 ) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
-    let active_file = baseline::open_lock(&dir.active_lock)?;
+    let active_file = ActiveLock::open(&dir.active_lock)?;
     let probe = {
         let _no_child_forking = support::spawn::hold();
         active_file.try_lock()
@@ -1182,6 +1213,14 @@ fn finish_failure(cause: &str) -> Report {
     }
 }
 
+/// A shared hold that keeps the baseline fixed while a confined command is
+/// prepared and started. Fiber never hands it to a child, so it unlocks on
+/// drop.
+#[cfg(target_os = "linux")]
+pub(crate) fn gate_active(baseline: &Path) -> io::Result<ActiveLock> {
+    inherit_active(baseline).map(ActiveLock)
+}
+
 /// Opens a separate shared hold of the active lock for a confined child
 /// to inherit across exec (`docs/tools.md`, "The keeper"). The hold is a
 /// new open file description, so dropping the session guard or the
@@ -1189,8 +1228,10 @@ fn finish_failure(cause: &str) -> Report {
 /// exit releases it. It takes the shared lock without blocking: the caller
 /// holds the session guard across the spawn, so an unexpected exclusive
 /// holder is a setup error. The descriptor stays close-on-exec in the
-/// parent; the child clears that flag before the policy applies, so no
-/// unrelated spawn inherits it.
+/// parent; the child clears that flag before the policy applies.
+///
+/// This hold is never unlocked, so no other child may copy it: a caller that
+/// starts a confined child takes it through [`inherit_for_child`].
 ///
 /// The child's copy is not what tracks its descendants: they can close it.
 /// `sandbox::guardian` holds the same lock for as long as any of them lives.
@@ -1219,6 +1260,28 @@ pub(crate) fn inherit_active(baseline: &Path) -> io::Result<File> {
         )),
         Err(TryLockError::Error(source)) => Err(source),
     }
+}
+
+/// [`inherit_active`] under the spawn lock, taken before the hold is opened.
+/// The caller starts the confined child with [`support::group::spawn_last`],
+/// which closes the parent's copy of the hold before releasing the lock. The
+/// hold comes first in the pair, so dropping the pair closes it first too.
+#[cfg(target_os = "linux")]
+pub(crate) fn inherit_for_child(
+    baseline: &Path,
+) -> io::Result<(File, std::sync::MutexGuard<'static, ()>)> {
+    open_for_child(baseline, inherit_active)
+}
+
+/// [`inherit_for_child`] with the open passed in, so a test can look at the
+/// spawn lock at the moment of the open.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_for_child<T>(
+    baseline: &Path,
+    open: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<(T, std::sync::MutexGuard<'static, ()>)> {
+    let held = support::spawn::hold();
+    Ok((open(baseline)?, held))
 }
 
 /// A setup failure naming what could not be read or recorded.
@@ -1531,7 +1594,7 @@ mod deferred_tests {
                 in_repository: false,
             },
         };
-        let active = baseline::open_lock(&dir.active_lock).unwrap();
+        let active = ActiveLock::open(&dir.active_lock).unwrap();
         active.lock_shared().unwrap();
         mark_call_open(&dir).unwrap();
         let marker = call_open_marker(&dir);
@@ -1579,6 +1642,31 @@ mod deferred_tests {
             !marker.exists(),
             "a child's copy of the lock is not a live call"
         );
+    }
+
+    /// A child that is finishing its exec can still hold a copy of an ended
+    /// call's lock. The copy here outlives the end, as such a child's would.
+    #[test]
+    fn a_copy_of_an_ended_calls_hold_is_not_a_live_call() {
+        let temp = fakes::TempDir::new("protected-end-copied-hold");
+        let home = temp.path().join("home");
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace created");
+        let clock = fakes::clock::FakeClock::new();
+        let bound = std::time::Duration::from_secs(5);
+        let handle = ProtectedPaths::deferred(&home, &workspace).expect("handle opens");
+        let guard = handle
+            .begin(&workspace, "git", bound, clock.as_ref())
+            .expect("the call begins")
+            .guard;
+        let marker = call_open_marker(&guard.dir);
+        assert!(marker.exists(), "the running call is marked");
+        let _copy = guard.active.try_clone().expect("the hold duplicates");
+
+        let report = guard.finish();
+
+        assert_eq!(report.failed, Vec::new());
+        assert!(!marker.exists(), "a copy of the lock is not a live call");
     }
 
     #[test]

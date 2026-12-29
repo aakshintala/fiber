@@ -1032,6 +1032,22 @@ fn parent_hold_is_not_inherited() {
     );
 }
 
+/// The hold a child inherits is opened under the spawn lock, so no other
+/// child copies it, and the lock stays held for the caller's spawn. Each test
+/// is its own process, so only this call can hold the lock.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_childs_hold_is_opened_under_the_spawn_lock() {
+    let (held_at_open, held) =
+        super::super::sandbox::protected::open_for_child(Path::new("baseline.json"), |_| {
+            Ok(support::spawn::is_held())
+        })
+        .expect("the open succeeds");
+    assert!(held_at_open, "the hold was opened before the spawn lock");
+    assert!(support::spawn::is_held(), "the lock was released too early");
+    drop(held);
+}
+
 /// Two holds share the project until both release: releasing either leaves
 /// an exclusive probe waiting, and the last release frees it.
 #[cfg(target_os = "linux")]
