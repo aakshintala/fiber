@@ -148,11 +148,8 @@ those.
   request it covers the listed files (`docs/ci.md`, "The listed files") and
   runs the mutated crate's tests alone ("Proving a test bites" in
   `docs/testing.md`), so new code in a listed file needs tests in its own
-  crate; binary-level tests in `main` do not cover another crate. Before it
-  pushes, a lane names the test that catches each function and comparison its
-  diff changes in a listed file, and writes the missing ones ("Proving a test
-  bites" in `docs/testing/mutants.md`). Elsewhere a test in another package
-  counts.
+  crate; binary-level tests in `main` do not cover another crate. Elsewhere a
+  test in another package counts.
 - A pull request for a `bug` ticket lays out its red commit as "The pull
   request" says; `scripts/bug-red BASE` runs CI's check locally. Tests added
   in a review round go in new commits on top; history before them is never
