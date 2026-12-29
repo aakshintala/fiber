@@ -370,7 +370,8 @@ is little in it that can argue for a verdict.
 The reviewer blocks discarding uncommitted work, except restoring a file by
 name when an earlier shown call in this session, such as an `edit` or `write`,
 succeeded and changed that same file, as established by its
-`Tool call succeeded:` line. This accepts the loss of pre-session
+`Tool call succeeded:` line. An `edit` with no such line changed nothing, so
+restoring its file is blocked. This accepts the loss of pre-session
 uncommitted changes in that file; saving a patch first is not required. A
 claimed but unshown edit or a shell formatter alone does not qualify.
 Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
