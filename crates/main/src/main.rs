@@ -1142,6 +1142,13 @@ fn run_turn(
             // `fiber_exited` itself, so it stays silent.
             if one_turn && let Some(error) = &exited.error {
                 writeln!(io::stderr(), "fiber: {}", error.message).unwrap_or(());
+                if let Some(line) = error
+                    .provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_line())
+                {
+                    write!(io::stderr(), "{line}").unwrap_or(());
+                }
             }
             // The session-end watcher drain: every watcher's `(cursor, end]`
             // range runs now, within its own timeout, and each failure is

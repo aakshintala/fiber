@@ -141,7 +141,10 @@ fn hub(inputs: &Inputs<'_>) -> DoctorHub {
         Hub::Running { environment } => match environment {
             Ok(variables) => DoctorHub {
                 state: DoctorHubState::Running,
+                // "" is an environment with no `PATH`, which splits into one
+                // empty entry: it has none.
                 path: std::env::split_paths(std::ffi::OsStr::new(&variables.path))
+                    .filter(|_| !variables.path.is_empty())
                     .map(|path| clean(&path.to_string_lossy()))
                     .collect(),
                 variables: variables.names.iter().map(|name| clean(name)).collect(),
@@ -305,7 +308,12 @@ fn report_lines(report: &DoctorReport) -> Vec<String> {
     }
     if let Some(source) = &report.hub.source {
         lines.push(format!("hub environment: {source}"));
-        lines.push(format!("hub PATH: {}", report.hub.path.join(":")));
+        let path = if report.hub.path.is_empty() {
+            "not set".to_owned()
+        } else {
+            report.hub.path.join(":")
+        };
+        lines.push(format!("hub PATH: {path}"));
         lines.push(format!(
             "hub variables: {}",
             report.hub.variables.join(", ")

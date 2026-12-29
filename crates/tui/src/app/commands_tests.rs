@@ -2605,6 +2605,49 @@ fn credential_picker_switches_saves_on_acceptance_and_names_the_admitted_provide
 }
 
 #[test]
+fn a_failed_calls_empty_usage_never_says_a_rebuild_of_no_tokens() {
+    for (earlier, expected) in [(false, None), (true, Some(84_000))] {
+        let (mut app, _seam) = credential_app();
+        if earlier {
+            credential_usage(&mut app);
+        }
+        app.on_line(session_line(
+            "usage_recorded",
+            json!({
+                "generation_id":"g_2", "model":"fake/m",
+                "tokens":{"input":0,"cache_read":0,"cache_write":{},"output":0},
+                "input_bytes":1,"cost":null
+            }),
+        ));
+        credential_open(&mut app);
+        app.on_key(Key::Down, now());
+        app.on_key(Key::Enter, now());
+        let said: Vec<String> = app
+            .notices()
+            .iter()
+            .filter_map(|notice| match notice {
+                crate::app::NoticeLine::Notice { code, text, .. }
+                    if *code == ErrorCode::CacheRebuild =>
+                {
+                    Some(text.clone())
+                }
+                crate::app::NoticeLine::Notice { .. } | crate::app::NoticeLine::More(_) => None,
+            })
+            .collect();
+        let expected: Vec<String> = expected
+            .map(|tokens| {
+                format!(
+                    "switching rebuilds the cache: about {} tokens",
+                    crate::swapped::about(tokens)
+                )
+            })
+            .into_iter()
+            .collect();
+        assert_eq!(said, expected, "earlier call: {earlier}");
+    }
+}
+
+#[test]
 fn credential_current_label_or_missing_usage_skips_rebuild_but_still_saves() {
     for (usage, down) in [(true, false), (false, true)] {
         let (mut app, seam) = credential_app();
