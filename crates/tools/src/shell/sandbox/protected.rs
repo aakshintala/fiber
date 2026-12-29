@@ -1270,8 +1270,18 @@ pub(crate) fn inherit_active(baseline: &Path) -> io::Result<File> {
 pub(crate) fn inherit_for_child(
     baseline: &Path,
 ) -> io::Result<(File, std::sync::MutexGuard<'static, ()>)> {
+    open_for_child(baseline, inherit_active)
+}
+
+/// [`inherit_for_child`] with the open passed in, so a test can look at the
+/// spawn lock at the moment of the open.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_for_child<T>(
+    baseline: &Path,
+    open: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<(T, std::sync::MutexGuard<'static, ()>)> {
     let held = support::spawn::hold();
-    Ok((inherit_active(baseline)?, held))
+    Ok((open(baseline)?, held))
 }
 
 /// A setup failure naming what could not be read or recorded.

@@ -1028,35 +1028,19 @@ fn parent_hold_is_not_inherited() {
 }
 
 /// The hold a child inherits is opened under the spawn lock, so no other
-/// child copies it. With no lock file to open, an open made before the lock
-/// is taken returns its error while the test still holds the lock.
+/// child copies it, and the lock stays held for the caller's spawn. Each test
+/// is its own process, so only this call can hold the lock.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_childs_hold_is_opened_under_the_spawn_lock() {
-    let work = fakes::TempDir::new("fiber-keeper-lock-opened-locked");
-    let baseline = work.path().join("baseline.json");
-    let held = support::spawn::hold();
-    let (calling, called) = mpsc::channel();
-    let (done, made) = mpsc::channel();
-    thread::spawn(move || {
-        let _sent = calling.send(());
-        let taken = super::super::sandbox::protected::inherit_for_child(&baseline);
-        let _sent = done.send(taken.map(drop).map_err(|error| error.kind()));
-    });
-    support::deadline::Deadline::after(WAIT)
-        .recv(&called)
-        .expect("the thread started before the deadline");
-    // An open that takes no lock first fails within microseconds.
-    let early = support::deadline::Deadline::after(Duration::from_millis(200)).recv(&made);
+    let (held_at_open, held) =
+        super::super::sandbox::protected::open_for_child(Path::new("baseline.json"), |_| {
+            Ok(support::spawn::is_held())
+        })
+        .expect("the open succeeds");
+    assert!(held_at_open, "the hold was opened before the spawn lock");
+    assert!(support::spawn::is_held(), "the lock was released too early");
     drop(held);
-    assert!(
-        matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
-        "it opened the hold while the spawn lock was held: {early:?}"
-    );
-    let opened = support::deadline::Deadline::after(WAIT)
-        .recv(&made)
-        .expect("it returned once the lock was free");
-    assert_eq!(opened, Err(std::io::ErrorKind::NotFound));
 }
 
 /// Two holds share the project until both release: releasing either leaves

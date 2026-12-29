@@ -79,6 +79,15 @@ pub fn hold() -> MutexGuard<'static, ()> {
     crate::lock(&SPAWNING)
 }
 
+/// Whether the spawn lock is held, by this thread or another: for a test that
+/// checks a step runs under it.
+pub fn is_held() -> bool {
+    matches!(
+        SPAWNING.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    )
+}
+
 /// Makes a pipe, close-on-exec. Every pipe Fiber opens goes through here.
 ///
 /// # Errors
