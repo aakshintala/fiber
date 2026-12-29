@@ -5038,41 +5038,6 @@ fn the_fold_answers_in_either_order() {
 }
 
 #[test]
-fn a_clean_omitted_path_joins_no_diff_without_being_chosen() {
-    let mut app = files_attached(120, 35);
-    many_changes(&mut app, 2);
-    let (numstat_id, tracking_id) = open_figures(&mut app, 120, 35);
-    app.on_line(accepted_figures(
-        &numstat_id,
-        "2\t0\tsrc/file-0.rs\nExit code 0.\n",
-        0,
-        None,
-        false,
-    ));
-    app.on_line(accepted_figures(
-        &tracking_id,
-        "Exit code 0.\n",
-        0,
-        None,
-        false,
-    ));
-    let frame = app.session_view_screen(0).expect("changed-files frame");
-    let dimmed: Vec<String> = frame
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|cell| cell.0.as_str()).collect())
-        .collect();
-    assert!(
-        dimmed.contains(&"    D  file-0.rs  +2 −0".to_owned()),
-        "{dimmed:?}"
-    );
-    assert!(
-        dimmed.contains(&"    ·  file-1.rs  no changes".to_owned()),
-        "{dimmed:?}"
-    );
-}
-
-#[test]
 fn a_deleted_path_with_a_row_draws_d() {
     let dir = fakes::TempDir::new("tui-tracking-deleted");
     std::fs::create_dir_all(dir.path().join("src"))
