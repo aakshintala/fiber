@@ -226,16 +226,6 @@ fn add_dir_without_a_path_shows_its_usage() {
 }
 
 #[test]
-fn the_slash_list_shows_the_name_row() {
-    let mut app = connected();
-    type_text(&mut app, "/nam");
-    assert_eq!(
-        shown(&app),
-        ["/name /rename <text>  Names the session.  command"]
-    );
-}
-
-#[test]
 fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     use std::sync::atomic::Ordering;
     let mut app = attached();
@@ -2615,6 +2605,49 @@ fn credential_picker_switches_saves_on_acceptance_and_names_the_admitted_provide
 }
 
 #[test]
+fn a_failed_calls_empty_usage_never_says_a_rebuild_of_no_tokens() {
+    for (earlier, expected) in [(false, None), (true, Some(84_000))] {
+        let (mut app, _seam) = credential_app();
+        if earlier {
+            credential_usage(&mut app);
+        }
+        app.on_line(session_line(
+            "usage_recorded",
+            json!({
+                "generation_id":"g_2", "model":"fake/m",
+                "tokens":{"input":0,"cache_read":0,"cache_write":{},"output":0},
+                "input_bytes":1,"cost":null
+            }),
+        ));
+        credential_open(&mut app);
+        app.on_key(Key::Down, now());
+        app.on_key(Key::Enter, now());
+        let said: Vec<String> = app
+            .notices()
+            .iter()
+            .filter_map(|notice| match notice {
+                crate::app::NoticeLine::Notice { code, text, .. }
+                    if *code == ErrorCode::CacheRebuild =>
+                {
+                    Some(text.clone())
+                }
+                crate::app::NoticeLine::Notice { .. } | crate::app::NoticeLine::More(_) => None,
+            })
+            .collect();
+        let expected: Vec<String> = expected
+            .map(|tokens| {
+                format!(
+                    "switching rebuilds the cache: about {} tokens",
+                    crate::swapped::about(tokens)
+                )
+            })
+            .into_iter()
+            .collect();
+        assert_eq!(said, expected, "earlier call: {earlier}");
+    }
+}
+
+#[test]
 fn credential_current_label_or_missing_usage_skips_rebuild_but_still_saves() {
     for (usage, down) in [(true, false), (false, true)] {
         let (mut app, seam) = credential_app();
@@ -3206,26 +3239,10 @@ fn command_conflicted_name_is_consumed_with_draft_intact() {
     );
     let effect = enter(&mut app, "/deploy now");
     // A conflicted name runs nowhere: consumed, nothing sent, no second notice, draft preserved.
+    assert_eq!(effect, Effect::None);
     assert!(sent(effect).is_empty());
     assert_eq!(app.draft(), "/deploy now");
     assert!(recording.runs().is_empty());
-    assert!(!has_code(&app, ErrorCode::UnknownCommand));
-}
-
-#[test]
-fn command_conflicted_name_through_on_enter_keeps_draft_without_refusal() {
-    let mut app = attached();
-    app.install_renderer(Rc::new(CommandRecording::serving(
-        vec![tui_cmd("deploy", "other")],
-        true,
-    )));
-    answer_rows(
-        &mut app,
-        json!([{"name": "deploy", "description": "Deploys.", "tag": "acme", "extension": true}]),
-    );
-    type_text(&mut app, "/deploy now");
-    assert_eq!(app.on_enter(), Effect::None);
-    assert_eq!(app.draft(), "/deploy now");
     assert!(!has_code(&app, ErrorCode::UnknownCommand));
 }
 

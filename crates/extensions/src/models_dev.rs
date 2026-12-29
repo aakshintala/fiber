@@ -700,8 +700,11 @@ fn enrich(
     meta: &CatalogMeta,
     catalog: &Value,
 ) -> Vec<ModelData> {
+    // Added first as rows like any other, so each takes the same fields.
+    let aliases = unlisted_aliases(&models, generated);
     models
         .into_iter()
+        .chain(aliases)
         .map(|mut discovered| {
             let table = generated.iter().find(|known| known.id == discovered.id);
             if table.is_none()
@@ -796,6 +799,30 @@ fn enrich(
                 }
             }
             model
+        })
+        .collect()
+}
+
+/// The generated aliases a live list leaves out although it lists one of
+/// their dated snapshots (`<alias>-YYYYMMDD`): the vendor still takes them.
+fn unlisted_aliases(models: &[ModelData], generated: &[ModelData]) -> Vec<ModelData> {
+    let dated = |id: &str, alias: &str| {
+        id.strip_prefix(alias)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|date| date.len() == 8 && date.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    generated
+        .iter()
+        .filter(|alias| !models.iter().any(|model| model.id == alias.id))
+        .filter_map(|alias| {
+            // The alias is called as its snapshot is, under its own id and name.
+            let snapshot = models.iter().find(|model| {
+                dated(&model.id, &alias.id) && generated.iter().any(|known| known.id == model.id)
+            })?;
+            let mut model = snapshot.clone();
+            model.id.clone_from(&alias.id);
+            model.name.clone_from(&alias.name);
+            Some(model)
         })
         .collect()
 }

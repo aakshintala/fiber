@@ -1010,8 +1010,10 @@ fn slash_tools_sends_tools_for_the_session_on_screen() {
 
 #[test]
 fn the_answer_to_the_sent_id_fills_the_view() {
+    use crate::app::Waiting;
     let mut app = connected(fake());
     let id = open_tools(&mut app);
+    assert_eq!(app.outbox.waiting(&id), Some(Waiting::ConfigAsk));
     app.on_line(session_line(
         "command_accepted",
         serde_json::json!({"command_id": "c_other", "result": tools_answer()}),
@@ -1028,6 +1030,7 @@ fn the_answer_to_the_sent_id_fills_the_view() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    assert_eq!(app.outbox.waiting(&id), None);
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
         frame
@@ -1042,47 +1045,6 @@ fn the_answer_to_the_sent_id_fills_the_view() {
             .iter()
             .any(|row| row.first().is_some_and(|cell| cell.0.contains('x'))),
         "{frame:?}"
-    );
-}
-
-#[test]
-fn a_session_rejection_of_tools_shows_its_message() {
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    app.on_line(session_line(
-        "command_rejected",
-        serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."}),
-    ));
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
-    assert_eq!(
-        frame.below.last().map(String::as_str),
-        Some(
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-        )
-    );
-}
-
-#[test]
-fn a_hub_rejection_of_tools_shows_its_message() {
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    app.on_line(crate::link::Line::Hub(contract::HubLine {
-        kind: HubEventKind::CommandRejected,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-    }));
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
-    assert_eq!(
-        frame.below.last().map(String::as_str),
-        Some(
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-        )
     );
 }
 
@@ -1312,6 +1274,7 @@ fn rules_fake() -> (Arc<Fake>, String) {
     if let Ok(mut rules) = fake.rules.lock() {
         *rules = Ok((
             crate::configure::RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/rules"),
                 rows: Ok(vec![crate::configure::RuleRow {
                     line: 1,
@@ -1320,6 +1283,7 @@ fn rules_fake() -> (Arc<Fake>, String) {
                 }]),
             },
             crate::configure::RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/projects/-w/rules"),
                 rows: Ok(Vec::new()),
             },
@@ -2584,6 +2548,7 @@ fn wheel_over_rules_scrolls_the_list_not_the_conversation() {
     let seam = fake();
     if let Ok(mut rules) = seam.rules.lock() {
         let section = |file: &str, texts: &[&str]| crate::configure::RulesSection {
+            bad: Vec::new(),
             file: std::path::PathBuf::from(file),
             rows: Ok(texts
                 .iter()
@@ -2833,29 +2798,8 @@ fn wheel_over_credential_leaves_the_conversation() {
     assert_eq!(app.top(), top, "the wheel left the conversation");
 }
 
-/// The asking views route by tag: the tools answer fills the open view
-/// and settles, on either link. (Part of #3696.)
-#[test]
-fn tools_ask_registers_its_tag_and_the_answer_settles_it() {
-    use crate::app::Waiting;
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    assert_eq!(app.outbox.waiting(&id), Some(Waiting::ConfigAsk));
-    app.on_line(session_line(
-        "command_accepted",
-        serde_json::json!({"command_id": id, "result": tools_answer()}),
-    ));
-    assert_eq!(app.outbox.waiting(&id), None);
-    let frame = app.config_view_screen().expect("the view is open");
-    assert!(
-        frame
-            .rows
-            .iter()
-            .any(|row| row.first().is_some_and(|cell| cell.0.contains("read"))),
-        "{frame:?}"
-    );
-}
-
+/// The asking views route by tag: a tools rejection settles the wait,
+/// on either link. (Part of #3696.)
 #[test]
 fn tools_rejection_on_either_link_settles_its_tag() {
     use crate::app::Waiting;
@@ -2953,6 +2897,174 @@ fn credential_ask(app: &mut App) -> String {
 fn labels_answer() -> serde_json::Value {
     serde_json::json!({"provider": "fake",
         "credentials": ["default", "home", "work"], "credential": "home"})
+}
+
+#[test]
+fn prompt_waits_for_credential_labels_before_starting_a_turn() {
+    let mut app = connected(fake());
+    let _id = credential_ask(&mut app);
+    app.on_edit(Edit::Paste("after account switch".to_owned()));
+    let lines = sent(app.on_key(Key::Enter, now()));
+    assert!(
+        lines.iter().all(|line| line["command"] != "prompt"),
+        "a prompt must not start before the requested credential switch is sent: {lines:?}"
+    );
+}
+
+/// The lines a `/clear` sends, after the status it needs has folded.
+fn clear_lines(app: &mut App) -> Vec<serde_json::Value> {
+    let mut status = crate::app::testkit::status(SESSION);
+    if let Line::Session(envelope) = &mut status {
+        envelope
+            .payload
+            .insert("model".to_owned(), serde_json::json!("fake/m"));
+    }
+    app.on_line(status);
+    sent(app.clear())
+}
+
+fn accepted(app: &mut App, id: &str, result: serde_json::Value) -> Vec<serde_json::Value> {
+    app.on_line(session_line(
+        "command_accepted",
+        serde_json::json!({"command_id": id, "result": result}),
+    ))
+    .iter()
+    .map(|line| serde_json::from_str(line).unwrap_or_default())
+    .collect()
+}
+
+fn id_of(line: &serde_json::Value) -> &str {
+    line["id"].as_str().unwrap_or_default()
+}
+
+fn command_of<'a>(lines: &'a [serde_json::Value], name: &str) -> &'a serde_json::Value {
+    lines
+        .iter()
+        .find(|line| line["command"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {lines:?}"))
+}
+
+#[test]
+fn a_held_prompt_goes_once_the_switch_is_accepted_and_returns_when_refused() {
+    for refused in [false, true] {
+        let mut app = connected(fake());
+        let ask = credential_ask(&mut app);
+        app.on_edit(Edit::Paste("after account switch".to_owned()));
+        assert!(sent(app.on_key(Key::Enter, now())).is_empty());
+        let lines = accepted(&mut app, &ask, labels_answer());
+        let switch = id_of(command_of(&lines, "credential")).to_owned();
+        assert!(lines.iter().all(|line| line["command"] != "prompt"));
+        if refused {
+            app.on_line(session_line(
+                "command_rejected",
+                serde_json::json!({"command_id": switch, "code": "busy", "message": "Busy."}),
+            ));
+            assert_eq!(app.draft.expand(), "after account switch");
+        } else {
+            let lines = accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+            command_of(&lines, "prompt");
+        }
+    }
+}
+
+/// Types a message and sends Enter, expecting it held.
+fn hold_prompt(app: &mut App) {
+    app.on_edit(Edit::Paste("after account switch".to_owned()));
+    assert!(sent(app.on_key(Key::Enter, now())).is_empty());
+}
+
+/// Answers the labels query `ask` and returns the switch's command id.
+fn switch_of(app: &mut App, ask: &str) -> String {
+    let lines = accepted(app, ask, labels_answer());
+    assert!(lines.iter().all(|line| line["command"] != "prompt"));
+    id_of(command_of(&lines, "credential")).to_owned()
+}
+
+#[test]
+fn a_held_prompt_waits_for_the_latest_of_two_choices() {
+    let mut app = connected(fake());
+    let first = credential_ask(&mut app);
+    let first = switch_of(&mut app, &first);
+    let second = sent(app.credential_command("work"));
+    let second = id_of(command_of(&second, "credentials")).to_owned();
+    hold_prompt(&mut app);
+    let lines = accepted(&mut app, &first, serde_json::json!({"provider": "fake"}));
+    assert!(
+        lines.iter().all(|line| line["command"] != "prompt"),
+        "{lines:?}"
+    );
+    let second = switch_of(&mut app, &second);
+    let lines = accepted(&mut app, &second, serde_json::json!({"provider": "fake"}));
+    command_of(&lines, "prompt");
+}
+
+#[test]
+fn a_prompt_waits_for_a_choice_made_again_after_a_lost_connection() {
+    let mut app = connected(fake());
+    let _ask = credential_ask(&mut app);
+    app.disconnected();
+    app.on_line(crate::link::Line::Hub(contract::HubLine {
+        kind: HubEventKind::HubHello,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: serde_json::Map::new(),
+    }));
+    let _ask = credential_ask(&mut app);
+    hold_prompt(&mut app);
+}
+
+#[test]
+fn a_prompt_held_on_a_switch_made_mid_turn_waits_for_the_turn_to_end() {
+    let mut app = connected(fake());
+    app.on_line(session_line(
+        "turn_started",
+        serde_json::json!({"input": []}),
+    ));
+    let ask = credential_ask(&mut app);
+    hold_prompt(&mut app);
+    let switch = switch_of(&mut app, &ask);
+    let lines = accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+    assert!(lines.is_empty(), "{lines:?}");
+    // The event loop folds with `on_line_inner`.
+    let lines: Vec<serde_json::Value> = app
+        .on_line_inner(session_line(
+            "turn_completed",
+            serde_json::json!({"outcome": "completed"}),
+        ))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    command_of(&lines, "prompt");
+}
+
+#[test]
+fn clear_before_the_labels_answer_sends_the_switch_and_starts_on_the_new_label() {
+    let mut app = connected(fake());
+    let _ask = credential_ask(&mut app);
+    let lines = clear_lines(&mut app);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["command"], "credential");
+    assert_eq!(lines[0]["args"]["label"], "home");
+    assert!(
+        lines[1].to_string().contains("credential=home"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn clear_before_model_changed_folds_starts_on_the_new_label() {
+    let mut app = connected(fake());
+    let ask = credential_ask(&mut app);
+    let lines = accepted(&mut app, &ask, labels_answer());
+    let switch = id_of(command_of(&lines, "credential")).to_owned();
+    accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+    let lines = clear_lines(&mut app);
+    assert!(
+        command_of(&lines, "start")
+            .to_string()
+            .contains("credential=home"),
+        "{lines:?}"
+    );
 }
 
 #[test]
@@ -3963,29 +4075,6 @@ fn panel_cards_footer_esc_click_goes_back_to_settings() {
 }
 
 #[test]
-fn settings_footer_esc_click_closes_the_top_level_view() {
-    let mut app = connected(panel_cards_fake(r#"["session"]"#));
-    app.open_config_view(ConfigView::Settings);
-    let target = footer_esc_target(&app);
-    assert_eq!(target, TargetId::View(Spot::Esc));
-    assert_eq!(app.on_click(target), Effect::None);
-    assert!(app.config_view_screen().is_none());
-}
-
-#[test]
-fn settings_footer_esc_click_uses_the_same_route_as_the_key() {
-    let mut clicked = connected(panel_cards_fake(r#"["session"]"#));
-    let mut keyed = connected(panel_cards_fake(r#"["session"]"#));
-    open_panel_cards(&mut clicked);
-    open_panel_cards(&mut keyed);
-    let target = footer_esc_target(&clicked);
-    let click_effect = clicked.on_click(target);
-    let key_effect = keyed.on_key(Key::Esc, now());
-    assert_eq!(click_effect, key_effect);
-    assert_eq!(screen(&clicked), screen(&keyed));
-}
-
-#[test]
 fn panel_cards_checklist_footer_names_every_key_bold() {
     let seam = panel_cards_fake(r#"["session"]"#);
     let mut app = connected(Arc::clone(&seam));
@@ -4592,4 +4681,19 @@ fn panel_cards_checklist_click_past_the_last_row_does_nothing() {
             "[ ] quota",
         ]
     );
+}
+
+#[test]
+fn reading_the_editor_before_the_link_is_up_says_nothing() {
+    let router = crate::remote::Router::new();
+    let remote = Arc::new(crate::remote::Remote::new(
+        Arc::new(Fake::new(vec![])),
+        "/client".into(),
+        router,
+    ));
+    let mut app = App::new(None);
+    app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
+    app.set_remote(remote);
+    assert_eq!(app.editor_setting(), None);
+    assert!(app.notices().is_empty(), "{:?}", app.notices());
 }

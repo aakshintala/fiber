@@ -2004,13 +2004,7 @@ fn one_frames_queued_notices_group_by_code() {
         .collect();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, "io_failed");
-    assert!(
-        rows[0]
-            .1
-            .starts_with("2 I/O failures: a first I/O failure\n"),
-        "{}",
-        rows[0].1
-    );
+    assert!(rows[0].1.starts_with("2 I/O failures:\n"), "{}", rows[0].1);
     assert!(rows[0].1.contains("- a first I/O failure"), "{}", rows[0].1);
     assert!(
         rows[0].1.contains("- a second I/O failure"),

@@ -163,6 +163,7 @@ fn scope_to(scope: RulesScope) -> config::RulesScope {
 fn section(listing: config::RulesListing) -> RulesSection {
     RulesSection {
         file: listing.file,
+        bad: listing.bad,
         rows: listing
             .lines
             .map(|lines| {

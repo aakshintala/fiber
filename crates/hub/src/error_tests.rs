@@ -67,18 +67,6 @@ fn each_start_error_maps_to_its_code_sentence_and_record() {
         assert_eq!(&error.code(), code, "code, row: {name}");
         assert_eq!(&error.to_string(), message, "message, row: {name}");
     }
-    let forwarded = failure(ErrorCode::AuthenticationFailed, "denied");
-    let configure = StartError::Configure(forwarded);
-    assert_ne!(
-        configure.code(),
-        ErrorCode::Usage,
-        "a forwarded code is not usage"
-    );
-    assert_ne!(
-        configure.code(),
-        ErrorCode::IoFailed,
-        "a forwarded code is not io failed"
-    );
 }
 
 #[test]

@@ -92,6 +92,15 @@ impl Setup {
 }
 
 #[test]
+fn get_omits_notices_for_uninstalled_configured_hooks() {
+    let setup = Setup::new();
+    setup.write(&setup.home().join("config/hooks.json"), &json!({"hooks":{"quiet":{"point":"session_start","command":"true","timeout":1000,"on_failure":"non-blocking"}}}));
+    let (result, _, err) = setup.get("hubs");
+    result.unwrap();
+    assert!(!err.contains("hooks"), "{err}");
+}
+
+#[test]
 fn get_of_an_empty_hub_list_reports_an_empty_map() {
     let setup = Setup::new();
 
@@ -976,6 +985,21 @@ fn set_of_an_unconfigured_model_warns_and_writes() {
             serde_json::from_str(&fs::read_to_string(setup.home().join("config.json")).unwrap())
                 .unwrap();
         assert_eq!(written, json!({"model": typed}), "{typed}");
+    }
+}
+
+#[test]
+fn set_scripted_model_with_a_cached_provider() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["big"]));
+    assert!(setup.set(Layer::Global, "model", "nosuch/m").is_err());
+    for typed in ["scripted/x.json", "scripted/x.json:high"] {
+        let (result, err) = setup.set_capturing(Layer::Global, "model", typed);
+        assert!(result.is_ok(), "{typed}: {result:?}; {err}");
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(setup.home().join("config.json")).unwrap())
+                .unwrap();
+        assert_eq!(written, json!({"model": typed}));
     }
 }
 

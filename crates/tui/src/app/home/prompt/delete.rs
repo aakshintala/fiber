@@ -339,7 +339,7 @@ impl App {
             );
             return Some(Vec::new());
         }
-        let question = command_question(&name, &target, &sessions, origin);
+        let question = command_question(&name, &target, &sessions, result.get("names"), origin);
         self.home.questions.prompt = Some(Prompt::Delete {
             id: target.clone(),
             expect: Some(sessions.clone()),
@@ -776,12 +776,18 @@ fn command_question(
     name: &str,
     target: &SessionId,
     sessions: &[SessionId],
+    names: Option<&Value>,
     origin: Origin,
 ) -> String {
-    let others: Vec<&str> = sessions
+    let others: Vec<String> = sessions
         .iter()
         .filter(|id| *id != target)
-        .map(|id| id.0.as_str())
+        .map(
+            |id| match names.and_then(|names| names.get(&id.0)?.as_str()) {
+                Some(name) => format!("{} ({})", crate::text::controls_to_space(name), id.0),
+                None => id.0.clone(),
+            },
+        )
         .collect();
     if others.is_empty() {
         return match origin {

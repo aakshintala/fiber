@@ -646,6 +646,38 @@ fn run_accepts_thinking_with_explicit_model_before_a_global_model_is_stored() {
 }
 
 #[test]
+fn run_accepts_a_scripted_model_and_reviewer_beside_an_installed_provider() {
+    let setup = Setup::new();
+    setup.install("fake", models("m"));
+    let flags = SetupFlags {
+        model: Some("scripted/x.json".to_owned()),
+        reviewer_model: Some("scripted/x.json".to_owned()),
+        ..Default::default()
+    };
+
+    let result = run(
+        &setup.home(),
+        &setup.workspace(),
+        &flags,
+        &config::no_personal_sources,
+        &test_clock(),
+        &test_locks(),
+        &fakes::children::grouped_output,
+    );
+
+    assert!(
+        matches!(result, Ok(0)),
+        "unexpected setup result: {result:?}"
+    );
+    for key in ["model", "reviewer.model"] {
+        assert_eq!(
+            config::get_global(&setup.home(), key).unwrap(),
+            Some(json!("scripted/x.json"))
+        );
+    }
+}
+
+#[test]
 fn write_model_rejects_bad_thinking_before_writing_model() {
     let setup = Setup::new();
     setup.write_config(&json!({"model": "fake/old"}));

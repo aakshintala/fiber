@@ -1369,3 +1369,53 @@ fn archiving_an_old_row_stores_both_names_cut() {
     assert_eq!(row["name"], cut);
     assert_eq!(row["status"]["name"], cut);
 }
+
+#[test]
+fn recent_sessions_and_archive_follow_an_in_place_overwrite() {
+    let mut temp = Temp::new();
+    let hub = temp.hub();
+    // `sessions` waits for the feed's first scan.
+    temp.feed = Some(Arc::clone(&hub.feed));
+    hub.feed.start();
+    // A workspace that exists, so no listing archives on its own.
+    let workspace = temp.dir.to_string_lossy().into_owned();
+    for n in [1, 2] {
+        temp.logged_for_workspace(n, &["fiber_exited"], &workspace);
+    }
+    temp.indexed(1, &workspace, None);
+    let first = temp.recent_text();
+    fs::remove_file(temp.dir.join("recent.jsonl")).unwrap();
+    temp.indexed(2, &workspace, None);
+    let backup = temp.recent_text();
+    fs::write(temp.dir.join("recent.jsonl"), first).unwrap();
+    let recent = || {
+        feed::recent_for_hub(&hub, &args(serde_json::json!({})))
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(recent()["sessions"][0]["session_id"], testkit::id(1));
+
+    // `docs/state.md`, "What each part holds": overwritten in place.
+    fs::write(temp.dir.join("recent.jsonl"), backup).unwrap();
+    // A time no earlier write had, however coarse the filesystem's clock.
+    fs::File::options()
+        .write(true)
+        .open(temp.dir.join("recent.jsonl"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+
+    let page = recent();
+    assert_eq!(page["total"], 1, "{page}");
+    assert_eq!(page["sessions"][0]["session_id"], testkit::id(2));
+    let listing = crate::sessions::answer(&hub, &args(serde_json::json!({})), &*temp.clock, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(listing["exited"].as_array().unwrap().len(), 1, "{listing}");
+    assert_eq!(listing["exited"][0]["session_id"], testkit::id(2));
+    call(&hub, serde_json::json!({"session": testkit::id(2)})).unwrap();
+    // The archived row copies the new file's row.
+    let last: Value = serde_json::from_str(temp.recent_text().lines().last().unwrap()).unwrap();
+    assert_eq!(last["name"], "session 2");
+    assert_eq!(last["how"], "exited");
+}

@@ -107,6 +107,8 @@ pub struct RulesListing {
     pub file: PathBuf,
     /// The file's lines, in order; a missing file holds none.
     pub lines: Result<Vec<RuleLine>, RulesError>,
+    /// The physical numbers of the lines that are not rules.
+    pub bad: Vec<usize>,
 }
 
 /// The two files' paths for `project` in `home`: the global file, then
@@ -124,16 +126,16 @@ pub(crate) fn files(home: &Path, project: &ProjectKey) -> (PathBuf, PathBuf) {
 /// (`docs/configuration.md`, "Standing rules").
 pub fn list_rules(home: &Path, project: &ProjectKey) -> (RulesListing, RulesListing) {
     let (global, project_file) = files(home, project);
-    (
-        RulesListing {
-            file: global.clone(),
-            lines: lines_of(&global),
-        },
-        RulesListing {
-            file: project_file.clone(),
-            lines: lines_of(&project_file),
-        },
-    )
+    (listing(global), listing(project_file))
+}
+
+/// `file`'s listing: its rules, and the lines that are none.
+fn listing(file: PathBuf) -> RulesListing {
+    let (lines, bad) = match parse(&file) {
+        Ok((lines, bad)) => (Ok(lines), bad.into_iter().map(|(line, _)| line).collect()),
+        Err(error) => (Err(error), Vec::new()),
+    };
+    RulesListing { file, lines, bad }
 }
 
 /// Deletes line `line` of `scope`'s file when it still reads `text`:
@@ -156,31 +158,46 @@ pub fn remove_rule(
 }
 
 /// One rules file's lines, in order, each with its physical number and
-/// text. Blank lines are skipped but still numbered, so the numbers
-/// match the lines `remove_line` deletes. A missing file holds no
-/// rules; a symlink or non-regular file, an unreadable file, or a line
-/// that does not parse is an error naming the file (and the line).
+/// text. A line that does not parse is an error naming the file and the
+/// line, since calls cannot be judged against half a file.
 fn lines_of(file: &Path) -> Result<Vec<RuleLine>, RulesError> {
+    let (rules, bad) = parse(file)?;
+    match bad.into_iter().next() {
+        Some((line, e)) => Err(RulesError(format!("{}:{line}: {e}", file.display()))),
+        None => Ok(rules),
+    }
+}
+
+/// A rules file's rules, and each line that does not parse with why.
+type Parsed = (Vec<RuleLine>, Vec<(usize, serde_json::Error)>);
+
+/// Parses one rules file. Blank lines are skipped but still numbered, so
+/// the numbers match the lines `remove_line` deletes. A missing file holds
+/// no rules; a symlink or non-regular file and an unreadable file are
+/// errors naming the file.
+fn parse(file: &Path) -> Result<Parsed, RulesError> {
     if !plain(file, false).map_err(rules_error)? {
-        return Ok(Vec::new());
+        return Ok(Parsed::default());
     }
     let bytes = read_bytes(file).map_err(rules_error)?.unwrap_or_default();
     let text =
         String::from_utf8(bytes).map_err(|e| RulesError(format!("{}: {e}", file.display())))?;
     let mut rules = Vec::new();
+    let mut bad = Vec::new();
     for (index, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        let rule: Rule = serde_json::from_str(line)
-            .map_err(|e| RulesError(format!("{}:{}: {e}", file.display(), index + 1)))?;
-        rules.push(RuleLine {
-            line: index + 1,
-            text: line.to_owned(),
-            rule,
-        });
+        match serde_json::from_str(line) {
+            Ok(rule) => rules.push(RuleLine {
+                line: index + 1,
+                text: line.to_owned(),
+                rule,
+            }),
+            Err(e) => bad.push((index + 1, e)),
+        }
     }
-    Ok(rules)
+    Ok((rules, bad))
 }
 
 fn rules_error(e: ConfigError) -> RulesError {

@@ -222,7 +222,12 @@ impl App {
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
         let seam = self.configure_seam()?;
-        let workspace = self.view_workspace()?;
+        // Read at launch, before a remote terminal's link is up, so a
+        // workspace it cannot name yet is no failure to report.
+        let workspace = match self.workspace() {
+            Some(workspace) => workspace,
+            None => self.remote()?.global_parent().ok()?,
+        };
         seam.settings(&workspace, &self.launch_overrides)
             .ok()?
             .into_iter()
@@ -1455,7 +1460,8 @@ impl App {
 
     /// A `usage_recorded` on the session on screen: a call of its own,
     /// not a copy or an extension's, sets the prompt size a reload's cache
-    /// rebuild costs: its input, cache read and cache write tokens.
+    /// rebuild costs: its input, cache read and cache write tokens. A call
+    /// that reports none, as a failed one does, leaves the size as it was.
     pub(in crate::app) fn config_views_usage(&mut self, envelope: &Envelope) {
         let Some(usage) = super::read!(envelope, UsageRecorded) else {
             return;
@@ -1467,7 +1473,9 @@ impl App {
             usage.tokens.input.saturating_add(usage.tokens.cache_read),
             |sum, n| sum.saturating_add(*n),
         );
-        self.config_views.usage = Some((envelope.session_id.clone(), tokens));
+        if tokens > 0 {
+            self.config_views.usage = Some((envelope.session_id.clone(), tokens));
+        }
     }
 }
 

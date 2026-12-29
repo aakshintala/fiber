@@ -1,7 +1,7 @@
 //! The login's loopback callback wait (`docs/mcp.md`, "What Fiber does
 //! with MCP"): one `/callback` request on a bound loopback listener, read
 //! on the injected clock so an idle or slow-drip connection cannot extend
-//! the 15-minute wait. The single entry is [`wait_callback`]; everything
+//! the 15-minute wait. The single entry is [`wait_callback_within`]; everything
 //! else is its helper, with the listener's own limits.
 
 use std::io::Read;
@@ -243,18 +243,8 @@ pub(crate) fn answer_within(
 
 /// Waits for the first `/callback` request, on the injected clock. A
 /// request for another path gets 404 and the wait continues; the first
-/// `/callback` request ends it.
-pub(crate) fn wait_callback(
-    listener: &TcpListener,
-    clock: &dyn Clock,
-    deadline: Instant,
-    state: &str,
-) -> Result<String, LoginError> {
-    wait_callback_within(listener, clock, deadline, state, SILENT_POLLS)
-}
-
-/// [`wait_callback`] with the silent-poll count as a parameter, so tests
-/// can run a small count while production passes [`SILENT_POLLS`].
+/// `/callback` request ends it. `silent_polls` is a parameter so tests can
+/// run a small count while production passes [`SILENT_POLLS`].
 pub(crate) fn wait_callback_within(
     listener: &TcpListener,
     clock: &dyn Clock,

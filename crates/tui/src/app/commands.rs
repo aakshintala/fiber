@@ -1111,7 +1111,7 @@ impl App {
     /// The reset and the cleared conversation [`App::go_home`] makes.
     pub(super) fn clear_to_home(&mut self) {
         if self.reset_session() {
-            self.switching.moved_to(None);
+            self.switch_moved_to(None);
             self.attached_screen_mut().clear();
         }
     }

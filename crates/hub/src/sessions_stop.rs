@@ -167,49 +167,14 @@ pub(crate) struct KeepersOutcome {
 /// stop is requested.
 pub(crate) fn stop_keepers(hub: &Arc<Hub>, ids: &[SessionId]) -> KeepersOutcome {
     let end = hub.clock.now() + KEEPERS_STOP_WITHIN;
-    let shared = Arc::new(Mutex::new(Fanout {
-        total: ids.len(),
-        done: 0,
-        outcomes: Vec::new(),
-    }));
-    for id in ids {
-        let hub = Arc::clone(hub);
-        let id = id.clone();
-        let name = id.clone();
-        let fallback = id.clone();
-        let recorded = Arc::clone(&shared);
-        let spawned = thread::Builder::new()
-            .name("hub-stop-keeper".to_owned())
-            .spawn(move || {
-                let outcome = stop_one_verified(&hub, &id, end);
-                lock(&recorded).record(name, outcome);
-                hub.tick.wake();
-            });
-        if spawned.is_err() {
-            lock(&shared).record(fallback, KeeperOutcome::Unconfirmed);
-        }
-    }
-    hub.tick.wait_for(&*hub.clock, &mut |now| {
-        if hub.stop_requested() {
-            return Wait::Done;
-        }
-        if lock(&shared).settled() {
-            return Wait::Done;
-        }
-        if now >= end {
-            return Wait::Done;
-        }
-        #[cfg(test)]
-        if let Some(hook) = lock(&hub.on_fanout_wait).take() {
-            hook();
-        }
-        Wait::Until(Some(end))
+    let outcomes = in_parallel(hub, ids, end, "hub-stop-keeper", stop_one_verified, || {
+        KeeperOutcome::Unconfirmed
     });
     let mut confirmed = Vec::new();
     let mut live = Vec::new();
     let mut unconfirmed = Vec::new();
     let mut recorded = BTreeSet::new();
-    for (id, outcome) in lock(&shared).outcomes.drain(..) {
+    for (id, outcome) in outcomes {
         recorded.insert(id.clone());
         match outcome {
             KeeperOutcome::Confirmed => confirmed.push(id),
@@ -409,10 +374,39 @@ fn connect_now(hub: &Hub, id: &SessionId) -> bool {
     named
 }
 
-/// Stops every listed session in parallel, recording each outcome: the
-/// serving thread waits only for the records, the stop or the deadline,
-/// never for a worker.
+/// Stops every listed session in parallel and tallies each outcome.
 fn fan_out(hub: &Arc<Hub>, ids: &[SessionId], end: Instant, tally: &mut Tally) {
+    let outcomes = in_parallel(hub, ids, end, "hub-stop-session", stop_one, || {
+        SessionOutcome::Unconfirmed
+    });
+    for (id, outcome) in outcomes {
+        match outcome {
+            SessionOutcome::Confirmed => {
+                tally.confirmed.insert(id);
+            }
+            SessionOutcome::KeeperConfirmed => {
+                tally.keepers.insert(id);
+            }
+            SessionOutcome::Gone => {
+                tally.gone.insert(id);
+            }
+            SessionOutcome::Unconfirmed => {}
+        }
+    }
+}
+
+/// Runs `stop` for every id on its own thread and returns what was
+/// recorded: the serving thread waits only for the records, the stop or
+/// the deadline, never for a worker. A thread that cannot start records
+/// `unspawned`.
+fn in_parallel<O: Send + 'static>(
+    hub: &Arc<Hub>,
+    ids: &[SessionId],
+    end: Instant,
+    thread_name: &str,
+    stop: fn(&Hub, &SessionId, Instant) -> O,
+    unspawned: fn() -> O,
+) -> Vec<(SessionId, O)> {
     let shared = Arc::new(Mutex::new(Fanout {
         total: ids.len(),
         done: 0,
@@ -425,14 +419,14 @@ fn fan_out(hub: &Arc<Hub>, ids: &[SessionId], end: Instant, tally: &mut Tally) {
         let fallback = id.clone();
         let recorded = Arc::clone(&shared);
         let spawned = thread::Builder::new()
-            .name("hub-stop-session".to_owned())
+            .name(thread_name.to_owned())
             .spawn(move || {
-                let outcome = stop_one(&hub, &id, end);
+                let outcome = stop(&hub, &id, end);
                 lock(&recorded).record(name, outcome);
                 hub.tick.wake();
             });
         if spawned.is_err() {
-            lock(&shared).record(fallback, SessionOutcome::Unconfirmed);
+            lock(&shared).record(fallback, unspawned());
         }
     }
     hub.tick.wait_for(&*hub.clock, &mut |now| {
@@ -451,26 +445,12 @@ fn fan_out(hub: &Arc<Hub>, ids: &[SessionId], end: Instant, tally: &mut Tally) {
         }
         Wait::Until(Some(end))
     });
-    for (id, outcome) in lock(&shared).outcomes.drain(..) {
-        match outcome {
-            SessionOutcome::Confirmed => {
-                tally.confirmed.insert(id);
-            }
-            SessionOutcome::KeeperConfirmed => {
-                tally.keepers.insert(id);
-            }
-            SessionOutcome::Gone => {
-                tally.gone.insert(id);
-            }
-            SessionOutcome::Unconfirmed => {}
-        }
-    }
+    std::mem::take(&mut lock(&shared).outcomes)
 }
 
 /// One fan-out's records, over either stop's outcome: every worker
 /// records exactly once, so the serving thread's wait ends when
 /// `done` reaches `total`.
-#[derive(Default)]
 struct Fanout<O> {
     total: usize,
     done: usize,

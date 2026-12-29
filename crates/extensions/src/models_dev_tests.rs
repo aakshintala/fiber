@@ -1549,6 +1549,29 @@ fn package_web_search_survives_discovery_for_package_rows() {
 }
 
 #[test]
+fn a_live_list_of_dated_snapshots_keeps_the_generated_alias() {
+    let row = |id: &str| json!({"id": id, "protocol": "anthropic-messages", "base_url": "https://api.anthropic.com/v1"});
+    let listed = |id: &str| -> config::ModelData { serde_json::from_value(row(id)).unwrap() };
+    let metadata = super::ProviderMetadata {
+        generated: vec![
+            listed("claude-haiku-4-5"),
+            listed("claude-haiku-4-5-20251001"),
+            listed("claude-gone-1"),
+        ],
+        meta: Some(CatalogMeta::default()),
+    };
+
+    let admitted = super::merge_admission_prepared(
+        vec![listed("claude-haiku-4-5-20251001")],
+        Some(&metadata),
+        None,
+    );
+
+    let ids: Vec<&str> = admitted.iter().map(|model| model.id.as_str()).collect();
+    assert_eq!(ids, ["claude-haiku-4-5-20251001", "claude-haiku-4-5"]);
+}
+
+#[test]
 fn a_new_model_is_named_once_with_only_the_guessed_values() {
     let model = |extra: Value| -> config::ModelData {
         let mut row = json!({
