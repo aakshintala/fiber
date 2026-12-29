@@ -1919,7 +1919,7 @@ fn the_notice_walk_climbs_from_the_footer_as_the_turn_lands() {
 /// should show the streamed startup error instead of only the session ending.
 #[test]
 fn required_mcp_start_failure() {
-    const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 5000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
+    const FAILURE: &str = "The required MCP server `required-stdio` did not answer before its startup deadline of 1000 ms. Raise `startup_timeout_ms` under `mcp.servers.required-stdio` if it needs longer.";
     const ROW_PREFIX: &str = "The required MCP server";
 
     let setup = Setup::new_with_mcp_fixture();
@@ -1939,7 +1939,7 @@ fn required_mcp_start_failure() {
                     "command": required.command.clone(),
                     "args": [required.directory.clone(), fixture],
                     "required": true,
-                    "startup_timeout_ms": 5000,
+                    "startup_timeout_ms": 1000,
                 },
             }},
         }),

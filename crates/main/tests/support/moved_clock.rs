@@ -67,6 +67,18 @@ impl MovedClock {
 
     #[track_caller]
     pub(crate) fn wait_parked(&self, mark: Mark, deadline: Deadline) -> Record {
+        self.wait_parked_matching(mark, None, deadline)
+    }
+
+    /// [`Self::wait_parked`] for the one process `pid`, where several share
+    /// the clock and the name.
+    #[track_caller]
+    pub(crate) fn wait_parked_by(&self, mark: Mark, pid: u32, deadline: Deadline) -> Record {
+        self.wait_parked_matching(mark, Some(pid), deadline)
+    }
+
+    #[track_caller]
+    fn wait_parked_matching(&self, mark: Mark, pid: Option<u32>, deadline: Deadline) -> Record {
         use ::support::clock::Clock;
         let path = self.directory.join("limits");
         let directory = self.directory.clone();
@@ -78,7 +90,8 @@ impl MovedClock {
                 if let Some(record) = Self::records_at(&directory)
                     .into_iter()
                     .filter(|record| record.name == name)
-                    .nth(mark.count)
+                    .skip(mark.count)
+                    .find(|record| pid.is_none_or(|pid| record.pid == pid))
                 {
                     let _sent = sent.send(record);
                     return;

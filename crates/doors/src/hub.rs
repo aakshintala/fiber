@@ -238,6 +238,7 @@ fn connect_with(
     let first_start = clock.now();
     let bound = due.race_bound(first_start);
     let overflowed = due.overflowed(first_start);
+    let _waiting = support::clock::waiting("hub.connect", bound);
     let socket = home.join("run").join("hub");
     let mut started = false;
     loop {

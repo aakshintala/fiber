@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fakes::Watchdog;
 use serde_json::{Value, json};
+use support::moved_clock::MovedClock;
 use support::{
     Deadline, KillGroup, Setup, Socket, Subscribed, complete_lines, recv_answer, run_to_exit,
     session_dir, spawn_watched, subscribe_direct, until_after, write_json,
@@ -481,6 +482,25 @@ struct BoundFixture {
     job_watchdog: Watchdog,
     ready: fakes::children::Ready,
     gate: PathBuf,
+    /// The clock the sessions and keepers started after the seed run share,
+    /// when the test moves it.
+    clock: Option<MovedClock>,
+}
+
+impl BoundFixture {
+    /// One `fiber` invocation: the debug build on the fixture's clock when
+    /// it has one.
+    fn command(&self, args: &[&str]) -> Command {
+        match &self.clock {
+            Some(clock) => {
+                let mut command = self.setup.fiber_debug_build(args);
+                let (key, value) = clock.env();
+                command.env(key, value);
+                command
+            }
+            None => self.setup.fiber(args),
+        }
+    }
 }
 
 fn bound_fixture() -> BoundFixture {
@@ -550,6 +570,7 @@ fn fixture_for(
         job_watchdog,
         ready,
         gate,
+        clock: None,
     }
 }
 
@@ -655,7 +676,7 @@ fn crash_after(
     let mut ask = if bound_ms.is_some() {
         setup.fiber_debug_build(&args)
     } else {
-        setup.fiber(&args)
+        fixture.command(&args)
     };
     ask.current_dir(setup.workspace());
     if let Some(bound_ms) = bound_ms {
@@ -717,6 +738,16 @@ fn serve_resume(setup: &Setup, id: &str, extra: &[&str]) -> Serving {
 /// [`serve_resume`] with no client connected: nothing subscribes to the
 /// session's stream until [`Serving::attach`].
 fn serve_resume_unattached(setup: &Setup, id: &str, extra: &[&str]) -> Serving {
+    serve_resume_with(setup, id, extra, |args| setup.fiber(args))
+}
+
+/// [`serve_resume_unattached`], with the command `build` makes.
+fn serve_resume_with(
+    setup: &Setup,
+    id: &str,
+    extra: &[&str],
+    build: impl FnOnce(&[&str]) -> Command,
+) -> Serving {
     let workspace = setup.workspace();
     let mut args = vec![
         "session",
@@ -727,7 +758,7 @@ fn serve_resume_unattached(setup: &Setup, id: &str, extra: &[&str]) -> Serving {
         "--resume",
     ];
     args.extend(extra);
-    let mut command = setup.fiber(&args);
+    let mut command = build(&args);
     command.current_dir(&workspace);
     let (mut child, watchdog) = spawn_watched(&mut command);
     let group = child.id();
@@ -1420,37 +1451,34 @@ fn old_keeper_hub_reply_helper() {
 /// a second background command. The script then answers each later wake, such
 /// as a completion notice, with a line of text.
 fn two_keepers() -> TwoKeepers {
-    two_keepers_with(
-        |marker, ready, gate| {
-            format!(
-                "sh -c 'echo before-{marker}; echo $$ > {}; cat {}; echo done-{marker}' {marker}",
-                ready.path().display(),
-                gate.display()
-            )
-        },
-        |second_marker, ready, second_gate| {
-            let command = format!(
-                "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
-                ready.path().display(),
-                second_gate.display()
-            );
-            json!([
-                {"tool_calls":[{"name":"shell","arguments":{"command":command,"run_in_background":true}}]},
-                {"text":"Started."},
-                {"text":"Noted."},
-                {"text":"Noted."},
-                {"text":"Noted."},
-                {"text":"Noted."}
-            ])
-        },
-    )
+    two_keepers_on(false)
 }
 
-fn two_keepers_with(
-    old_job: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> String,
-    resumed_script: impl FnOnce(&str, &fakes::children::Ready, &std::path::Path) -> Value,
-) -> TwoKeepers {
-    two_keepers_from_fixture(fixture_for(old_job), resumed_script)
+/// [`two_keepers`], with both keepers on a moved clock when `moved`.
+fn two_keepers_on(moved: bool) -> TwoKeepers {
+    let mut fixture = fixture_for(|marker, ready, gate| {
+        format!(
+            "sh -c 'echo before-{marker}; echo $$ > {}; cat {}; echo done-{marker}' {marker}",
+            ready.path().display(),
+            gate.display()
+        )
+    });
+    fixture.clock = moved.then(|| MovedClock::new(fixture.setup.root.path()));
+    two_keepers_from_fixture(fixture, |second_marker, ready, second_gate| {
+        let command = format!(
+            "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
+            ready.path().display(),
+            second_gate.display()
+        );
+        json!([
+            {"tool_calls":[{"name":"shell","arguments":{"command":command,"run_in_background":true}}]},
+            {"text":"Started."},
+            {"text":"Noted."},
+            {"text":"Noted."},
+            {"text":"Noted."},
+            {"text":"Noted."}
+        ])
+    })
 }
 
 fn two_keepers_with_hub(
@@ -1501,7 +1529,13 @@ fn two_keepers_from_fixture(
         json!({"decision":"allow","tool":"shell","prefix":command})
     ));
     fs::write(setup.home().join("rules"), rules).unwrap();
-    let serving = serve_resume(setup, &fixture.id, &["--model", "scripted/two.json"]);
+    let mut serving = serve_resume_with(
+        setup,
+        &fixture.id,
+        &["--model", "scripted/two.json"],
+        |args| fixture.command(args),
+    );
+    serving.attach();
     serving.send(
         r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"start another"}]}}"#,
     );
@@ -1892,7 +1926,7 @@ fn a_new_command_after_a_handover_runs_under_a_fresh_keeper_and_each_stop_reache
 
 #[test]
 fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_other() {
-    let mut two = two_keepers();
+    let mut two = two_keepers_on(true);
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
@@ -1907,6 +1941,7 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
     // Waiting below for that marker proves the append completed before reading
     // the takeover tail.
     let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
+    let takeover = two.fixture.clock.as_ref().unwrap().mark("keeper.takeover");
     two.serving.crash();
     // Two keepers race for the lock and either may win. The label names the
     // winner once it holds the lock, and the socket accepts once it serves.
@@ -1947,6 +1982,11 @@ fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_oth
             two.second_gate.clone(),
         )
     };
+    // The loser waits for the lock the winner holds: move the clock past its
+    // takeover limit rather than sit it out.
+    let clock = two.fixture.clock.as_ref().unwrap();
+    let parked = clock.wait_parked_by(takeover, loser, setup.deadline);
+    clock.advance(&[&parked], Duration::from_secs(5));
     // The loser stops tool calls only, writes nothing and leaves.
     fakes::wait_until("the losing keeper to exit", setup.deadline.start_wait(), {
         move || !alive(loser)
@@ -3871,6 +3911,7 @@ fn keeper_bound_timeout_resume_delivers_keeper_timeout() {
         job_watchdog,
         ready,
         gate: _,
+        clock: _,
     } = bound_fixture();
     let id = id_owned.as_str();
     // Shorten the keeper's post-crash bound for this test alone: the hook is
@@ -3885,7 +3926,7 @@ fn keeper_bound_timeout_resume_delivers_keeper_timeout() {
         "start the job",
     ]);
     ask.current_dir(setup.workspace());
-    ask.env("FIBER_KEEPER_BOUND_MS", "5000");
+    ask.env("FIBER_KEEPER_BOUND_MS", "500");
     let (mut child, session_watchdog) = spawn_watched(&mut ask);
     let group = child.id();
     let guard = KillGroup(group);
@@ -3997,6 +4038,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
         job_watchdog,
         ready,
         gate,
+        clock: _,
     } = bound_fixture();
     let id = id_owned.as_str();
     // A long bound for this test alone: the in-bound observation lands well

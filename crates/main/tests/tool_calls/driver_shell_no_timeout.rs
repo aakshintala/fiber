@@ -29,8 +29,8 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::pty::Run;
 use support::{
-    Running, Setup, Socket, TRUECOLOUR, expired, function_call, hello, stream, subscribe_direct,
-    until_after, until_close, write_json,
+    Running, Setup, Socket, TRUECOLOUR, bounded, expired, function_call, hello, stream,
+    subscribe_direct, until_after, until_close, write_json,
 };
 
 #[track_caller]
@@ -333,12 +333,15 @@ fn quit(mut run: Run) {
 }
 
 #[test]
-fn bang_sleep_five_draws_the_sent_row() {
+fn bang_command_outliving_a_turn_draws_the_sent_row() {
     let setup = Setup::new();
     // The agent call blocks on a fifo nothing releases: only its 1 s
-    // timeout can end its turn. The person's `!sleep 5` runs past it.
+    // timeout can end its turn. The person's command blocks on a second
+    // fifo until the test releases it, so it runs past that turn.
     let agent_fifo = setup.workspace().join("agent-block");
     fakes::fifo(&agent_fifo);
+    let person_fifo = setup.workspace().join("person-gate");
+    fakes::fifo(&person_fifo);
     script(&setup, &format!("cat {}", fakes::shell_quote(&agent_fifo)));
     let mut run = attached(&setup);
     // The first prompt idles the fresh session fast: its text step ends
@@ -349,7 +352,7 @@ fn bang_sleep_five_draws_the_sent_row() {
     run.turn_finished(first_turn_mark);
     // The person's command runs while the prompt stays free, its output
     // going with the next prompt (`docs/tui.md`, "The input box").
-    run.write(b"!sleep 5\r");
+    run.write(b"!cat person-gate\r");
     // The next prompt starts the scripted turn while the person's command
     // runs. The second `go` write's Mark bounds this turn's finished title,
     // so the wait cannot match the earlier turn.
@@ -357,13 +360,22 @@ fn bang_sleep_five_draws_the_sent_row() {
     // The 1 s agent timeout ends the turn while the person's command runs
     // on past it.
     let finished_mark = run.turn_finished(turn_mark);
+    // Releases the person's command: opening waits for `cat` to read, and
+    // closing ends its input with nothing to print.
+    bounded(
+        setup.deadline,
+        "the person's command to be released",
+        move || {
+            fs::write(person_fifo, "").unwrap();
+        },
+    );
     // The sent row: the command, the sent note and the exit status, as a
     // set. `docs/tui.md` "The input box" promises no order for these
     // rows, so none is asserted (`docs/testing.md`, "Event streams").
-    // `sleep` prints nothing, so no output row joins the set.
+    // `cat` prints nothing, so no output row joins the set.
     run.wait_screen(finished_mark, "the sent shell row", |grid| {
         let rows = grid.rows.clone();
-        let command = rows.iter().any(|row| row.contains("! sleep 5"));
+        let command = rows.iter().any(|row| row.contains("! cat person-gate"));
         let note = rows
             .iter()
             .any(|row| row.contains("sent with your next prompt"));

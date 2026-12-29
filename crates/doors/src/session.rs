@@ -804,6 +804,8 @@ impl Session {
         let until = clock.now() + GRACE;
         #[cfg(test)]
         self.gate.note(tests::Probe::FirstShellWaitDone);
+        // Names the limit for a test that moves the clock of the real program.
+        let _waiting = support::clock::waiting("session.close_answers", until);
         self.gate.accepted.wait_owed(clock, until);
         #[cfg(test)]
         self.gate.note(tests::Probe::SettleWaitDone);
@@ -900,6 +902,7 @@ impl Session {
         drop(lock(&self.listener).take());
         let clock = self.gate.clock.as_ref();
         let until = clock.now() + GRACE;
+        let _waiting = support::clock::waiting("session.close_teardown", until);
         // After `quiesce` nothing is owed, but the writers still need this
         // window to stream `fiber_exited` before the sockets shut: without
         // it a slow writer loses the exit line. Then the belt: cut what

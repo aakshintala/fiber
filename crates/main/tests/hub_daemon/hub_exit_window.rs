@@ -19,13 +19,15 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use fakes::ProviderServer;
 use serde_json::{Value, json};
+use support::moved_clock::{Mark, MovedClock};
 use support::pty::Run as PtyRun;
 use support::{
-    DetachedHub, SessionGuard, Setup, Socket, bounded, connect_detached_hub, run_to_exit,
-    subscribe_as, until, until_after, until_replayed,
+    DetachedHub, SessionGuard, Setup, Socket, bounded, connect_detached_hub,
+    connect_detached_hub_with_serve, run_to_exit, subscribe_as, until, until_after, until_replayed,
 };
 
 /// A session that has run one turn and exited, and a hub that resumes it.
@@ -34,6 +36,8 @@ struct World {
     setup: Setup,
     id: String,
     hub: Arc<Mutex<Option<DetachedHub>>>,
+    /// The clock the hub and its sessions share, when the test moves it.
+    clock: Option<MovedClock>,
     // Held so the provider outlives the test.
     _server: ProviderServer,
 }
@@ -59,12 +63,53 @@ impl World {
             id,
             hub: Arc::new(Mutex::new(None)),
             guard: Some(guard),
+            clock: None,
             _server: server,
         }
     }
 
+    /// [`World::new`], with the hub and its sessions on a moved clock.
+    fn moved(turns: usize) -> Self {
+        let mut world = Self::new(turns);
+        world.clock = Some(MovedClock::new(world.setup.root.path()));
+        world
+    }
+
+    /// Moves the clock past the grace of the teardown's wait for a reader
+    /// still in a command. `mark` is taken before the close.
+    fn pass_teardown_grace(&self, mark: Mark) {
+        let clock = self.clock.as_ref().unwrap();
+        let parked = clock.wait_parked(mark, self.setup.deadline);
+        clock.advance(&[&parked], Duration::from_secs(3));
+    }
+
+    /// Closes the session through `send`, and moves the clock past the grace
+    /// of the close's wait for the held command's answer.
+    fn close_past_answer_grace<T>(&self, send: impl FnOnce() -> T) -> T {
+        self.past_grace("session.close_answers", send)
+    }
+
+    /// Runs `act`, waits for the session to wait on `limit`, and moves the
+    /// clock past that limit's 2 s grace and flush margin.
+    fn past_grace<T>(&self, limit: &'static str, act: impl FnOnce() -> T) -> T {
+        let clock = self.clock.as_ref().unwrap();
+        let mark = clock.mark(limit);
+        let result = act();
+        let parked = clock.wait_parked(mark, self.setup.deadline);
+        clock.advance(&[&parked], Duration::from_secs(3));
+        result
+    }
+
     fn client(&self) -> Socket {
-        connect_detached_hub(&self.setup, &self.hub).0.pumped()
+        match &self.clock {
+            Some(clock) => {
+                let mut serve = self.setup.fiber_debug_build(&["hub", "serve"]);
+                let (key, value) = clock.env();
+                serve.env(key, value);
+                connect_detached_hub_with_serve(&self.setup, &self.hub, serve, true).pumped()
+            }
+            None => connect_detached_hub(&self.setup, &self.hub).0.pumped(),
+        }
     }
 
     /// The path of the receipt `import` reads first.
@@ -549,6 +594,7 @@ fn finish_with_exit_diagnostics_without_a_hub_or_a_guard_is_silent() {
         id: "no such session".to_owned(),
         hub: Arc::new(Mutex::new(None)),
         guard: None,
+        clock: None,
         _server: server,
     };
     world.finish_with_exit_diagnostics();
@@ -803,7 +849,7 @@ fn a_client_that_disconnects_in_the_window_has_nothing_rerouted() {
 
 #[test]
 fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_rerouted() {
-    let world = World::new(2);
+    let world = World::moved(2);
     let id = world.id.clone();
     let first = world.client();
     subscribe_as(&first, "c_sub", &id);
@@ -814,9 +860,12 @@ fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_re
 
     let second = world.client();
     subscribe_as(&second, "c_sub2", &id);
-    second.send(&close(&id));
-    let close_ack = support::recv_answer(&second, "c_close", "the accepted close");
-    assert_eq!(close_ack["kind"], "command_accepted", "{close_ack}");
+    let teardown = world.clock.as_ref().unwrap().mark("session.close_teardown");
+    world.close_past_answer_grace(|| {
+        second.send(&close(&id));
+        let close_ack = support::recv_answer(&second, "c_close", "the accepted close");
+        assert_eq!(close_ack["kind"], "command_accepted", "{close_ack}");
+    });
     // Never released: the grace passes with the command still running.
     let lines = until(&first, "the cut answer for c_q", |line| {
         is_answer(line, "c_q")
@@ -825,6 +874,8 @@ fn a_command_held_past_the_close_grace_is_rejected_indeterminate_once_and_not_re
     assert_eq!(cut.len(), 1, "{lines:?}");
     assert_eq!(cut[0]["kind"], "command_rejected", "{lines:?}");
     assert_eq!(cut[0]["payload"]["code"], "indeterminate", "{lines:?}");
+    // The teardown waits its grace again for the reader held in the command.
+    world.pass_teardown_grace(teardown);
     // The reader is still inside the command, and the process ends anyway.
     world.await_exit(&held);
     drop(writer);
@@ -860,7 +911,7 @@ fn a_full_subscribe_in_the_post_close_exit_window_resumes_while_the_log_exists()
     // while its import is still held, so the subscribe lands in the
     // post-close exit/retirement window: the log is present and ends in
     // `fiber_exited`, and the answer must resume, not refuse.
-    let world = World::new(2);
+    let world = World::moved(2);
     let id = world.id.clone();
     let first = world.client();
     subscribe_as(&first, "c_sub", &id);
@@ -872,7 +923,8 @@ fn a_full_subscribe_in_the_post_close_exit_window_resumes_while_the_log_exists()
 
     let second = world.client();
     let second_sub = subscribe_as(&second, "c_sub2", &id);
-    second.send(&close(&id));
+    let teardown = world.clock.as_ref().unwrap().mark("session.close_teardown");
+    world.close_past_answer_grace(|| second.send(&close(&id)));
     // Both signals are collected as a set: no doc orders the close
     // acknowledgement against `fiber_exited` (`docs/testing.md`,
     // "Event streams"), so the wait ends when both have arrived,
@@ -904,6 +956,7 @@ fn a_full_subscribe_in_the_post_close_exit_window_resumes_while_the_log_exists()
         "the close-caused exit arrives: {both:?}"
     );
     world.await_socket_absent();
+    world.pass_teardown_grace(teardown);
     world.await_exit(&held);
 
     // The held import never finishes, so the close grace cuts it: the

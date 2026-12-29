@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
+use support::moved_clock::MovedClock;
 use support::*;
 
 const FORK: &str = "s_00000000000000d2";
@@ -363,10 +364,10 @@ fn a_prune_that_cannot_bind_fails_then_meets_a_ready_one() {
     // Spawn-sabotage repro for #2121: with the same `run/` mode and prune
     // inputs, a cold-start cannot bind `run/hub`, while a held hub already
     // bound there lets the prune pass. `doors::hub::connect` retries the
-    // absent socket only until its existing 5 s bind deadline, so the
-    // cold run fails deterministically; the `did not bind` error is the
-    // signal that the product reached that bounded failure. No stand-in,
-    // sleeps, raised deadlines or budgets.
+    // absent socket only until its 5 s bind deadline, so the cold run fails
+    // deterministically; the `did not bind` error is the signal that the
+    // product reached that bounded failure. The test moves the program's
+    // clock past the deadline once the connect is waiting.
     let setup = setup();
     let dir = session(&setup, ROOT, None, 0);
     let run = setup.home().join("run");
@@ -374,7 +375,18 @@ fn a_prune_that_cannot_bind_fails_then_meets_a_ready_one() {
     let _restore_run_permissions = RunDirPermissions(run.clone());
     fs::set_permissions(&run, fs::Permissions::from_mode(0o500)).unwrap();
 
-    let output = prune(&setup, &["--yes", "--older-than", "30d"]);
+    let clock = MovedClock::new(setup.root.path());
+    let mut cold = setup.fiber_debug_build(&["sessions", "prune", "--yes", "--older-than", "30d"]);
+    let (key, value) = clock.env();
+    cold.env(key, value).current_dir(setup.workspace());
+    let connecting = clock.mark("hub.connect");
+    let deadline = setup.deadline;
+    let output = std::thread::scope(|scope| {
+        let cold = scope.spawn(move || run_to_exit(deadline, "fiber sessions prune", cold));
+        let parked = clock.wait_parked(connecting, deadline);
+        clock.advance(&[&parked], Duration::from_secs(5));
+        cold.join().unwrap()
+    });
     let stderr = text(&output.stderr);
     assert_ne!(output.status.code(), Some(0), "{stderr}");
     assert!(
