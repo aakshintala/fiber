@@ -429,12 +429,9 @@ impl Shell {
                 });
             }
             if let kill::SignalChoice::Some(signal) = parsed.signal {
-                let result = if target.group {
-                    support::group::signal(target.pgid, signal)
-                } else {
-                    support::group::signal_process(target.pgid, signal)
-                };
-                if let Err(error) = result {
+                // Both target forms signal the group: a confined job's leader
+                // is a relay that ignores a signal sent to it alone.
+                if let Err(error) = support::group::signal(target.pgid, signal) {
                     return errored(ShellError::NotStarted {
                         source: std::io::Error::from(error),
                     });

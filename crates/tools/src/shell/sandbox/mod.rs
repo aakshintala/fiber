@@ -3,6 +3,8 @@
 //! Linux installed in the child between fork and exec, on macOS applied by
 //! spawning through `sandbox-exec`; a setup error aborts spawn.
 
+#[cfg(target_os = "linux")]
+pub(super) mod guardian;
 pub(crate) mod protected;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

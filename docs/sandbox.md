@@ -168,13 +168,17 @@ confined call that uses it: the workspace, temp directory, explicit grants
 and Git data folders granted by `prepare`. Each call adds its exact grants
 under the baseline lock before spawning; a failed write refuses the call.
 A fresh snapshot starts the list again only after the exclusive active-lock
-probe succeeds. Confined descendants inherit the active hold, so a leftover
-process that keeps the inherited active lock, including one surviving keeper
-death, keeps the old baseline and its folders in use. That covers only
-leftovers that keep the lock. A leftover that leaves its process group and
-closes that file is not seen: a new snapshot can forget its folders, and a
-later call may leave its change alone. This is an accepted limit, so do not
-rely on every leftover process keeping the old baseline. Approved Fiber writes keep the list. A baseline without
+probe succeeds. A guardian process outside the confinement holds the
+active lock for each command: it is the command's child subreaper, so every
+process the command leaves behind stays its descendant, whatever that process
+does with its process group or descriptors. A leftover, including one
+surviving keeper death, therefore keeps the old baseline and its folders in
+use until it exits. The guardian leads no group the command is in, and the
+shell's `$$` is not its process group's id. The recorded pid is a relay that
+ignores a signal sent to it alone, so any other sender must signal the group
+(`kill -- -<pid>`). Below Landlock ABI 6 a confined
+process can signal the guardian, which ends this tracking for the leftovers
+that also closed their inherited hold. Approved Fiber writes keep the list. A baseline without
 this optional field retains full restoration. macOS is unchanged; these
 rules rely on Linux Landlock's namespace restrictions.
 
