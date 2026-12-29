@@ -768,3 +768,34 @@ fn deliberately_skipped_required_starts_at_the_binary_gate() {
     session.wait("the turn", "turn_completed");
     assert!(session.finish(&setup), "the skipped required hook starts");
 }
+
+#[test]
+fn a_hook_approved_in_the_offer_runs_in_that_session() {
+    // The real late preparer must read the approval the offer just
+    // recorded, not the set read at startup (`docs/extensions.md`,
+    // "Offering").
+    let setup = Setup::new();
+    let server = ProviderServer::start([support::hello()]).unwrap();
+    setup.provider(&server);
+    setup.install_hooks();
+    setup.git_init();
+    setup.write_repo("scripts/run.sh", "#!/bin/sh\necho ran >> ran.txt\n");
+    setup.declare_hooks(&json!({"fmt": sh_entry("scripts/run.sh", "non-blocking")}));
+    let id = ::support::mint("s_");
+    let session = Interactive::start(&setup, &id);
+    session.client.send(
+        r#"{"id":"c_prompt","command":"prompt","args":{"content":[{"type":"text","text":"hi"}]}}"#,
+    );
+    let offered = session.wait("the offer", "repository_code_offered");
+    let request = offered["payload"]["request_id"].as_str().unwrap();
+    session.client.send(
+        &json!({"id":"c_reply","command":"reply","args":{"request_id":request,"decisions":["approve"]}}).to_string(),
+    );
+    session.wait("the turn", "turn_completed");
+    assert_eq!(
+        fs::read_to_string(setup.workspace().join("ran.txt")).unwrap_or_default(),
+        "ran\n",
+        "the approved hook ran in the session that approved it"
+    );
+    assert!(session.finish(&setup));
+}
