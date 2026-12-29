@@ -226,21 +226,10 @@ pub enum FocusedInput<'a> {
     Paste(&'a str),
 }
 
-/// Whether a whole-screen key binding handled its stroke: the single
-/// outcome type across the renderer boundary (`docs/tui.md`, "Input and
-/// focus"). A handled stroke runs nothing built in; any other value
-/// falls through unchanged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyOutcome {
-    /// The binding handled the stroke: nothing built in runs for it.
-    Handled,
-    /// The binding did not handle the stroke: dispatch falls through.
-    NotHandled,
-}
-
-/// One handler's result across the terminal renderer seam. Existing
-/// renderers keep their boolean handling behavior; TUI extensions may
-/// additionally open one registered view or overlay, or close the active
+/// One handler's result across the terminal renderer seam
+/// (`docs/tui.md`, "Input and focus"). Handled input runs nothing built
+/// in, and `Handled(false)` falls through unchanged. TUI extensions may
+/// also open one registered view or overlay, or close the active
 /// extension-owned surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandlerResult {
@@ -260,12 +249,6 @@ pub enum HandlerResult {
         /// The extension whose own handler requested close.
         extension: String,
     },
-}
-
-impl From<KeyOutcome> for HandlerResult {
-    fn from(outcome: KeyOutcome) -> Self {
-        Self::Handled(outcome == KeyOutcome::Handled)
-    }
 }
 
 /// One TUI extension slash command for the `/` list: the command, its
@@ -378,43 +361,28 @@ pub trait Renderer: std::fmt::Debug {
     ) -> Option<(String, Option<String>)> {
         None
     }
-    /// Whether the winning `run` binding for `key`, a canonical key name,
-    /// handled the stroke. `person_bound` deactivates the binding for
-    /// this stroke, as above. The default binds no key.
-    fn run_key(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> KeyOutcome {
-        KeyOutcome::NotHandled
+    /// The result of the winning `run` binding for `key`, a canonical
+    /// key name. `person_bound` deactivates the binding for this stroke,
+    /// as above. The default binds no key.
+    fn run_key_result(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> HandlerResult {
+        HandlerResult::Handled(false)
     }
-    /// The result-bearing variant for handlers that can open a surface.
-    /// The default preserves `run_key` implementors unchanged.
-    fn run_key_result(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
-        self.run_key(ctx, key, person_bound).into()
-    }
-    /// Whether the winning `on_key` handler for the focused `slot` handled
-    /// `input` (`docs/tui.md`, "Input and focus"). The default handles no
-    /// input, so renderers without focused handlers need no edit.
-    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
-        KeyOutcome::NotHandled
-    }
-    /// The result-bearing variant for an active extension surface. The
-    /// default preserves `on_key` implementors unchanged.
+    /// The result of the winning `on_key` handler for the focused `slot`
+    /// on `input` (`docs/tui.md`, "Input and focus"). The default handles
+    /// no input, so renderers without focused handlers need no edit.
     fn on_key_result(
         &self,
-        ctx: &SessionCtx,
-        slot: &str,
-        input: FocusedInput<'_>,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: FocusedInput<'_>,
     ) -> HandlerResult {
-        self.on_key(ctx, slot, input).into()
+        HandlerResult::Handled(false)
     }
-    /// Whether the winning `on_click` handler for `slot` handled the
+    /// The result of the winning `on_click` handler for `slot` on the
     /// click with id `id` (`docs/tui.md`, "Input and focus"). The
     /// default draws no click target.
-    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
-        KeyOutcome::NotHandled
-    }
-    /// The result-bearing variant for an active extension surface. The
-    /// default preserves `on_click` implementors unchanged.
-    fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
-        self.on_click(ctx, slot, id).into()
+    fn on_click_result(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> HandlerResult {
+        HandlerResult::Handled(false)
     }
     /// Runs every loaded focus handler for the session on screen:
     /// `session_id` when a session is on screen, none on home. The
@@ -431,16 +399,11 @@ pub trait Renderer: std::fmt::Debug {
     fn tui_commands(&self, _ctx: &SessionCtx) -> Vec<TuiCommand> {
         Vec::new()
     }
-    /// Whether the winning command for `name` handled its `args`: a
+    /// The result of the winning command for `name` on its `args`: a
     /// handled command runs nothing built in and no driver command for
     /// the stroke. The default registers no command.
-    fn run_tui_command(&self, _ctx: &SessionCtx, _name: &str, _args: &str) -> KeyOutcome {
-        KeyOutcome::NotHandled
-    }
-    /// The result-bearing variant for TUI commands that can open a view
-    /// or overlay. The default preserves `run_tui_command` implementors.
-    fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
-        self.run_tui_command(ctx, name, args).into()
+    fn run_tui_command_result(&self, _ctx: &SessionCtx, _name: &str, _args: &str) -> HandlerResult {
+        HandlerResult::Handled(false)
     }
 }
 

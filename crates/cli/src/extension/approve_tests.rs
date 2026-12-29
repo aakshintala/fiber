@@ -258,7 +258,10 @@ fn a_remove_in_a_terminal_lists_what_it_deletes_and_goes_ahead_only_on_yes() {
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "Remove github.com/acme/x\nRemove github.com/acme/dep\n\
-             Delete /h/data/github.com-acme-x\nGo ahead? [y/N] "
+             Delete /h/data/github.com-acme-x\n\
+             Delete extensions.\"github.com/acme/x\".enabled from every config.json\n\
+             Delete extensions.\"github.com/acme/dep\".enabled from every config.json\n\
+             Go ahead? [y/N] "
         );
     }
 }

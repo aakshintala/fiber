@@ -91,7 +91,11 @@ pub enum ConfigError {
         key: String,
     },
     /// A file that is JSON but does not have the shape its kind of file needs.
-    #[error("{} does not fit {expected} (line {line}, column {column}). Fix the file and try again.", file.display())]
+    #[error(
+        "{} does not fit {expected}{missing} (line {line}, column {column}). Fix the file and try again.",
+        file.display(),
+        missing = missing.as_ref().map(|field| format!(": it is missing the field `{field}`")).unwrap_or_default()
+    )]
     Shape {
         /// The file.
         file: PathBuf,
@@ -101,6 +105,9 @@ pub enum ConfigError {
         column: usize,
         /// What kind of file it should be.
         expected: &'static str,
+        /// The required field the file leaves out, when that is the fault.
+        /// Only a field's name, never a value.
+        missing: Option<String>,
     },
     /// No key for a provider.
     #[error("No credential for `{provider}`: {why}.{advice}", advice = Self::login_sentence(provider, login_advice))]

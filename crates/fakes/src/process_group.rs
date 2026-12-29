@@ -310,12 +310,13 @@ pub fn matching(text: &str, bound: Duration) -> io::Result<Vec<u32>> {
         !pattern.is_empty(),
         "refusing an empty command-line match: it matches every process the user owns"
     );
-    let pgrep = Command::new("pgrep")
-        .args(["-f", "--", &pattern])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let pgrep = support::spawn::spawn(
+        Command::new("pgrep")
+            .args(["-f", "--", &pattern])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
     let Output {
         status,
         stdout,
@@ -537,13 +538,14 @@ const PS_TIMEOUT: &str = "<ps timed out>";
 /// group kill for the lookup never reaches the test, and the test's own
 /// group kills never reach the lookup.
 fn spawn_lookup(program: &str, args: &[&str]) -> io::Result<Child> {
-    Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
+    support::spawn::spawn(
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0),
+    )
 }
 
 /// Reads a spawned lookup to its end under `deadline`: its trimmed stdout,

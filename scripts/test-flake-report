@@ -454,8 +454,16 @@ expect_summary() {
   }
 }
 
+# expect_exit NAME GOT WANT [CASE_DIR]: a classify assertion passes its
+# CASE_DIR, so a mismatch first prints the block's stderr, which names the
+# command that failed and which the exit trap deletes.
 expect_exit() {
-  [ "$2" = "$3" ] || fail "$1: want exit $3, got $2"
+  [ "$2" = "$3" ] && return 0
+  if [ -n "${4:-}" ] && [ -s "$4/classify-err" ]; then
+    echo "--- classify stderr:" >&2
+    cat "$4/classify-err" >&2
+  fi
+  fail "$1: want exit $3, got $2"
 }
 
 expect_writes() {
@@ -496,7 +504,7 @@ detail_nopanic="thread failed at $probe_file:10: some output"
 setup_case push-create
 printf '%s\n' "$decide_new" >"$tmp/push-create/decisions.jsonl"
 code=$(classify_case "$tmp/push-create" push "" "$probe_file" "$probe_file")
-expect_exit push-create-classify "$code" 0
+expect_exit push-create-classify "$code" 0 "$tmp/push-create"
 code=$(run_step "$tmp/push-create" push "" "$empty_open" "" decisions.jsonl)
 expect_exit push-create "$code" 0
 expect_writes "$tmp/push-create" 1
@@ -505,7 +513,7 @@ expect_write "$tmp/push-create" 0 "$(printf 'create %s\n%s\nlabel=test-only' "$t
 setup_case push-comment
 : >"$tmp/push-comment/decisions.jsonl"
 code=$(classify_case "$tmp/push-comment" push "" "" "")
-expect_exit push-comment-classify "$code" 0
+expect_exit push-comment-classify "$code" 0 "$tmp/push-comment"
 code=$(run_step "$tmp/push-comment" push "" "$open7" "" decisions.jsonl)
 expect_exit push-comment "$code" 0
 expect_writes "$tmp/push-comment" 1
@@ -516,7 +524,7 @@ setup_case push-no-tab
 printf '%s\n' "$name" >"$tmp/push-no-tab/temp/flaky/flaky-tests-linux.txt"
 printf '%s\n' "$decide_new" >"$tmp/push-no-tab/decisions.jsonl"
 code=$(classify_case "$tmp/push-no-tab" push "" "" "")
-expect_exit push-no-tab-classify "$code" 0
+expect_exit push-no-tab-classify "$code" 0 "$tmp/push-no-tab"
 code=$(run_step "$tmp/push-no-tab" push "" "$empty_open" "" decisions.jsonl)
 expect_exit push-no-tab "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "A failure with no panic path, or any failure on a push run, files as usual"
@@ -529,7 +537,7 @@ setup_case push-create-mainmod
 printf '%s\t%s\n' "$mainmod_name" "$mainmod_detail" >"$tmp/push-create-mainmod/temp/flaky/flaky-tests-linux.txt"
 printf '%s\n' "$mainmod_decide" >"$tmp/push-create-mainmod/decisions.jsonl"
 code=$(classify_case "$tmp/push-create-mainmod" push "" "" "")
-expect_exit push-create-mainmod-classify "$code" 0
+expect_exit push-create-mainmod-classify "$code" 0 "$tmp/push-create-mainmod"
 code=$(run_step "$tmp/push-create-mainmod" push "" "$empty_open" "" decisions.jsonl)
 expect_exit push-create-mainmod "$code" 0
 # `docs/ci.md`, "On every pull request that changes code": "writes one
@@ -547,7 +555,7 @@ expect_write "$tmp/push-create-mainmod" 0 "$(printf 'create %s\n%s\nlabel=test-o
 setup_case pr-create
 printf '%s\n' "$decide_new" >"$tmp/pr-create/decisions.jsonl"
 code=$(classify_case "$tmp/pr-create" pull_request "$base $head" "" "other/file.rs")
-expect_exit pr-create-classify "$code" 0
+expect_exit pr-create-classify "$code" 0 "$tmp/pr-create"
 code=$(run_step "$tmp/pr-create" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-create "$code" 0
 expect_writes "$tmp/pr-create" 1
@@ -556,7 +564,7 @@ expect_write "$tmp/pr-create" 0 "$(printf 'create %s\n%s\nlabel=test-only' "$tit
 setup_case pr-sighting
 : >"$tmp/pr-sighting/decisions.jsonl"
 code=$(classify_case "$tmp/pr-sighting" pull_request "$base $head" "" "other/file.rs")
-expect_exit pr-sighting-classify "$code" 0
+expect_exit pr-sighting-classify "$code" 0 "$tmp/pr-sighting"
 code=$(run_step "$tmp/pr-sighting" pull_request 12 "$open7" "" decisions.jsonl)
 expect_exit pr-sighting "$code" 0
 expect_writes "$tmp/pr-sighting" 1
@@ -565,7 +573,7 @@ expect_write "$tmp/pr-sighting" 0 "$(printf 'comment 7\n%s' "$(body "$see_pr" "$
 setup_case pr-comment
 : >"$tmp/pr-comment/decisions.jsonl"
 code=$(classify_case "$tmp/pr-comment" pull_request "$base $head" "" "$probe_file")
-expect_exit pr-comment-classify "$code" 0
+expect_exit pr-comment-classify "$code" 0 "$tmp/pr-comment"
 code=$(run_step "$tmp/pr-comment" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-comment "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "when the pull request itself changed that file it comments on the pull request instead of filing"
@@ -575,7 +583,7 @@ expect_write "$tmp/pr-comment" 0 "$(printf 'comment 12\n%s' "$(body "$belongs" "
 setup_case pr-stale-base
 : >"$tmp/pr-stale-base/decisions.jsonl"
 code=$(classify_case "$tmp/pr-stale-base" pull_request "$base $head" "$probe_file" "other/file.rs")
-expect_exit pr-stale-base-classify "$code" 0
+expect_exit pr-stale-base-classify "$code" 0 "$tmp/pr-stale-base"
 code=$(run_step "$tmp/pr-stale-base" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-stale-base "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "when main changed that file since the run's tested base it files nothing and notes the stale base in the summary"
@@ -586,7 +594,7 @@ expect_summary "$tmp/pr-stale-base" "stale base: main changed $probe_file since 
 setup_case pr-stale-before-pr-owned
 : >"$tmp/pr-stale-before-pr-owned/decisions.jsonl"
 code=$(classify_case "$tmp/pr-stale-before-pr-owned" pull_request "$base $head" "$probe_file" "$probe_file")
-expect_exit pr-stale-before-pr-owned-classify "$code" 0
+expect_exit pr-stale-before-pr-owned-classify "$code" 0 "$tmp/pr-stale-before-pr-owned"
 code=$(run_step "$tmp/pr-stale-before-pr-owned" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-stale-before-pr-owned "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "when main changed that file since the run's tested base it files nothing and notes the stale base in the summary"
@@ -598,7 +606,7 @@ expect_summary "$tmp/pr-stale-before-pr-owned" "stale base: main changed $probe_
 setup_case pr-stale-base-open-issue
 : >"$tmp/pr-stale-base-open-issue/decisions.jsonl"
 code=$(classify_case "$tmp/pr-stale-base-open-issue" pull_request "$base $head" "$probe_file" "other/file.rs")
-expect_exit pr-stale-base-open-issue-classify "$code" 0
+expect_exit pr-stale-base-open-issue-classify "$code" 0 "$tmp/pr-stale-base-open-issue"
 code=$(run_step "$tmp/pr-stale-base-open-issue" pull_request 12 "$open7" "" decisions.jsonl)
 expect_exit pr-stale-base-open-issue "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "when main changed that file since the run's tested base it files nothing and notes the stale base in the summary"
@@ -610,7 +618,7 @@ expect_summary "$tmp/pr-stale-base-open-issue" "stale base: main changed $probe_
 setup_case pr-owned-open-issue
 : >"$tmp/pr-owned-open-issue/decisions.jsonl"
 code=$(classify_case "$tmp/pr-owned-open-issue" pull_request "$base $head" "" "$probe_file")
-expect_exit pr-owned-open-issue-classify "$code" 0
+expect_exit pr-owned-open-issue-classify "$code" 0 "$tmp/pr-owned-open-issue"
 code=$(run_step "$tmp/pr-owned-open-issue" pull_request 12 "$open7" "" decisions.jsonl)
 expect_exit pr-owned-open-issue "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "when the pull request itself changed that file it comments on the pull request instead of filing"
@@ -623,7 +631,7 @@ setup_case pr-panic-without-file
 printf '%s\t%s\n' "$name" "$detail_nofile" >"$tmp/pr-panic-without-file/temp/flaky/flaky-tests-linux.txt"
 printf '%s\n' "$decide_new" >"$tmp/pr-panic-without-file/decisions.jsonl"
 code=$(classify_case "$tmp/pr-panic-without-file" pull_request "$base $head" "other/file.rs" "")
-expect_exit pr-panic-without-file-classify "$code" 0
+expect_exit pr-panic-without-file-classify "$code" 0 "$tmp/pr-panic-without-file"
 code=$(run_step "$tmp/pr-panic-without-file" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-panic-without-file "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "A failure with no panic path, or any failure on a push run, files as usual"
@@ -636,7 +644,7 @@ setup_case pr-no-panic-text
 printf '%s\t%s\n' "$name" "$detail_nopanic" >"$tmp/pr-no-panic-text/temp/flaky/flaky-tests-linux.txt"
 printf '%s\n' "$decide_new" >"$tmp/pr-no-panic-text/decisions.jsonl"
 code=$(classify_case "$tmp/pr-no-panic-text" pull_request "$base $head" "$probe_file" "$probe_file")
-expect_exit pr-no-panic-text-classify "$code" 0
+expect_exit pr-no-panic-text-classify "$code" 0 "$tmp/pr-no-panic-text"
 code=$(run_step "$tmp/pr-no-panic-text" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-no-panic-text "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "A failure with no panic path, or any failure on a push run, files as usual"
@@ -647,7 +655,7 @@ expect_write "$tmp/pr-no-panic-text" 0 "$(printf 'create %s\n%s\nlabel=test-only
 setup_case pr-one-parent
 printf '%s\n' "$decide_new" >"$tmp/pr-one-parent/decisions.jsonl"
 code=$(classify_case "$tmp/pr-one-parent" pull_request "$base" "" "other/file.rs")
-expect_exit pr-one-parent-classify "$code" 0
+expect_exit pr-one-parent-classify "$code" 0 "$tmp/pr-one-parent"
 code=$(run_step "$tmp/pr-one-parent" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-one-parent "$code" 0
 expect_writes "$tmp/pr-one-parent" 1
@@ -659,7 +667,7 @@ expect_write "$tmp/pr-one-parent" 0 "$(printf 'create %s\n%s\nlabel=test-only' "
 setup_case decide-reopen
 printf '%s\n' "$decide_reopen" >"$tmp/decide-reopen/decisions.jsonl"
 code=$(classify_case "$tmp/decide-reopen" push "" "" "")
-expect_exit decide-reopen-classify "$code" 0
+expect_exit decide-reopen-classify "$code" 0 "$tmp/decide-reopen"
 code=$(run_step "$tmp/decide-reopen" push "" "$empty_open" "$issue9" decisions.jsonl)
 expect_exit decide-reopen "$code" 0
 expect_present "$tmp/decide-reopen" "reopen 9"
@@ -671,7 +679,7 @@ expect_present "$tmp/decide-reopen" "label 9 needs-triage"
 setup_case decide-stale
 printf '%s\n' "$decide_stale" >"$tmp/decide-stale/decisions.jsonl"
 code=$(classify_case "$tmp/decide-stale" push "" "" "")
-expect_exit decide-stale-classify "$code" 0
+expect_exit decide-stale-classify "$code" 0 "$tmp/decide-stale"
 code=$(run_step "$tmp/decide-stale" push "" "$empty_open" "" decisions.jsonl)
 expect_exit decide-stale "$code" 0
 expect_writes "$tmp/decide-stale" 0
@@ -680,7 +688,7 @@ expect_summary "$tmp/decide-stale" "stale fix: $title stays closed: its fix is n
 setup_case decide-unknown
 printf '%s\n' "$decide_unknown" >"$tmp/decide-unknown/decisions.jsonl"
 code=$(classify_case "$tmp/decide-unknown" push "" "" "")
-expect_exit decide-unknown-classify "$code" 0
+expect_exit decide-unknown-classify "$code" 0 "$tmp/decide-unknown"
 code=$(run_step "$tmp/decide-unknown" push "" "$empty_open" "" decisions.jsonl)
 expect_exit decide-unknown "$code" 0
 expect_writes "$tmp/decide-unknown" 0
@@ -689,7 +697,7 @@ expect_summary "$tmp/decide-unknown" "unknown closed: $title stays closed: the c
 setup_case decide-unknown-no-source
 printf '%s\n' "$decide_unknown_bare" >"$tmp/decide-unknown-no-source/decisions.jsonl"
 code=$(classify_case "$tmp/decide-unknown-no-source" push "" "" "")
-expect_exit decide-unknown-no-source-classify "$code" 0
+expect_exit decide-unknown-no-source-classify "$code" 0 "$tmp/decide-unknown-no-source"
 code=$(run_step "$tmp/decide-unknown-no-source" push "" "$empty_open" "" decisions.jsonl)
 expect_exit decide-unknown-no-source "$code" 0
 expect_writes "$tmp/decide-unknown-no-source" 0
@@ -700,7 +708,7 @@ expect_summary "$tmp/decide-unknown-no-source" "unknown fix: $title stays closed
 setup_case reopen-is-pr
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-is-pr/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-is-pr" push "" "" "")
-expect_exit reopen-is-pr-classify "$code" 0
+expect_exit reopen-is-pr-classify "$code" 0 "$tmp/reopen-is-pr"
 code=$(run_step "$tmp/reopen-is-pr" push "" "$empty_open" '{"number": 9, "title": "'"$title"'", "state": "closed", "labels": [{"name": "test-only"}], "pull_request": {}}' decisions.jsonl)
 expect_exit reopen-is-pr "$code" 0
 expect_writes "$tmp/reopen-is-pr" 0
@@ -709,7 +717,7 @@ expect_summary "$tmp/reopen-is-pr" "validation mismatch: issue 9 is not a closed
 setup_case reopen-is-open
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-is-open/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-is-open" push "" "" "")
-expect_exit reopen-is-open-classify "$code" 0
+expect_exit reopen-is-open-classify "$code" 0 "$tmp/reopen-is-open"
 code=$(run_step "$tmp/reopen-is-open" push "" "$empty_open" '{"number": 9, "title": "'"$title"'", "state": "open", "labels": [{"name": "test-only"}]}' decisions.jsonl)
 expect_exit reopen-is-open "$code" 0
 expect_writes "$tmp/reopen-is-open" 0
@@ -718,7 +726,7 @@ expect_summary "$tmp/reopen-is-open" "validation mismatch: issue 9 is not a clos
 setup_case reopen-title-differs
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-title-differs/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-title-differs" push "" "" "")
-expect_exit reopen-title-differs-classify "$code" 0
+expect_exit reopen-title-differs-classify "$code" 0 "$tmp/reopen-title-differs"
 code=$(run_step "$tmp/reopen-title-differs" push "" "$empty_open" '{"number": 9, "title": "Flaky tests: other", "state": "closed", "labels": [{"name": "test-only"}]}' decisions.jsonl)
 expect_exit reopen-title-differs "$code" 0
 expect_writes "$tmp/reopen-title-differs" 0
@@ -727,7 +735,7 @@ expect_summary "$tmp/reopen-title-differs" "validation mismatch: issue 9 is not 
 setup_case reopen-unlabelled
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-unlabelled/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-unlabelled" push "" "" "")
-expect_exit reopen-unlabelled-classify "$code" 0
+expect_exit reopen-unlabelled-classify "$code" 0 "$tmp/reopen-unlabelled"
 code=$(run_step "$tmp/reopen-unlabelled" push "" "$empty_open" '{"number": 9, "title": "'"$title"'", "state": "closed", "labels": []}' decisions.jsonl)
 expect_exit reopen-unlabelled "$code" 0
 expect_writes "$tmp/reopen-unlabelled" 0
@@ -737,7 +745,7 @@ expect_summary "$tmp/reopen-unlabelled" "validation mismatch: issue 9 is not a c
 setup_case reopen-fetch-fails
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-fetch-fails/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-fetch-fails" push "" "" "")
-expect_exit reopen-fetch-fails-classify "$code" 0
+expect_exit reopen-fetch-fails-classify "$code" 0 "$tmp/reopen-fetch-fails"
 code=$(run_step "$tmp/reopen-fetch-fails" push "" "$empty_open" "" decisions.jsonl STUB_ISSUE_FAIL=1)
 expect_exit reopen-fetch-fails "$code" 0
 expect_writes "$tmp/reopen-fetch-fails" 0
@@ -747,7 +755,7 @@ expect_summary "$tmp/reopen-fetch-fails" "unknown reopen target: issue 9 could n
 setup_case reopen-recheck-fails
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-recheck-fails/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-recheck-fails" push "" "" "")
-expect_exit reopen-recheck-fails-classify "$code" 0
+expect_exit reopen-recheck-fails-classify "$code" 0 "$tmp/reopen-recheck-fails"
 code=$(run_step "$tmp/reopen-recheck-fails" push "" "$empty_open" "$issue9" decisions.jsonl STUB_OPEN_REST_FAIL=1)
 expect_exit reopen-recheck-fails "$code" 0
 expect_writes "$tmp/reopen-recheck-fails" 0
@@ -756,7 +764,7 @@ expect_summary "$tmp/reopen-recheck-fails" "unknown open lookup: the recheck for
 setup_case create-recheck-fails
 printf '%s\n' "$decide_new" >"$tmp/create-recheck-fails/decisions.jsonl"
 code=$(classify_case "$tmp/create-recheck-fails" push "" "" "")
-expect_exit create-recheck-fails-classify "$code" 0
+expect_exit create-recheck-fails-classify "$code" 0 "$tmp/create-recheck-fails"
 code=$(run_step "$tmp/create-recheck-fails" push "" "$empty_open" "" decisions.jsonl STUB_OPEN_REST_FAIL=1)
 expect_exit create-recheck-fails "$code" 0
 expect_writes "$tmp/create-recheck-fails" 0
@@ -767,7 +775,7 @@ expect_summary "$tmp/create-recheck-fails" "unknown open lookup: the recheck for
 setup_case reopen-open-appears
 printf '%s\n' "$decide_reopen" >"$tmp/reopen-open-appears/decisions.jsonl"
 code=$(classify_case "$tmp/reopen-open-appears" push "" "" "")
-expect_exit reopen-open-appears-classify "$code" 0
+expect_exit reopen-open-appears-classify "$code" 0 "$tmp/reopen-open-appears"
 code=$(run_step "$tmp/reopen-open-appears" push "" "$empty_open" "$issue9" decisions.jsonl "STUB_OPEN_REST=$open7")
 expect_exit reopen-open-appears "$code" 0
 expect_writes "$tmp/reopen-open-appears" 0
@@ -776,7 +784,7 @@ expect_summary "$tmp/reopen-open-appears" "an open issue for $title appeared bef
 setup_case create-open-appears
 printf '%s\n' "$decide_new" >"$tmp/create-open-appears/decisions.jsonl"
 code=$(classify_case "$tmp/create-open-appears" push "" "" "")
-expect_exit create-open-appears-classify "$code" 0
+expect_exit create-open-appears-classify "$code" 0 "$tmp/create-open-appears"
 code=$(run_step "$tmp/create-open-appears" push "" "$empty_open" "" decisions.jsonl "STUB_OPEN_REST=$open7")
 expect_exit create-open-appears "$code" 0
 expect_writes "$tmp/create-open-appears" 0
@@ -786,7 +794,7 @@ expect_summary "$tmp/create-open-appears" "an open issue for $title appeared bef
 setup_case open-lookup-fails
 printf '%s\n' "$decide_new" >"$tmp/open-lookup-fails/decisions.jsonl"
 code=$(classify_case "$tmp/open-lookup-fails" push "" "" "")
-expect_exit open-lookup-fails-classify "$code" 0
+expect_exit open-lookup-fails-classify "$code" 0 "$tmp/open-lookup-fails"
 code=$(run_step "$tmp/open-lookup-fails" push "" "$empty_open" "" decisions.jsonl STUB_OPEN_FAIL=1)
 expect_exit open-lookup-fails "$code" 0
 expect_writes "$tmp/open-lookup-fails" 0
@@ -797,7 +805,7 @@ expect_summary "$tmp/open-lookup-fails" "unknown open lookup: the open-issue sea
 setup_case decide-other-title
 printf '%s\n' '{"action": "file-new", "title": "Flaky tests: other"}' >"$tmp/decide-other-title/decisions.jsonl"
 code=$(classify_case "$tmp/decide-other-title" push "" "" "")
-expect_exit decide-other-title-classify "$code" 0
+expect_exit decide-other-title-classify "$code" 0 "$tmp/decide-other-title"
 code=$(run_step "$tmp/decide-other-title" push "" "$empty_open" "" decisions.jsonl)
 expect_exit decide-other-title "$code" 0
 expect_writes "$tmp/decide-other-title" 0
@@ -806,7 +814,7 @@ expect_summary "$tmp/decide-other-title" "invalid decision for $title: no write"
 setup_case decide-bad-action
 printf '%s\n' '{"action": "comment", "issue": 7, "title": "'"$title"'"}' >"$tmp/decide-bad-action/decisions.jsonl"
 code=$(classify_case "$tmp/decide-bad-action" push "" "" "")
-expect_exit decide-bad-action-classify "$code" 0
+expect_exit decide-bad-action-classify "$code" 0 "$tmp/decide-bad-action"
 code=$(run_step "$tmp/decide-bad-action" push "" "$empty_open" "" decisions.jsonl)
 expect_exit decide-bad-action "$code" 0
 expect_writes "$tmp/decide-bad-action" 0
@@ -818,7 +826,7 @@ expect_summary "$tmp/decide-bad-action" "invalid decision for $title: no write"
 setup_case guard-decide-failed
 printf '%s\n' "$decide_new" >"$tmp/guard-decide-failed/decisions.jsonl"
 code=$(classify_case "$tmp/guard-decide-failed" push "" "" "")
-expect_exit guard-decide-failed-classify "$code" 0
+expect_exit guard-decide-failed-classify "$code" 0 "$tmp/guard-decide-failed"
 code=$(run_step "$tmp/guard-decide-failed" push "" "$empty_open" "" decisions.jsonl DECIDE_RESULT=failure)
 expect_exit guard-decide-failed "$code" 1
 expect_writes "$tmp/guard-decide-failed" 0
@@ -827,7 +835,7 @@ expect_summary "$tmp/guard-decide-failed" "flake_decide did not decide flakes (r
 setup_case guard-no-flakes
 printf '%s\n' "$decide_new" >"$tmp/guard-no-flakes/decisions.jsonl"
 code=$(classify_case "$tmp/guard-no-flakes" push "" "" "")
-expect_exit guard-no-flakes-classify "$code" 0
+expect_exit guard-no-flakes-classify "$code" 0 "$tmp/guard-no-flakes"
 code=$(run_step "$tmp/guard-no-flakes" push "" "$empty_open" "" decisions.jsonl DECIDE_FLAKES=false)
 expect_exit guard-no-flakes "$code" 1
 expect_writes "$tmp/guard-no-flakes" 0
@@ -844,7 +852,7 @@ expect_summary "$tmp/guard-no-artifact" "the flake-report-data artifact is missi
 setup_case guard-no-classes
 printf '%s\n' "$decide_new" >"$tmp/guard-no-classes/decisions.jsonl"
 code=$(classify_case "$tmp/guard-no-classes" push "" "" "")
-expect_exit guard-no-classes-classify "$code" 0
+expect_exit guard-no-classes-classify "$code" 0 "$tmp/guard-no-classes"
 rm -f "$tmp/guard-no-classes/temp/report-data/flake-classes.jsonl"
 code=$(run_step "$tmp/guard-no-classes" push "" "$empty_open" "" decisions.jsonl)
 expect_exit guard-no-classes "$code" 1
@@ -854,7 +862,7 @@ expect_summary "$tmp/guard-no-classes" "flake_decide found flakes but their clas
 setup_case class-invalid
 printf '%s\n' "$decide_new" >"$tmp/class-invalid/decisions.jsonl"
 code=$(classify_case "$tmp/class-invalid" push "" "" "")
-expect_exit class-invalid-classify "$code" 0
+expect_exit class-invalid-classify "$code" 0 "$tmp/class-invalid"
 printf '{"action":"bogus","title":"%s"}\n' "$title" >"$tmp/class-invalid/temp/report-data/flake-classes.jsonl"
 code=$(run_step "$tmp/class-invalid" push "" "$empty_open" "" decisions.jsonl)
 expect_exit class-invalid "$code" 0
@@ -866,7 +874,7 @@ printf '%s\t%s\n%s\t%s\n' "$name" "$detail" "$name" "$detail" >"$tmp/duplicate-t
 printf '%s\t%s\n' "$name" "$detail" >"$tmp/duplicate-title/temp/flaky/flaky-tests-arm.txt"
 printf '%s\n' "$decide_new" >"$tmp/duplicate-title/decisions.jsonl"
 code=$(classify_case "$tmp/duplicate-title" push "" "" "")
-expect_exit duplicate-title-classify "$code" 0
+expect_exit duplicate-title-classify "$code" 0 "$tmp/duplicate-title"
 code=$(run_step "$tmp/duplicate-title" push "" "$empty_open" "" decisions.jsonl)
 expect_exit duplicate-title "$code" 0
 # `docs/testing/running.md`, "Flaky tests": "Within one report job a file's title files or comments once; a repeat is skipped"
@@ -882,7 +890,7 @@ expect_write "$tmp/duplicate-title" 0 "$(printf 'create %s\n%s\nlabel=test-only'
 setup_case partial-available-title
 printf '%s\n' "$decide_new" >"$tmp/partial-available-title/decisions.jsonl"
 code=$(classify_case "$tmp/partial-available-title" push "" "" "")
-expect_exit partial-available-title-classify "$code" 0
+expect_exit partial-available-title-classify "$code" 0 "$tmp/partial-available-title"
 code=$(run_step "$tmp/partial-available-title" push "" "$empty_open" "" decisions.jsonl)
 expect_exit partial-available-title "$code" 0
 # Within one report job a file's title files or comments once; a repeat is skipped (`docs/testing/running.md`, "Flaky tests").
@@ -926,6 +934,19 @@ grep -q "no such ref 'origin/main'" "$tmp/pr-missing-origin-main/classify-err" |
 code=$(run_step "$tmp/pr-missing-origin-main" pull_request 12 "$empty_open" "" decisions.jsonl)
 expect_exit pr-missing-origin-main "$code" 1
 expect_summary "$tmp/pr-missing-origin-main" "flake_decide found flakes but their classification is missing: no write"
+
+# A classify assertion that fails shows the failed command's stderr. The
+# imported cargo function forces the block's cargo call to fail, and the
+# second setup_case leaves `dir` naming another case, as a case that builds
+# its sandbox by hand does.
+setup_case forced-cargo-failure
+printf '%s\n' "$decide_new" >"$tmp/forced-cargo-failure/decisions.jsonl"
+code=$(classify_case "$tmp/forced-cargo-failure" push "" "" "" \
+  'BASH_FUNC_cargo%%=() { echo "forced cargo failure" >&2; return 101; }')
+setup_case forced-cargo-failure-other
+got=$( (expect_exit forced-cargo-failure "$code" 0 "$tmp/forced-cargo-failure") 2>&1) &&
+  fail "forced-cargo-failure: the exit check must fail"
+grep -Fq 'forced cargo failure' <<<"$got" || fail "forced-cargo-failure: the command's stderr is not shown: $got"
 
 # classify-real-git: the two three-dot diffs against a throwaway repo.
 # main advances on another file after the PR branches, so the merge of
@@ -1257,7 +1278,7 @@ printf 'main::probe a\td1\n' >"$collate_absent_writer/temp/flaky/flaky-tests-ubu
 echo true >"$collate_absent_writer/flaky/collection-complete-ubuntu-24.04-arm.txt"
 printf '%s\n' '{"action": "file-new", "title": "Flaky tests: main::probe"}' >"$collate_absent_writer/decisions.jsonl"
 code=$(classify_case "$collate_absent_writer" push "" "" "")
-expect_exit collate-absent-writer-classify "$code" 0
+expect_exit collate-absent-writer-classify "$code" 0 "$collate_absent_writer"
 code=$(run_collate_status "$collate_absent_writer" TEST_SELECTED=true TEST_RUNNERS="ubuntu-24.04-arm macos-26")
 expect_exit collate-absent-writer-collate "$code" 0
 expect_summary "$collate_absent_writer/out" "the flaky-tests-macos-26 list is missing: partial report"
