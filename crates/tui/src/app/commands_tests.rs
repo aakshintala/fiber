@@ -8,7 +8,7 @@ use super::commands_testkit::{
 };
 use crate::app::{App, Effect, SessionView};
 use crate::ext::{
-    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
+    Decision, HandlerResult, Input as RendererInput, RawSpan, Renderer, SessionCtx, SessionVersion,
     TuiCommand,
 };
 use crate::keys::{Edit, Key};
@@ -3137,16 +3137,16 @@ impl Renderer for CommandRecording {
         self.served.clone()
     }
 
-    fn run_tui_command(&self, ctx: &SessionCtx, name: &str, args: &str) -> KeyOutcome {
+    fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
         self.runs.borrow_mut().push((
             name.to_owned(),
             ctx.session_id.clone().map(|id| id.0.clone()),
             args.to_owned(),
         ));
         if self.handled.get() {
-            KeyOutcome::Handled
+            HandlerResult::Handled(true)
         } else {
-            KeyOutcome::NotHandled
+            HandlerResult::Handled(false)
         }
     }
 }
