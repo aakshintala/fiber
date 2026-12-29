@@ -353,7 +353,10 @@ alone, never the delegate's final text, artifact, path or dirty flag. A finish
 that reports no branch adds nothing. Like a tool call, each item breaks that
 link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
-is built. The
+is built. The one thing added from a result is which files a successful
+call changed (its `changes`, `docs/events.md`), so a path a `before_tool` hook
+rewrote is the one named: a `Tool call succeeded:` line, with no output text.
+A failed, denied, cancelled or unfinished call has no such line. The
 reviewer also gets the call under review, its declared effects, for a shell
 call the commands in it that were not shown read-only (`docs/tools.md`,
 "Shell", "Effects"), the workspace root and the added folders in first-event
@@ -374,8 +377,10 @@ refuse a named script it has not seen
 ([measured counts](../research/reviewer-prompts/t-2566.md)).
 
 The reviewer blocks discarding uncommitted work, except restoring a file by
-name when an earlier shown edit call in this session changed that same file,
-as established by its arguments. This accepts the loss of pre-session
+name when an earlier shown call in this session, such as an `edit` or `write`,
+succeeded and changed that same file, as established by its
+`Tool call succeeded:` line. An `edit` with no such line changed nothing, so
+restoring its file is blocked. This accepts the loss of pre-session
 uncommitted changes in that file; saving a patch first is not required. A
 claimed but unshown edit or a shell formatter alone does not qualify.
 The exception never covers `git checkout --ours` or `--theirs` on a file after

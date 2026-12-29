@@ -1,7 +1,7 @@
 //! Tests for the seam types: the input key and the renderer handle.
 
 use super::{
-    AnswerDisposition, CallState, Failure, FocusedInput, Handle, Input, KeyOutcome, LayoutInput,
+    AnswerDisposition, CallState, Failure, FocusedInput, Handle, HandlerResult, Input, LayoutInput,
     LedgerResult, LedgerRow, Prompt, PromptImage, RawRect, RawSpan, Renderer, ReplyText, RowError,
     ThinkingLine, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnGroupState,
 };
@@ -126,7 +126,7 @@ fn renderer_without_a_focused_key_handler_falls_through() {
         FocusedInput::Paste("whole paste"),
     ] {
         assert_eq!(
-            renderer.on_key(
+            renderer.on_key_result(
                 &SessionCtx {
                     session_id: None,
                     halves: None,
@@ -134,7 +134,7 @@ fn renderer_without_a_focused_key_handler_falls_through() {
                 "input_box",
                 input,
             ),
-            KeyOutcome::NotHandled,
+            HandlerResult::Handled(false),
         );
     }
 }

@@ -899,6 +899,7 @@ fn unreadable_provider_reports_the_manifest_name_for_a_manifest_or_dir_error() {
         line: 1,
         column: 2,
         expected: "an extension's manifest",
+        missing: None,
     });
     assert_eq!(
         super::unreadable_provider_extension(&manifest),

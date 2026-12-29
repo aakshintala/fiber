@@ -84,7 +84,7 @@ impl Watchdog {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0);
-        let mut spawned = match shell.spawn() {
+        let mut spawned = match support::spawn::spawn(&mut shell) {
             Ok(child) => child,
             Err(err) => panic!("the watchdog failed to start: {err}"),
         };

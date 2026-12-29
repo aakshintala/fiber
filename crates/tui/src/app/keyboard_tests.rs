@@ -17,7 +17,7 @@ use super::super::items::testkit as item_kit;
 use super::super::{App, Effect, Surface};
 use crate::app::testkit::{SESSION, attached, hello, home_with, live, now};
 use crate::ext::{
-    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
+    Decision, HandlerResult, Input as RendererInput, RawSpan, Renderer, SessionCtx, SessionVersion,
 };
 use crate::home::{Launch, Spot};
 use crate::keys::{Edit, Key, Mouse, MouseKind};
@@ -1520,16 +1520,16 @@ impl Renderer for Keyed {
         self.action_binding.borrow().clone()
     }
 
-    fn run_key(&self, _ctx: &SessionCtx, key: &str, person_bound: bool) -> KeyOutcome {
+    fn run_key_result(&self, _ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
         self.runs.borrow_mut().push((key.to_owned(), person_bound));
         if person_bound {
             self.notice_person(key);
-            return KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         }
         if self.run_handled.get() {
-            KeyOutcome::Handled
+            HandlerResult::Handled(true)
         } else {
-            KeyOutcome::NotHandled
+            HandlerResult::Handled(false)
         }
     }
 
@@ -1935,8 +1935,8 @@ fn the_default_key_methods_bind_no_key() {
     assert_eq!(defaulted.key_action(&ctx, "home", false), None);
     assert_eq!(defaulted.key_action(&ctx, "home", true), None);
     assert_eq!(
-        defaulted.run_key(&ctx, "home", false),
-        KeyOutcome::NotHandled
+        defaulted.run_key_result(&ctx, "home", false),
+        HandlerResult::Handled(false)
     );
 }
 

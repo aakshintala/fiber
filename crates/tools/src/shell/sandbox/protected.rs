@@ -454,7 +454,11 @@ impl ProtectedPaths {
         let baseline_file = baseline::open_lock(&dir.baseline_lock).map_err(setup)?;
         baseline_file.lock().map_err(setup)?;
         let active_file = baseline::open_lock(&dir.active_lock).map_err(setup)?;
-        let guard = match active_file.try_lock() {
+        let probe = {
+            let _no_child_forking = support::spawn::hold();
+            active_file.try_lock()
+        };
+        let guard = match probe {
             Ok(()) => {
                 // No active holder: recover a stale baseline left by a dead
                 // session, then snapshot fresh. The recovered report joins
@@ -967,8 +971,13 @@ fn remove_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
 /// the lock, so this was the last call and the mark goes; `WouldBlock` means
 /// another call is active and the mark stays for it. The probe is dropped
 /// before the caller releases the baseline lock.
+///
+/// The probe runs under the spawn lock. A child another thread starts holds a
+/// copy of this call's descriptor until it execs, and a probe made then would
+/// read that copy as a live call and keep the mark for good.
 fn close_call(dir: &baseline::StatePaths, active: File) -> Result<(), String> {
     drop(active);
+    let _no_child_forking = support::spawn::hold();
     let probe = baseline::open_lock(&dir.active_lock).map_err(|source| source.to_string())?;
     match probe.try_lock() {
         Ok(()) => {
@@ -1001,7 +1010,11 @@ fn recover(
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
     let active_file = baseline::open_lock(&dir.active_lock)?;
-    match active_file.try_lock() {
+    let probe = {
+        let _no_child_forking = support::spawn::hold();
+        active_file.try_lock()
+    };
+    match probe {
         Ok(()) => {
             // No holder: the last call died before its end ran.
             if let Some(report) = reclaim_failed_baseline(dir)? {
@@ -1488,6 +1501,83 @@ mod deferred_tests {
                 .mode()
                 & 0o777,
             0o600
+        );
+    }
+
+    /// The last call's end, probing while a spawn of another process is
+    /// between fork and exec, clears the mark: the child holds a copy of the
+    /// call's lock until it execs, and that copy is not a live call.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "a pre_exec is the only way to stop a child between fork and exec"
+    )]
+    fn the_last_end_clears_the_mark_when_a_child_holds_its_lock() {
+        use std::io::{Read as _, Write as _};
+        use std::os::unix::process::CommandExt as _;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let temp = fakes::TempDir::new("protected-end-spawn-window");
+        let dir = baseline::StatePaths {
+            dir: temp.path().to_path_buf(),
+            baseline: temp.path().join("baseline.json"),
+            baseline_lock: temp.path().join("baseline.lock"),
+            active_lock: temp.path().join("active.lock"),
+            identity_marker: temp.path().join("identity"),
+            identity: baseline::Identity {
+                path: temp.path().to_path_buf(),
+                in_repository: false,
+            },
+        };
+        let active = baseline::open_lock(&dir.active_lock).unwrap();
+        active.lock_shared().unwrap();
+        mark_call_open(&dir).unwrap();
+        let marker = call_open_marker(&dir);
+
+        let (mut stopped_read, stopped_write) = std::io::pipe().unwrap();
+        let (go_read, mut go_write) = std::io::pipe().unwrap();
+        let mut command = std::process::Command::new("true");
+        // SAFETY: the closure runs in the child between fork and exec, where
+        // only async-signal-safe calls are sound. It calls only write and
+        // read, on descriptors it owns; it takes no lock and allocates nothing.
+        unsafe {
+            command.pre_exec(move || {
+                rustix::io::write(&stopped_write, b"s")
+                    .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+                let mut release = [0_u8; 1];
+                rustix::io::read(&go_read, &mut release)
+                    .map_err(|errno| std::io::Error::from_raw_os_error(errno.raw_os_error()))?;
+                Ok(())
+            });
+        }
+        let spawning = std::thread::spawn(move || support::spawn::spawn(&mut command).unwrap());
+        let mut stopped = [0_u8; 1];
+        stopped_read.read_exact(&mut stopped).unwrap();
+
+        let (ended_tx, ended) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _sent = ended_tx.send(close_call(&dir, active));
+        });
+        // With the bug the end returns at once; a fixed end waits for the spawn.
+        let early = fakes::Deadline::after(Duration::from_secs(1))
+            .recv(&ended)
+            .ok();
+        go_write.write_all(b"x").unwrap();
+        let mut child = spawning.join().unwrap();
+        child.wait().unwrap();
+        let outcome = match early {
+            Some(outcome) => outcome,
+            None => fakes::Deadline::after(Duration::from_secs(10))
+                .recv(&ended)
+                .unwrap(),
+        };
+
+        assert_eq!(outcome, Ok(()));
+        assert!(
+            !marker.exists(),
+            "a child's copy of the lock is not a live call"
         );
     }
 

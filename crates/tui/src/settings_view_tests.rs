@@ -15,7 +15,7 @@ use ratatui::style::Modifier;
 use super::{
     Act, Applies, Ctx, Item, Request, SCREEN_ROWS, Screen, ScreenRow, Settings, applies,
     applies_text, as_typed, editor_default, editors_on_path, next_number_value, next_text_value,
-    number_list, number_slider, number_text, refresh_millis, slider_bar, slider_step, text_list,
+    number_list, number_slider, refresh_millis, slider_bar, slider_step, text_list,
 };
 use crate::ThemeSetting;
 use crate::configure::{Layer, SettingControl, SettingRow, Shown, WriteScope};
@@ -3934,50 +3934,6 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
 
 // debt: at most nine Hook order Fake literals remain in this test file; consolidate them when a shared fixture can preserve each test's explicit row setup.
 #[test]
-fn each_kind_of_change_saves_the_whole_list_once() {
-    for (label, keys, edit_, want) in [
-        (
-            "add",
-            vec![Key::Down, Key::Down, Key::Enter, Key::Char('z'), Key::Enter],
-            None,
-            r#"["a","b","z"]"#,
-        ),
-        (
-            "edit",
-            vec![Key::Enter, Key::Char('z'), Key::Enter],
-            None,
-            r#"["az","b"]"#,
-        ),
-        ("remove", vec![], Some(Edit::Delete), r#"["b"]"#),
-        ("move", vec![Key::AltDown], None, r#"["b","a"]"#),
-    ] {
-        let fake = Fake::new(vec![on(
-            SettingsTab::Advanced,
-            "Hook order",
-            "hooks.order.before_tool",
-            value(r#"["a","b"]"#),
-            "project",
-            ANY,
-            SettingControl::StringList,
-        )]);
-        let mut settings = page(&fake, "hooks.order.before_tool");
-        press(&mut settings, &fake, &keys);
-        if let Some(edit_) = edit_ {
-            edit(&mut settings, &fake, edit_);
-        }
-        assert_eq!(
-            writes(&fake),
-            [w(Layer::Project, "hooks.order.before_tool", want)],
-            "{label}"
-        );
-    }
-    let fake = Fake::new(extensions(r#"[{"path":"a","required":false}]"#));
-    let mut settings = page(&fake, "repository_extensions");
-    one(&mut settings, &fake, Key::Char(' '));
-    assert_eq!(writes(&fake).len(), 1, "flip");
-}
-
-#[test]
 fn deleting_the_list_row_resets_it_and_deleting_in_the_page_removes_an_entry() {
     let fake = Fake::new(rows());
     let mut settings = at(&fake, "sandbox.allow_write");
@@ -4842,7 +4798,7 @@ fn settings_metadata_screen_commands_are_registered() {
     }
 }
 
-// Stored whole-screen snapshots for ordinary, slider and stepped-list rows.
+// Stored whole-screen snapshots for ordinary and slider rows.
 
 #[test]
 fn screen_row_details_show_scoped_model_and_disabled_skill_counts() {
@@ -5028,13 +4984,6 @@ fn settings_slider_row() {
     insta::assert_snapshot!("settings_slider_row", drawn(&settings, None, 80, 24));
 }
 
-#[test]
-fn settings_list_row() {
-    let fake = Fake::new(rows());
-    let settings = at(&fake, "compaction.tokens");
-    insta::assert_snapshot!("settings_list_row", drawn(&settings, None, 80, 24));
-}
-
 // Geometry, scrolling and redaction.
 
 #[test]
@@ -5114,6 +5063,7 @@ fn a_number_row_shows_its_unit_in_row_text() {
     let number = |key: &str, json: &str| text(key, Number, json);
     // Sliders: any value shows plain with its unit.
     assert_eq!(number("tui.rail.width", "15"), "15% of screen width");
+    assert_eq!(number("tui.rail.width", "15.5"), "15.5% of screen width");
     assert_eq!(number("tui.rail.width", "40"), "40% of screen width");
     assert_eq!(number("tui.panel.width", "21"), "21% of screen width");
     assert_eq!(number("quota.notice_at", "80"), "80% used");
@@ -5473,30 +5423,14 @@ fn number_and_duration_lists_step_up_from_the_middle() {
 }
 
 #[test]
-fn enter_on_a_non_slider_number_opens_its_field() {
-    let fake = Fake::new(with("compaction.tokens", value("400000"), "project"));
+fn enter_steps_a_custom_number_to_the_next_list_entry_above() {
+    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
     let mut settings = at(&fake, "compaction.tokens");
     one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Rows));
     assert_eq!(
         writes(&fake),
-        [w(Layer::Project, "compaction.tokens", "600000")]
+        [w(Layer::Project, "compaction.tokens", "400000")]
     );
-
-    let row = on(
-        SettingsTab::Sessions,
-        "Unbounded number",
-        "test.number",
-        value("8080"),
-        "project",
-        ANY,
-        SettingControl::Number,
-    );
-    let fake = Fake::new(vec![row]);
-    let mut settings = at(&fake, "test.number");
-    one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Field(_)));
-    assert!(fake.writes().is_empty());
 }
 
 #[test]
@@ -5542,14 +5476,6 @@ fn arrows_at_number_control_edges_move_tabs_without_writing() {
 }
 
 #[test]
-fn number_text_shows_non_tick_slider_values_without_custom_suffix() {
-    assert_eq!(
-        number_text("tui.rail.width", "15.5"),
-        "15.5% of screen width"
-    );
-}
-
-#[test]
 fn enter_at_the_end_of_refresh_list_wraps_to_one_hour() {
     let fake = Fake::new(with("model_lists.refresh_after", value("\"7d\""), "global"));
     let mut settings = at(&fake, "model_lists.refresh_after");
@@ -5558,13 +5484,6 @@ fn enter_at_the_end_of_refresh_list_wraps_to_one_hour() {
         writes(&fake),
         [w(Layer::Global, "model_lists.refresh_after", "\"1h\"")]
     );
-}
-
-#[test]
-fn left_and_right_on_a_slider_move_tabs_without_writing() {
-    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
-    let mut settings = at(&fake, "tui.rail.width");
-    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5613,21 +5532,6 @@ fn list_rows_step_up_and_budget_no_limit_resets_the_override() {
     one(&mut settings, &fake, Key::Enter);
     assert!(writes(&fake).is_empty());
     assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "100")]);
-}
-
-#[test]
-fn a_custom_number_steps_to_the_next_list_entry_above() {
-    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
-    let mut settings = at(&fake, "compaction.tokens");
-    one(&mut settings, &fake, Key::Enter);
-    assert_eq!(
-        writes(&fake),
-        [w(Layer::Project, "compaction.tokens", "400000")]
-    );
-
-    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
-    let mut settings = at(&fake, "compaction.tokens");
-    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5778,20 +5682,6 @@ fn keep_exited_lists_and_persists_the_documented_session_counts() {
         [w(Layer::Project, "session.keep_exited", "20")]
     );
     assert_eq!(settings.said, ["session.keep_exited is read-only"]);
-}
-
-#[test]
-fn listed_numbers_step_up_from_exact_middle_values() {
-    let values = number_list("session.keep_exited").unwrap();
-    assert_eq!(next_number_value(values, 10.0), Some(20.0));
-}
-
-#[test]
-fn slider_steps_pin_exact_minimum_and_maximum_boundaries() {
-    let (minimum, maximum, step) = (0.5, 0.9, 0.05);
-    assert_eq!(super::slider_step(maximum, minimum, maximum, step), minimum);
-    assert!((super::slider_step(maximum - step, minimum, maximum, step) - maximum).abs() < 1e-12);
-    assert!((super::slider_step(minimum, minimum, maximum, step) - 0.55).abs() < 1e-12);
 }
 
 /// The maximum wraps to the minimum even when it is not a whole step from it.

@@ -5,10 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use contract::commands::ChangeWorkspaceArgs;
-use contract::events::EventKind;
 use contract::events::{CommandResult, Event, Moved};
 use contract::inbox::{Ack, Rejection};
-use contract::{CommandId, ErrorCode, Seq, SessionId};
+use contract::{CommandId, ErrorCode, Seq};
 
 use crate::inbox::{TurnInput, reject};
 use crate::rewind::command::refuse_after_rewound;
@@ -47,10 +46,6 @@ impl Loop {
     /// `moved`, sets the continuation guard, drains what came after, and
     /// only then accepts, so the acknowledgement is sent after `moved` is
     /// written. The child continues from that point with no summary.
-    #[allow(
-        clippy::expect_used,
-        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
-    )]
     pub(crate) fn take_change_workspace(
         &mut self,
         _id: CommandId,
@@ -58,34 +53,9 @@ impl Loop {
         ack: Ack,
         input: &TurnInput,
     ) -> Result<(), Error> {
-        if self.closing {
-            reject(ack, ErrorCode::Closing, crate::inbox::CLOSING);
+        let Some((ack, _)) = self.open_transition(ack, input, TURN_RUNNING, DELEGATE)? else {
             return Ok(());
-        }
-        // A turn about to start: the drain already admitted a prompt or a
-        // steer.
-        if !input.pieces.is_empty() {
-            reject(ack, ErrorCode::Busy, TURN_RUNNING);
-            return Ok(());
-        }
-        // The pre-write check: a malformed line anywhere in the own log
-        // refuses the move `log_corrupt` before any write below.
-        let own_lines = log::read(self.log.dir())?;
-        let Some(first) = own_lines.first() else {
-            return Err(Error::NoSessionStarted);
         };
-        if first.kind() != EventKind::SessionStarted {
-            return Err(Error::NoSessionStarted);
-        }
-        let Some(Event::SessionStarted(started)) =
-            Event::from_envelope(first).map_err(Error::Unreadable)?
-        else {
-            return Err(Error::NoSessionStarted);
-        };
-        if started.parent.is_some() {
-            reject(ack, ErrorCode::DelegateSession, DELEGATE);
-            return Ok(());
-        }
         let target = match resolve(
             &args.path,
             &self.workspace,
@@ -103,15 +73,7 @@ impl Loop {
             reject(ack, ErrorCode::InvalidArguments, SAME_FOLDER);
             return Ok(());
         }
-        self.write_last_settled()?;
-        // No session message enters after this: one admitted before it and
-        // still behind the `change_workspace` is dropped with the drain
-        // below.
-        self.close_admission();
-        self.close_extension_starts();
-        self.stop_jobs_for_move()?;
-        let new_session_id =
-            SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id");
+        let new_session_id = self.stop_for_transition(Self::stop_jobs_for_move)?;
         // The point is the last durable line before `moved`: the count
         // read fresh after settlement, never a cached pre-stop count.
         let point = self
