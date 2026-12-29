@@ -634,17 +634,21 @@ fiber.hook("before_tool", { phase = "check", timeout = 1, on_failure = "blocking
 
 #[test]
 fn failed_configured_hook_reports_its_stderr() {
-    // docs/extensions.md, "Hooks declared in configuration": failures
-    // must tell the person which configured command failed and why.
+    // `docs/extensions.md`, "Hooks declared in configuration": failures
+    // must tell the person which configured command failed and why, with
+    // at most the first 1024 bytes of its standard error.
     let home = Home::new();
     home.install(
         "hooks",
         Some(include_str!("../../../extensions/hooks/init.lua")),
         &[],
     );
-    let session = home.load(&[
-        r#"extensions."fiber.test/hooks".settings.hooks.quiet={"point":"session_start","command":"/bin/sh","args":["-c","printf 'hook-cause-marker' >&2; exit 1"],"timeout":10000,"on_failure":"non-blocking"}"#,
-    ]);
+    // 17 bytes of marker and 1007 of padding fill the 1024-byte limit.
+    let kept = format!("hook-cause-marker{}", "a".repeat(1007));
+    let entry = format!(
+        r#"extensions."fiber.test/hooks".settings.hooks.quiet={{"point":"session_start","command":"/bin/sh","args":["-c","printf '{kept}past-the-limit' >&2; exit 1"],"timeout":10000,"on_failure":"non-blocking"}}"#
+    );
+    let session = home.load(&[&entry]);
     assert!(session.notices().is_empty(), "{:?}", session.notices());
     let workspace = home.root.path().join("workspace");
     let answer = bounded(move || {
@@ -658,7 +662,7 @@ fn failed_configured_hook_reports_its_stderr() {
     assert_eq!(answer.notices.len(), 1, "{:?}", answer.notices);
     let message = &answer.notices[0].message;
     assert!(message.contains("quiet"), "{message}");
-    assert!(message.contains("hook-cause-marker"), "{message}");
+    assert!(message.ends_with(&format!("status 1: {kept}")), "{message}");
 }
 
 #[test]
