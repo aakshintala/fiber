@@ -21,7 +21,7 @@ use super::keeper::*;
 
 #[test]
 fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_other() {
-    let mut two = two_keepers_on(Some(|root| MovedClock::new(root)));
+    let mut two = two_keepers_on(Some(MovedClock::new));
     let setup = &two.fixture.setup;
     let id = two.fixture.id.clone();
     let dir = session_dir(setup, &id);
