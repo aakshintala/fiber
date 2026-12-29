@@ -434,7 +434,11 @@ impl ProtectedPaths {
         let baseline_file = baseline::open_lock(&dir.baseline_lock).map_err(setup)?;
         baseline_file.lock().map_err(setup)?;
         let active_file = baseline::open_lock(&dir.active_lock).map_err(setup)?;
-        let guard = match active_file.try_lock() {
+        let probe = {
+            let _no_child_forking = support::spawn::hold();
+            active_file.try_lock()
+        };
+        let guard = match probe {
             Ok(()) => {
                 // No active holder: recover a stale baseline left by a dead
                 // session, then snapshot fresh. The recovered report joins
@@ -916,8 +920,13 @@ fn remove_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
 /// the lock, so this was the last call and the mark goes; `WouldBlock` means
 /// another call is active and the mark stays for it. The probe is dropped
 /// before the caller releases the baseline lock.
+///
+/// The probe runs under the spawn lock. A child another thread starts holds a
+/// copy of this call's descriptor until it execs, and a probe made then would
+/// read that copy as a live call and keep the mark for good.
 fn close_call(dir: &baseline::StatePaths, active: File) -> Result<(), String> {
     drop(active);
+    let _no_child_forking = support::spawn::hold();
     let probe = baseline::open_lock(&dir.active_lock).map_err(|source| source.to_string())?;
     match probe.try_lock() {
         Ok(()) => {
@@ -950,7 +959,11 @@ fn recover(
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
     let active_file = baseline::open_lock(&dir.active_lock)?;
-    match active_file.try_lock() {
+    let probe = {
+        let _no_child_forking = support::spawn::hold();
+        active_file.try_lock()
+    };
+    match probe {
         Ok(()) => {
             // No holder: the last call died before its end ran.
             if let Some(report) = reclaim_failed_baseline(dir)? {

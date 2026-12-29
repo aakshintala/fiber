@@ -26,18 +26,19 @@ use crate::deadline::Deadline;
     reason = "a test helper; a failure is the test's"
 )]
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let child = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
-        .args(["-c", "init.defaultBranch=main"])
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+    let child = support::spawn::spawn(
+        &mut Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0),
+    )
+    .unwrap();
     let what = format!("git {args:?}");
     let out = crate::finished(&what, child, &[], Deadline::after(MUST_SUCCEED_WITHIN));
     assert!(out.status.success(), "git {args:?}: {out:?}");
@@ -61,21 +62,21 @@ pub fn repo(prefix: &str) -> TempDir {
 /// fails naming the wait; standard input is null, so a pager or prompt
 /// never reaches the test.
 pub fn branch_exists(repo: &Path, branch: &str) -> bool {
-    let child = match Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args([
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("refs/heads/{branch}"),
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-    {
+    let child = match support::spawn::spawn(
+        &mut Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0),
+    ) {
         Ok(child) => child,
         Err(_) => return false,
     };

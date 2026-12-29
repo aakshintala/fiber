@@ -1213,11 +1213,14 @@ fn a_confined_commit_reaches_only_the_null_device() {
     let repo = fixture.workspace.join("repo");
     std::fs::create_dir_all(&repo).expect("create repo");
     let git = |args: &[&str]| {
-        let status = std::process::Command::new("git")
-            .args(args)
-            .current_dir(&repo)
-            .status()
-            .expect("spawn git");
+        let status = support::spawn::spawn(
+            &mut std::process::Command::new("git")
+                .args(args)
+                .current_dir(&repo),
+        )
+        .expect("spawn git")
+        .wait()
+        .expect("wait for git");
         assert!(status.success(), "{args:?}");
     };
     git(&["init", "--quiet"]);
@@ -5106,8 +5109,7 @@ mod linux_signal {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
-        let mut child = child
-            .spawn()
+        let mut child = support::spawn::spawn(&mut child)
             .expect("flock holds the active lock in a dead-end process");
         let pid = child.id();
         let _held_stdin = child.stdin.take();
@@ -7507,12 +7509,16 @@ fn registering_holds_the_baseline_lock_while_create_runs() {
         .expect("the creation runs");
 
     assert!(held_during_create, "creation runs under the baseline lock");
+    // A concurrently forked child can retain the released descriptor until
+    // exec. Check the release only after that spawn window has closed.
+    let no_child_forking = support::spawn::hold();
     let lock = baseline::open_lock(&lock_path).expect("lock opens");
     assert!(
         lock.try_lock().is_ok(),
         "the lock is released once registering returns"
     );
     drop(lock);
+    drop(no_child_forking);
     begin.guard.finish();
 }
 
