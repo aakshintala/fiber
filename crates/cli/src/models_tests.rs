@@ -45,6 +45,44 @@ pub(crate) fn set_source_mtime(dir: &std::path::Path, mtime: std::time::SystemTi
 }
 
 #[test]
+fn models_omit_notices_for_uninstalled_configured_hooks() {
+    let setup = Setup::new();
+    let dir = setup.home().join("config");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("hooks.json"), json!({"hooks":{"quiet":{"point":"session_start","command":"true","timeout":1000,"on_failure":"non-blocking"}}}).to_string()).unwrap();
+    let no_spawn = |_| Ok(());
+    let (result, _, err) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    result.unwrap();
+    assert!(!err.contains("hooks"), "{err}");
+}
+
+#[test]
+fn models_omit_notices_for_an_invalid_configured_hook_entry() {
+    let setup = Setup::new();
+    let name = config::full_name("hooks");
+    let dir = setup
+        .home()
+        .join("extensions")
+        .join(config::dir_name(&name));
+    fs::create_dir_all(&dir).unwrap();
+    let manifest =
+        json!({"name": name, "version": "v0.0.0", "fiber": "0.0.0", "api": extensions::API});
+    fs::write(dir.join("extension.json"), manifest.to_string()).unwrap();
+    fs::write(
+        dir.join("init.lua"),
+        include_str!("../../../extensions/hooks/init.lua"),
+    )
+    .unwrap();
+    write_record(&dir);
+    fs::create_dir_all(setup.home().join("config")).unwrap();
+    fs::write(setup.home().join("config/hooks.json"), json!({"hooks":{"quiet":{"point":"before_tool","tools":[],"command":"true","timeout":1000,"on_failure":"non-blocking"}}}).to_string()).unwrap();
+    let no_spawn = |_| Ok(());
+    let (result, _, err) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    result.unwrap();
+    assert!(!err.contains("hook not registered"), "{err}");
+}
+
+#[test]
 fn models_composition_parity() {
     let setup = Setup::new();
     let models = json!([{

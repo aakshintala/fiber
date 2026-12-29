@@ -58,6 +58,17 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    pub(super) fn failure(&self, error: &crate::Error) -> String {
+        let message = error.to_string();
+        match &self.entry {
+            // The `hooks` extension's own errors already name the entry.
+            Some(entry) if !message.contains(&format!("entry `{entry}`")) => {
+                format!("entry `{entry}`: {message}")
+            }
+            _ => message,
+        }
+    }
+
     /// Runs the hook on `arg` and decodes its answer with `accept`, as
     /// [`LuaExtension::hook_with`] does.
     pub(super) fn call<T>(
