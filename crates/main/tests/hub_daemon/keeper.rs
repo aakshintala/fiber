@@ -1573,7 +1573,7 @@ impl TwoKeepers {
     }
 
     /// Runs extra process cleanup before the fixture drops its temporary home.
-    pub(super) fn reap_after(self, after: impl FnOnce()) {
+    fn reap_after(self, after: impl FnOnce()) {
         let deadline = self.fixture.setup.deadline;
         if self.serving.child.is_some() {
             self.serving.close();
