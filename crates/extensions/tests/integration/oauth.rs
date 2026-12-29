@@ -562,6 +562,11 @@ impl Browser for Recording {
             .is_ok()
     }
 
+    // Ten polls of 20 ms: `oauth_tests` pins the production count.
+    fn callback_silent_polls(&self) -> u32 {
+        10
+    }
+
     fn callback_listener(&self, port: u16) -> std::io::Result<TcpListener> {
         if let Some(listener) = self.listener.lock().unwrap().take() {
             return Ok(listener);
@@ -708,7 +713,7 @@ fn callback_serves_the_next_connection_after_dropping_a_silent_one() {
     let (browser, port) = Recording::holding();
     let ext = env.extension_opening(browser);
     let rx = listening(&env, &ext, port);
-    // Queued first, never sends: the listener waits SILENT_POLLS on it, drops
+    // Queued first, never sends: the listener waits its silent polls on it, drops
     // it, and goes on to the request queued behind it.
     let silent = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
     let reply = get(port, "GET /?code=ok HTTP/1.1\r\n\r\n");

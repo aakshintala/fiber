@@ -23,7 +23,7 @@ use std::time::Duration;
 use common::{
     FIBER, GIT_PROGRESS, Repos, STALL_SLICES, Setup, StoreOperations, approve, decide_on_worker,
     declare, dep_dir, dep_names, dep_record, dep_version, depends_home, item, manifest, named,
-    on_worker_within, project, store, unapproved_on_worker, write,
+    on_worker_sliced, on_worker_within, project, store, unapproved_on_worker, write,
 };
 use contract::events::OfferDecision;
 use contract::repository::{Decided, RepositoryCode};
@@ -433,44 +433,66 @@ fn a_stalled_approval_fails_within_the_stall_bound() {
     release.send(()).unwrap();
 }
 
-/// The stall bound of the re-arm tests. It only ever fires on a failure,
-/// so a wide one costs a passing run nothing: it tolerates a test thread,
-/// a worker or a `git clone` stalled for several seconds on a loaded host,
-/// while a genuinely stuck worker still fails within it.
+/// The stall bound of the re-arm tests, in slices of `common::ROUND`. The
+/// test ends each slice itself (`ticked`), so none takes its real time.
 const REARM_STALL: Duration = Duration::from_secs(5);
-/// Slices each held fetch stays silent: 4 slices are 0.8 s, a sixth of the
-/// bound, so one hold plus seconds of descheduling still stays inside it.
-const HOLD_SLICES: u64 = 4;
+/// Slices each held fetch stays silent, a fifth of the bound. The first
+/// finds the fetch's own progress, so the rest count as silence.
+const HOLD_SLICES: u64 = 5;
 /// Rounds the synthetic worker parks: `PACES` holds of `HOLD_SLICES` span
 /// more slices than the bound allows silent ones, so only re-arming lets
 /// the run finish.
 const PACES: u64 = 8;
-/// How long one observation poll waits: short, so polls never near a stall.
+/// How long one observation poll waits.
 const POLL: Duration = Duration::from_millis(10);
 /// Observation polls before the test gives up, so a worker that never
 /// progresses fails instead of hanging: 3000 polls are at least 30 s, far
 /// beyond any slow `git clone`, far below the nextest kill.
 const POLLS: u32 = 3000;
 
-/// Holds the work for `HOLD_SLICES` whole stall-bound slices: waits, by
-/// short receives that must time out, until `on_worker_within` has passed
-/// that many slices without an answer. The test bumps nothing, so the hold
-/// is silence the bound counts.
-fn hold_slices<T>(returned: &mpsc::Receiver<T>) {
-    let start = STALL_SLICES.load(Ordering::Relaxed);
-    for _ in 0..POLLS {
-        match fakes::Deadline::after(POLL).recv(returned) {
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                panic!("the approval failed while held")
+/// The slice wait of a re-arm test: a slice of silence passes only when
+/// the test sends a tick, and the worker's answer is returned at any time.
+fn ticked<T>(
+    ticks: mpsc::Receiver<()>,
+) -> impl Fn(&mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
+    move |result| {
+        loop {
+            match fakes::Deadline::after(POLL).recv(result) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                answered => return answered,
             }
-            Ok(_) => panic!("the held work answered before it was released"),
-        }
-        if STALL_SLICES.load(Ordering::Relaxed) >= start + HOLD_SLICES {
-            return;
+            if ticks.try_recv().is_ok() {
+                return Err(mpsc::RecvTimeoutError::Timeout);
+            }
         }
     }
-    panic!("the stall bound never passed {HOLD_SLICES} slices");
+}
+
+/// Holds the work for `HOLD_SLICES` whole stall-bound slices: ticks each
+/// one and waits, by short receives that must time out, until the stall
+/// bound has counted it. The test bumps nothing, so the hold is silence
+/// the bound counts.
+fn hold_slices<T>(ticks: &mpsc::Sender<()>, returned: &mpsc::Receiver<T>) {
+    let start = STALL_SLICES.load(Ordering::Relaxed);
+    let mut polls = 0..POLLS;
+    for slice in 1..=HOLD_SLICES {
+        // A send fails only once the stall bound has panicked, which the
+        // receive below reports.
+        let _sent = ticks.send(());
+        while STALL_SLICES.load(Ordering::Relaxed) < start + slice {
+            assert!(
+                polls.next().is_some(),
+                "the stall bound never passed {HOLD_SLICES} slices"
+            );
+            match fakes::Deadline::after(POLL).recv(returned) {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    panic!("the approval failed while held")
+                }
+                Ok(_) => panic!("the held work answered before it was released"),
+            }
+        }
+    }
 }
 
 /// The run waited through more slices than the bound allows silent ones
@@ -484,21 +506,9 @@ fn assert_spanned_bound() {
     );
 }
 
-/// Receives while proving the test's own progress: a bump before every
-/// short poll, so a worker descheduled after a release is never mistaken
-/// for a stall. Only `hold_slices` stays silent.
-fn recv_bumping<T>(rx: &mpsc::Receiver<T>, waited_for: &str) -> T {
-    for _ in 0..POLLS {
-        GIT_PROGRESS.fetch_add(1, Ordering::Relaxed);
-        match fakes::Deadline::after(POLL).recv(rx) {
-            Ok(value) => return value,
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                panic!("the sender for {waited_for} hung up")
-            }
-        }
-    }
-    panic!("never received {waited_for}");
+/// Receives within the polls' span.
+fn recv_paced<T>(rx: &mpsc::Receiver<T>, waited_for: &str) -> T {
+    fakes::Deadline::after(POLL * POLLS).recv_or_fail(rx, waited_for)
 }
 
 #[test]
@@ -506,27 +516,33 @@ fn git_progress_re_arms_the_stall_bound() {
     let (release, gate) = mpsc::channel::<()>();
     let (parked_tx, parked) = mpsc::channel::<()>();
     let (finished, returned) = mpsc::channel();
+    let (tick, ticks) = mpsc::channel();
     std::thread::spawn(move || {
         // Simulated slow git work: every round proves progress, then parks
         // on a gate the test owns. No single silence reaches the stall
         // bound, but the rounds span past it in total: without re-arming,
         // the bound would fire.
-        let value = on_worker_within(REARM_STALL, "the approval", move || {
-            for _ in 0..PACES {
-                GIT_PROGRESS.fetch_add(1, Ordering::Relaxed);
-                parked_tx.send(()).unwrap();
-                gate.recv().unwrap();
-            }
-            42
-        });
+        let value = on_worker_sliced(
+            REARM_STALL,
+            "the approval",
+            move || {
+                for _ in 0..PACES {
+                    GIT_PROGRESS.fetch_add(1, Ordering::Relaxed);
+                    parked_tx.send(()).unwrap();
+                    gate.recv().unwrap();
+                }
+                42
+            },
+            ticked(ticks),
+        );
         finished.send(value).unwrap();
     });
     for _ in 0..PACES {
-        recv_bumping(&parked, "the paced work to park");
-        hold_slices(&returned);
+        recv_paced(&parked, "the paced work to park");
+        hold_slices(&tick, &returned);
         release.send(()).unwrap();
     }
-    let value = recv_bumping(&returned, "the paced answer");
+    let value = recv_paced(&returned, "the paced answer");
     assert_eq!(value, 42);
     assert_spanned_bound();
 }
@@ -578,11 +594,15 @@ fn git_progress_from_a_real_approval_re_arms_the_stall_bound() {
         .fetching(Fetch::new(origin, FIBER, Arc::clone(&clock) as Arc<_>));
     let (found, digest) = item(&setup, &clock);
     let (finished, returned) = mpsc::channel();
+    let (tick, ticks) = mpsc::channel();
     std::thread::spawn(move || {
         finished
-            .send(on_worker_within(REARM_STALL, "the approval", move || {
-                store.approve(&found, &digest)
-            }))
+            .send(on_worker_sliced(
+                REARM_STALL,
+                "the approval",
+                move || store.approve(&found, &digest),
+                ticked(ticks),
+            ))
             .unwrap();
     });
     // Hold every fetch for a slice, then release it, until the approval
@@ -590,13 +610,10 @@ fn git_progress_from_a_real_approval_re_arms_the_stall_bound() {
     // `hold_slices`.
     let mut value = None;
     for _ in 0..POLLS {
-        // The store's git work between fetches is live: the test proves
-        // progress on every poll, outside the holds.
-        GIT_PROGRESS.fetch_add(1, Ordering::Relaxed);
         // A hangup here means the store dropped its origin when the
         // approval ended: no more fetches, so the answer is next.
         if let Ok(()) = fakes::Deadline::after(POLL).recv(&parked) {
-            hold_slices(&returned);
+            hold_slices(&tick, &returned);
             release.send(()).unwrap();
             continue;
         }

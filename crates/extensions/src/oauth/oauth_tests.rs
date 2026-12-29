@@ -249,11 +249,12 @@ fn head_pausing(pause: u32) -> Head {
         waited: 0,
         head: io::Cursor::new(b"GET /?code=ok HTTP/1.1\r\n\r\n".to_vec()),
     };
-    read_head(&mut stream, &stop)
+    read_head(&mut stream, &stop, SILENT_POLLS)
 }
 
 #[test]
 fn a_connection_silent_for_the_bound_is_dropped_and_pauses_one_poll_shorter_never_are() {
+    assert_eq!((SILENT_POLLS, POLL.as_millis()), (100, 20));
     assert!(matches!(head_pausing(SILENT_POLLS), Head::Gone));
     // A pause before every byte: far more silent polls in all than the bound.
     assert!(matches!(head_pausing(SILENT_POLLS - 1), Head::Complete(_)));
@@ -273,10 +274,16 @@ impl Read for Dripping {
 fn a_client_that_keeps_sending_is_dropped_once_the_callback_is_cancelled() {
     let (keep, stop) = mpsc::channel::<()>();
     // Kept: still waiting, so the endless head runs to the bound.
-    assert!(matches!(read_head(&mut Dripping, &stop), Head::TooLong));
+    assert!(matches!(
+        read_head(&mut Dripping, &stop, SILENT_POLLS),
+        Head::TooLong
+    ));
     drop(keep);
     // Cancelled: dropped on the first pass, long before the bound.
-    assert!(matches!(read_head(&mut Dripping, &stop), Head::Gone));
+    assert!(matches!(
+        read_head(&mut Dripping, &stop, SILENT_POLLS),
+        Head::Gone
+    ));
 }
 
 #[test]

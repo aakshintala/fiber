@@ -40,20 +40,21 @@ struct Jig {
 }
 impl Jig {
     fn spawn(home: &Path, args: &[&str]) -> Self {
-        Self::spawn_inner(home, args, false)
+        Self::spawn_inner(home, args, false, &[])
     }
     /// [`spawn`](Self::spawn) with piped stderr: the fail-fast path's first
     /// line is what the silent-hub test waits for. Existing callers keep
     /// inheriting stderr.
-    fn spawn_with_stderr(home: &Path, args: &[&str]) -> Self {
-        Self::spawn_inner(home, args, true)
+    fn spawn_with_stderr(home: &Path, args: &[&str], env: &[(&str, &str)]) -> Self {
+        Self::spawn_inner(home, args, true, env)
     }
-    fn spawn_inner(home: &Path, args: &[&str], capture_stderr: bool) -> Self {
+    fn spawn_inner(home: &Path, args: &[&str], capture_stderr: bool, env: &[(&str, &str)]) -> Self {
         let warmed = fakes::example_path("connect", &["--bogus"], 2);
         let mut child = Command::new(warmed.path())
             .args(args)
             .env_clear()
             .envs(fakes::child_env())
+            .envs(env.iter().copied())
             .env("FIBER_HOME", home)
             .env("HOME", home)
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -317,13 +318,20 @@ fn a_listed_hub_that_stays_silent_fails_fast_with_a_stderr_line() {
     let temp = fakes::TempDir::new("fj");
     let home = temp.path();
     let (accepted_rx, done) = silent_hub(home);
-    let mut jig = Jig::spawn_with_stderr(home, &["--hub", "fwd"]);
+    // The jig's hello wait is the shared connect deadline, shortened here.
+    assert_eq!(doors::hub::CONNECT_DEADLINE, Duration::from_secs(5));
+    let mut jig =
+        Jig::spawn_with_stderr(home, &["--hub", "fwd"], &[("CONNECT_JIG_HELLO_MS", "500")]);
     jig.deadline
         .recv_or_fail(&accepted_rx, "the silent hub accepts");
     let line = jig.first_stderr();
     assert!(
         line.contains("hub_hello"),
         "the stderr line names the wait: {line}"
+    );
+    assert!(
+        line.contains("within 0.5 s"),
+        "the jig's own bound ended the wait: {line}"
     );
     jig.wait_fails();
     done.send(()).unwrap();

@@ -72,6 +72,13 @@ pub trait Browser: Send + Sync {
     fn callback_listener(&self, port: u16) -> io::Result<TcpListener> {
         TcpListener::bind((Ipv4Addr::LOCALHOST, port))
     }
+    /// How many polls in a row a callback connection may send nothing
+    /// before it is dropped. A test returns fewer, so it does not sit out
+    /// the production count.
+    #[doc(hidden)]
+    fn callback_silent_polls(&self) -> u32 {
+        SILENT_POLLS
+    }
 }
 
 /// The system's browser: the URL goes to stderr to copy, then `open` (macOS)
@@ -522,12 +529,13 @@ pub(crate) fn listen(
             return Err(fail(&e));
         }
     };
+    let silent_polls = browser.callback_silent_polls();
     let (cancel, stop) = mpsc::channel();
     let send = Arc::clone(deliver);
     let spawned = thread::Builder::new()
         .name("oauth callback".to_owned())
         .spawn(move || {
-            if let Some(result) = serve(&listener, &stop, &path) {
+            if let Some(result) = serve(&listener, &stop, &path, silent_polls) {
                 send(Reply::Query(result));
             }
         });
@@ -545,11 +553,12 @@ fn serve(
     listener: &TcpListener,
     stop: &mpsc::Receiver<()>,
     path: &Option<String>,
+    silent_polls: u32,
 ) -> Option<Query> {
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = answer(stream, stop, path) {
+                if let Some(result) = answer(stream, stop, path, silent_polls) {
                     return Some(result);
                 }
             }
@@ -579,11 +588,12 @@ fn answer(
     mut stream: TcpStream,
     stop: &mpsc::Receiver<()>,
     path: &Option<String>,
+    silent_polls: u32,
 ) -> Option<Query> {
     // A BSD accept inherits the listener's non-blocking mode.
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(POLL)).ok()?;
-    let head = match read_head(&mut stream, stop) {
+    let head = match read_head(&mut stream, stop, silent_polls) {
         Head::Complete(head) => head,
         Head::TooLong => {
             respond(&mut stream, "431 Request Header Fields Too Large");
@@ -619,14 +629,14 @@ fn answer(
 enum Head {
     Complete(Vec<u8>),
     TooLong,
-    /// Closed, silent or failing for [`SILENT_POLLS`] reads in a row, or
+    /// Closed, silent or failing for `silent_polls` reads in a row, or
     /// cancelled.
     Gone,
 }
 
 /// Reads through the blank line that ends the head, so closing the socket
 /// leaves nothing unread for the kernel to reset the reply over.
-fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>) -> Head {
+fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>, silent_polls: u32) -> Head {
     let mut head = Vec::new();
     let mut byte = [0_u8; 1];
     let mut silent = 0;
@@ -650,7 +660,7 @@ fn read_head(stream: &mut impl Read, stop: &mpsc::Receiver<()>) -> Head {
             // within the same bound.
             Err(_) => {
                 silent += 1;
-                if silent >= SILENT_POLLS {
+                if silent >= silent_polls {
                     return Head::Gone;
                 }
             }
