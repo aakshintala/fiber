@@ -471,6 +471,71 @@ fn the_models_prose_reasoning_and_results_are_left_out() {
 }
 
 #[test]
+fn restore_evidence_distinguishes_edit_outcomes() {
+    use contract::events::CallStatus;
+
+    let render = |status| {
+        let mut reviewed = Vec::new();
+        let mut asks = PendingAsks::default();
+        let action = ActionId("a_edit".into());
+        let mut edit = call("edit");
+        edit.arguments = json!({"path": "person.txt", "edits": [{"old_text": "old", "new_text": "new"}]});
+        render_reviewed(
+            &mut reviewed,
+            &Event::ToolCallRequested(edit),
+            Some(&action),
+            Some(Seq(1)),
+            &mut asks,
+        );
+        if let Some(status) = status {
+            render_reviewed(
+                &mut reviewed,
+                &Event::ToolCallCompleted(ToolCallCompleted {
+                    status,
+                    reason: None,
+                    error: None,
+                    process: None,
+                    content: text_part("PRIVATE TOOL OUTPUT"),
+                    details: None,
+                    artifact: None,
+                    kept: None,
+                    changes: None,
+                    control: None,
+                    changed_by: None,
+                    protected_paths: None,
+                    provider_item: None,
+                    hosts_surfaced: Vec::new(),
+                    loaded: None,
+                }),
+                Some(&action),
+                Some(Seq(2)),
+                &mut asks,
+            );
+        }
+        reviewed.into_iter().map(|item| item.input).collect::<Vec<_>>()
+    };
+    let succeeded = render(Some(CallStatus::Completed));
+    let non_successes = [
+        ("failed", render(Some(CallStatus::Failed))),
+        ("denied", render(Some(CallStatus::Denied))),
+        ("never-started", render(None)),
+    ];
+    // `docs/permissions.md`, "What it is shown": the restore exception
+    // requires an earlier edit that changed the same file; a request alone
+    // cannot establish that it changed anything.
+    let indistinguishable = non_successes
+        .iter()
+        .filter(|(_, input)| input == &succeeded)
+        .map(|(label, _)| *label)
+        .collect::<Vec<_>>();
+    assert!(
+        indistinguishable.is_empty(),
+        "successful edit restore evidence is identical to: {indistinguishable:?}"
+    );
+    assert!(!format!("{succeeded:?} {non_successes:?}").contains("PRIVATE TOOL OUTPUT"));
+}
+
+#[test]
 fn a_call_renders_with_the_arguments_that_run() {
     let mut repaired = call("shell");
     let mut map = Map::new();
