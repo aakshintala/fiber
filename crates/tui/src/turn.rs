@@ -826,10 +826,11 @@ pub(crate) fn fold_line(
         crash::place(turns, fold, aside);
         return true;
     }
-    // A model call that got through ends the wait to retry.
+    // A new attempt ends the wait to retry, even before its first delta.
     if matches!(
         kind,
-        EventKind::AssistantMessageDelta
+        EventKind::AssistantMessageStarted
+            | EventKind::AssistantMessageDelta
             | EventKind::TextCompleted
             | EventKind::ReasoningStarted
             | EventKind::TurnCompleted

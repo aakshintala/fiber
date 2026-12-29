@@ -405,9 +405,28 @@ pub(crate) fn issue_test_names(bodies: &str) -> Vec<String> {
                 Some((package, program))
                     if matches!(
                         package,
-                        "main" | "doors" | "log" | "xtask" | "tools" | "fakes" | "tui"
-                    ) && program != "integration"
-                        && !program.contains("::")
+                        "main"
+                            | "doors"
+                            | "log"
+                            | "xtask"
+                            | "tools"
+                            | "fakes"
+                            | "tui"
+                            | "config"
+                            | "extensions"
+                            | "provider"
+                    ) && !matches!(
+                        // Programs that exist today: their ids already carry
+                        // the current test name.
+                        program,
+                        "integration"
+                            | "alloc"
+                            | "jigs"
+                            | "main_journeys"
+                            | "commit_identity"
+                            | "moved_tags"
+                            | "wiring"
+                    ) && !program.contains("::")
                         && !program.contains('/') =>
                 {
                     format!("{program}::{name}")

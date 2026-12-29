@@ -253,7 +253,12 @@ impl PendingMcp {
 }
 
 impl PendingMcp {
-    fn join(&mut self) -> Result<(), Failure> {
+    /// Waits for the start and keeps what it started. A second call after
+    /// a successful one does nothing: a resume joins before it builds tools.
+    pub(crate) fn join(&mut self) -> Result<(), Failure> {
+        if self.started.is_some() {
+            return Ok(());
+        }
         let Some(worker) = self.worker.take() else {
             return Err(crate::failed(
                 ErrorCode::IoFailed,
@@ -378,109 +383,6 @@ pub(crate) fn start_session_tools(
     })
 }
 
-/// The tools one session registers: the built-ins, every MCP server's
-/// tools after them, the extensions' `extension_tools` after those, and the
-/// driver shell, with the failures for the log and the running servers for
-/// the session's end. `timing` times every MCP connection attempt the
-/// session starts, now and in the post-offer load; `None` stays untimed.
-/// `debug` observes each `web_fetch` request the session makes; `None`
-/// stays silent.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one session's tools needs home and the recorded executable alongside builtin's arguments"
-)]
-pub(crate) fn session_tools(
-    fiber: PathBuf,
-    session_id: contract::SessionId,
-    session_env: Vec<String>,
-    home: &Path,
-    workspace: &Path,
-    artifacts: &Path,
-    clock: &Arc<dyn contract::clock::Clock>,
-    jobs: &Arc<jobs::Registry>,
-    locks: &Arc<tools::PathLocks>,
-    project: &config::ProjectKey,
-    mut pending: PendingMcp,
-    web_search: Option<(Arc<dyn Tool>, ToolInfo)>,
-    delegates: &crate::delegates::Delegates,
-    skills: Arc<dyn contract::skills::Skills>,
-    extension_tools: Vec<(String, Arc<dyn Tool>)>,
-    timing: Option<contract::diag::Timing>,
-    debug: Option<Arc<dyn contract::diag::DebugLog>>,
-    shell_read_only: crate::settings::ShellReadOnly,
-    sandbox: crate::settings::SandboxHandle,
-    protection: Option<Arc<tools::ProtectedPaths>>,
-    seen: BTreeMap<PathBuf, u64>,
-) -> Result<SessionToolSet, Failure> {
-    pending.join()?;
-    let images = Arc::clone(&pending.images);
-    let keeper = delegates.host();
-    let (mut tools, mut infos, driver, forget, images) = crate::builtin::builtin_timed_with_env(
-        fiber,
-        session_id,
-        session_env,
-        home,
-        workspace,
-        artifacts,
-        clock,
-        jobs,
-        locks,
-        images,
-        web_search,
-        delegates,
-        skills,
-        timing.clone(),
-        debug,
-        shell_read_only,
-        sandbox,
-        protection,
-        seen,
-        Some(keeper.clone()),
-    )?;
-    let (prepared, started) = pending.take_started()?;
-    // The pending start settles repository approval and server startup
-    // before adding tools, preserving built-in, MCP, then extension order.
-    tools.extend(started.tools);
-    infos.extend(started.infos);
-    let base_tools = tools.clone();
-    let kept_infos = infos.clone();
-    if let Err(failure) = add_extension_tools(&mut tools, &mut infos, extension_tools) {
-        started.servers.stop();
-        return Err(failure);
-    }
-    // An `mcp_resources` already declared, by a server or an extension,
-    // survives: the post-offer load never offers a second registration.
-    if declares_resources(&tools) {
-        started.servers.mark_resources_declared();
-    }
-    let mut failed = prepared.failed;
-    failed.extend(started.failed);
-    let servers = Arc::new(started.servers);
-    let later = repository_servers::Later {
-        home: home.to_path_buf(),
-        project: project.clone(),
-        workspace: workspace.to_path_buf(),
-        artifacts: artifacts.to_path_buf(),
-        images: Arc::clone(&images),
-        cache: config::mcp_cache_dir(home),
-        clock: Arc::clone(clock),
-        waiting: prepared.waiting.into_iter().map(|(spec, _)| spec).collect(),
-        servers: Arc::clone(&servers),
-    };
-    let servers = SessionServers {
-        keeper,
-        base_tools,
-        kept_infos,
-        failed,
-        servers,
-        prompts: started.prompts,
-        forget,
-        images,
-        later,
-    };
-    Ok((tools, infos, driver, servers))
-}
-
 /// The built-in and extension tools available before the session-start
 /// servers join. `early_infos` is the complete `tools` answer until MCP
 /// finishes; `join` installs the full ordered set before a model request.
@@ -559,8 +461,13 @@ impl PendingSessionTools {
 }
 
 /// Builds built-ins and loaded extension tools without joining MCP. New
-/// sessions use this to open the hub first; resumes keep `session_tools`'
-/// existing join order.
+/// sessions use this to open the hub first; resumes join at once.
+/// [`PendingSessionTools::join`] composes the tools one session registers:
+/// the built-ins, every MCP server's tools after them, the extensions'
+/// `extension_tools` after those, and the driver shell. `timing` times every
+/// MCP connection attempt the session starts, now and in the post-offer
+/// load; `None` stays untimed. `debug` observes each `web_fetch` request the
+/// session makes; `None` stays silent.
 #[allow(
     clippy::too_many_arguments,
     reason = "one session's tools needs home and the recorded executable alongside builtin's arguments"

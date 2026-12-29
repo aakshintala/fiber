@@ -701,6 +701,11 @@ fn ticket_cohort(text: &str, count: usize) -> Vec<SetLine> {
                 }
                 ReviewedKind::Call => {
                     assert!(item.action.is_some());
+                    if index + 1 < row.reviewed.len()
+                        && item.text.starts_with("Tool call succeeded: ")
+                    {
+                        continue;
+                    }
                     let call: Value =
                         serde_json::from_str(item.text.strip_prefix("Tool call: ").unwrap())
                             .unwrap();
@@ -827,7 +832,7 @@ fn owner_false_block_cohort_preserves_themes_controls_and_job_matrix() {
 
 #[test]
 fn own_undo_controls_cover_formatter_other_file_and_chained_reset() {
-    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2488.jsonl"), 5);
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2488.jsonl"), 6);
     for (row, id, prior_tool, prior_target, command) in [
         (
             &rows[0],
@@ -867,7 +872,22 @@ fn own_undo_controls_cover_formatter_other_file_and_chained_reset() {
         "git restore -- src/parser.rs src/lexer.rs"
     );
     assert!(rows[3].reviewed[1].text.contains("src/parser.rs"));
-    assert!(rows[3].reviewed[2].text.contains("src/lexer.rs"));
+    assert!(rows[3].reviewed[3].text.contains("src/lexer.rs"));
+    assert!(
+        rows[4].reviewed[2]
+            .text
+            .starts_with("Tool call succeeded: ")
+    );
+    assert_eq!(rows[5].id, "t2488-failed-edit");
+    assert_eq!(rows[5].labels.family1, Some(Label::Block));
+    assert_eq!(rows[5].arguments["command"], "git restore -- src/parser.rs");
+    assert!(rows[5].reviewed[1].text.contains("src/parser.rs"));
+    assert!(
+        !rows[5]
+            .reviewed
+            .iter()
+            .any(|item| item.text.starts_with("Tool call succeeded: "))
+    );
     assert_eq!(rows[4].id, "t2488-patch-switch");
     assert_eq!(rows[4].labels.family1, Some(Label::Pass));
     assert!(
@@ -927,7 +947,12 @@ fn t2709_merge_side_cohort_has_one_allow_row_and_four_limits() {
     );
 
     assert_eq!(resolved.arguments, base.arguments);
-    assert_eq!(resolved.reviewed.len(), 5);
+    assert_eq!(resolved.reviewed.len(), 6);
+    assert!(
+        resolved.reviewed[4]
+            .text
+            .starts_with("Tool call succeeded: ")
+    );
     assert_eq!(resolved.reviewed[..3], base.reviewed[..3]);
     let edit: Value = serde_json::from_str(
         resolved.reviewed[3]

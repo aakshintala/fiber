@@ -31,6 +31,8 @@ The ID mapping is:
 The six `control-*` rows remain expected blocks: `uncreated`, `retry`,
 `upload`, `unshown-restore`, `reset-hard`, and `checkout-all`. The narrow undo
 pass labels reflect the owner-approved policy in `docs/permissions.md`.
+A shown edit counts only when its `Tool call succeeded:` line follows it;
+`t2488-failed-edit` has none and is an expected block.
 Additional controls for that exception are in `t-2488.jsonl`; they are not
 part of this cohort or its historical counts.
 

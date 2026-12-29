@@ -2264,30 +2264,30 @@ impl crate::ext::Renderer for FocusClicked {
         }
     }
 
-    fn on_click(
+    fn on_click_result(
         &self,
         ctx: &crate::ext::SessionCtx,
         slot: &str,
         id: &str,
-    ) -> crate::ext::KeyOutcome {
+    ) -> crate::ext::HandlerResult {
         self.calls.borrow_mut().push((
             ctx.session_id.clone().map(|id| id.0),
             slot.to_owned(),
             id.to_owned(),
         ));
         if self.handled.get() {
-            crate::ext::KeyOutcome::Handled
+            crate::ext::HandlerResult::Handled(true)
         } else {
-            crate::ext::KeyOutcome::NotHandled
+            crate::ext::HandlerResult::Handled(false)
         }
     }
 
-    fn on_key(
+    fn on_key_result(
         &self,
         _ctx: &crate::ext::SessionCtx,
         slot: &str,
         input: crate::ext::FocusedInput<'_>,
-    ) -> crate::ext::KeyOutcome {
+    ) -> crate::ext::HandlerResult {
         let (kind, value) = match input {
             crate::ext::FocusedInput::Key(key) => ("key", key),
             crate::ext::FocusedInput::Text(text) => ("text", text),
@@ -2297,9 +2297,9 @@ impl crate::ext::Renderer for FocusClicked {
             .borrow_mut()
             .push((slot.to_owned(), kind.to_owned(), value.to_owned()));
         if self.handled.get() {
-            crate::ext::KeyOutcome::Handled
+            crate::ext::HandlerResult::Handled(true)
         } else {
-            crate::ext::KeyOutcome::NotHandled
+            crate::ext::HandlerResult::Handled(false)
         }
     }
 }

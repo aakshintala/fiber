@@ -520,7 +520,8 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 
 /// Checks the text Fiber renders in `crates/loop/src/reviewer/shown.rs`:
 /// `person_item`, `reply_item_as` (including the native `Fiber` channel),
-/// `render_tool_call_text` and `render_delegate_finished_text`. Stored text
+/// `render_tool_call_text`, `push_success` and
+/// `render_delegate_finished_text`. Stored text
 /// reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
@@ -537,6 +538,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         ReviewedKind::Call => item
             .text
             .strip_prefix("Tool call: ")
+            .or_else(|| item.text.strip_prefix("Tool call succeeded: "))
             .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
         ReviewedKind::DelegateFinished => item
             .text

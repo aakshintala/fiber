@@ -2,7 +2,7 @@
 
 use super::super::{App, Effect};
 use crate::ext::{
-    Decision, FocusedInput, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx,
+    Decision, FocusedInput, HandlerResult, Input as RendererInput, RawSpan, Renderer, SessionCtx,
     SessionVersion,
 };
 use crate::keys::{Edit, Key};
@@ -887,8 +887,13 @@ impl Renderer for HandledFocusedInput {
         }
     }
 
-    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
-        KeyOutcome::Handled
+    fn on_key_result(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: FocusedInput<'_>,
+    ) -> HandlerResult {
+        HandlerResult::Handled(true)
     }
 }
 

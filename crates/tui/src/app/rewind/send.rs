@@ -20,7 +20,6 @@ use crate::keys::Key;
 use crate::link::history_answer;
 use crate::swapped::Spot;
 use contract::commands::Command;
-use contract::commands::SubscribeLevel;
 
 /// A `rewind` request waiting for its answer. The outbox `RewindSend`
 /// tag is the sole record of its command id.
@@ -374,10 +373,7 @@ impl App {
             Waiting::Fork => {
                 // A new fork attachment asks commands directly; unlike a
                 // rewind, it does not replace the current conversation.
-                let mut lines = vec![
-                    self.subscribe(&new, SubscribeLevel::Full),
-                    self.ask_commands(&new),
-                ];
+                let mut lines = vec![self.subscribe_fork(&new), self.ask_commands(&new)];
                 self.attach(new.clone());
                 self.close_session_view();
                 lines.extend(self.switch_done(&accepted.command_id.0, &new));
