@@ -1034,9 +1034,10 @@ install still running.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
   empty list does nothing. A session-only choice adds no extra row.
   From `/credential <label>` or a choice until the session accepts or refuses
-  the switch, the terminal holds one message and sends it once accepted. A
-  refusal, a lost connection or leaving the session puts it back in the input
-  box. A `!` command, another message and any other command that goes to the
+  the switch, and until any running turn ends, when the switch applies, the
+  terminal holds one message and then sends it. A later choice replaces the
+  earlier one, and the message waits for it. A refusal, a lost connection or
+  leaving the session puts it back in the input box. A `!` command, another message and any other command that goes to the
   session, apart from `/clear` and `/credential`, stay in the box with "Not
   sent: the account switch is still pending."
 - **The usage view,** `/usage`: aligned tables group the session's `usage`

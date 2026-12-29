@@ -50,6 +50,9 @@ struct Pending {
     /// answer may never come, so nothing more is held, and the wait ends
     /// when `source` leaves.
     unanswered: bool,
+    /// The account switch was accepted while a turn ran: the message waits
+    /// for that turn to end, which is when the switch applies.
+    accepted: bool,
 }
 
 /// The switches waiting for their answers, oldest first.
@@ -105,7 +108,29 @@ impl App {
             switch,
             held: None,
             unanswered: false,
+            accepted: false,
         });
+    }
+
+    /// Starts the account switch's wait `id` on `source`, replacing any
+    /// earlier one there with its held message: a message waits for the
+    /// latest choice.
+    pub(super) fn switch_chosen(&mut self, id: &str, source: SessionId) {
+        let held = self
+            .credential_wait(&source)
+            .and_then(|at| self.switching.pending.remove(at).held);
+        self.switch_sent(id, source, Switch::Credential);
+        if let Some(pending) = self.switching.pending.last_mut() {
+            pending.held = held;
+        }
+    }
+
+    /// Where `session`'s account switch waits. It has at most one.
+    fn credential_wait(&self, session: &SessionId) -> Option<usize> {
+        self.switching
+            .pending
+            .iter()
+            .position(|pending| pending.switch == Switch::Credential && pending.source == *session)
     }
 
     /// The command `old` went out again as `new`: the wait goes on.
@@ -123,13 +148,6 @@ impl App {
             .pending
             .iter()
             .any(|pending| pending.id == id && pending.switch == Switch::Credential)
-    }
-
-    /// The wait `old` goes on as the wait `new`, already started, keeping
-    /// its held message.
-    pub(super) fn switch_merged(&mut self, old: &str, new: &str) {
-        self.switching.take(new);
-        self.switch_retried(old, new);
     }
 
     /// The wait on the session on screen. A command moving off it wins over
@@ -151,16 +169,51 @@ impl App {
     }
 
     /// The account switch `id` was accepted: the line sending its held
-    /// message, billed to the new label. A message whose session the person
-    /// left goes back in the box.
+    /// message, if it may go now.
     pub(super) fn switch_released(&mut self, id: &str) -> Option<String> {
-        let pending = self.switching.take(id)?;
-        let held = pending.held?;
-        if self.session() != Some(&pending.source) {
-            self.return_unsent(held, LEFT);
+        let at = self
+            .switching
+            .pending
+            .iter()
+            .position(|pending| pending.id == id)?;
+        let pending = self.switching.pending.get_mut(at)?;
+        pending.accepted = true;
+        let source = pending.source.clone();
+        if self.session() != Some(&source) {
+            self.switch_abandoned(id);
             return None;
         }
-        self.message_line(&pending.source, held)
+        self.credential_idle()
+    }
+
+    /// Ends the accepted account switch's wait once no turn runs on screen:
+    /// the line sending its held message as a new prompt, billed to the new
+    /// label. A running turn would take it as a steer on the old one.
+    pub(super) fn credential_idle(&mut self) -> Option<String> {
+        let session = self.session()?.clone();
+        let at = self.credential_wait(&session)?;
+        let busy = matches!(self.phase, super::Phase::Attached { busy: true, .. });
+        if !self.switching.pending.get(at)?.accepted || busy || self.working_line().is_some() {
+            return None;
+        }
+        let held = self.switching.pending.remove(at).held?;
+        self.message_line(&session, held)
+    }
+
+    /// The terminal shows `to`, or home with `None`: an accepted account
+    /// switch still waiting out a turn elsewhere gives its message back.
+    pub(super) fn switch_moved_to(&mut self, to: Option<&SessionId>) {
+        self.switching.moved_to(to);
+        let left: Vec<String> = self
+            .switching
+            .pending
+            .iter()
+            .filter(|pending| pending.accepted && Some(&pending.source) != to)
+            .map(|pending| pending.id.clone())
+            .collect();
+        for id in left {
+            self.switch_abandoned(&id);
+        }
     }
 
     /// Whether a switch is pending or the launch's session is still
@@ -292,6 +345,7 @@ impl App {
             .pending
             .retain(|pending| !matches!(pending.switch, Switch::Clear | Switch::Credential));
         self.panel_state.choice_dropped();
+        self.forget_credential_ask();
         for draft in held {
             self.return_unsent(draft, LINK_LOST);
         }

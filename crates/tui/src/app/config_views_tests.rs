@@ -3026,6 +3026,75 @@ fn a_held_prompt_goes_once_the_switch_is_accepted_and_returns_when_refused() {
     }
 }
 
+/// Types a message and sends Enter, expecting it held.
+fn hold_prompt(app: &mut App) {
+    app.on_edit(Edit::Paste("after account switch".to_owned()));
+    assert!(sent(app.on_key(Key::Enter, now())).is_empty());
+}
+
+/// Answers the labels query `ask` and returns the switch's command id.
+fn switch_of(app: &mut App, ask: &str) -> String {
+    let lines = accepted(app, ask, labels_answer());
+    assert!(lines.iter().all(|line| line["command"] != "prompt"));
+    id_of(command_of(&lines, "credential")).to_owned()
+}
+
+#[test]
+fn a_held_prompt_waits_for_the_latest_of_two_choices() {
+    let mut app = connected(fake());
+    let first = credential_ask(&mut app);
+    let first = switch_of(&mut app, &first);
+    let second = sent(app.credential_command("work"));
+    let second = id_of(command_of(&second, "credentials")).to_owned();
+    hold_prompt(&mut app);
+    let lines = accepted(&mut app, &first, serde_json::json!({"provider": "fake"}));
+    assert!(
+        lines.iter().all(|line| line["command"] != "prompt"),
+        "{lines:?}"
+    );
+    let second = switch_of(&mut app, &second);
+    let lines = accepted(&mut app, &second, serde_json::json!({"provider": "fake"}));
+    command_of(&lines, "prompt");
+}
+
+#[test]
+fn a_prompt_waits_for_a_choice_made_again_after_a_lost_connection() {
+    let mut app = connected(fake());
+    let _ask = credential_ask(&mut app);
+    app.disconnected();
+    app.on_line(crate::link::Line::Hub(contract::HubLine {
+        kind: HubEventKind::HubHello,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: serde_json::Map::new(),
+    }));
+    let _ask = credential_ask(&mut app);
+    hold_prompt(&mut app);
+}
+
+#[test]
+fn a_prompt_held_on_a_switch_made_mid_turn_waits_for_the_turn_to_end() {
+    let mut app = connected(fake());
+    app.on_line(session_line(
+        "turn_started",
+        serde_json::json!({"input": []}),
+    ));
+    let ask = credential_ask(&mut app);
+    hold_prompt(&mut app);
+    let switch = switch_of(&mut app, &ask);
+    let lines = accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+    assert!(lines.is_empty(), "{lines:?}");
+    let lines: Vec<serde_json::Value> = app
+        .on_line(session_line(
+            "turn_completed",
+            serde_json::json!({"outcome": "completed"}),
+        ))
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    command_of(&lines, "prompt");
+}
+
 #[test]
 fn clear_before_the_labels_answer_sends_the_switch_and_starts_on_the_new_label() {
     let mut app = connected(fake());

@@ -3,7 +3,6 @@
 //! accepted switch can write the global label.
 
 use super::{App, Effect, Open};
-use crate::app::switching::Switch;
 use crate::app::{Kind, session_line};
 use crate::input::Draft;
 use crate::keys::Key;
@@ -268,18 +267,11 @@ impl App {
             .pending
             .insert(id.clone(), (Kind::Command, std::mem::take(&mut self.draft)));
         self.outbox.wait(&id, crate::app::Waiting::Credentials);
-        // The wait starts before the old one ends, so a held message stays.
-        let old = self.config_views.credential.ask.as_ref();
-        match old
-            .filter(|old| old.session == session)
-            .map(|old| old.id.clone())
-        {
-            Some(old) => self.switch_retried(&old, &id),
-            None => {
-                self.drop_credential_ask();
-                self.switch_sent(&id, session.clone(), Switch::Credential);
-            }
+        let ask = self.config_views.credential.ask.as_ref();
+        if ask.is_some_and(|ask| ask.session != session) {
+            self.drop_credential_ask();
         }
+        self.switch_chosen(&id, session.clone());
         self.config_views.credential.ask = Some(Ask {
             id,
             session,
@@ -348,7 +340,7 @@ impl App {
         };
         self.say_cache_rebuild(Some(&label) != labels.credential.as_ref());
         let (id, line) = self.send_credential(&session, label, session_only);
-        self.switch_sent(&id, session, Switch::Credential);
+        self.switch_chosen(&id, session);
         vec![line]
     }
 
@@ -402,6 +394,11 @@ impl App {
         })
     }
 
+    /// Forgets the labels query a lost connection leaves unanswered.
+    pub(in crate::app) fn forget_credential_ask(&mut self) {
+        self.config_views.credential.ask = None;
+    }
+
     /// Forgets the unanswered labels query and ends its wait.
     fn drop_credential_ask(&mut self) {
         if let Some(ask) = self.config_views.credential.ask.take() {
@@ -413,11 +410,10 @@ impl App {
     /// comes: the line sending a held message, if it may go now. The labels
     /// answer of the session on screen goes on to send the switch.
     pub(in crate::app) fn credential_released(&mut self, envelope: &Envelope) -> Option<String> {
-        let accepted = match envelope.kind() {
-            contract::events::EventKind::CommandAccepted => true,
-            contract::events::EventKind::CommandRejected => false,
-            _ => return None,
-        };
+        let accepted = envelope.kind() == contract::events::EventKind::CommandAccepted;
+        if !accepted && envelope.kind() != contract::events::EventKind::CommandRejected {
+            return None;
+        }
         let id = envelope.payload.get("command_id")?.as_str()?;
         let ask = self.config_views.credential.ask.as_ref();
         if let Some(ask) = ask.filter(|ask| ask.id == id) {
@@ -529,16 +525,9 @@ impl App {
                     ) && self.session() == Some(&ask.session)
                     {
                         let send = self.credential_switch(&labels, ask.label, false);
-                        // The switch's own wait takes over, with any held message.
-                        match send
-                            .first()
-                            .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                            .as_ref()
-                            .and_then(|line| line["id"].as_str())
-                        {
-                            Some(id) => self.switch_merged(&ask.id, id),
-                            None => self.switch_failed(&ask.id),
-                        }
+                        // A sent switch's wait replaced the ask's; nothing
+                        // sent ends it.
+                        self.switch_failed(&ask.id);
                         return send;
                     }
                 }

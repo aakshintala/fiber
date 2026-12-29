@@ -615,7 +615,7 @@ impl App {
         // switch: the new session's fold answers only its own wait.
         self.pwd_pending = false;
         self.switch_session(&session);
-        self.switching.moved_to(Some(&session));
+        self.switch_moved_to(Some(&session));
         // Another session's stale rows end with the attachment; the open
         // session's own notice stands until `stream_reopened` ends it.
         self.notices
@@ -831,6 +831,8 @@ impl App {
     /// answer releases the line kept for resending as it folds.
     pub(crate) fn on_line(&mut self, line: Line) -> Vec<String> {
         let mut lines = self.on_line_inner(line);
+        // A turn's end lets a message held on an account switch go.
+        lines.extend(self.credential_idle());
         lines.extend(self.settle_and_find_outgoing());
         lines
     }
