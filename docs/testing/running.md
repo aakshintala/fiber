@@ -248,7 +248,9 @@ per unique title, whatever the runner lists repeat; the unit tests assert
 that contract.
 
 A sighting outside CI, such as in a local gate, is a comment on the same
-file's issue with its command and output; a file with no issue gets one.
+file's issue with its command and output; a file with no issue gets one. For the
+new issue's milestone, see `docs/agents/triage-labels.md`, "Sorting a new
+ticket".
 The issue is worked as one ticket: its pull request names the cause the
 file's flaky tests share, such as a fixture, a wait helper or a timing
 pattern, and fixes that, not one test at a time. It shows the whole file
