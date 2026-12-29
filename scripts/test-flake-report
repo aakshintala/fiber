@@ -454,8 +454,15 @@ expect_summary() {
   }
 }
 
+# On a mismatch, the classify block's stderr for the current case is printed
+# first: the exit trap deletes it, and it names the command that failed.
 expect_exit() {
-  [ "$2" = "$3" ] || fail "$1: want exit $3, got $2"
+  [ "$2" = "$3" ] && return 0
+  if [ -s "$dir/classify-err" ]; then
+    echo "--- classify stderr:" >&2
+    cat "$dir/classify-err" >&2
+  fi
+  fail "$1: want exit $3, got $2"
 }
 
 expect_writes() {
