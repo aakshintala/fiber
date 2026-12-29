@@ -253,7 +253,12 @@ impl PendingMcp {
 }
 
 impl PendingMcp {
-    fn join(&mut self) -> Result<(), Failure> {
+    /// Waits for the start and keeps what it started. A second call after
+    /// a successful one does nothing: a resume joins before it builds tools.
+    pub(crate) fn join(&mut self) -> Result<(), Failure> {
+        if self.started.is_some() {
+            return Ok(());
+        }
         let Some(worker) = self.worker.take() else {
             return Err(crate::failed(
                 ErrorCode::IoFailed,

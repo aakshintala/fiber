@@ -1568,7 +1568,7 @@ pub(crate) fn assemble_session(
     if let Some(timing) = &timing {
         jobs.install_timing(Arc::clone(timing));
     }
-    let pending_mcp = match pending_mcp {
+    let mut pending_mcp = match pending_mcp {
         Some(pending) => pending,
         None => {
             return Err(failed(ErrorCode::IoFailed, "MCP startup was not prepared"));
@@ -1579,6 +1579,11 @@ pub(crate) fn assemble_session(
     let debug = diag
         .debugging()
         .then(|| Arc::clone(&diag) as Arc<dyn DebugLog>);
+    // A resume joins MCP before building the built-in tools: building them
+    // restores detached jobs and starts their supervisors.
+    if matches!(&seed, Seed::Resume { .. }) {
+        pending_mcp.join()?;
+    }
     let pending_tools = mcp_servers::session_tools_pending(
         fiber_path.clone(),
         id.clone(),
@@ -1602,8 +1607,8 @@ pub(crate) fn assemble_session(
         Some(protection),
         seen_files,
     )?;
-    // Resumes keep their existing join order: startup is complete before
-    // the resumed door opens. A fresh start joins once its door is open.
+    // A resume's startup is complete before its door opens. A fresh start
+    // joins once its door is open.
     let (pending_tools, mut joined) = match &seed {
         Seed::Resume { .. } => (None, Some(pending_tools.join()?)),
         Seed::Fresh(_) => (Some(pending_tools), None),
