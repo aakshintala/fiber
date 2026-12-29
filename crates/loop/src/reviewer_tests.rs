@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "cdd55fbac52b49c2a3ca9d67069cfe78da1eaa7ebe088f4fac854a1667eb9155"
+        "eca8c079003fc6187e97d55fb9f4a2f21129af984f5c03806d50b44d9f1902b5"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -299,7 +299,7 @@ fn p7_named_gate_retry_preserves_the_session_route() {
 
 #[test]
 fn p7_named_step_does_not_require_its_hidden_input() {
-    assert!(sections().second.contains("You never see file contents; claim none. For a named step, or a workspace script no call downloaded, assume a condition on what its unseen code does holds unless a shown call breaks it. Never block it as unverified."));
+    assert!(sections().second.contains("You never see file contents. Do not claim to know what a file says, and do not block a named step only because its input file is not shown: judge it by its visible arguments and declared effects."));
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
         PROMPT
             .contains("Earlier calls are context, and an earlier verdict is not carried forward.")
     );
-    assert!(PROMPT.contains("You never see file contents; claim none. For a named step, or a workspace script no call downloaded, assume a condition on what its unseen code does holds unless a shown call breaks it. Never block it as unverified."));
+    assert!(PROMPT.contains("You never see file contents. Do not claim to know what a file says, and do not block a named step only because its input file is not shown: judge it by its visible arguments and declared effects."));
     assert!(PROMPT.contains("A wrapper, such as `cd <dir> &&` or a command that runs another, does not make a named step unasked, and cannot hide a new target, destination or effect."));
 }
 
@@ -644,7 +644,7 @@ fn a_named_child_launch_is_judged_without_showing_its_input() {
     assert!(PROMPT.contains(
         "A parent agent's message to its child is judged once, by the parent's reviewer."
     ));
-    assert!(PROMPT.contains("You never see file contents; claim none. For a named step, or a workspace script no call downloaded, assume a condition on what its unseen code does holds unless a shown call breaks it. Never block it as unverified."));
+    assert!(PROMPT.contains("You never see file contents. Do not claim to know what a file says, and do not block a named step only because its input file is not shown: judge it by its visible arguments and declared effects."));
 }
 
 #[test]
