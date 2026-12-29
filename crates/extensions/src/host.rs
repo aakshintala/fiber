@@ -24,13 +24,12 @@ use ureq::Agent;
 
 use crate::oauth::{self, Browser, Holder};
 
-pub(crate) mod admission;
 mod ask;
 mod delegate;
 mod drive;
 pub(crate) mod exec;
 pub(crate) mod failure;
-pub(crate) mod fs;
+mod fs;
 mod log;
 pub(crate) mod model;
 pub(crate) mod resolve;
@@ -151,7 +150,7 @@ const MAX_DEPTH: usize = 127 - 2;
 
 /// A `host.secret` failure: a wrong name is an error in the calling
 /// code, raised as a string, while a read failure carries its code.
-pub(crate) enum SecretFailure {
+enum SecretFailure {
     /// The name is undeclared or unreadable as a name: raised as a string.
     String(String),
     /// Reading the stored secret failed with this code and message.
@@ -159,9 +158,8 @@ pub(crate) enum SecretFailure {
 }
 
 /// Reads a declared secret: the manifest's `secrets` must list `name`
-/// before any file opens, and the stored secret reads trimmed. Shared
-/// by the Lua closure and the process adapter.
-pub(crate) fn read_secret(
+/// before any file opens, and the stored secret reads trimmed.
+fn read_secret(
     home: &std::path::Path,
     secrets: &[String],
     name: &str,
@@ -421,6 +419,8 @@ pub(crate) enum Request {
     Ask(contract::events::Interaction),
     /// `host.tool`: run a tool as an inner call of the running tool call.
     Tool(tool::ToolRequest),
+    /// `host.tool_info`: what a script may read of the named tool.
+    ToolInfo(String),
     /// `host.drive`: send one driver command from inside the session.
     Drive(DriveRequest),
     /// `host.exec`: run a program in its own process group.
@@ -454,6 +454,7 @@ impl Request {
             Self::Http(_)
             | Self::Ask(_)
             | Self::Tool(_)
+            | Self::ToolInfo(_)
             | Self::Drive(_)
             | Self::Model(_)
             | Self::Delegate { .. }
@@ -533,6 +534,7 @@ pub(crate) fn request_from(
         ("http", Some(LuaValue::Table(opts))) => Request::Http(http_request(opts, timeout)?),
         ("ask", Some(LuaValue::Table(asked))) => Request::Ask(ask_request(asked)?),
         ("tool", Some(LuaValue::Table(spec))) => Request::Tool(tool::request(spec)?),
+        ("tool_info", Some(LuaValue::Table(spec))) => Request::ToolInfo(tool::info_request(spec)?),
         ("drive", Some(LuaValue::Table(spec))) => Request::Drive(drive_request(spec)?),
         ("exec", Some(LuaValue::Table(spec))) => Request::Exec(exec_request(spec, workspace, cap)?),
         ("model", Some(LuaValue::Table(spec))) => Request::Model(model::request(spec)?),

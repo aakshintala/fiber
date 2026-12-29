@@ -245,7 +245,7 @@ fn invalid_session_directory_names_are_absent_from_scan_resolve_and_search() {
     );
     assert!(matches!(
         crate::resolve(&sessions, invalid_id, &|_| true),
-        Err(crate::Error::NotFound(_))
+        Err(crate::Error::SelectorNotFound(_))
     ));
     assert_eq!(
         crate::resolve(&sessions, "s_", &|_| true).unwrap().as_str(),

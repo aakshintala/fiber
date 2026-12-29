@@ -4,7 +4,6 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -514,7 +513,8 @@ pub(crate) fn capture(
         .filter(|(name, _)| name == "HOME" || name == "USER" || name == "SHELL")
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    let (hub_end, child_end) = UnixStream::pair().map_err(|error| Failed::Spawn(error.kind()))?;
+    let (hub_end, child_end) =
+        support::spawn::socket_pair().map_err(|error| Failed::Spawn(error.kind()))?;
     let (reader, stop) = support::stoppable::reader(hub_end).map_err(|error| match error {
         support::stoppable::Error::Pipe(source) => Failed::Spawn(source.kind()),
         support::stoppable::Error::Stopped => Failed::Spawn(std::io::ErrorKind::Other),

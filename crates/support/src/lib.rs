@@ -3,7 +3,8 @@
 //! guard, the poison-ignoring `lock`, the admission lock, the stoppable read, the line
 //! framing, the counted body reader, lowercase hex and SHA-256, the `mint` id,
 //! the atomic file write, the scrubbed `git`
-//! command builder, Unix socket setup, and the one-at-a-time process start
+//! command builder, Unix socket setup, the websocket frame codec, and the
+//! one-at-a-time process start and descriptor creation
 //! (`docs/architecture.md`, "The modules").
 
 #[cfg(test)]
@@ -55,8 +56,8 @@ pub mod git;
 /// A new id from random bytes, such as a session's or a command's.
 pub mod id;
 
-/// Starting child processes one at a time (`docs/ci.md`, the
-/// `spawn-sites` check).
+/// Starting child processes and making their descriptors one at a time
+/// (`docs/ci.md`, the `spawn-sites` check).
 pub mod spawn;
 
 /// The pacing rule for streamed output: the interval a delta costs and the
@@ -77,6 +78,12 @@ pub mod framing;
 
 /// Setup for the Unix sockets under `run/`.
 pub mod socket;
+
+/// One HTTP request on a loopback callback listener.
+pub mod loopback;
+
+/// The PKCE verifier and challenge.
+pub mod pkce;
 
 /// Counts bytes read through a body reader, including a partial read before an error.
 pub mod counted {
@@ -128,6 +135,24 @@ pub mod counted {
             assert_eq!(counted.consumed(), 3);
         }
 
+        /// Claims `usize::MAX` bytes per read and writes none, to reach the
+        /// count's limit.
+        struct Huge;
+
+        impl Read for Huge {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Ok(usize::MAX)
+            }
+        }
+
+        #[test]
+        fn the_count_saturates_at_the_limit() {
+            let mut counted = Counted::new(Huge);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.read(&mut []).unwrap(), usize::MAX);
+            assert_eq!(counted.consumed(), u64::MAX);
+        }
+
         struct ThenFail(bool);
 
         impl Read for ThenFail {
@@ -159,6 +184,9 @@ mod hex;
 
 /// Text on one line: control characters as spaces.
 pub mod text;
+
+/// The websocket frame codec and accept key both ends use.
+pub mod websocket;
 
 pub use atomic::write_atomic;
 

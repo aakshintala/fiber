@@ -23,7 +23,15 @@ use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 use support::{Deadline, HELLO_KINDS, KillGroup, Run, Setup, is_status, spawn_watched};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_started_deadline() -> Self;
+    fn within(deadline: Deadline) -> Self;
+    fn provider_with_retry(&self, server: &ProviderServer, protocol: &str, attempts: u64);
+    fn retry_ask(&self) -> Run;
+    fn ask_with(&self, extra: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     #[track_caller]
     fn new_with_started_deadline() -> Self {
         Self::within(Deadline::start())
@@ -152,7 +160,14 @@ impl From<Output> for Run {
     }
 }
 
-impl Run {
+trait RunExt: Sized {
+    fn last(&self) -> &Value;
+    fn session_dir(&self, setup: &Setup) -> PathBuf;
+    fn retried(&self) -> Vec<&str>;
+    fn scheduled(&self) -> Vec<&Value>;
+}
+
+impl RunExt for Run {
     fn last(&self) -> &Value {
         self.lines.last().expect("stdout has a line")
     }
@@ -438,6 +453,94 @@ fn a_429_asking_for_2_seconds_over_the_cap_records_retry_after_ms_2000() {
     assert!(completed["payload"]["error"].get("retry_after").is_none());
     assert!(completed["payload"].get("attempt").is_none());
     assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn repeated_provider_failure_exhausts_retries_and_fails_ask() {
+    let setup = Setup::new_with_started_deadline();
+    let server = ProviderServer::start([
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+    ])
+    .unwrap();
+    setup.provider_with_retry(&server, "openai-responses", 3);
+
+    let run = setup.retry_ask();
+    let mut kinds = FAILED_AT_ONCE_START.to_vec();
+    for _ in 0..3 {
+        kinds.extend_from_slice(&[
+            "retry_scheduled",
+            "assistant_message_started",
+            "usage_recorded",
+            "assistant_message_completed",
+        ]);
+    }
+    kinds.extend_from_slice(FAILED_AT_ONCE_END);
+    support::assert_kinds_multiset(&run.lines, &kinds, &[], None, support::COUNT_DOC);
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert_eq!(server.requests().len(), 4);
+    assert_eq!(run.retried(), ["provider_unavailable"; 3]);
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .unwrap();
+    assert_eq!(completed["payload"]["outcome"], "failed");
+    assert_eq!(
+        completed["payload"]["error"]["code"],
+        "provider_unavailable"
+    );
+}
+
+#[test]
+fn sigint_cancels_ask_during_retry_backoff() {
+    let setup = Setup::new_with_started_deadline();
+    let clock = support::moved_clock::MovedClock::new(setup.root.path());
+    let server = ProviderServer::start([Response::status(503, "{}")]).unwrap();
+    setup.provider_with_retry(&server, "openai-responses", 3);
+    write_file(
+        &setup.home().join("config.json"),
+        &json!({"model": "fake/m", "retry": {
+            "attempts": 3, "initial_delay_ms": 60000, "max_delay_ms": 60000
+        }}),
+    );
+    let (key, value) = clock.env();
+    let mut command = setup.fiber_debug_build(&["ask", "hi"]);
+    command
+        .current_dir(setup.workspace())
+        .env(key, value)
+        .env("FIBER_TEST_FAKE_KEY", "sk-test");
+    let mark = clock.mark("session.retry");
+    let (mut child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    drop(child.stdin.take());
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    clock.wait_parked(mark, setup.deadline);
+    assert!(fakes::kill_pid(group, "INT").unwrap());
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "interrupted ask to exit"),
+    };
+    assert!(!fakes::group_alive(group));
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    let run = Run::from(output);
+    assert_eq!(run.code, Some(130), "stderr: {}", run.stderr);
+    assert_eq!(server.requests().len(), 1);
+    let completed = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "turn_completed")
+        .unwrap();
+    assert_eq!(completed["payload"]["outcome"], "interrupted");
+    let mut kinds = FAILED_AT_ONCE_START.to_vec();
+    kinds.push("retry_scheduled");
+    kinds.extend_from_slice(FAILED_AT_ONCE_END);
+    support::assert_kinds_multiset(&run.lines, &kinds, &[], None, support::COUNT_DOC);
 }
 
 #[test]

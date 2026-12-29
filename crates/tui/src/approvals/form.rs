@@ -32,14 +32,6 @@ const ACCENT_REVERSED: Style = Style::new()
 /// The question, "Review", an answer, typed words: bold.
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 
-/// A chosen label under the cursor: bold and underlined.
-const BOLD_UNDERLINED: Style = Style::new()
-    .add_modifier(Modifier::BOLD)
-    .add_modifier(Modifier::UNDERLINED);
-
-/// A label under the cursor: underlined.
-const UNDERLINED: Style = Style::new().add_modifier(Modifier::UNDERLINED);
-
 /// The current tab, " Submit ": reversed.
 const REVERSED: Style = Style::new().add_modifier(Modifier::REVERSED);
 
@@ -420,39 +412,7 @@ impl Form {
                 (Picks::Many(_), true) => "[x]",
                 (Picks::Many(_), false) => "[ ]",
             };
-            let slot = if here {
-                ("▸ ", SECONDARY)
-            } else {
-                ("  ", Style::default())
-            };
-            let number = format!("{} ", option.saturating_add(1));
-            let mark = if answer.chosen(option) {
-                (tick, SECONDARY)
-            } else {
-                (tick, DIM)
-            };
-            let label = match (answer.chosen(option), here) {
-                (true, true) => BOLD_UNDERLINED,
-                (true, false) => BOLD,
-                (false, true) => UNDERLINED,
-                (false, false) => Style::default(),
-            };
-            let description = choice
-                .description
-                .as_ref()
-                .map(|description| format!("  {description}"));
-            let mut segments: Vec<(&str, Style)> = vec![
-                slot,
-                (number.as_str(), DIM),
-                (mark.0, mark.1),
-                (" ", Style::default()),
-                (choice.label.as_str(), label),
-            ];
-            if let Some(description) = description.as_ref() {
-                segments.push((description.as_str(), DIM));
-            }
-            let line = built.row(&segments);
-            built.spot(line, Spot::Option(option));
+            let line = built.option(option, choice, tick, answer.chosen(option), here);
             if here {
                 built.here(line);
             }

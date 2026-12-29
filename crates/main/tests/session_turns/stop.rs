@@ -24,7 +24,11 @@ use fakes::{ProviderServer, Watchdog};
 use serde_json::{Value, json};
 use support::*;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn stop_ask(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args`, waiting under the test's [`Deadline`],
     /// and parses stdout's event lines into a [`Run`].
     #[track_caller]
@@ -73,7 +77,7 @@ fn stop_stops_the_session_and_the_hub_and_the_session_resumes() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
     // The hub unlinks its socket at exit (`docs/state.md`, "What each part holds"), so check sockets only after it exits.
     let hub = hub.lock().unwrap().take().expect("the starter ran");
@@ -229,7 +233,7 @@ fn stop_with_a_dead_hub_starts_one_to_stop_the_orphaned_session() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
     // The stop's print proves its exchange closed (`docs/invocation.md`,
     // "Commands and flags"), so the socket is asserted at once: the print
@@ -507,6 +511,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     wait_for_keeper_socket(&setup, &crash_id);
     assert!(fakes::group_alive(job), "the keeper-held job still runs");
 
+    let bystander = Bystander::start();
     let output = run_to_exit(setup.deadline, "fiber stop", setup.fiber(&["stop"]));
     assert!(
         output.status.success(),
@@ -515,7 +520,7 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions, 1 keeper and the hub.\n"
+        "Stopped 1 session, 1 keeper and the hub.\n"
     );
     assert!(
         UnixStream::connect(setup.session_socket(&live_id)).is_err(),
@@ -534,17 +539,21 @@ fn stop_with_no_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     // The stop waits for sockets, not groups (`docs/invocation.md`,
     // `stop`): the live turn's foreground tool dies on the session's own
-    // shutdown, after the print, so only the keeper-held job must be gone
-    // here — the frozen stop ends every job as a shutdown does. The live
-    // leftovers die on the guards below.
+    // shutdown, after the print, and the frozen stop ends every keeper job
+    // as a shutdown does.
     assert!(
         fakes::group_empties(job, setup.deadline),
         "the keeper-held job's group emptied"
     );
     std::mem::forget(job_guard);
+    assert!(
+        fakes::group_empties(live_sleep, setup.deadline),
+        "the live session's command ended"
+    );
+    std::mem::forget(live_sleep_guard);
+    bystander.assert_untouched();
     live_watchdog.stand_down(setup.deadline.cleanup_phase());
     drop(live_guard);
-    drop(live_sleep_guard);
     let _ = reap(live, setup.deadline);
 }
 
@@ -618,7 +627,7 @@ fn stop_with_a_hub_stops_a_session_and_a_keeper_holding_a_job() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions, 1 keeper and the hub.\n"
+        "Stopped 1 session, 1 keeper and the hub.\n"
     );
     assert!(
         UnixStream::connect(setup.session_socket(&live_id)).is_err(),

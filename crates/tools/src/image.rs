@@ -159,94 +159,30 @@ impl Images for ImageChild {
             .arg("image")
             .arg("/dev/stdin")
             .arg(&self.artifacts)
-            .arg(&stem)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .arg(&stem);
         // The scope starts after the pre-cancel check, the fresh stem and
         // the command's assembly, immediately before the spawn: a spawn
         // failure is an entered call and drops it once, as every later
         // return after entry does.
         let _timer = self.timed();
-        command.process_group(0);
-        let spawned = support::spawn::spawn(&mut command);
-        #[cfg(test)]
-        if let Ok(child) = spawned.as_ref() {
-            test_spawn::after_spawn(child.id());
-        }
-        let mut process = match spawned {
-            Ok(process) => process,
-            Err(error) => {
-                return Err(ImageError::Failed(format!(
-                    "the image child could not start: {error}."
-                )));
-            }
-        };
-        let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
-            Ok(drains) => drains,
-            Err(error) => {
-                stop_process_group(&mut process);
-                return Err(ImageError::Failed(format!(
-                    "the image child could not read its output: {error}."
-                )));
-            }
-        };
-        let stdin = process.stdin.take();
-        // The writer runs on a scoped thread borrowing `bytes`, so no copy.
-        // Its readers drain both pipes as the child writes. Cancellation
-        // stops the child while it runs; only the post-exit pipe drain is bounded.
-        let (wait, write) = thread::scope(|scope| {
-            let writer = scope.spawn(move || {
-                let Some(mut stdin) = stdin else {
-                    return Ok(());
-                };
-                stdin.write_all(bytes)
-            });
-            let wait = wait_for_child(&mut process, cancel, self.clock.as_ref());
-            let write = match writer.join() {
-                Ok(result) => result,
-                Err(_) => Err(io::Error::other("the image writer panicked")),
+        let (collected, write) =
+            match run_child(&mut command, Some(bytes), cancel, self.clock.as_ref()) {
+                Ok(finished) => finished,
+                Err(Stopped::Cancelled) => return Err(ImageError::Cancelled),
+                Err(Stopped::Spawn(error) | Stopped::Wait(error)) => {
+                    return Err(ImageError::Failed(format!(
+                        "the image child could not start: {error}."
+                    )));
+                }
+                Err(Stopped::Drains(error)) => {
+                    return Err(ImageError::Failed(format!(
+                        "the image child could not read its output: {error}."
+                    )));
+                }
+                Err(Stopped::DrainTimeout) => {
+                    return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
+                }
             };
-            (wait, write)
-        });
-        let status = match wait {
-            ChildWait::Exited(status) => status,
-            ChildWait::Cancelled => {
-                let _discarded = stop_drains(out, err);
-                return Err(ImageError::Cancelled);
-            }
-            ChildWait::Failed(error) => {
-                let _discarded = stop_drains(out, err);
-                return Err(ImageError::Failed(format!(
-                    "the image child could not start: {error}."
-                )));
-            }
-        };
-        let drain_started = self.clock.now();
-        match wait_for_drains(
-            &mut process,
-            out.as_ref(),
-            err.as_ref(),
-            cancel,
-            self.clock.as_ref(),
-            drain_started,
-        ) {
-            DrainsWait::Complete => {}
-            DrainsWait::Cancelled => {
-                let _discarded = stop_drains(out, err);
-                return Err(ImageError::Cancelled);
-            }
-            DrainsWait::TimedOut => {
-                let _discarded = stop_drains(out, err);
-                return Err(ImageError::Failed(DRAIN_TIMEOUT_MESSAGE.to_owned()));
-            }
-        }
-        let (stdout, stderr) = join_drains(out, err);
-        let collected = Collected {
-            status,
-            stdout,
-            stderr,
-        };
         map_process(&collected, &stem, write)
     }
 }
@@ -404,7 +340,7 @@ fn drains(
 }
 
 fn drain(pipe: impl Read + AsFd + Send + 'static) -> io::Result<Drain> {
-    let (wake, stop) = io::pipe()?;
+    let (wake, stop) = support::spawn::pipe()?;
     fcntl_setfl(&pipe, fcntl_getfl(&pipe)?.union(OFlags::NONBLOCK))?;
     let reader = thread::spawn(move || read_pipe(pipe, wake));
     Ok(Drain {
@@ -555,34 +491,78 @@ fn run_to_end_clock(
     cancel: &dyn Cancel,
     clock: &dyn Clock,
 ) -> Option<std::io::Result<Collected>> {
+    match run_child(command, None, cancel, clock) {
+        Ok((collected, _wrote_nothing)) => Some(Ok(collected)),
+        Err(Stopped::Cancelled) => None,
+        Err(Stopped::Spawn(error) | Stopped::Drains(error) | Stopped::Wait(error)) => {
+            Some(Err(error))
+        }
+        Err(Stopped::DrainTimeout) => Some(Err(drain_timeout())),
+    }
+}
+
+/// Why a child run collected no output. The process group is dead and both
+/// readers are joined before any of these is returned.
+enum Stopped {
+    Spawn(io::Error),
+    Drains(io::Error),
+    Wait(io::Error),
+    Cancelled,
+    DrainTimeout,
+}
+
+/// Runs `command` in its own process group, writing `input` to its standard
+/// input, or giving it none. Returns what it printed and how the write went.
+fn run_child(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    cancel: &dyn Cancel,
+    clock: &dyn Clock,
+) -> Result<(Collected, io::Result<()>), Stopped> {
     command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let spawned = support::spawn::spawn(command);
-    let mut process = match spawned {
-        Ok(process) => process,
-        Err(error) => return Some(Err(error)),
-    };
+    let mut process = support::spawn::spawn(command).map_err(Stopped::Spawn)?;
     #[cfg(test)]
     test_spawn::after_spawn(process.id());
     let (out, err) = match drains(process.stdout.take(), process.stderr.take()) {
         Ok(drains) => drains,
         Err(error) => {
             stop_process_group(&mut process);
-            return Some(Err(error));
+            return Err(Stopped::Drains(error));
         }
     };
-    let status = match wait_for_child(&mut process, cancel, clock) {
+    let stdin = process.stdin.take();
+    // The writer runs on a scoped thread borrowing `input`, so no copy.
+    // Its readers drain both pipes as the child writes. Cancellation
+    // stops the child while it runs; only the post-exit pipe drain is bounded.
+    let (wait, write) = thread::scope(|scope| {
+        let writer = stdin
+            .zip(input)
+            .map(|(mut stdin, bytes)| scope.spawn(move || stdin.write_all(bytes)));
+        let wait = wait_for_child(&mut process, cancel, clock);
+        let write = match writer.map(thread::ScopedJoinHandle::join) {
+            None => Ok(()),
+            Some(Ok(result)) => result,
+            Some(Err(_)) => Err(io::Error::other("the image writer panicked")),
+        };
+        (wait, write)
+    });
+    let status = match wait {
         ChildWait::Exited(status) => status,
         ChildWait::Cancelled => {
             let _discarded = stop_drains(out, err);
-            return None;
+            return Err(Stopped::Cancelled);
         }
         ChildWait::Failed(error) => {
             let _discarded = stop_drains(out, err);
-            return Some(Err(error));
+            return Err(Stopped::Wait(error));
         }
     };
     let drain_started = clock.now();
@@ -597,19 +577,22 @@ fn run_to_end_clock(
         DrainsWait::Complete => {}
         DrainsWait::Cancelled => {
             let _discarded = stop_drains(out, err);
-            return None;
+            return Err(Stopped::Cancelled);
         }
         DrainsWait::TimedOut => {
             let _discarded = stop_drains(out, err);
-            return Some(Err(drain_timeout()));
+            return Err(Stopped::DrainTimeout);
         }
     }
     let (stdout, stderr) = join_drains(out, err);
-    Some(Ok(Collected {
-        status,
-        stdout,
-        stderr,
-    }))
+    Ok((
+        Collected {
+            status,
+            stdout,
+            stderr,
+        },
+        write,
+    ))
 }
 
 /// The first [`MESSAGE_CAP`] bytes of `stderr`, cut at a character boundary,

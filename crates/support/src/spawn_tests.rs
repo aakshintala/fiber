@@ -1,6 +1,8 @@
 //! Every spawn forks while it holds the spawn lock. The child reports its pid
 //! between fork and exec and waits there, so the parent looks at the lock
-//! while the spawn is still running.
+//! while the spawn is still running. Nothing can stop a descriptor's creation
+//! midway, so each creating function is called while the test holds the lock,
+//! and must not return until it is released.
 
 #![allow(
     clippy::expect_used,
@@ -12,7 +14,8 @@
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command};
-use std::sync::{TryLockError, mpsc};
+use std::sync::TryLockError;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
@@ -112,4 +115,45 @@ fn a_grouped_spawn_forks_while_holding_the_spawn_lock() {
         forks_under_the_lock(|command| crate::group::spawn(command).expect("the program starts"));
     crate::group::live().unlist(listing);
     assert!(held, "the spawn lock was free while the spawn forked");
+}
+
+/// Calls `make` on a thread while this one holds the spawn lock, and reads
+/// that it returns only after the lock is released.
+fn waits_for_the_lock<T: 'static>(make: fn() -> std::io::Result<T>) {
+    let held = crate::lock(&SPAWNING);
+    let (calling, called) = mpsc::channel();
+    let (done, made) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = calling.send(());
+        let _sent = done.send(make().map(drop));
+    });
+    Deadline::after(DEADLINE)
+        .recv(&called)
+        .expect("the thread started before the deadline");
+    // A creation that takes no lock returns within microseconds.
+    let early = Deadline::after(Duration::from_millis(200)).recv(&made);
+    drop(held);
+    assert!(
+        matches!(early, Err(RecvTimeoutError::Timeout)),
+        "it returned while the spawn lock was held"
+    );
+    Deadline::after(DEADLINE)
+        .recv(&made)
+        .expect("it returned once the lock was free")
+        .expect("the descriptors were made");
+}
+
+#[test]
+fn a_pipe_is_made_under_the_spawn_lock() {
+    waits_for_the_lock(super::pipe);
+}
+
+#[test]
+fn a_socket_pair_is_made_under_the_spawn_lock() {
+    waits_for_the_lock(super::socket_pair);
+}
+
+#[test]
+fn a_terminal_is_opened_under_the_spawn_lock() {
+    waits_for_the_lock(super::openpt);
 }

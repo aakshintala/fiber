@@ -6,6 +6,7 @@
 # BUG_RED_NEXTEST_STATUS (a test failed by default).
 set -euo pipefail
 if [ "${1-}" = build ]; then
+  [ -z "${BUG_RED_BUILD_RECORD-}" ] || echo "$*" >>"$BUG_RED_BUILD_RECORD"
   mkdir -p "$CARGO_TARGET_DIR/debug"
   cp "$BUG_RED_FIBER_STUB" "$CARGO_TARGET_DIR/debug/fiber"
   exit "${BUG_RED_BUILD_STATUS:-0}"

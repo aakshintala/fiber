@@ -657,6 +657,7 @@ fn listed_tools_answers_the_latest_builds_flag_and_names() {
                 })
                 .collect(),
             replaced: Vec::new(),
+            script_only: Vec::new(),
         });
         log.append(&event, None, None).unwrap();
     };

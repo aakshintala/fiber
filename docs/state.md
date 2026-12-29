@@ -40,6 +40,8 @@ Default `~/.fiber` on macOS and Linux; `FIBER_HOME` relocates all of it.
   credentials/<name>              one file per extension secret, mode 0600
   credentials/hubs/<name>         one device token per hub this client paired with, mode 0600
   locks/hub-list/<name>.lock      persistent lock for a client-side hub entry
+  locks/credentials/<name>/<label>.lock
+                                  persistent lock for a stored credential, and for one `mcp add` at a time
   credentials/mcp/<url-hash>      one OAuth token per remote MCP server URL, mode 0600
   hub/devices/<device>            one record per device paired with this hub: name, when, token hash
   run/<session_id>                one local socket per running session
@@ -124,7 +126,9 @@ wholly with the first identity that claims it, because its files have no
 recorded identity.
 Distinct keys keep future project data separate. Session selectors and history
 lookup retain legacy reachability only through derived candidate directories
-and recorded workspace/repository checks; they do not scan other projects.
+and recorded workspace/repository checks; they do not scan other projects,
+except to word the error when a selector matches nothing here: it says where
+the one matching session is, and nothing acts on it.
 Doctor and a startup that fails before its first session write never write
 `layout` or migrate a project; writing layout and migrating happen only at the
 first session write under `projects/`. `session_started` records the exact
@@ -390,10 +394,7 @@ What is recorded:
   tool, watcher, search, effects or delegate target, or the entry
   script — it records one `http_request` line with `purpose` `extension`
   and the extension's registered name in `extension`, with the same
-  attempt, timing and byte rules and no `host` or `path`. The rule
-  applies to process extensions alike: a process extension's `host.http`
-  is treated as made inside that request's callback, so it records the
-  callback's purpose. `sign()` makes no request and writes none.
+  attempt, timing and byte rules and no `host` or `path`. `sign()` makes no request and writes none.
 - **At `debug`, what `web_fetch` fetched:** one `http_request` line per
   actual HTTP request, each redirect hop included, with `purpose`
   `web_fetch`. `data` holds `status` when a response came, `attempt`
@@ -760,6 +761,12 @@ read, changed and written back — the config default, standing rules — takes 
 file first. The client hub list uses `locks/hub-list/<name>.lock` for add,
 remove and default changes. The lock sits outside `credentials/hubs/`, and
 Fiber never unlinks it because another process may still hold that inode.
+A stored credential's lock is `locks/credentials/<name>/<label>.lock`, outside
+`credentials/` for the same reason. An older Fiber locks
+`credentials/<name>/<label>.lock`, so Fiber holds that file too where it is
+there, and creates it for a stored credential before reading or writing it
+under the lock. A name with no credential gets none. One left by a logout
+stays, because an older Fiber may hold it.
 Appends (`history.jsonl`, `events.jsonl`) are one line per single
 write. Readers never lock.
 

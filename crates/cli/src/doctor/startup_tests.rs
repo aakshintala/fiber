@@ -851,6 +851,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
         };
         let model_data = ModelData {
             is_new: false,
+            guessed: Default::default(),
             id: "m".to_owned(),
             wire_model: None,
             name: None,

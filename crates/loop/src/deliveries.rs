@@ -124,8 +124,6 @@ impl Starts {
             | Event::ExtensionUi(_)
             | Event::ExtensionMessage(_)
             | Event::ExtensionLog(_)
-            | Event::ExtensionHello(_)
-            | Event::ExtensionRequest(_)
             | Event::JobStarted(_)
             | Event::ExtensionExec(_)
             | Event::JobDelta(_)

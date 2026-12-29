@@ -231,10 +231,7 @@ impl Turn {
                     let mut scratch = Rows::default();
                     scratch.session_names = std::sync::Arc::clone(&out.session_names);
                     self.card_rows(w, zone, edges, layout, summary, &mut scratch);
-                    let (rows, _) = scratch.into_parts();
-                    rows.into_iter()
-                        .map(|(line, _)| crate::ext::spans::from_ratatui(&line.spans))
-                        .collect()
+                    scratch.into_spans()
                 };
                 if let Some(fitted) =
                     out.ext_lines("turn_card", &extension, &wrapped, width, &builtin)

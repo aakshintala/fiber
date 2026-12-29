@@ -55,6 +55,10 @@ the person's `sandbox.deny_read` paths.
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
   or socket access for pushes.
+  Linux has two limits. Below Landlock ABI 3 (before Linux 6.2) a confined
+  call can still truncate a file outside those paths that the person may
+  write. On every kernel it can still change the mode (`chmod`) of a file
+  outside them.
 - Reach extension fetch, update or release staging. It lives in
   `cache/extension-fetch/` in Fiber home, never in the system temp directory,
   so a confined call cannot change a source between its fetch and its
@@ -123,7 +127,8 @@ exactly; a report shows such a path with U+FFFD in place of the bytes that
 are not text, so two such paths that differ only in those bytes share one
 report line. The baseline and its two locks live at `projects/<key>/protected-paths/`,
 under the project's own key. When no confined call is running, the call
-compares the live paths against the baseline, restores each difference,
+compares the live paths against the baseline, restores eligible differences
+under the Linux rules below (every difference on macOS),
 folds the result into its own report, and takes a fresh snapshot, but only
 when every restore succeeded. A restore that fails keeps the baseline and
 fails the call before it spawns, as an unapplied sandbox does: the failure
@@ -133,7 +138,7 @@ fail until every protected path restores. Fix the cause above, or delete
 project's real `baseline.json`. Each later call restores again from the same
 baseline, so fixing the cause lets the next call proceed, and deleting the
 baseline accepts the live paths as the new reference. When
-other calls are running, the call reuses their baseline unchanged. A path
+other calls are running, the call reuses their recorded contents. A path
 a running call has changed is that call's to restore at its end, but once a
 call's restore has failed, Fiber leaves a `restore-failed` file beside the
 baseline and the calls that would reuse it refuse to start in the same way,
@@ -154,15 +159,64 @@ active, a call that finds the baseline missing fails as a missing baseline
 (it cannot reuse one), until they end. An approved
 Fiber `write` or `edit` to a protected path advances the baseline. If that
 update cannot be written, the tool returns an error, but Fiber keeps the new
-entries in session memory so active calls in that session cannot restore stale
+entries and recorded folders in session memory so active calls in that session cannot restore stale
 bytes. Fiber refuses to start another confined call in that session until it
 can persist those entries.
 
-A registration made during a confined call by anything but Fiber itself, such
-as a worktree or submodule, is removed when the call ends, and its files are
-left in place.
+On Linux, a baseline also records the resolved writable folders of every
+confined call that uses it: the workspace, temp directory, explicit grants
+and Git data folders granted by `prepare`. Each call adds its exact grants
+under the baseline lock before spawning; a failed write refuses the call.
+A fresh snapshot starts the list again only after the exclusive active-lock
+probe succeeds. Confined descendants inherit the active hold, so a leftover
+process that keeps the inherited active lock, including one surviving keeper
+death, keeps the old baseline and its folders in use. That covers only
+leftovers that keep the lock. A leftover that leaves its process group and
+closes that file is not seen: a new snapshot can forget its folders, and a
+later call may leave its change alone. This is an accepted limit, so do not
+rely on every leftover process keeping the old baseline. Approved Fiber writes keep the list. A baseline without
+this optional field retains full restoration. macOS is unchanged; these
+rules rely on Linux Landlock's namespace restrictions.
 
-After a session dies mid-call, a worktree or submodule registered since its
+When the field is present, every restore (call end, next call start and dead
+session recovery) applies these rules:
+
+- A new worktree or submodule whose Git directory lies outside every recorded
+  folder is left alone. Otherwise its registration is removed at call end,
+  or quarantined after a dead session, as below. Repointing the call's own
+  Git directory is still rolled back: its original directory was granted.
+- For a recorded path outside every folder, differences are left alone unless
+  its mode changed, or a file now contains a prefix of its old bytes, possibly
+  followed by zeros: changes `chmod` or `truncate` could make. Those are
+  restored. Hooks and `.fiber/` are compared file by file, not as whole trees.
+- If a recorded worktree's Git directory is gone and no recorded folder
+  covers the common directory's `worktrees/`, all its entries are skipped,
+  even when its checkout was writable. An outside process removed it.
+
+The main checkout, a grant covering the clone, and an overlapping call with
+such a wide grant retain full restoration of the covered paths. Hosts must
+not change the clone during a call that can write its `.git`.
+
+These distinctions have limits:
+
+- An outside config edit that only cuts the file's end off looks like
+  truncation and is undone.
+- If something outside adds to shared config and a call cuts that addition
+  off, the loss is not noticed.
+- If a worktree that ran a confined command is being deleted as another
+  call ends, its `.git` file can be written back.
+- A worktree removed and re-added under the same name between restores can
+  get its old `.fiber/` back.
+- An outside `git worktree move` is still undone where the folder was writable.
+- A bind mount exposing the clone inside a granted folder is not detected.
+- An older Fiber joining a newer baseline does not record its folders. End
+  old sessions before relying on this distinction.
+
+A registration eligible for restoration and made during a confined call by
+anything but Fiber itself, such as a worktree or submodule, is removed when
+the call ends, and its files are left in place.
+
+After a session dies mid-call, an eligible worktree or submodule registered since its
 last call started is moved aside at the next start: its git directory goes to
 `<git common dir>/fiber-quarantine/<timestamp>/` and its `.git` file is renamed
 in place to `.git.fiber-quarantined-<timestamp>`, and the notice says how to
@@ -175,14 +229,14 @@ snapshot before any confined call runs. When a restore fails, the notice
 names each failed path and its cause, and the baseline stays: the first
 confined call fails as above until the restore succeeds or the baseline is
 deleted.
-A live baseline is never touched while a call holds it.
+Startup recovery never changes a baseline while a call holds it.
 
 A baseline left by a dead call looks the same as one left by calls that
 all ended, so Fiber marks the difference. A call that finds no other call
 running leaves a `call-open` file beside the baseline, and the last call to
 end removes it, so a baseline left by calls that all ended has none. A call
 that starts, or a session that opens, with no other call running and the file
-present treats the baseline as a dead call's. Each worktree or submodule
+present treats the baseline as a dead call's. Each eligible worktree or submodule
 registration the baseline does not hold is moved, not removed: its git
 directory, under the repository's `worktrees` or `modules` directory, keeps
 that relative path under `fiber-quarantine/<timestamp>/` in the git common
@@ -190,7 +244,7 @@ directory, and the checkout's `.git` file is renamed beside itself. Both moves
 stay inside one directory tree, so no copy is involved. The checkout's own
 files, including its `.fiber` directory, are not touched. Git no longer sees
 the worktree. Fiber never cleans quarantine up; each later recovery adds a
-new timestamped directory. A registration a person made after the session died
+new timestamped directory. An eligible registration a person made after the session died
 and before the next start cannot be told from the dead call's, so it is moved
 with it; renaming both entries back restores it. A registration made after the
 last call ended, with no file present, is kept, and so is one Fiber made
@@ -302,9 +356,13 @@ this Linux policy.
 
 Landlock grants read and execute on the entries the ancestor walk allows,
 full access beneath each granted write root, read and write on granted
-files, read and write on `/dev/null`, and read on `/dev/urandom`. The seccomp
-filter denies the `socket`, `connect`, `bind`, `listen`, `accept`, `accept4`
-and `io_uring_setup` syscalls unconditionally with `EPERM`.
+files, read, write and truncate on `/dev/null`, and read on `/dev/urandom`.
+From ABI 3 truncation is restricted like writing; ABI 2 has no right for it.
+No Landlock ABI covers mode changes, and the seccomp filter allows them,
+because it cannot see paths and so would block `chmod` inside the workspace.
+The seccomp filter denies the `socket`, `connect`, `bind`, `listen`,
+`accept`, `accept4` and `io_uring_setup` syscalls unconditionally with
+`EPERM`.
 
 ## On macOS
 

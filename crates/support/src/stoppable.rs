@@ -27,7 +27,7 @@ use rustix::event::{PollFd, PollFlags, poll};
 /// nothing can take the readiness that `poll` reported before the `read`
 /// that follows it.
 pub fn reader(inner: UnixStream) -> Result<(Reader, Stop), Error> {
-    let (woken, wake) = io::pipe().map_err(Error::Pipe)?;
+    let (woken, wake) = crate::spawn::pipe().map_err(Error::Pipe)?;
     Ok((
         Reader { inner, woken },
         Stop {

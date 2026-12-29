@@ -191,7 +191,7 @@ pub(super) fn acquire_protection(
     // This bound is for a real git child, independent of the shell clock.
     match protection {
         Some(handle) if sandbox_settings.enabled => handle
-            .begin(
+            .begin_tracked(
                 sandbox_workspace,
                 "git",
                 super::sandbox::protected::baseline::BASELINE_IDENTITY_BOUND,
@@ -241,10 +241,10 @@ fn open_streams(cmd: &mut Command, policy: MovePolicy) -> std::io::Result<SpawnS
         input = Some(terminal.input);
         Box::new(terminal.reader)
     } else {
-        let (read, write) = std::io::pipe()?;
+        let (read, write) = support::spawn::pipe()?;
         // A monitor's standard error is its own pipe, kept from its lines.
         let write_err = if policy == MovePolicy::Monitor {
-            let (read_err, write_err) = std::io::pipe()?;
+            let (read_err, write_err) = support::spawn::pipe()?;
             errors = Some(read_err);
             write_err
         } else {
@@ -701,7 +701,7 @@ fn build_inner(
     let _ = (install, baseline, sandbox_settings, sandbox_workspace);
     let mut streams = open_streams(&mut cmd, policy)?;
     if spec.stdin == contract::keeper::HostStdin::SocketPair {
-        let (keeper, child) = std::os::unix::net::UnixStream::pair()?;
+        let (keeper, child) = support::spawn::socket_pair()?;
         cmd.stdin(Stdio::from(std::os::fd::OwnedFd::from(child)));
         streams.lifeline = Some(keeper);
     }
@@ -754,7 +754,7 @@ fn build_inner(
     let mut sentinel_parent: Option<std::os::unix::net::UnixStream> = None;
     #[cfg(target_os = "linux")]
     if let Some((prepared, inherited)) = prepared {
-        let (parent, child) = std::os::unix::net::UnixStream::pair()?;
+        let (parent, child) = support::spawn::socket_pair()?;
         set_cloexec(&parent)?;
         set_cloexec(&child)?;
         sentinel_parent = Some(parent);

@@ -69,6 +69,14 @@ pub enum ConfigError {
         /// Why, never a value.
         why: &'static str,
     },
+    /// `keys."<action>"` written for an action the terminal does not have.
+    #[error(
+        "`keys.{action}`: Fiber has no action `{action}`. The key map, `/?` in a session, lists every action."
+    )]
+    UnknownAction {
+        /// The id as typed.
+        action: String,
+    },
     /// A repository file, or a credential, that is a symbolic link or not a
     /// regular file or directory.
     #[error("{} is a symbolic link or not a regular file, so Fiber does not read it.", file.display())]
@@ -169,7 +177,10 @@ impl ConfigError {
             Self::CredentialMissing { .. } => ErrorCode::CredentialMissing,
             Self::CredentialFailed { .. } => ErrorCode::CredentialFailed,
             Self::Io { .. } | Self::Unsynced { .. } | Self::ThemeRead(..) => ErrorCode::IoFailed,
-            Self::FiberHome(_) | Self::Override { .. } | Self::Refused { .. } => ErrorCode::Usage,
+            Self::FiberHome(_)
+            | Self::Override { .. }
+            | Self::Refused { .. }
+            | Self::UnknownAction { .. } => ErrorCode::Usage,
             Self::ProjectKey { .. } | Self::SecretName { .. } | Self::BadThemeName => {
                 ErrorCode::InvalidArguments
             }

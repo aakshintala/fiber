@@ -76,6 +76,7 @@ impl Providers {
         }
         data.models.push(ModelData {
             is_new: false,
+            guessed: Default::default(),
             id: id.to_owned(),
             wire_model: None,
             name: None,

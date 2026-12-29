@@ -28,20 +28,20 @@ insta.workspace = true
 proptest.workspace = true
 vt100 = "0.16.2"
 
-# The `draw` jig has no unit tests of its own: `crates/tui/tests/draw_jig.rs`
+# The `draw` jig has no unit tests of its own: `crates/tui/tests/jigs/draw_jig.rs`
 # runs the built jig as a child (`docs/testing.md`, "Jigs"), so the example
 # stays a runnable binary.
 [[example]]
 name = "draw"
 
-# The paging jig has no unit tests of its own: `crates/tui/tests/paging_open.rs`
+# The paging jig has no unit tests of its own: `crates/tui/tests/jigs/paging_open.rs`
 # runs the built jig as a child (`docs/testing.md`, "Jigs"), so the example
 # stays a runnable binary.
 [[example]]
 name = "paging"
 test = false
 
-# The `hover` jig has no unit tests of its own: `crates/tui/tests/hover_jig.rs`
+# The `hover` jig has no unit tests of its own: `crates/tui/tests/jigs/hover_jig.rs`
 # runs the built jig as a child (`docs/testing.md`, "Jigs"), so the example
 # stays a runnable binary.
 [[example]]

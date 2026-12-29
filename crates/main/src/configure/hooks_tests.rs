@@ -13,6 +13,36 @@ use crate::test_support::{Rig, install_extension};
 
 const NAME: &str = "github.com/aakshintala/fiber/extensions/hooks";
 
+#[test]
+fn configure_hooks_enforces_release_identity_before_installing() {
+    fakes::within("hooks release identity", Deadline::start(), || {
+        for checked in [true, false] {
+            let rig = Rig::new("hooks-release-identity");
+            let repo = repository(false);
+            let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+            fakes::git::git(repo.path(), &["tag", "-f", &tag]);
+            let actual = fakes::git::git(repo.path(), &["rev-parse", "HEAD"]);
+            let mut seam = Seam::with_origin(rig.home.clone(), origin(repo.path()));
+            seam.release_commit =
+                checked.then(|| "0000000000000000000000000000000000000000".into());
+            if checked {
+                let error = seam.install_hooks(FakeClock::new()).unwrap_err();
+                for text in [&tag, &actual, seam.release_commit.as_ref().unwrap()] {
+                    assert!(error.message.contains(text));
+                }
+                assert!(!rig.home.join("extensions/hooks").exists());
+                seam.release_commit = Some(actual.clone());
+            }
+            seam.install_hooks(FakeClock::new()).unwrap();
+            let listing = extensions::list(&rig.home, FakeClock::new().as_ref()).unwrap();
+            assert_eq!(
+                listing.installed[0].provenance,
+                extensions::Provenance::Git { commit: actual }
+            );
+        }
+    });
+}
+
 fn override_entry(name: &str, mode: &str) -> String {
     format!(
         "extensions.\"{NAME}\".settings.hooks.{name}={}",

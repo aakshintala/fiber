@@ -107,17 +107,17 @@ with no extension in use creates no VM and pays no idle cost.
   is a directory of Lua files, loaded with a `require` limited to that
   directory. Shared code is either vendored into the extension or taken from
   another extension it depends on by name and version. Fiber fetches and
-  resolves those dependencies itself (`docs/extensions.md`). npm's libraries
-  are reached another way: an extension can be a separate program in any
-  language, a process extension, which pays for its own runtime only when a
-  person chooses it.
+  resolves those dependencies itself (`docs/extensions.md`). An extension
+  cannot load npm's libraries. A tool that needs them is an MCP server
+  (`docs/mcp.md`), or a program the extension runs with `host.exec`.
 
-- **Lua is the in-process way to run an extension, not the only way.** A
-  process extension registers the same things and has the same host calls
-  over a pipe (`docs/extensions.md`). Lua stays for everything that should
-  cost about 150 KiB rather than a process: a Node process measured 40 MiB
-  idle, Bun 20 MiB and Python 10 MiB (macOS arm64,
-  `research/extension-process/`).
+- **Lua is the only way to run an extension.** *Changed 26 December 2026.*
+  Until then an extension could also be a process extension: a separate program
+  that registered the same things over a pipe. It was removed because none of
+  the 15 extensions and providers Fiber ships used it, nobody else had written
+  one, and it took about 8,160 lines of code and 11,600 lines of tests to keep.
+  Outside tools connect through MCP. The measurements stay in
+  `research/extension-process/`.
 
 - **TUI extensions are Lua too.** The part of an extension that draws in the
   terminal runs the same embedding in the terminal's process, with one worker
@@ -166,9 +166,9 @@ git-distributed extension cannot run as source without a compile step.
 and near-drop-in portability of pi's extension ecosystem. Rejected because it is
 a different architecture, not a runtime knob: embedding V8 costs tens of MiB of
 RSS and a JIT, breaking the low-RSS premise; shelling out to system Node/Bun
-breaks single-binary distribution. npm's libraries stay reachable through a
-process extension, which runs Node or Bun as a separate program only when a
-person installs one.
+breaks single-binary distribution. npm's libraries stay reachable
+through an MCP server or a program run with `host.exec`, which pay for Node or
+Bun only when a person installs one.
 
 **TypeScript for the terminal's half.** UI is where TypeScript's reach is
 strongest, and pi's UI extensions are TypeScript. Two forms were weighed for

@@ -4840,7 +4840,7 @@ fn prepare_with_window(
                     provider: None,
                 }),
                 web_search: Hosted::Keep,
-                notice: None,
+                notices: Vec::new(),
                 applied: None,
                 credential_files: Vec::new(),
                 observe: None,

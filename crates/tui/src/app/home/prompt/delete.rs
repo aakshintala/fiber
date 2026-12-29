@@ -10,6 +10,7 @@ mod settlement;
 use super::super::super::{App, Effect, Phase, Sent, Waiting, hub_line};
 use super::super::{refusal, refusal_code};
 use super::Prompt;
+use super::stop::retire_stop;
 use crate::home::title;
 use contract::ErrorCode;
 use contract::commands::hub::{Delete, HubCommand};
@@ -426,15 +427,7 @@ impl App {
         let home = &mut self.home;
         let complete = match &mut home.questions.delete_command.state {
             State::Stopping { waiting, .. } => {
-                waiting.retain(|waiting_id| waiting_id != id);
-                if waiting.is_empty() {
-                    // The borrow ends here; the send below reborrows.
-                    true
-                } else {
-                    // A stopped session needs no resume line.
-                    home.questions.closing.retain(|(session, _)| session != id);
-                    false
-                }
+                retire_stop(waiting, &mut home.questions.closing, id)
             }
             State::Idle
             | State::Discovering { .. }
@@ -497,16 +490,7 @@ impl App {
             self.delete_command_finish(false);
             return effect;
         }
-        let feed_held: Vec<SessionId> = held
-            .iter()
-            .filter(|id| {
-                self.home
-                    .sessions
-                    .feed_row(id)
-                    .is_some_and(|row| row.left.is_none())
-            })
-            .cloned()
-            .collect();
+        let feed_held = self.live_held(&held);
         let waiting = feed_held.clone();
         // The answered question closes; the continuation owns the wait.
         self.home.questions.prompt = None;
@@ -518,20 +502,11 @@ impl App {
                 None => Effect::None,
             };
         }
-        let (lines, pairs) = self.close_lines(&feed_held);
-        for (session, close) in &pairs {
-            self.home
-                .questions
-                .closing
-                .push((session.clone(), close.0.clone()));
-            self.outbox.wait(
-                &close.0,
-                Waiting::DeleteStop {
-                    generation: self.home.questions.delete_command.generation,
-                    session: session.clone(),
-                },
-            );
-        }
+        let generation = self.home.questions.delete_command.generation;
+        let lines = self.send_stops(&feed_held, |session| Waiting::DeleteStop {
+            generation,
+            session,
+        });
         self.home.questions.delete_command.state = State::Stopping {
             target,
             sessions,
@@ -641,34 +616,21 @@ impl App {
     /// stops still exclude their sessions from the exit lines, without
     /// it a later quit resumes the live ones.
     fn delete_command_finish(&mut self, keep_closing: bool) {
-        let home = &mut self.home;
-        let taken = std::mem::take(&mut home.questions.delete_command);
+        let taken = std::mem::take(&mut self.home.questions.delete_command);
         if keep_closing {
-            let stopped: BTreeSet<SessionId> = match taken.state {
-                State::Stopping { waiting, .. } => {
-                    let outstanding: BTreeSet<SessionId> = waiting.into_iter().collect();
-                    home.questions
-                        .closing
-                        .iter()
-                        .filter_map(|(session, _)| {
-                            (!outstanding.contains(session)
-                                && home
-                                    .sessions
-                                    .feed_row(session)
-                                    .is_some_and(|row| row.left.is_some()))
-                            .then_some(session.clone())
-                        })
-                        .collect()
-                }
+            let stopped = match taken.state {
+                State::Stopping { waiting, .. } => self.stopped_closing(waiting),
                 State::Deleting { sessions, .. } => sessions.into_iter().collect(),
                 State::Idle | State::Discovering { .. } | State::Asked { .. } => BTreeSet::new(),
             };
-            home.questions
+            self.home
+                .questions
                 .closing
                 .retain(|(session, _)| stopped.contains(session));
-            home.questions.delete_command.generation = taken.generation;
+            self.home.questions.delete_command.generation = taken.generation;
             return;
         }
+        let home = &mut self.home;
         let sessions = match taken.state {
             State::Stopping { sessions, .. } | State::Deleting { sessions, .. } => sessions,
             State::Asked {

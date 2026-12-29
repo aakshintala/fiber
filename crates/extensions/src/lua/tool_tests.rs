@@ -169,6 +169,7 @@ fn a_tool_registers_its_description_schema_effects_and_timeout() {
             }),
             timeout: Duration::from_millis(2000),
             keep: Bound::DEFAULT,
+            runs_scripts: false,
         }
     );
     assert_eq!(
@@ -315,7 +316,7 @@ fn a_spec_that_is_not_a_table_is_refused() {
     assert_eq!(
         problems(&ext),
         [
-            "`x` tool not registered: it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep`"
+            "`x` tool not registered: it takes a table of `description`, `input_schema`, `effects`, `timeout`, `run` and optionally `keep` and `runs_scripts`"
         ]
     );
     assert!(tools(&ext).is_empty());

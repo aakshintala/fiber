@@ -18,6 +18,7 @@ use crate::Providers;
 fn model(id: &str) -> ModelData {
     ModelData {
         is_new: false,
+        guessed: Default::default(),
         id: id.to_owned(),
         wire_model: None,
         name: None,
