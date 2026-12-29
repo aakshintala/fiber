@@ -772,8 +772,8 @@ fn deliberately_skipped_required_starts_at_the_binary_gate() {
 #[test]
 fn a_hook_approved_in_the_offer_runs_in_that_session() {
     // The real late preparer must read the approval the offer just
-    // recorded, not the set read at startup (`docs/extensions.md`,
-    // "Offering").
+    // recorded, not the set read at startup
+    // (`docs/extensions.md`, "Code a repository ships").
     let setup = Setup::new();
     let server = ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&server);
