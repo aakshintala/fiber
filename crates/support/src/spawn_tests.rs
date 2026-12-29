@@ -189,3 +189,12 @@ fn a_last_spawn_drops_its_command_before_releasing_the_lock() {
     assert_eq!(was_held.try_recv(), Ok(true));
     assert!(child.wait().expect("the child is waited on").success());
 }
+
+#[test]
+fn is_held_is_true_only_while_the_spawn_lock_is_held() {
+    assert!(!super::is_held());
+    let held = super::hold();
+    assert!(super::is_held());
+    drop(held);
+    assert!(!super::is_held());
+}
