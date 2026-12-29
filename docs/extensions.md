@@ -2105,6 +2105,8 @@ session, or never. The offer is its own event pair, `repository_code_offered`
 and `repository_code_resolved`, never an interaction a model or an extension
 raises (`docs/events.md`, "Repository code"). Any client may answer, local or
 remote, and the first answer wins (`docs/invocation.md`, "Replying").
+An approved hook starts in the session that approved it, with no reload: it is
+loaded before that first request, so a `session_start` hook runs there.
 
 Whether the session waits depends on whether a client that can answer is
 connected, not on how the session started. A client that can answer is a

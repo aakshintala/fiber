@@ -221,7 +221,8 @@ startup. An environment variable counts as present only
 when it is set and non-empty.
 
 Hub reports whether the local hub is running. When available, it reports the
-hub's environment source, PATH and names of other variables. Logs reports the
+hub's environment source, PATH (`not set` when the hub captured none) and names
+of other variables. Logs reports the
 log directory, newest error and newest crash with their ages. Doctor may query
 the local hub socket, but it never contacts credential providers, validates a
 key over the network, runs a credential command or runs extension code. Its

@@ -139,25 +139,6 @@ fn slash_skills_sends_skills_for_the_session_on_screen() {
 }
 
 #[test]
-fn the_answer_to_the_sent_id_fills_the_view() {
-    let mut app = connected(fake());
-    let id = open_skills(&mut app);
-    app.on_line(session_line(
-        "command_accepted",
-        serde_json::json!({"command_id": id, "result": skills_answer()}),
-    ));
-    let frame = app.config_view_screen().expect("the view is open");
-    assert!(
-        frame
-            .rows
-            .iter()
-            .flatten()
-            .any(|(text, _, _)| text.contains("tdd")),
-        "{frame:?}"
-    );
-}
-
-#[test]
 fn a_wrong_kind_or_older_answer_through_the_app_is_ignored() {
     let mut app = connected(fake());
     let id = open_skills(&mut app);

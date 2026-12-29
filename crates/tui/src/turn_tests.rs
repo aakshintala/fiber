@@ -1921,6 +1921,7 @@ fn a_failed_login_offers_log_in_on_its_error_line() {
 #[test]
 fn only_known_tool_call_kinds_clear_a_pending_retry() {
     for (kind, clears) in [
+        ("assistant_message_started", true),
         ("tool_call_requested", true),
         ("tool_call_arguments_delta", true),
         ("tool_call_started", true),

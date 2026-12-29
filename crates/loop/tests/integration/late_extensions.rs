@@ -1,5 +1,5 @@
 //! The late step: once this process's offer records an approval of an
-//! extension, the late preparer installs before the first preamble
+//! extension or a hook, the late preparer installs before the first preamble
 //! (`docs/extensions.md`, "Code a repository ships"). It writes
 //! `extensions_loaded` with the prepared set and its notices, and no
 //! `reloaded`.
@@ -23,6 +23,12 @@ use contract::events::{
     CacheLifetime, Clients, Event, EventKind, LoadedExtension, McpServerFailed, Notice,
     OfferDecision, OfferedItem, OfferedKind, ServerFailure, TurnOutcome,
 };
+use contract::hook::{
+    AfterToolAnswer, AfterToolCall, AfterToolOutcome, BeforeCompaction, BeforeCompactionAnswer,
+    BeforeMessage, BeforeMessageAnswer, BeforeMessageOutcome, BeforeModelCall, BeforeToolAnswer,
+    BeforeToolCall, BeforeToolOutcome, CheckAnswer, CheckOutcome, ContextAnswer, ContextOutcome,
+    Hooks, SessionStart, TurnEnd, TurnStart,
+};
 use contract::inbox::{Ack, Answer, Delivery, Rejection};
 use contract::repository::{Decided, RepositoryCode, Unapproved};
 use contract::shapes::Failure;
@@ -33,7 +39,8 @@ use log::{Log, Watcher};
 use serde_json::json;
 
 use support::{
-    DEADLINE, MODEL, Session, TestTool, delivery, ignore, of_kind, read_until, spawn_run,
+    DEADLINE, MODEL, Session, TestTool, calls_reply, delivery, ignore, of_kind, paris, read_until,
+    spawn_run,
 };
 
 /// The marker the late preparation's prompt patch carries.
@@ -285,6 +292,112 @@ fn without_set_aside(kinds: impl IntoIterator<Item = EventKind>) -> Vec<EventKin
         .collect()
 }
 
+/// Installed hooks that record which of `session_start` and `after_tool` ran.
+#[derive(Default)]
+struct RecordingHooks(Mutex<Vec<&'static str>>);
+
+fn no_context() -> ContextAnswer {
+    ContextAnswer {
+        outcome: ContextOutcome::Added(Vec::new()),
+        notices: Vec::new(),
+    }
+}
+
+fn passed() -> CheckAnswer {
+    CheckAnswer {
+        outcome: CheckOutcome::Passed,
+        notices: Vec::new(),
+    }
+}
+
+impl Hooks for RecordingHooks {
+    fn after_tool(&self, _: &AfterToolCall<'_>) -> AfterToolAnswer {
+        self.0.lock().unwrap().push("after_tool");
+        AfterToolAnswer {
+            outcome: AfterToolOutcome::Unchanged,
+            changed_by: Vec::new(),
+            notices: Vec::new(),
+        }
+    }
+
+    fn before_tool(&self, _: &BeforeToolCall<'_>) -> BeforeToolAnswer {
+        BeforeToolAnswer {
+            outcome: BeforeToolOutcome::Unchanged,
+            notices: Vec::new(),
+        }
+    }
+
+    fn check_tool(&self, _: &BeforeToolCall<'_>) -> CheckAnswer {
+        passed()
+    }
+
+    fn before_message(&self, _: &BeforeMessage<'_>) -> BeforeMessageAnswer {
+        BeforeMessageAnswer {
+            outcome: BeforeMessageOutcome::Passed {
+                replaced: None,
+                context: Vec::new(),
+            },
+            notices: Vec::new(),
+        }
+    }
+
+    fn session_start(&self, _: &SessionStart<'_>) -> ContextAnswer {
+        self.0.lock().unwrap().push("session_start");
+        no_context()
+    }
+
+    fn turn_start(&self, _: &TurnStart<'_>) -> ContextAnswer {
+        no_context()
+    }
+
+    fn before_model_call(&self, _: &BeforeModelCall<'_>) -> CheckAnswer {
+        passed()
+    }
+
+    fn turn_end(&self, _: &TurnEnd<'_>) -> ContextAnswer {
+        no_context()
+    }
+
+    fn before_compaction(&self, _: &BeforeCompaction<'_>) -> BeforeCompactionAnswer {
+        fakes::no_note()
+    }
+
+    fn deliver_to(&self, _: mpsc::Sender<Delivery>) {}
+}
+
+#[test]
+fn an_approved_hook_runs_in_the_session_that_approved_it() {
+    let code = Fake::new(vec![hook("guard")]);
+    let script = vec![
+        calls_reply("", &[(LATE_TOOL, paris())]),
+        Scripted::text("Done."),
+    ];
+    let mut session = session(&code, Some(1), script);
+    let hooks = Arc::new(RecordingHooks::default());
+    let installed_hooks = Arc::clone(&hooks);
+    let base = late_preparer(&Arc::default(), &Arc::default());
+    with_late(
+        &mut session,
+        Arc::new(move |route: &r#loop::ReloadRoute| {
+            base(route).map(|mut prepared| {
+                prepared.hooks = Some(installed_hooks.clone());
+                prepared
+            })
+        }),
+    );
+    let watcher = session.log.watch();
+    let finished = spawn_run(&mut session);
+    session.inbox.send(delivery("go")).unwrap();
+    let (watcher, lines) = until_kind(watcher, "repository_code_offered");
+    let request = request_of(lines.last().unwrap());
+    let rx = send_reply(&session, &request, decisions(&[OfferDecision::Approve]));
+    assert!(Deadline::after(DEADLINE).recv(&rx).unwrap().is_ok());
+    until_kind(watcher, "turn_completed");
+    close(&session);
+    ended(&finished).unwrap();
+    assert_eq!(*hooks.0.lock().unwrap(), ["session_start", "after_tool"]);
+}
+
 #[test]
 fn an_approved_extension_installs_before_the_preamble() {
     let code = Fake::new(vec![ext("db")]);
@@ -361,8 +474,8 @@ fn an_approved_extension_installs_before_the_preamble() {
 }
 
 #[test]
-fn approving_only_a_hook_or_a_server_installs_nothing() {
-    let code = Fake::new(vec![hook("h"), server("s")]);
+fn approving_only_a_server_installs_nothing() {
+    let code = Fake::new(vec![server("s")]);
     let mut session = session(&code, Some(1), vec![Scripted::text("Hello.")]);
     let calls = Arc::new(AtomicUsize::new(0));
     let installed = Arc::new(AtomicUsize::new(0));
@@ -372,11 +485,7 @@ fn approving_only_a_hook_or_a_server_installs_nothing() {
     session.inbox.send(delivery("go")).unwrap();
     let (watcher, lines) = until_kind(watcher, "repository_code_offered");
     let request = request_of(lines.last().unwrap());
-    let rx = send_reply(
-        &session,
-        &request,
-        decisions(&[OfferDecision::Approve, OfferDecision::Approve]),
-    );
+    let rx = send_reply(&session, &request, decisions(&[OfferDecision::Approve]));
     assert!(Deadline::after(DEADLINE).recv(&rx).unwrap().is_ok());
     let (_, lines) = until_kind(watcher, "turn_completed");
     assert!(lines.iter().any(|l| l.kind() == EventKind::PreambleBuilt));

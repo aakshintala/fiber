@@ -4,6 +4,7 @@
 //! directory is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -18,6 +19,7 @@ use contract::ErrorCode;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::events::SessionStatus;
+use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 use support::lock;
 
@@ -162,23 +164,68 @@ pub struct RecentIndex {
 }
 
 /// What [`RecentIndex`] has read so far.
-#[derive(Debug)]
 struct Held {
     /// Kept open, so its inode is not reused while the rows are held.
     file: File,
     /// The bytes read: always the end of a complete line.
     end: u64,
+    /// The digest of those `end` bytes.
+    read: Context,
+    /// The file as it was when the bytes were last read or checked.
+    stamp: Stamp,
     rows: Vec<RecentRow>,
 }
 
+impl fmt::Debug for Held {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Held")
+            .field("end", &self.end)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What changes when a file is written: its length, modification time and
+/// change time.
+type Stamp = (u64, i64, i64, i64, i64);
+
+fn stamp(found: &Metadata) -> Stamp {
+    (
+        found.len(),
+        found.mtime(),
+        found.mtime_nsec(),
+        found.ctime(),
+        found.ctime_nsec(),
+    )
+}
+
 impl Held {
-    /// Whether `found`, the file now at the path, is the one read, still at
-    /// least as long as what was read. Nothing in Fiber rewrites the file;
-    /// a replaced or shortened one is read again from its start.
+    /// Whether `found`, the file now at the path, is the one read and still
+    /// starts with the bytes read. Nothing in Fiber rewrites the file; a
+    /// replaced, shortened or overwritten one is read again from its start.
+    /// The bytes read are checked only when the file has been written since.
     fn reads(&self, found: &Metadata) -> bool {
         self.file.metadata().is_ok_and(|held| {
             (held.dev(), held.ino()) == (found.dev(), found.ino()) && found.len() >= self.end
-        })
+        }) && (stamp(found) == self.stamp || self.unchanged().unwrap_or(false))
+    }
+
+    /// Whether the first `end` bytes are still the ones read, hashed a
+    /// chunk at a time and not parsed.
+    fn unchanged(&self) -> io::Result<bool> {
+        let mut now = Context::new(&SHA256);
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(0))?;
+        let mut reader = BufReader::with_capacity(64 * 1024, file.take(self.end));
+        loop {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                break;
+            }
+            now.update(chunk);
+            let len = chunk.len();
+            reader.consume(len);
+        }
+        Ok(now.finish().as_ref() == self.read.clone().finish().as_ref())
     }
 
     /// Reads the complete lines appended since the last read, and returns
@@ -194,6 +241,7 @@ impl Held {
                 return Ok(parse_row(&line));
             }
             self.end += read as u64;
+            self.read.update(&line);
             self.rows.extend(parse_row(&line));
         }
     }
@@ -222,11 +270,15 @@ impl RecentIndex {
                 Ok(file) => Held {
                     file,
                     end: 0,
+                    read: Context::new(&SHA256),
+                    stamp: stamp(&found),
                     rows: Vec::new(),
                 },
                 Err(_) => return Vec::new(),
             },
         };
+        // Taken before the read, so a write during it is checked next time.
+        current.stamp = stamp(&found);
         let Ok(unfinished) = current.advance() else {
             return Vec::new();
         };
