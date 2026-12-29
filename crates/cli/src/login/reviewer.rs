@@ -40,6 +40,8 @@ pub struct ReviewerModels {
     /// The saved pick, else the package default, kept even when the list
     /// does not name it.
     pub selected: Option<String>,
+    /// Whether `selected` is the saved pick rather than the package default.
+    pub saved: bool,
     /// One line per discovery problem, already redacted.
     pub notices: Vec<String>,
 }
@@ -232,11 +234,12 @@ fn reviewer_models_inner(
 ) -> Result<ReviewerModels, CliError> {
     let data = installed(providers, name)?.clone();
     let key = reviewer_key(name);
-    let selected = match get_global(home, &key)? {
+    let stored = match get_global(home, &key)? {
         Some(value) => value.as_str().map(str::to_owned),
         None => None,
-    }
-    .or_else(|| data.reviewer_model.clone());
+    };
+    let saved = stored.is_some();
+    let selected = stored.or_else(|| data.reviewer_model.clone());
     let fallback: Vec<String> = data.models.iter().map(|model| model.id.clone()).collect();
     let Some(owner) = providers.extension_of(name).map(str::to_owned) else {
         // No recorded owner: no hook to run, so the data file's list
@@ -245,6 +248,7 @@ fn reviewer_models_inner(
             models: fallback,
             recommended: data.recommended,
             selected,
+            saved,
             notices: Vec::new(),
         });
     };
@@ -281,6 +285,7 @@ fn reviewer_models_inner(
                 models: fallback,
                 recommended: data.recommended,
                 selected,
+                saved,
                 notices: vec![redacted(name, &owner)],
             });
         }
@@ -391,6 +396,7 @@ fn reviewer_models_inner(
         models,
         recommended,
         selected,
+        saved,
         notices,
     })
 }
@@ -590,13 +596,19 @@ pub(crate) fn prompt_choice(
         keep,
     );
     writeln!(err, "Reviewer for {name}:")?;
-    write!(err, "{}", rows_text(&list, keep))?;
+    let mark = if choices.saved {
+        " (saved)"
+    } else {
+        " (default)"
+    };
+    write!(err, "{}", rows_text(&list, keep, mark))?;
     if let Some(keep) = choices.selected.as_deref()
         && !choices.models.iter().any(|model| model == keep)
     {
         writeln!(
             err,
-            "Saved reviewer `{keep}` is not listed; Enter keeps it."
+            "{} reviewer `{keep}` is not listed; Enter keeps it.",
+            if choices.saved { "Saved" } else { "Default" }
         )?;
     }
     // Nonblocking for the stoppable terminal read below; restored when
@@ -679,7 +691,7 @@ pub(crate) fn prompt_choice(
         let retry = match list.answer(answer) {
             Answer::Picked(pick) => return Ok(Pick::Chosen(pick)),
             // `Other…` or typed text narrowed the rows: show them again.
-            Answer::Listed => rows_text(&list, keep),
+            Answer::Listed => rows_text(&list, keep, mark),
             Answer::Unknown => {
                 format!("`{answer}` is not a listed reviewer; choose a number or name.\n")
             }
@@ -696,12 +708,13 @@ pub(crate) fn prompt_choice(
     }
 }
 
-/// The prompt's numbered rows, one per line, the saved choice marked.
-fn rows_text(list: &ModelList, saved: Option<&str>) -> String {
+/// The prompt's numbered rows, one per line, with `mark` on the
+/// preselected one.
+fn rows_text(list: &ModelList, selected: Option<&str>, mark: &str) -> String {
     list.rows()
         .enumerate()
         .map(|(index, row)| {
-            let mark = if saved == Some(row) { " (saved)" } else { "" };
+            let mark = if selected == Some(row) { mark } else { "" };
             format!("  {}) {row}{mark}\n", index + 1)
         })
         .collect()

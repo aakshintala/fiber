@@ -111,20 +111,15 @@ pub(super) fn error_row(row: &InstallRow) -> Option<Row> {
 pub(super) fn outcome_rows(outcomes: &[Outcome]) -> Vec<Row> {
     let mut rows = Vec::new();
     for outcome in outcomes {
-        rows.push(Row {
-            spans: vec![
-                Span::raw(INDENT.to_owned()),
-                Span::styled("✓ ".to_owned(), Style::new().fg(Role::Success.color())),
-                Span::raw(cut(
-                    &format!("installed {}", outcome.provider),
-                    TEXT_MAX,
-                    "…",
-                )),
-            ],
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        });
+        rows.push(Row::of(vec![
+            Span::raw(INDENT.to_owned()),
+            Span::styled("✓ ".to_owned(), Style::new().fg(Role::Success.color())),
+            Span::raw(cut(
+                &format!("installed {}", outcome.provider),
+                TEXT_MAX,
+                "…",
+            )),
+        ]));
         for line in &outcome.summary {
             rows.push(plain(cut(line, TEXT_MAX, "…")));
         }
@@ -132,15 +127,10 @@ pub(super) fn outcome_rows(outcomes: &[Outcome]) -> Vec<Row> {
             let text = cut(&credential_text(need), TEXT_MAX, "…");
             rows.push(match &need.error {
                 None => plain(text),
-                Some(_) => Row {
-                    spans: vec![
-                        Span::raw(INDENT.to_owned()),
-                        Span::styled(format!("✗ {text}"), Style::new().fg(Role::Error.color())),
-                    ],
-                    right: Vec::new(),
-                    targets: Vec::new(),
-                    barred: false,
-                },
+                Some(_) => Row::of(vec![
+                    Span::raw(INDENT.to_owned()),
+                    Span::styled(format!("✗ {text}"), Style::new().fg(Role::Error.color())),
+                ]),
             });
         }
     }
@@ -149,12 +139,10 @@ pub(super) fn outcome_rows(outcomes: &[Outcome]) -> Vec<Row> {
 
 /// One dim outcome row with no bar and no targets.
 fn plain(text: String) -> Row {
-    Row {
-        spans: vec![Span::raw(INDENT.to_owned()), Span::styled(text, dim())],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::raw(INDENT.to_owned()),
+        Span::styled(text, dim()),
+    ])
 }
 
 #[cfg(test)]

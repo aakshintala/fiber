@@ -2728,6 +2728,7 @@ fn delegate_rig(
                             effects: None,
                             timeout,
                             keep: contract::tool::Bound::DEFAULT,
+                            runs_scripts: false,
                         },
                     );
                 }
@@ -3100,6 +3101,117 @@ fn delegate_starts_are_refused_from_provider_search_and_effects() {
                 "{target} reaches no start"
             );
         }
+    }
+}
+
+/// What `admit` answers at once for `request` made by `target`, with no
+/// service set (`docs/extensions.md`, "Host calls").
+fn refusal(target: &Target, request: Request) -> crate::host::Reply {
+    use super::super::host_calls::{Admitted, Call, admit};
+
+    let dir = fakes::TempDir::new("fiber-schedule-refusal");
+    let hub = ready_hub();
+    let deliver: crate::oauth::Deliver = Arc::new(|_| panic!("no reply is delivered"));
+    let shared = hub.lock();
+    match admit(
+        &start_in(dir.path()),
+        &hub,
+        shared,
+        Call {
+            id: 1,
+            target,
+            deadline: None,
+            http: None,
+        },
+        request,
+        None,
+        None,
+        None,
+        &deliver,
+    ) {
+        Admitted::Replied(reply) => reply,
+        Admitted::Asked { .. }
+        | Admitted::Spawning { .. }
+        | Admitted::Started(_)
+        | Admitted::Sleep(_)
+        | Admitted::Nothing => panic!("{target} is answered at once"),
+    }
+}
+
+/// Only a provider's `credential()` refreshes: every other callback is
+/// refused with a sentence naming what it is.
+#[test]
+fn a_refresh_outside_credential_names_the_callback() {
+    let no_credential =
+        |what: &str| format!("host.oauth.refresh: a {what} has no provider credential to refresh");
+    for (target, expected) in [
+        (Target::Command("c".to_owned()), no_credential("command")),
+        (
+            Target::Hook {
+                point: "turn_end".to_owned(),
+                index: 0,
+            },
+            no_credential("hook"),
+        ),
+        (Target::Watcher { index: 0 }, no_credential("watcher")),
+        (Target::Timer { id: 1 }, no_credential("timer")),
+        (Target::Tool("t".to_owned()), no_credential("tool")),
+        (Target::Effects("t".to_owned()), no_credential("tool")),
+        (Target::Search("s".to_owned()), no_credential("search backend")),
+        (
+            Target::Delegate {
+                extension: "e".to_owned(),
+                job_id: contract::JobId("j_1".to_owned()),
+                handle: 1,
+                timeout: Duration::from_millis(100),
+            },
+            no_credential("delegate run"),
+        ),
+        (
+            Target::Provider {
+                name: "p".to_owned(),
+                function: "models",
+                credential: None,
+            },
+            "host.oauth.refresh: p.models has no credential to refresh; only credential() refreshes"
+                .to_owned(),
+        ),
+    ] {
+        let crate::host::Reply::Lock(Err(crate::host::LockError::Arg(message))) =
+            refusal(&target, Request::Lock)
+        else {
+            panic!("{target} is refused as an argument error");
+        };
+        assert_eq!(message, expected);
+    }
+}
+
+/// A provider function, a search backend and an effects function never
+/// reach the session's model.
+#[test]
+fn model_calls_are_refused_from_provider_search_and_effects() {
+    for target in [
+        Target::Provider {
+            name: "p".to_owned(),
+            function: "models",
+            credential: None,
+        },
+        Target::Search("s".to_owned()),
+        Target::Effects("e".to_owned()),
+    ] {
+        let crate::host::Reply::Model(Err((code, message))) = refusal(
+            &target,
+            Request::Model(contract::model::HostModelRequest {
+                model: "p/m".to_owned(),
+                system: None,
+                messages: Vec::new(),
+                max_tokens: 1,
+            }),
+        ) else {
+            panic!("{target} refuses the model call");
+        };
+        assert_eq!(code, contract::ErrorCode::NotAvailable);
+        assert_eq!(message, "host.model: not available here");
     }
 }
 

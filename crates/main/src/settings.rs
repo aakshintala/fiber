@@ -9,6 +9,7 @@ use config::{Config, ModelData, ProjectKey, Sources};
 use contract::events::{CacheLifetime, Notice};
 use contract::shapes::Failure;
 use contract::{ErrorCode, ThinkingLevel};
+use r#loop::ToolMode;
 use serde_json::Value;
 
 /// How long an idle session waits before it exits, from
@@ -263,14 +264,15 @@ mod tool_modes_tests;
 /// whichever layer set either.
 pub(crate) fn tool_modes(config: &Config) -> r#loop::ToolModes {
     let merged = config.merged(None);
+    let mode = |value: Option<&Value>| value.and_then(Value::as_str).and_then(ToolMode::parse);
     let mut modes = r#loop::ToolModes {
-        default_off: merged.get("tools_default").and_then(Value::as_str) == Some("off"),
+        default: mode(merged.get("tools_default")).unwrap_or_default(),
         ..r#loop::ToolModes::default()
     };
     if let Some(Value::Object(tools)) = merged.get("tools") {
         for (name, entry) in tools {
-            if let Some(mode) = entry.get("mode").and_then(Value::as_str) {
-                modes.tools.insert(name.clone(), mode == "on");
+            if let Some(mode) = mode(entry.get("mode")) {
+                modes.tools.insert(name.clone(), mode);
             }
         }
     }

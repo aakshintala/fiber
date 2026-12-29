@@ -49,8 +49,8 @@ pub struct Prepared {
     /// What applying the switch does to the hosted search tool
     /// (`docs/tools.md`, "Hosted by the provider").
     pub web_search: Hosted,
-    /// A configured thinking level the new model lacks.
-    pub notice: Option<Notice>,
+    /// What the switch reports, written in order when it applies.
+    pub notices: Vec<Notice>,
     /// Runs once, when the switch applies; never for a rejected switch or
     /// one that changes no setting.
     pub applied: Option<Box<dyn FnOnce() + Send>>,
@@ -256,7 +256,7 @@ impl Loop {
                 None,
                 None,
             )?;
-            if let Some(notice) = prepared.notice {
+            for notice in prepared.notices {
                 self.write(&Event::Notice(notice), None, None)?;
             }
             self.provider = prepared.provider;

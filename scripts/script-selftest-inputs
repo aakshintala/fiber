@@ -30,7 +30,3 @@ extensions/*
 crates/loop/examples/review.rs
 crates/loop/tests/support/*
 crates/loop/tests/fixtures/*
-# test-check-rules-by-path: a test that newly uses the process fixture.
-crates/*/tests/* ProcessFixture
-crates/*/src/*_tests.rs ProcessFixture
-crates/*/src/tests.rs ProcessFixture

@@ -213,20 +213,20 @@ impl SkillSet {
         self.check_listing(true, false)
     }
 
+    /// Says whether the model is told of skills: it has the `skill` tool, or
+    /// a script can call it. A fork or rewind takes that from its parent's
+    /// preamble, not from its own configuration.
+    pub(crate) fn set_skill_on(&self, on: bool) {
+        lock(&self.0).inputs.modes.tools.insert(
+            contract::tool::SKILL_LOADER.to_owned(),
+            crate::ToolMode::listed(on),
+        );
+    }
+
     /// The turn-start check (`docs/system-prompt.md`, "Added and removed
     /// skills"): the current listing against what the model was last
     /// given. One `skills_changed`, written only when a skill was added
     /// or removed.
-    /// Says whether the model has the `skill` tool. A fork or rewind takes
-    /// that from its parent's preamble, not from its own configuration.
-    pub(crate) fn set_skill_on(&self, on: bool) {
-        lock(&self.0)
-            .inputs
-            .modes
-            .tools
-            .insert(contract::tool::SKILL_LOADER.to_owned(), on);
-    }
-
     pub(crate) fn check(&self) -> SkillCheck {
         self.check_listing(false, true)
     }

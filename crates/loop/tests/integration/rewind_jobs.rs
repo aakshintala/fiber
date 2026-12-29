@@ -256,7 +256,7 @@ fn resume_b(
         None,
     )
     .unwrap();
-    r#loop::fiber_started(&log, "0.0.1", true).unwrap();
+    r#loop::fiber_started(&log, "0.0.1", true, Vec::new()).unwrap();
     let folded = r#loop::resumed(&dir).unwrap();
     let (tx, rx) = mpsc::channel();
     let clock: Arc<dyn contract::clock::Clock> = clock;

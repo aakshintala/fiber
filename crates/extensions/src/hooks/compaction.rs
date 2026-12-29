@@ -46,18 +46,15 @@ pub(super) fn before_compaction(
                 notices,
             };
         }
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
+        let name = entry.extension.as_str();
         let arg = shown(
             &messages,
             compaction,
             note.as_ref().map(|(_, text)| text.as_str()),
         );
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg, None, |value| {
-                let change = decode(&name, value)?;
+        let returned = entry
+            .call(arg, |value| {
+                let change = decode(name, value)?;
                 let changed = change.is_some();
                 Ok((change, changed))
             })
@@ -81,7 +78,7 @@ pub(super) fn before_compaction(
                     notices,
                 };
             }
-            Err(error) => notices.push(failed_notice(&name, &entry.failure(&error))),
+            Err(error) => notices.push(failed_notice(name, &entry.failure(&error))),
         }
     }
     if note.is_some() {

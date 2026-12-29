@@ -124,8 +124,6 @@ impl Starts {
             | Event::ExtensionUi(_)
             | Event::ExtensionMessage(_)
             | Event::ExtensionLog(_)
-            | Event::ExtensionHello(_)
-            | Event::ExtensionRequest(_)
             | Event::JobStarted(_)
             | Event::ExtensionExec(_)
             | Event::JobDelta(_)
@@ -577,50 +575,7 @@ const OUTPUT_LIMIT: u64 = 1_048_576;
 /// descriptor actually opened, so a path swapped for a link or a FIFO
 /// before the open changes nothing about what is read.
 pub(crate) fn read_external(path: &Path) -> Result<OutputRead, Unreadable> {
-    use std::io::Read as _;
-    // No `symlink_metadata` first: the open itself refuses a link, and
-    // `NONBLOCK` keeps a FIFO from blocking it. The `fstat` covers the
-    // descriptor actually opened, not the path.
-    let fd = rustix::fs::open(
-        path,
-        rustix::fs::OFlags::RDONLY
-            .union(rustix::fs::OFlags::NOFOLLOW)
-            .union(rustix::fs::OFlags::NONBLOCK)
-            .union(rustix::fs::OFlags::CLOEXEC),
-        rustix::fs::Mode::empty(),
-    )
-    .map_err(|error| {
-        // A link refuses with `LOOP`; a socket with `NXIO` on Linux and
-        // `OPNOTSUPP` on macOS: none is a regular file, without ever
-        // following or blocking on the path. Anything else is a read
-        // failure (missing, unreadable).
-        if error == rustix::io::Errno::LOOP
-            || error == rustix::io::Errno::NXIO
-            || error == rustix::io::Errno::OPNOTSUPP
-        {
-            Unreadable::NotRegular
-        } else {
-            Unreadable::Io
-        }
-    })?;
-    let opened = rustix::fs::fstat(&fd).map_err(|_| Unreadable::Io)?;
-    if rustix::fs::FileType::from_raw_mode(opened.st_mode) != rustix::fs::FileType::RegularFile {
-        return Err(Unreadable::NotRegular);
-    }
-    let file = std::fs::File::from(fd);
-    let mut capped = file.take(OUTPUT_LIMIT + 1);
-    let mut bytes = Vec::new();
-    capped.read_to_end(&mut bytes).map_err(|_| Unreadable::Io)?;
-    if bytes.len() as u64 > OUTPUT_LIMIT {
-        let size = capped
-            .get_ref()
-            .metadata()
-            .map_err(|_| Unreadable::Io)?
-            .len()
-            .max(bytes.len() as u64);
-        return Ok(OutputRead::Large { size });
-    }
-    Ok(OutputRead::Small(bytes))
+    log::read_output_file(path, OUTPUT_LIMIT)
 }
 
 /// The line replacing an output file the pass cannot read, plus newline.
@@ -818,42 +773,7 @@ impl Loop {
 /// a pre-existing sibling link never redirects the write; only a sibling
 /// this call created is removed on an error path.
 fn replace_external(path: &Path, bytes: &[u8]) -> Result<(), crate::Error> {
-    use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let mut name = path
-        .file_name()
-        .map(|name| name.to_owned())
-        .unwrap_or_default();
-    name.push(".fiber-redact");
-    let sibling = path.with_file_name(name);
-    let permissions = std::fs::metadata(path).map(|stat| stat.permissions()).ok();
-    let replaced = (|| -> std::io::Result<()> {
-        // A sibling this call did not create (a job could leave it as
-        // a link): unlink the name itself without following it, then
-        // create exclusively. Removing an absent name fails silently,
-        // so the open below reports the real error.
-        let _removed = std::fs::remove_file(&sibling);
-        let mut sibling_file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&sibling)?;
-        sibling_file.write_all(bytes)?;
-        sibling_file.sync_all()?;
-        drop(sibling_file);
-        if let Some(permissions) = permissions {
-            std::fs::set_permissions(&sibling, permissions)?;
-        }
-        std::fs::rename(&sibling, path)?;
-        Ok(())
-    })();
-    if replaced.is_err() {
-        let _removed = std::fs::remove_file(&sibling);
-    }
-    replaced.map_err(|source| log::Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    log::replace_output_file(path, bytes)?;
     Ok(())
 }
 

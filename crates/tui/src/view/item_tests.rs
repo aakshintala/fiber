@@ -2083,3 +2083,20 @@ fn an_item_views_transcript_draws_no_pin() {
         "no line target covers the transcript's first row"
     );
 }
+
+#[test]
+fn a_delegate_with_one_call_reads_the_singular() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = home(80, 24);
+    opened(&mut app);
+    app.set_now(clock.now(), wall_ms(&clock));
+    start_delegate(&mut app, wall_ms(&clock));
+    open_item(&mut app);
+    app.on_line(delegate_line(
+        "tool_call_completed",
+        wall_ms(&clock),
+        json!({"status": "completed", "content": [], "duration_ms": 1}),
+    ));
+    let (rows, _) = rendered(&app, 80, 24);
+    assert!(rows[3].contains("1 call · elapsed"), "{}", rows[3]);
+}

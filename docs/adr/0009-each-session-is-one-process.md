@@ -48,8 +48,8 @@ assumes the heavy end.
   ordinary client over the delegate's socket. The keeper holds a pipe to the
   delegate's stdin that it never writes to. End of file on that pipe starts
   the delegate's shutdown.
-- Every session starts its own MCP servers and process extensions, a
-  delegate included. Nothing is shared between sessions (`docs/mcp.md`,
+- Every session starts its own MCP servers and creates its own Lua extension
+  VMs, a delegate included. Nothing is shared between sessions (`docs/mcp.md`,
   "Where servers run"; `docs/extensions.md`).
 - An image child is a short-lived process, one per image. The session
   starts it by running `fiber` again with an internal command, not a door.
@@ -71,7 +71,7 @@ assumes the heavy end.
 ## Consequences
 
 - One process is one session: one log, one lock, one socket, one set of
-  Lua VMs, its own MCP servers and process extensions. Nothing in the process
+  Lua VMs, its own MCP servers. Nothing in the process
   has to ask which session it is in, and no MCP server or extension serves two
   sessions.
 - The Fiber harness has the same shape as every other harness: a child
@@ -95,7 +95,7 @@ assumes the heavy end.
   0.5 µs of CPU a line (Apple M3 Pro, macOS 26.6,
   [#226](https://github.com/aakshintala/fiber/issues/226#issuecomment-5906071958)).
 - No two sessions share anything in memory. Each pays for its own MCP
-  servers, process extensions and model catalog: with two Node MCP servers a
+  servers, extensions and model catalog: with two Node MCP servers a
   delegate adds about 100 MiB, about 1 GiB at the measured peak of 8
   delegates on macOS; with one Rust server, about 10 MiB. Servers start on
   their first call (`docs/mcp.md`), so a session pays only for the servers it
@@ -152,8 +152,7 @@ of the owner's three local servers: cursor-delegate works in the folder it
 started in, so a delegate in a worktree got the root's folder, and node_repl
 keeps a JavaScript kernel whose variables every sharing session would see. It
 also needs a rule for an elicitation no one can attribute, and a hub restart
-would restart servers under running sessions. Process extensions follow the
-same rule for the same reasons.
+would restart servers under running sessions.
 
 A hosted relay, as Claude Code's Remote Control uses. It works from any
 network with nothing installed on the phone. Fiber would have to run the

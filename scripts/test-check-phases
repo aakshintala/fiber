@@ -44,7 +44,9 @@ set -euo pipefail
 echo "cargo $*" >>"$CARGO_TRACE"
 case "$*" in
   'xtask select'*)
-    printf '%s\n' 'mode=crates' 'packages=log main' 'package_specs=log@0.0.0 main@0.0.0' \
+    packages='log main' specs='log@0.0.0 main@0.0.0'
+    [ "${WITHOUT_MAIN-}" != 1 ] || { packages=log specs=log@0.0.0; }
+    printf '%s\n' 'mode=crates' "packages=$packages" "package_specs=$specs" \
       'library_specs=log@0.0.0' 'extension_packages=extensions/hooks'
     ;;
   'xtask threads'*) echo 2 ;;
@@ -63,7 +65,7 @@ export PATH="$work/bin:$PATH" CARGO_TRACE="$work/calls" FAKE_TARGET="$work/targe
 run() {
   code=0
   : >"$CARGO_TRACE"
-  (cd "$work/fixture" && bash scripts/check --platform-only --base HEAD) >"$work/run.out" 2>&1 || code=$?
+  (cd "$work/fixture" && bash scripts/check "${@---platform-only}" --base HEAD) >"$work/run.out" 2>&1 || code=$?
 }
 # The phase names in the order their lines printed, and in the summary.
 timed() { sed -n 's/^== time: \(.*\) [0-9][0-9]*s$/\1/p' "$work/run.out" | paste -sd, -; }
@@ -75,7 +77,7 @@ called() { grep -Fqx "$1" "$CARGO_TRACE" || fail "missing call: $1"; }
 
 run
 [ "$code" -eq 0 ] || fail "passing run exited $code"
-all='selection,self-tests,lint,example build,test build,test run,leak probe,extension build and tests,doc tests,leak scan'
+all='selection,self-tests,lint,test build,test run,leak probe,extension build and tests,doc tests,leak scan'
 [ "$(timed)" = "$all" ] || fail "passing run timed: $(timed)"
 [ "$(summarised)" = "$all" ] || fail "passing run summarised: $(summarised)"
 [ "$(tail -1 "$work/run.out")" = 'scripts/check: PASS' ] || fail "PASS is not the last line"
@@ -88,6 +90,24 @@ called "leak-probe $specs"
 called 'fiber extension test extensions/hooks'
 ! grep -Eq '^cargo (run -q|build .*--bin fiber)' "$CARGO_TRACE" || fail "fiber was built again"
 
+# Parallel checks must keep lint, extensions and doc tests, but must not run
+# the suite a second time or spend another machine's time building its tests.
+run --platform-checks-only
+[ "$code" -eq 0 ] || fail "parallel checks exited $code"
+checks='selection,self-tests,lint,extension build and tests,doc tests,leak scan'
+[ "$(timed)" = "$checks" ] || fail "parallel checks timed: $(timed)"
+called "cargo clippy -q --keep-going --all-targets $specs -- -D warnings"
+called 'cargo build -q -p main --bin fiber --bin fiber-keeper'
+called 'fiber extension test extensions/hooks'
+called 'cargo test --doc -p log@0.0.0'
+! grep -Eq '^cargo nextest|^leak-probe' "$CARGO_TRACE" || fail "parallel checks ran nextest or its probe"
+
+# Without main selected nothing else builds the binaries a session case needs.
+WITHOUT_MAIN=1 run
+[ "$code" -eq 0 ] || fail "run without main exited $code"
+called 'cargo build -q -p main --bin fiber --bin fiber-keeper'
+called 'fiber extension test extensions/hooks'
+
 # A named build target puts the binary under that target's directory.
 mkdir -p "$work/target/some-target/debug"
 mv "$work/target/debug/fiber" "$work/target/some-target/debug/fiber"
@@ -98,7 +118,7 @@ mv "$work/target/some-target/debug/fiber" "$work/target/debug/fiber"
 
 FAIL_TESTS=1 run
 [ "$code" -eq 100 ] || fail "failing test run exited $code, not 100"
-failed='selection,self-tests,lint,example build,test build,test run,leak scan'
+failed='selection,self-tests,lint,test build,test run,leak scan'
 [ "$(timed)" = "$failed" ] || fail "failing run timed: $(timed)"
 [ "$(summarised)" = "$failed" ] || fail "failing run summarised: $(summarised)"
 [ "$(tail -1 "$work/run.out")" = 'scripts/check: FAIL (exit 100)' ] || fail "FAIL is not the last line"

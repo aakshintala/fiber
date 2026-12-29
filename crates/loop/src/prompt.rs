@@ -28,63 +28,181 @@ pub struct Deferrals {
     pub full_servers: std::collections::BTreeSet<String>,
 }
 
+/// How a tool is offered (`docs/tools.md`, "Which tools the model sees").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolMode {
+    /// Declared to the model.
+    #[default]
+    On,
+    /// Not declared; a script can call it.
+    ScriptOnly,
+    /// Not declared and never callable.
+    Off,
+}
+
+impl ToolMode {
+    /// The mode that says whether skills are listed.
+    pub(crate) fn listed(listed: bool) -> Self {
+        if listed { Self::On } else { Self::Off }
+    }
+
+    /// The mode the configuration value `name` names.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "on" => Some(Self::On),
+            "script_only" => Some(Self::ScriptOnly),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 /// The configuration's tool modes (`docs/tools.md`, "Which tools the
 /// model sees"): read when a preamble is built. `PromptInputs::new` leaves
 /// every tool on.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolModes {
-    /// `tools."<name>".mode` by tool name: `true` is on.
-    pub tools: std::collections::BTreeMap<String, bool>,
-    /// `tools_default` is `off`.
-    pub default_off: bool,
+    /// `tools."<name>".mode` by tool name.
+    pub tools: std::collections::BTreeMap<String, ToolMode>,
+    /// `tools_default`.
+    pub default: ToolMode,
+}
+
+/// The names one preamble build leaves undeclared, by what may still call
+/// them.
+#[derive(Debug, Default)]
+pub(crate) struct Undeclared {
+    /// Never callable.
+    pub(crate) off: std::collections::BTreeSet<String>,
+    /// Callable by a script.
+    pub(crate) script_only: std::collections::BTreeSet<String>,
 }
 
 impl ToolModes {
-    /// Whether the tool named `name` is on: its own mode wins, else
+    /// The mode the configuration gives `name`: its own wins, else
     /// `tools_default` for a built-in's name, whoever holds it, else on.
-    pub fn on(&self, name: &str) -> bool {
-        self.tools
-            .get(name)
-            .copied()
-            .unwrap_or_else(|| !(self.default_off && contract::tool::is_built_in(name)))
+    fn configured(&self, name: &str) -> ToolMode {
+        self.tools.get(name).copied().unwrap_or({
+            if contract::tool::is_built_in(name) {
+                self.default
+            } else {
+                ToolMode::On
+            }
+        })
     }
 
-    /// Whether any of Fiber's built-in tools is off.
+    /// The mode of the tool `name`: as configured, but the search tool
+    /// cannot be script-only and counts as off.
+    pub(crate) fn mode(&self, name: &str) -> ToolMode {
+        match self.configured(name) {
+            ToolMode::ScriptOnly if name == contract::provider::TOOL_SEARCH => ToolMode::Off,
+            mode @ (ToolMode::On | ToolMode::ScriptOnly | ToolMode::Off) => mode,
+        }
+    }
+
+    /// Whether the tool named `name` is script-only.
+    pub fn script_only(&self, name: &str) -> bool {
+        self.mode(name) == ToolMode::ScriptOnly
+    }
+
+    /// Whether the tool named `name` is declared to the model.
+    pub fn on(&self, name: &str) -> bool {
+        self.mode(name) == ToolMode::On
+    }
+
+    /// Whether the registered tool `name` is one a script cannot run: the
+    /// search tool and a tool that runs scripts, when configured
+    /// script-only.
+    fn unscriptable(
+        &self,
+        name: &str,
+        tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
+    ) -> bool {
+        self.configured(name) == ToolMode::ScriptOnly
+            && (name == contract::provider::TOOL_SEARCH
+                || tools
+                    .get(name)
+                    .is_some_and(|(_, tool, _)| tool.runs_scripts()))
+    }
+
+    /// Whether any of Fiber's built-in tools is not on.
     pub fn any_built_in_off(&self) -> bool {
         contract::tool::built_in_names().any(|name| !self.on(name))
     }
 
-    /// The built-in and registered names that are off.
-    pub(crate) fn off(
+    /// The built-in and registered names that are not declared.
+    pub(crate) fn undeclared(
         &self,
         tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
-    ) -> std::collections::BTreeSet<String> {
-        contract::tool::built_in_names()
+    ) -> Undeclared {
+        let mut undeclared = Undeclared::default();
+        for name in contract::tool::built_in_names()
             .map(|name| -> &str { name })
             .chain(tools.keys().map(String::as_str))
-            .filter(|name| !self.on(name))
-            .map(str::to_owned)
-            .collect()
+        {
+            match self.mode(name) {
+                ToolMode::On => {}
+                ToolMode::ScriptOnly if !self.unscriptable(name, tools) => {
+                    undeclared.script_only.insert(name.to_owned());
+                }
+                ToolMode::ScriptOnly | ToolMode::Off => {
+                    undeclared.off.insert(name.to_owned());
+                }
+            }
+        }
+        undeclared
     }
 
-    /// One notice for each mode set on a name no tool has: not a built-in's
-    /// and not registered.
-    pub(crate) fn unknown_notices(
+    /// One notice for each mode that does not do what it says: a name no
+    /// tool has, and a script-only mode on a tool a script cannot run.
+    pub(crate) fn notices(
         &self,
         tools: &std::collections::BTreeMap<String, crate::calls::Registered>,
     ) -> Vec<contract::events::Notice> {
-        self.tools
+        let unknown = self
+            .tools
             .keys()
             .filter(|name| !contract::tool::is_built_in(name) && !tools.contains_key(*name))
-            .map(|name| contract::events::Notice {
-                code: contract::ErrorCode::ConfigKeyIgnored,
-                message: format!(
-                    "`tools.\"{name}\".mode` has no effect: no tool is named `{name}`."
-                ),
-                extension: None,
-            })
-            .collect()
+            .map(|name| {
+                format!("`tools.\"{name}\".mode` has no effect: no tool is named `{name}`.")
+            });
+        let unscriptable = tools
+            .keys()
+            .map(String::as_str)
+            .chain(
+                (!tools.contains_key(contract::provider::TOOL_SEARCH))
+                    .then_some(contract::provider::TOOL_SEARCH),
+            )
+            .filter(|name| self.unscriptable(name, tools))
+            .map(|name| format!("`{name}` cannot be script-only, so `script_only` leaves it off."));
+        unknown.chain(unscriptable).map(notice).collect()
     }
+}
+
+/// A `config_key_ignored` notice saying `message`.
+fn notice(message: String) -> contract::events::Notice {
+    contract::events::Notice {
+        code: contract::ErrorCode::ConfigKeyIgnored,
+        message,
+        extension: None,
+    }
+}
+
+/// The notice for script-only tools no declared tool can reach, or `None`.
+pub(crate) fn unreachable_notice(
+    script_only: &[String],
+    runner: bool,
+) -> Option<contract::events::Notice> {
+    (!script_only.is_empty() && !runner).then(|| {
+        notice(format!(
+            "The model cannot reach the script-only tools {}: no tool that runs scripts is declared.",
+            script_only
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })
 }
 
 /// Where the session's docs line points (`docs/system-prompt.md`, "The
@@ -352,12 +470,15 @@ pub(crate) fn unattended_line(ask_user: bool) -> &'static str {
 /// The system prompt (`docs/system-prompt.md`, "The system prompt", R1
 /// with R4, R5, P2 and P3). `tools` is `(name, guidelines, deferred)` in
 /// any order; a deferred tool's guidelines are left out and the rest go
-/// in tool-name order. Empty parts leave no blank line.
+/// in tool-name order. `script_only` is the sorted names to list after
+/// them, empty when the section is left out. Empty parts leave no blank
+/// line.
 pub(crate) fn system_prompt(
     inputs: &PromptInputs,
     model: &str,
     unattended: bool,
     tools: &[(String, Option<String>, bool)],
+    script_only: &[String],
 ) -> String {
     // Part 1: Fiber's text, or the person's SYSTEM.md in its place.
     let first = match inputs.system.as_deref().and_then(present) {
@@ -431,10 +552,16 @@ pub(crate) fn system_prompt(
     };
     // Part 5: the person's APPEND_SYSTEM.md.
     let fifth = inputs.append.as_deref().and_then(present);
-    let mut parts = vec![first, third];
-    if let Some(second) = second {
-        parts.insert(1, second);
-    }
+    let scripted = (!script_only.is_empty()).then(|| {
+        fill(
+            message("script-only"),
+            &[("names", &script_only.join(", "))],
+        )
+    });
+    let mut parts = vec![first];
+    parts.extend(second);
+    parts.extend(scripted);
+    parts.push(third);
     if let Some(fourth) = fourth {
         parts.push(fourth);
     }
@@ -515,6 +642,13 @@ pub(crate) fn build(
     // Otherwise a per-tool key wins over `full_servers`, which wins over
     // the tool's own definition. A hosted tool is never effectively
     // deferred: the provider runs it, so there is nothing to load.
+    let script_only: Vec<String> = inputs
+        .modes
+        .undeclared(tools)
+        .script_only
+        .into_iter()
+        .filter(|name| tools.contains_key(name))
+        .collect();
     let on: std::collections::BTreeMap<String, crate::calls::Registered> = tools
         .iter()
         .filter(|(name, _)| inputs.modes.on(name))
@@ -622,7 +756,10 @@ pub(crate) fn build(
             (name.clone(), guidelines, *deferred)
         })
         .collect();
-    let system = system_prompt(inputs, model, unattended, &infos);
+    // A deferred tool is declared, so a deferred runner counts.
+    let runner = tools.values().any(|(_, tool, _)| tool.runs_scripts());
+    let listed: &[String] = if runner { &script_only } else { &[] };
+    let system = system_prompt(inputs, model, unattended, &infos, listed);
     // The definitions the request sends carry the effective flag, so the
     // wire and `preamble_built` agree on every tool (a key turning a tool
     // off, or a server declared in full, sends it in full). The
@@ -653,6 +790,7 @@ pub(crate) fn build(
     let event = contract::events::PreambleBuilt {
         // The loop sets it from the modes, beside the budget.
         built_in_off: false,
+        script_only,
         reason,
         model: model.to_owned(),
         context_window: inputs.context_window,
@@ -674,13 +812,14 @@ pub(crate) fn build(
 /// A definition's size is its serialized bytes at four bytes a token, and
 /// its source is the `registered_by` the event records.
 /// Exactly 10% is not over, so `>` compares the
-/// unrounded cross products. `deferring` is true exactly when the loop
-/// holds a search factory and the provider defers; when false the message
-/// ends with the sentence the doc's "Size warning" gives for a model
-/// without deferral. It never changes whether the notice exists.
+/// unrounded cross products. `supported` is true exactly when the loop
+/// holds a search factory and the provider defers, and `search_on` when
+/// `tool_search` is on. They choose the message's advice and last sentence
+/// as the doc's "Size warning" says, never whether the notice exists.
 pub(crate) fn definitions_notice(
     event: &contract::events::PreambleBuilt,
-    deferring: bool,
+    supported: bool,
+    search_on: bool,
 ) -> Option<contract::events::Notice> {
     let window = event.context_window;
     let mut sources: std::collections::BTreeMap<&str, u128> = std::collections::BTreeMap::new();
@@ -691,11 +830,20 @@ pub(crate) fn definitions_notice(
     let total: u128 = sources.values().sum();
     let largest = oversize(total, window, sources.into_iter().collect())?;
     let mut message = format!(
-        "Tool definitions declared in full are about {} tokens, over 10% of the {window}-token context window. Largest: {largest}. Leave tools out with `tools.disabled` in an MCP server's or extension's configuration, or defer one with `tools.\"<name>\".deferred`.",
+        "Tool definitions declared in full are about {} tokens, over 10% of the {window}-token context window. Largest: {largest}. Leave tools out with `tools.disabled` in an MCP server's or extension's configuration",
         total / 4,
     );
-    if !deferring {
+    message.push_str(if search_on {
+        ", or defer one with `tools.\"<name>\".deferred`."
+    } else {
+        "."
+    });
+    if !supported {
         message.push_str(" Deferral is off for this model, so every tool is declared in full.");
+    } else if !search_on {
+        message.push_str(
+            " Deferral is off because `tool_search` is off, so every tool is declared in full.",
+        );
     }
     Some(contract::events::Notice {
         code: contract::ErrorCode::ToolDefinitionsLarge,

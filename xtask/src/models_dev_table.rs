@@ -56,7 +56,8 @@ pub(crate) struct Package {
     /// An empty `levels` with no default means the model takes no level.
     /// A gateway (`opencode-go`, `opencode-zen`) model whose id no row
     /// here names takes the row of the direct-vendor package listing the
-    /// same id exactly, unless its own table names one.
+    /// same id exactly, else the levels models.dev's `reasoning_options`
+    /// advertise.
     pub(crate) thinking: &'static [(&'static str, &'static [&'static str], Option<&'static str>)],
 }
 
@@ -709,6 +710,10 @@ const OPENCODE_ZEN: Package = Package {
         // https://docs.recursive.com/guides/coding-agents: leave reasoning
         // effort out, since Flint always reasons, so Fiber sends no level.
         ("flint-40b-free", NO_LEVELS, None),
+        // https://models.dev/api.json (fetched 2026-12-28): no reasoning
+        // options, so Fiber sends no level. A row, unlike other new free
+        // models (owner, P-19598).
+        ("flint-v1.1-free", NO_LEVELS, None),
         // research/opencode-thinking/raw/zen-gemini-3-flash.json (every
         // level but xhigh 200s; xhigh 400s as an invalid thinking level).
         ("gemini-3-flash", OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX, None),

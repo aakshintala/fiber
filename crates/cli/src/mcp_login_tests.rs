@@ -535,7 +535,7 @@ fn a_logout_deletes_the_file_and_leaves_the_lock() {
     assert!(
         setup
             .home()
-            .join("credentials/mcp")
+            .join("locks/credentials/mcp")
             .join(format!("{KEY}.lock"))
             .exists()
     );

@@ -46,8 +46,8 @@ ephemeral event where it is display-only.
 
 | Module | Job |
 |---|---|
-| `contract` | The vocabulary every other module speaks: what an event looks like, what a command looks like, and what a tool, a provider and a hook must each be able to do, and the clock seam and the `Cancel` trait, re-exported from `support`. It contains no behaviour beyond checking that a value fits the vocabulary, and pure conversions of its own values, such as a wall time to milliseconds or to a UTC date. Parsing a command line (`CommandLine::deserialize`) and matching an answer to an interaction (`Interaction::fit`) count as checking that a value fits. |
-| `support` | Shared mechanisms with no domain knowledge: clock traits, process and manual clocks, deadlines and clock waits; the cancel signal and trait; process groups, ancestry and socket identity; poison-tolerant locks, admission and stoppable reads; line framing and counted body reads; one-line text and pacing; stable project keys; lowercase hex, percent-decoding and SHA-256; id generation, atomic writes, scrubbed `git` commands and starting child processes one at a time. |
+| `contract` | The vocabulary every other module speaks: what an event looks like, what a command looks like, and what a tool, a provider and a hook must each be able to do, and the clock seam and the `Cancel` trait, re-exported from `support`. It contains no behaviour beyond checking that a value fits the vocabulary, and pure conversions of its own values, such as a wall time to milliseconds or to a UTC date. It also holds caller attribution and the `from_session` refusal, which `hub` and `doors` must decide alike and neither may take from the other. Parsing a command line (`CommandLine::deserialize`) and matching an answer to an interaction (`Interaction::fit`) count as checking that a value fits. |
+| `support` | Shared mechanisms with no domain knowledge: clock traits, process and manual clocks, deadlines and clock waits; the cancel signal and trait; process groups, ancestry and socket identity; poison-tolerant locks, admission and stoppable reads; line framing and counted body reads; one-line text and pacing; stable project keys; lowercase hex, percent-decoding and SHA-256; the PKCE verifier and challenge, and reading and answering one loopback callback request; id generation, atomic writes, scrubbed `git` commands, Unix socket setup, starting child processes one at a time, and the websocket frame codec and accept key that `hub` and `net` share. |
 | `log` | Owns the session directory. The only thing that opens `events.jsonl`, holds the lock, mints `seq` and decides fsync order. Also hands events to whoever is watching. |
 | `diag` | The diagnostics leaf: the writer behind the per-process files in `logs/`, the operation timer (`diag::timed`) every timed place goes through, and the usage, rate and allocation folds. `log` re-exports its paths, and `tui` depends on it instead of on `log`. |
 | `loop` | Runs turns and steps (`docs/loop.md`). The only thing that decides what happens next. |
@@ -225,8 +225,7 @@ already expired (`docs/model-routing.md`, "Keys, tokens and OAuth").
 "here is what is about to happen: allow it, change it, or refuse it."
 Synchronous: the loop stops, asks, waits and honours the answer, under a
 timeout Fiber enforces. The hook points are `docs/extensions.md`, "Hooks". A hook is Lua in the
-session's process or a process extension answering over a pipe; either
-answers inside the turn, under the hook's timeout: the one it declared, or the extension's
+session's process and answers inside the turn, under the hook's timeout: the one it declared, or the extension's
 `hook_timeout_ms` when the person set it (`docs/configuration.md`).
 
 ## Asking a human
@@ -320,7 +319,7 @@ sit on a 2 MiB-aligned span, and the kernel backs its first touch with a
 `log` is not a thread. It is a shared object behind a lock: whoever emits an
 event calls it, and it mints `seq`, writes, fsyncs and fans out.
 
-Background jobs, delegates, MCP servers and process extensions each add one
+Background jobs, delegates and MCP servers each add one
 parked thread per blocking pipe or wait. Each Lua extension in use adds one thread,
 which blocks on that extension's inbox (`docs/extensions.md`, "How an
 extension runs"). That is affordable: 512 parked threads measured 11.6 MiB RSS

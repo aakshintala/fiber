@@ -1962,18 +1962,21 @@ fn a_shadowed_personal_provider_prints_one_notice() {
             // the lead plus one item line per load repeating it.
             assert!(out.contains("acme/repo-model"), "{out:?}");
             assert!(!out.contains("personal-model"), "{out:?}");
-            let shadowed: Vec<&str> = err
+            let (_, listed) = err
+                .split_once("2 extensions are shadowed:\n")
+                .unwrap_or_else(|| panic!("{err:?}"));
+            let shadowed: Vec<&str> = listed
                 .lines()
                 .filter(|line| line.contains("in place of your install"))
                 .collect();
-            assert_eq!(shadowed.len(), 3, "{err:?}");
-            assert!(
-                shadowed[0].starts_with("2 extensions are shadowed: "),
+            assert_eq!(shadowed.len(), 2, "{err:?}");
+            assert!(shadowed[0].starts_with("- "), "{err:?}");
+            assert_eq!(shadowed[0], shadowed[1]);
+            assert_eq!(
+                err.matches("in place of your install").count(),
+                2,
                 "{err:?}"
             );
-            assert!(shadowed[1].starts_with("- "), "{err:?}");
-            assert!(shadowed[2].starts_with("- "), "{err:?}");
-            assert_eq!(shadowed[1], shadowed[2]);
         },
     );
 }
@@ -2267,9 +2270,7 @@ fn models_groups_left_out_notices_by_code_in_order() {
     assert_eq!(out, "");
     assert_eq!(
         err,
-        "3 models are unconfigured: `acme`: 1 model needs the setting `region` for its base URL, \
-         which has no value. Run `fiber login acme`, or set `region` in `config/acme-ext.json` in \
-         Fiber home.\n\
+        "3 models are unconfigured:\n\
          - `acme`: 1 model needs the setting `region` for its base URL, which has no value. \
          Run `fiber login acme`, or set `region` in `config/acme-ext.json` in Fiber home. \
          (extension `acme-ext`)\n\
@@ -2302,7 +2303,7 @@ fn models_counts_models_not_notices_in_the_grouped_lead() {
     result.unwrap();
     assert_eq!(out, "");
     assert!(
-        err.starts_with("3 models are unconfigured: `acme`: 1 model needs the setting `region`"),
+        err.starts_with("3 models are unconfigured:\n- `acme`: 1 model needs the setting `region`"),
         "the lead counts all three models, not the two notices: {err:?}"
     );
     assert!(
@@ -2331,8 +2332,7 @@ fn models_keeps_the_per_model_notice_for_a_value_that_is_not_a_host() {
     assert!(out.contains("acme/keep"), "{out:?}");
     assert_eq!(
         err,
-        "2 models are unconfigured: The model `acme/hide-1` needs the setting `workspace` for \
-         its base URL, whose value is not a host.\n\
+        "2 models are unconfigured:\n\
          - The model `acme/hide-1` needs the setting `workspace` for its base URL, \
          whose value is not a host. (extension `acme-ext`)\n\
          - The model `acme/hide-2` needs the setting `workspace` for its base URL, \

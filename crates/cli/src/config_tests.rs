@@ -559,6 +559,99 @@ fn models(ids: &[&str]) -> serde_json::Value {
 }
 
 #[test]
+fn config_get_does_not_name_logged_out_cached_omissions() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["ok"]));
+    let mut omitted = model("gone");
+    omitted["omit_reason"] = json!("no callable surface");
+    config::write_model_cache(&setup.home(), "acme", &json!([omitted])).unwrap();
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &config::Secret::new("test-key".into()),
+    )
+    .unwrap();
+    let (result, _, err) = setup.get("model");
+    result.unwrap();
+    assert!(
+        err.contains("acme/gone"),
+        "credentialed omission lost: {err}"
+    );
+    assert!(config::delete_credential(&setup.home(), "acme", "default").unwrap());
+    let (result, _, err) = setup.get("model");
+    result.unwrap();
+    assert!(
+        !err.contains("acme/gone"),
+        "logged-out cached provider produced an omission notice: {err}"
+    );
+}
+
+#[test]
+fn config_set_model_names_cached_omissions_only_with_a_credential() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["ok"]));
+    let mut omitted = model("gone");
+    omitted["omit_reason"] = json!("no callable surface");
+    config::write_model_cache(&setup.home(), "acme", &json!([model("ok"), omitted])).unwrap();
+    let set = || {
+        let mut err = Vec::new();
+        run_set(
+            &setup.home(),
+            &setup.workspace(),
+            Layer::Global,
+            "model",
+            "acme/ok",
+            &mut err,
+            &fakes::clock::SystemClock,
+        )
+        .unwrap();
+        String::from_utf8(err).unwrap()
+    };
+    let err = set();
+    assert!(!err.contains("acme/gone"), "logged-out omission: {err}");
+    config::store_credential(
+        &setup.home(),
+        "acme",
+        "default",
+        &config::Secret::new("test-key".into()),
+    )
+    .unwrap();
+    let err = set();
+    assert!(
+        err.contains("acme/gone"),
+        "credentialed omission lost: {err}"
+    );
+}
+
+#[test]
+fn config_set_model_names_no_omission_when_the_configuration_does_not_load() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["ok"]));
+    // Only an omitted row is cached, so the reference goes unchecked.
+    let mut omitted = model("gone");
+    omitted["omit_reason"] = json!("no callable surface");
+    config::write_model_cache(&setup.home(), "acme", &json!([omitted])).unwrap();
+    let (_, project) = crate::project_of(&setup.home(), &setup.workspace()).unwrap();
+    let dir = setup.home().join("projects").join(project.as_str());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("config.json"), "{").unwrap();
+    let mut err = Vec::new();
+    run_set(
+        &setup.home(),
+        &setup.workspace(),
+        Layer::Global,
+        "model",
+        "acme/ok",
+        &mut err,
+        &fakes::clock::SystemClock,
+    )
+    .unwrap();
+    let err = String::from_utf8(err).unwrap();
+    assert!(!err.contains("acme/gone"), "unchecked omission: {err}");
+}
+
+#[test]
 fn a_thinking_level_suffix_is_accepted_and_written_as_typed() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));
@@ -679,11 +772,13 @@ fn a_model_id_holding_a_colon_matches_exactly_before_any_strip() {
 }
 
 #[test]
-fn a_reference_naming_no_installed_provider_is_accepted() {
+fn a_reference_naming_no_installed_provider_is_no_model() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));
-    setup.set(Layer::Global, "model", "zz/top").unwrap();
-    setup.set(Layer::Global, "model", "zz/top:high").unwrap();
+    for typed in ["zz/top", "zz/top:high"] {
+        let e = setup.set(Layer::Global, "model", typed).unwrap_err();
+        assert!(matches!(e, CliError::ModelNone { .. }), "{e:?}");
+    }
 }
 
 #[test]

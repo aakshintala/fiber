@@ -297,40 +297,6 @@ fn the_rail_shows_unless_config_hides_it() {
 }
 
 #[test]
-fn an_out_of_range_share_reads_as_the_default() {
-    let dir = fakes::TempDir::new("fiber-launch-range");
-    let workspace = dir.path().to_path_buf();
-    for (rail, panel, expected) in [
-        ("-1", "101", (15.0, 21.0)),
-        ("0", "100", (0.0, 100.0)),
-        ("100.5", "-0.5", (15.0, 21.0)),
-    ] {
-        let set_config = config(
-            dir.path(),
-            &workspace,
-            vec![
-                format!("tui.rail.width={rail}"),
-                format!("tui.panel.width={panel}"),
-            ],
-        );
-        let set = launch(
-            workspace.clone(),
-            &workspace,
-            &set_config,
-            tui::ThemeSetting::Follow,
-            dir.path(),
-            None,
-            Vec::new(),
-        );
-        assert_eq!(
-            (set.rail_share, set.panel_share),
-            expected,
-            "{rail} {panel}"
-        );
-    }
-}
-
-#[test]
 fn without_keys_anywhere_launch_keys_user_is_empty() {
     let dir = fakes::TempDir::new("fiber-launch-keys-empty");
     let workspace = dir.path().to_path_buf();
@@ -814,4 +780,66 @@ fn remote_keeps_the_embedded_changelog() {
     );
     assert_eq!(made.release_notes, baseline.release_notes);
     assert_eq!(made.version, baseline.version);
+}
+
+/// `--model <ref>:<level>` starts the session at that level, so the chips
+/// name the model and the level apart (`docs/model-routing.md`,
+/// "Thinking").
+#[test]
+fn a_thinking_suffix_on_the_model_flag_names_the_chips() {
+    let dir = fakes::TempDir::new("fiber-launch-suffix");
+    let workspace = dir.path().to_path_buf();
+    let identity = workspace
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("canonical: {err}"));
+    let overrides = vec!["model=fake/m:high".to_owned()];
+    let config = config(
+        dir.path(),
+        &workspace,
+        vec!["model=fake/m:high".to_owned(), "thinking=low".to_owned()],
+    );
+    let local = fresh_launch(&dir, &workspace, &identity, &config, None, overrides);
+    assert_eq!(local.model.as_deref(), Some("fake/m"));
+    assert_eq!(local.thinking.as_deref(), Some("high"));
+    // The start still carries the reference as typed.
+    assert_eq!(local.overrides, ["model=fake/m:high"]);
+    let hub = remote(local, "box");
+    assert_eq!(hub.thinking.as_deref(), Some("high"));
+}
+
+/// An exact reference outranks its reading as a `:<level>` suffix
+/// (`docs/model-routing.md`, "Naming a model").
+#[test]
+fn a_model_id_ending_in_a_level_word_stays_whole_on_the_chip() {
+    let dir = fakes::TempDir::new("fiber-launch-colon-id");
+    let workspace = dir.path().to_path_buf();
+    let identity = workspace
+        .canonicalize()
+        .unwrap_or_else(|err| panic!("canonical: {err}"));
+    crate::test_support::install_extension(
+        dir.path(),
+        "extensions/acme-ext",
+        serde_json::json!({
+            "name": "acme-ext",
+            "version": "v1.0.0",
+            "fiber": "0.1.0",
+            "api": extensions::API,
+        }),
+        &[(
+            "acme",
+            serde_json::json!({"name": "acme", "models": [{
+                "id": "m:high",
+                "protocol": "openai-responses",
+                "base_url": "http://127.0.0.1:1/v1",
+                "context_window": 1000,
+            }]}),
+        )],
+    );
+    let overrides = vec!["model=acme/m:high".to_owned()];
+    let config = config(dir.path(), &workspace, overrides.clone());
+    let local = fresh_launch(&dir, &workspace, &identity, &config, None, overrides);
+    assert_eq!(local.model.as_deref(), Some("acme/m:high"));
+    assert_eq!(local.thinking, None);
+    let hub = remote(local, "box");
+    assert_eq!(hub.thinking, None);
 }

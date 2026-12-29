@@ -54,7 +54,7 @@ pub(crate) fn run_bounded<S: AsRef<OsStr>>(
         .ok_or_else(|| io::Error::other("no command"))?;
     let now = clock.now();
     let deadline = now.checked_add(READ_LIMIT).unwrap_or(now);
-    let (wake_read, wake_write) = std::io::pipe()?;
+    let (wake_read, wake_write) = support::spawn::pipe()?;
     nonblocking(&wake_read);
     nonblocking(&wake_write);
     let mut child = support::spawn::spawn(

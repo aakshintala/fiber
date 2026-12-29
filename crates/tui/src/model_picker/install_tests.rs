@@ -971,3 +971,22 @@ fn ask_stale_asks_stale_and_keeps_every() {
     picker.ask_stale();
     assert_eq!(picker.want, Some(Refresh::Stale));
 }
+
+#[test]
+fn the_install_prompt_goes_once_a_provider_is_installed_from_the_picker() {
+    let mut picker = picker(Mode::Choose, &[], &["zeta"]);
+    assert_eq!(picker.take_read(), Some(Refresh::Stale));
+    picker.store(Ok(catalogue(&[], &["zeta"])));
+    picker.installs.start(start("zeta"));
+    picker.land_install("zeta".to_owned(), done(&[], vec![missing("zeta")]));
+    // The refresh the install asked answers with no model: no key yet.
+    assert_eq!(picker.take_read(), Some(Refresh::Stale));
+    picker.store(Ok(catalogue(&[], &[])));
+
+    assert!(view_of(&picker).status.is_empty());
+    picker.close();
+    picker.open(Mode::Choose, None);
+    assert_eq!(picker.take_read(), Some(Refresh::Stale));
+    picker.store(Ok(catalogue(&[], &[])));
+    assert!(view_of(&picker).status.is_empty());
+}

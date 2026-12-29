@@ -63,7 +63,18 @@ const MEMORY_EXPECTED_SEGMENTS: &[&[&str]] =
 /// "What each part holds").
 const SLUG: &str = "memory";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn memory_new_with_fm_root() -> Self;
+    fn memory(&self);
+    fn key(&self) -> String;
+    fn memory_machine_file(&self, name: &str, content: &str) -> PathBuf;
+    fn project_file(&self, name: &str, content: &str) -> PathBuf;
+    fn memory_run(&self, args: &[&str]) -> StdoutRun;
+    fn memory_remove_in_terminal(&self) -> String;
+    fn memory_ask(&self, responses: Vec<Response>) -> (StdoutRun, ProviderServer);
+}
+
+impl SetupExt for Setup {
     fn memory_new_with_fm_root() -> Self {
         let deadline = Deadline::start();
         let root = fakes::TempDir::new("fm");
@@ -299,11 +310,9 @@ fn a_fresh_install_lists_memory_enabled_and_starts_no_vm() {
         listed.stdout
     );
 
-    // The shipped package holds no code: no entry script, no TUI scripts,
-    // and no process program in its manifest.
+    // The shipped package holds no code: no entry script and no TUI scripts.
     assert!(!installed.join("init.lua").exists());
     assert!(!installed.join("tui").exists());
-    assert!(manifest.get("process").is_none());
 
     let (run, _) = setup.memory_ask(vec![hello()]);
     // The plain HELLO sequence: no `extension_failed`, no review.

@@ -35,12 +35,13 @@ pub(crate) type Generated = (Vec<Output>, Vec<String>);
 type ExistingModels = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
 
 /// The model keys `generate` reads, kept verbatim.
-const MODEL_KEYS: [&str; 7] = [
+const MODEL_KEYS: [&str; 8] = [
     "cost",
     "limit",
     "modalities",
     "name",
     "provider",
+    "reasoning_options",
     "status",
     "tool_call",
 ];
@@ -367,6 +368,58 @@ fn thinking_row<'a>(
         })
 }
 
+/// The thinking levels a model's `reasoning_options` advertise, in
+/// vocabulary order, or None when models.dev gives it no list. `effort`
+/// values are the levels, with `none` as `off`; a `toggle` beside `effort`
+/// adds `off`; anything else advertises no level. An effort value outside
+/// the vocabulary is dropped with a line in `notes`.
+fn catalog_levels(
+    package: &Package,
+    id: &str,
+    model: &Value,
+    notes: &mut Vec<String>,
+) -> Option<Vec<&'static str>> {
+    let options = model.get("reasoning_options").and_then(Value::as_array)?;
+    let has = |kind: &str| {
+        options
+            .iter()
+            .any(|option| option.get("type").and_then(Value::as_str) == Some(kind))
+    };
+    let mut named = BTreeSet::new();
+    let values = options
+        .iter()
+        .filter(|option| option.get("type").and_then(Value::as_str) == Some("effort"))
+        .filter_map(|option| option.get("values").and_then(Value::as_array))
+        .flatten();
+    for value in values {
+        let level = match value.as_str() {
+            Some("none") => Some("off"),
+            other => other,
+        };
+        match THINKING_VOCABULARY
+            .iter()
+            .find(|name| Some(**name) == level)
+        {
+            Some(name) => {
+                named.insert(*name);
+            }
+            None => notes.push(format!(
+                "models-dev: {}/{id} effort value {value} is not a thinking level; dropped",
+                stem(package)
+            )),
+        }
+    }
+    if has("effort") && has("toggle") {
+        named.insert("off");
+    }
+    Some(
+        THINKING_VOCABULARY
+            .into_iter()
+            .filter(|name| named.contains(name))
+            .collect(),
+    )
+}
+
 /// The generated Databricks thinking module, from the repository root:
 /// `cargo xtask models-dev` writes it beside the provider files.
 pub(crate) const DATABRICKS_THINKING: &str = "providers/databricks/thinking.lua";
@@ -631,8 +684,10 @@ pub(crate) fn merge_databricks_thinking(
 }
 
 /// One generated model: its derived fields, then the table layers, with a
-/// later key replacing an earlier one. `None` means a gateway model has no
-/// thinking row in either its table or checked-in provider file.
+/// later key replacing an earlier one. A gateway model's thinking levels come
+/// from its own row, a direct vendor's row, models.dev's `reasoning_options`,
+/// then the checked-in provider file, and are empty when none names any.
+/// `None` means a new gateway `-free` model with no row, which stays out.
 fn generate_model(
     packages: &[Package],
     package: &Package,
@@ -640,6 +695,7 @@ fn generate_model(
     id: &str,
     model: &Value,
     existing: Option<&Map<String, Value>>,
+    notes: &mut Vec<String>,
 ) -> Result<Option<Map<String, Value>>, String> {
     let mut generated = Map::new();
     generated.insert("base_url".to_owned(), Value::from(package.base_url));
@@ -708,21 +764,32 @@ fn generate_model(
             generated.insert(key, value);
         }
     }
-    if let Some((levels, default)) = thinking_row(packages, package, id) {
-        generated.insert(
-            "thinking_levels".to_owned(),
-            Value::Array(levels.iter().map(|level| Value::from(*level)).collect()),
-        );
+    let kept = existing.and_then(|fields| fields.get("thinking_levels"));
+    let row = thinking_row(packages, package, id);
+    // Free models are served for OpenCode's own harness (owner, #5103), so
+    // a new one waits for a row.
+    if row.is_none() && kept.is_none() && is_gateway(package) && id.ends_with("-free") {
+        return Ok(None);
+    }
+    let advertised = if row.is_none() && is_gateway(package) {
+        catalog_levels(package, id, model, notes)
+    } else {
+        None
+    };
+    if let Some((levels, default)) = row {
+        generated.insert("thinking_levels".to_owned(), Value::from(levels));
         if let Some(default) = default {
             generated.insert("thinking_default".to_owned(), Value::from(default));
         }
-    } else if let Some(levels) = existing.and_then(|fields| fields.get("thinking_levels")) {
+    } else if let Some(levels) = advertised {
+        generated.insert("thinking_levels".to_owned(), Value::from(levels));
+    } else if let Some(levels) = kept {
         generated.insert("thinking_levels".to_owned(), levels.clone());
         if let Some(default) = existing.and_then(|fields| fields.get("thinking_default")) {
             generated.insert("thinking_default".to_owned(), default.clone());
         }
     } else if is_gateway(package) {
-        return Ok(None);
+        generated.insert("thinking_levels".to_owned(), Value::Array(Vec::new()));
     }
     Ok(Some(generated))
 }
@@ -796,10 +863,20 @@ fn generate_with_existing(
                 left_out.push(line);
                 continue;
             }
-            let Some(generated_model) =
-                generate_model(packages, package, protocol, id, model, existing)?
+            let Some(generated_model) = generate_model(
+                packages,
+                package,
+                protocol,
+                id,
+                model,
+                existing,
+                &mut left_out,
+            )?
             else {
-                left_out.push(format!("skipped {}: {id}: no thinking row", stem(package)));
+                left_out.push(format!(
+                    "models-dev: {}/{id} is a free model with no thinking row; left out",
+                    stem(package)
+                ));
                 continue;
             };
             generated.push((id.clone(), generated_model));

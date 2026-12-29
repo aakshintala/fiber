@@ -622,6 +622,41 @@ fn ask_resume_recreates_a_removed_worktree_at_the_new_head() {
     assert_eq!(server.requests().len(), 3);
 }
 
+/// The rebuilt worktree names the written file it lacks, so the terminal
+/// drops it from "Changed files" (`docs/events.md`, `fiber_started`).
+#[test]
+fn ask_resume_of_a_deleted_dirty_worktree_names_the_lost_file() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([write_call("lost.txt", "hi\n"), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+    let first = first_run(&setup);
+    let lost = first.path.join("lost.txt");
+    assert!(lost.exists(), "the dirty worktree is kept");
+    fs::remove_dir_all(&first.path).unwrap();
+
+    let out = run_to_exit(
+        setup.deadline,
+        "`fiber ask --resume` of a deleted worktree to exit",
+        ask_command(
+            &setup,
+            &setup.workspace(),
+            &[],
+            &["ask", "--resume", &first.id, "hi"],
+        ),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        lines(&out)[0]["payload"]["gone"],
+        json!([lost.to_string_lossy()])
+    );
+}
+
 #[test]
 fn a_clean_recreated_worktree_is_removed_again() {
     let setup = Setup::new();
@@ -1040,4 +1075,62 @@ fn a_missing_key_in_a_worktree_carries_the_doctor_line_first() {
         message.starts_with("no key for fake: run `fiber login fake`\n"),
         "{message}"
     );
+}
+
+/// A turn interrupted after it edited a tracked file keeps the worktree,
+/// its branch and the edit; the repository's own copy is untouched
+/// (`docs/delegates.md`, "Worktrees").
+#[test]
+fn an_interrupted_ask_worktree_keeps_its_uncommitted_edit() {
+    let setup = Setup::new();
+    let edit = stream(&[function_call(
+        "e1",
+        "edit",
+        &json!({"path": "file.txt", "edits": [{"old_text": "x", "new_text": "edited"}]}),
+    )]);
+    // The reply after the edit never finishes, so the signal finds the
+    // turn running.
+    let stalled = Response::stall(200, "", 100_000).header("content-type", "text/event-stream");
+    let server = ProviderServer::start([edit, stalled]).unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+
+    let child = ask_command(
+        &setup,
+        &setup.workspace(),
+        &[],
+        &["ask", "--worktree", "edit it"],
+    )
+    .spawn()
+    .unwrap();
+    let fiber_pid = child.id();
+    let watchdog = Watchdog::group(fiber_pid);
+    assert!(
+        server.await_requests(2, setup.deadline),
+        "the edit's result reached the provider"
+    );
+    fakes::kill_pid(fiber_pid, "INT").unwrap();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+    let out = match setup.deadline.recv(&finished) {
+        Ok(out) => out.unwrap(),
+        Err(_) => panic!("waited for `fiber ask --worktree` to exit on SIGINT"),
+    };
+    assert_eq!(
+        out.status.code(),
+        Some(130),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let found = lines(&out);
+    let first = started(&found);
+    let path = PathBuf::from(first["payload"]["workspace"].as_str().unwrap());
+    let branch = first["payload"]["worktree"]["branch"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(path.join("file.txt")).unwrap(), "edited");
+    assert!(branch_exists(setup.deadline, &setup.workspace(), branch));
+    assert_eq!(
+        fs::read_to_string(setup.workspace().join("file.txt")).unwrap(),
+        "x"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
 }

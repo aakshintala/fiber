@@ -482,7 +482,8 @@ pub fn prepare(
 ) -> Result<Prepared, SetupError> {
     use landlock::{Access as _, Compatible as _, RulesetAttr as _, RulesetCreatedAttr as _};
     check_available(settings, workspace)?;
-    let selected = landlock::ABI::V2;
+    // ABI 3 adds the truncate right; BestEffort drops it on an ABI 2 kernel.
+    let selected = landlock::ABI::V3;
     let mut rules: Vec<landlock::PathBeneath<OwnedFd>> = Vec::new();
     let temp = std::env::temp_dir();
     // Grant the resolved writable roots, so an aliased workspace stays
@@ -515,6 +516,7 @@ pub fn prepare(
             .iter()
             .map(|root| ("worktree Git data", root.as_path())),
     );
+    let mut granted_folders = Vec::new();
     for (label, root) in roots {
         let resolved = std::fs::canonicalize(root).map_err(|source| SetupError::Resolve {
             label,
@@ -528,14 +530,24 @@ pub fn prepare(
         let rule_fd = open_nofollow(&resolved)?;
         let access = landlock::AccessFs::from_all(selected);
         rules.push(landlock::PathBeneath::new(rule_fd, access));
+        granted_folders.push(resolved);
+    }
+    if let Some(path) = baseline {
+        protected::provenance::record(path, &granted_folders).map_err(|source| {
+            SetupError::Open {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
     }
     // Git opens /dev/null read-write on the commit path. The device is a
-    // sink, so grant exactly the device literal with read and write only:
+    // sink, so grant exactly the device literal with read, write and truncate:
     // no subpath, no /dev prefix, no other device. macOS already ships the
     // same literal grant in its Seatbelt profile.
     let null_fd = open_nofollow(Path::new("/dev/null"))?;
     let null_access = landlock::BitFlags::from_flag(landlock::AccessFs::ReadFile)
-        .union_c(landlock::BitFlags::from_flag(landlock::AccessFs::WriteFile));
+        .union_c(landlock::BitFlags::from_flag(landlock::AccessFs::WriteFile))
+        .union_c(landlock::BitFlags::from_flag(landlock::AccessFs::Truncate));
     rules.push(landlock::PathBeneath::new(null_fd, null_access));
     // Git before 2.50 reads /dev/urandom to name its temporary files, so
     // `git add` needs it. Random bytes say nothing about the machine, so

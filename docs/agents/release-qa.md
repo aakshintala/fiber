@@ -10,10 +10,10 @@ below).
 
 ## Passes and coverage
 
-The pinned issue "Release QA coverage" has one row per user-visible feature:
-its doc, the build it was last tried on, the date and the result. Every pass
-starts from its gaps. Fiber's role updates the checklist from testers' reports
-when a pass ends, and adds a row when a feature ships.
+The checklist, `docs/agents/release-qa-coverage.md`, has one row per
+user-visible feature: its doc, the build it was last tried on, the date and the
+result. Every pass starts from its gaps. Fiber's role updates the checklist
+from testers' reports when a pass ends, and adds a row when a feature ships.
 
 A **release pass** runs rounds of testers until every checklist feature has
 been tried against its docs. A row tried on an earlier build still counts if no
@@ -43,7 +43,8 @@ report; Fiber's role decides and writes the reason on the finding's ticket.
 
 One page for each tester, written by Fiber's role for that pass. It names:
 
-- the build under test: its version and full commit
+- the build under test: the candidate's version and full commit for release or
+  scoped release QA; a nightly version and commit for a separate nightly pass
 - how to reach the test machine, and the tester's own user on it
 - the model to use, and which providers are signed in
 - the features to test, in the pass's coverage order, each with its ticket or
@@ -60,9 +61,11 @@ Fiber and the testers' work.
 
 - Use only your own user, and stay inside its home directory. No `sudo`.
 - When the pass covers the update or a standing check needing step 0, do step 0
-  first. Before testing, verify that `fiber --version` names the build's commit
-  and `fiber extension list` shows every first-party extension at that commit.
-  If either differs, stop and report it.
+  first. Before testing, verify that `fiber --version` names the candidate's
+  final version and commit. In `fiber extension list`, bundled first-party rows
+  must have that version; `hooks` has the newest stable version because the
+  candidate has no own `v<version>` tag yet. A nightly instead checks every
+  first-party row against its own build. If either differs, stop and report it.
 - Never mix one build's binary with another's extensions.
 
 **Step 0** updates a machine that has the last stable release, with real
@@ -74,10 +77,14 @@ so one tester does it before anything else:
    one with a background job still running.
 2. For each, record the turn count, the last lines, and the SHA-256 and length
    of its `events.jsonl`.
-3. Leave the job's session open, and update from another window with
-   `fiber update --channel nightly`. Record the output, exit code and time.
+3. Leave the job's session open. For release QA, install the named candidate
+   from another window with `scripts/install-candidate <version>` (below),
+   preserving the existing home and sessions. Record output, exit code and
+   time. For a separate nightly pass, use `fiber update --channel nightly`.
 4. Each closed session's log must still start with exactly the bytes it had.
-5. Run the update again. It must change nothing and exit 0.
+5. Repeat the candidate install (or the nightly update for a nightly pass).
+   Session logs must keep their prefixes, and the installed version and commit
+   must stay the same. The repeated nightly update must change nothing and exit 0.
 
 ## Installing a candidate
 
@@ -92,8 +99,10 @@ scripts/install-candidate 1.2.0
 It downloads `candidate-1.2.0`'s files and serves them as `download/v1.2.0/`
 on this machine, then runs the candidate's own `install.sh` against them. Arguments after the version reach
 `install.sh`. No nightly is deleted or replaced to test a commit, and old
-candidates are kept. This is an extra way to install the build under test:
-step 0 still updates from the last stable release through the nightly channel.
+candidates are kept. Release and scoped release passes run on this candidate,
+including step 0's real-session machine; do not substitute a nightly or mix
+candidate binaries with nightly extensions. The installer preserves the home
+and session logs, whose exact prefixes step 0 checks.
 On a candidate, `fiber update` fails until a release at or above its version
 exists: its own version's stable download path is not published yet. A tester's
 failed `1.2.0` updates to `1.2.1` as usual once that release is published.

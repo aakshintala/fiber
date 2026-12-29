@@ -737,7 +737,7 @@ fn a_positive_count_is_a_whole_number_above_zero() {
 }
 
 #[test]
-fn a_tool_mode_takes_only_on_or_off_and_a_repository_sets_neither_key() {
+fn a_tool_mode_takes_three_values_and_a_repository_sets_neither_key() {
     let global = crate::Source::Global("config.json".into());
     let checked = |source: &crate::Source, text: &str| {
         let layer: serde_json::Map<String, serde_json::Value> =
@@ -750,11 +750,16 @@ fn a_tool_mode_takes_only_on_or_off_and_a_repository_sets_neither_key() {
         r#"{"tools_default": "off", "tools": {"shell": {"mode": "on"}}}"#,
     )
     .expect("on and off are values");
-    assert!(notices.is_empty(), "{notices:?}");
-    assert_eq!(kept.get("tools_default"), Some(&serde_json::json!("off")));
     for text in [
         r#"{"tools_default": "script_only"}"#,
         r#"{"tools": {"shell": {"mode": "script_only"}}}"#,
+    ] {
+        assert!(checked(&global, text).is_ok(), "{text}");
+    }
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(kept.get("tools_default"), Some(&serde_json::json!("off")));
+    for text in [
+        r#"{"tools_default": "hidden"}"#,
         r#"{"tools": {"shell": {"mode": true}}}"#,
     ] {
         assert!(checked(&global, text).is_err(), "{text}");

@@ -2,6 +2,9 @@
 
 ## Pull-request summary
 
+**Recommendation:** do not start steps 2 to 7 for build speed; the trial of
+step 2 missed its bar. Step 1 is not expected to meet its bar either.
+
 **First move:** select whole integration-test areas for changes confined to
 `crates/main/tests/<area>/`, not individual test names. Keep the executable
 unit tests, safety tests and timing tests. Source changes still select all of
@@ -11,7 +14,10 @@ check; this document changes no selection rule.
 **Saving:** replaying 340 merged changes selects fewer tests for 18 changes.
 Using the locally available historical test means, it removes 296.77 summed
 test-minutes, or **52.37 test-seconds per merged change**. That is an estimate
-of test work, not CI elapsed time or compilation time. The first source split,
+of test work, not CI elapsed time or compilation time. In job time it is
+**about 13 seconds per run of the tests**: in run 52153700810, 1,491 summed
+test-seconds took 374 seconds of job time, about 4 to 1. It is less at that
+run's 786 seconds for `main`, against 1,300 in the means used here. The first source split,
 `terminal-extensions`, follows the pilot; source extraction alone is credited
 with **zero additional test-time saving** until tests move or selection changes.
 
@@ -19,6 +25,11 @@ with **zero additional test-time saving** until tests move or selection changes.
 the first package move. Only edits to its source and test files pause, not use
 of the installed Fiber. All later moves have separate windows of at most
 three hours, with the larger work split before moving it.
+
+**The pilot is not expected to meet its bar.** The bar below is 0.5 minutes
+(30 seconds) of job time; the arithmetic gives about 13. Adding the step 8b
+replay gives about 66 summed seconds, or 17 seconds of job time, which also
+misses it ([below](#replaying-step-8b)).
 
 **Bar:** the pilot must save **0.5 summed gated-check job-minutes per merged
 change**, including build and setup costs, over at least 30 merged changes,
@@ -63,10 +74,46 @@ Evidence used:
   boundaries, not a timing prediction for this source tree or Linux.
 
 There is no GitHub sign-in here. Open-ticket lists, complete CI failure logs,
-and the exact elapsed figures for run 52153700810 are unavailable. The review
+and run 52153700810 gives only its job time and summed time. The review
 owner must fill the ticket lists below. Missing failure messages remain
 unknown, not evidence that a failure was harmless or a flake. No app build,
-test suite, mutation run or compilation benchmark was run for this design.
+test suite, mutation run or compilation benchmark was run for the design
+itself; the later [trial](#trial-does-moving-code-out-of-main-make-builds-faster)
+did time builds.
+
+**Faster builds were trialled and the move in step 2 missed its bar**
+([Trial](#trial-does-moving-code-out-of-main-make-builds-faster)). Steps 2 to
+7 are not recommended.
+
+## Trial: does moving code out of main make builds faster?
+
+The move in step 2 was made on a trial branch, not merged, and compared with
+its base on one Linux host, three interleaved pairs per case, running
+`cargo nextest run --no-run --workspace`. Every timing and the method are in
+[`research/main-split-trial/README.md`](../research/main-split-trial/README.md).
+
+| One-line edit, or none | Base median | Trial median |
+| --- | ---: | ---: |
+| Source in the moved code | 7.3 s | 14.3 s (97% slower) |
+| Unit test in the moved code | 5.9 s | 2.9 s (52% faster) |
+| Source elsewhere in `crates/main/src` | 7.0 s | 6.3 s |
+| Clean test build | 667 s | 767 s (15% slower, within the noise) |
+
+**The bar is not met.** It asked for a median test build after an edit in the
+moved code at least 20% faster, and a clean one no more than 5% slower. A
+source edit got slower: once the code is a library that `main` depends on,
+Cargo also rebuilds all 16 integration-test programs under `crates/main/tests/`,
+which an edit inside the `fiber` binary does not. The clean pairs ranged from
+18% faster to 23% slower, so they settle nothing.
+
+For steps 2 to 7: each moves code into a library below `main`, so each would
+add this rebuild to source edits in what it moves. Test-only edits do get
+cheaper, by about 3 seconds here. Stop: do not do the split for build speed,
+and try no further move under this trial.
+
+On the unchanged tree, a one-line edit in `tui` rebuilds in about 23 seconds.
+The 16 programs take about 19 summed seconds of that, but never compile alone:
+moving them would have saved no elapsed time on that edit, on that host.
 
 ## Source: the end state
 
@@ -262,7 +309,7 @@ assigned, or a dependency whose consumption is not explained, selects all.
 | --- | --- | --- |
 | `commands/` | P: Core, Commands, Terminal, Models, Services. Many command tests attach or start a session. | Move parser/argument examples only to invocation if they exercise no real shell/process boundary. Keep actual commands, startup failure/exit, stdout errors, changed-files editor, setup/import and remote operations as P. `install_script`, `release_install`, `release_pack`, `release_notes`, `update` remain installed/release command tests; scripts/manifests/release workflow changes still run everything. |
 | `delegation/` | P: Core, Models, Services, doors, hub, invocation, cli. | Keep ask, worktree, provider-message/final-message, supervision and tool-mode paths through actual child processes. New service port tests may move non-process cases, but do not replace parent/child lifetime and routed-message assertions with mock callbacks. |
-| `extension_host/` | P: Core, Services, Commands, Models, Terminal. | Registration/preparation cases may become L through session-services or configuration-host once the same event/hook path is callable. Keep real process extensions, repository approval/load, extension case driver, shutdown, terminal callbacks and reload/resume wiring. No blanket move of this directory. |
+| `extension_host/` | P: Core, Services, Commands, Models, Terminal. | Registration/preparation cases may become L through session-services or configuration-host once the same event/hook path is callable. Keep repository approval/load, extension case driver, shutdown, terminal callbacks and reload/resume wiring. No blanket move of this directory. |
 | `hub_daemon/` | P: Core, hub, doors, cli, invocation, configuration-host, Models, Services, terminal-entry, tui. | Keep socket ownership, env, pairing/remote terminal, restart/feed, cross-version stop, keeper and shutdown tests through the real hub/keeper executables. Pure protocol tests already have lower owners; don't downgrade these process proofs. |
 | `providers/` | P: Core, Models, Services, Commands, Terminal. | Request construction/parser tests can be L in provider/routing; installed provider scripts still run via extensions. Retain login/credential signal and timeout, picker keys/names, model switch, hub-env and real binary request assembly as P. Preserve live tests' current opt-in/ignored status; narrowing must not enable paid network calls. |
 | `screens/` | P: Core, Terminal, Models, Services, Commands. | Keep all present screen bodies as P unless a separately demonstrated equivalent lower seam exists. They prove attachment, input delivery, event ordering, terminal restoration and actual drawing together. Screens are not merely snapshots. |
@@ -420,6 +467,30 @@ the reduction is 4.58% of that modeled main work, not of elapsed checks.
 Using the ticket's single-run weights instead would be a different estimate;
 we do not present the two as confirmation of one timing measurement.
 
+### Job time beside summed test time
+
+Summed test time adds every test's duration; tests run side by side, so job
+time is shorter. Run 52153700810 gives the ratio used here: 1,491 summed
+seconds in 374 seconds of job time, about 4 to 1. It is one run, so each job
+time below is an estimate.
+
+| Saving, per merged change | Summed test seconds | Job seconds |
+| --- | ---: | ---: |
+| Step 1 | 52 | about 13 |
+| Steps 1 and 8b | 66 | about 17 |
+| Bar | not comparable | 30 |
+
+### Replaying step 8b
+
+Replaying the named-package table of [the area
+dispositions](#tests-classify-the-whole-current-tree) over the same 340
+changes adds **about 77 summed test-minutes** to step 1's 297, taking the
+total to about 66 summed seconds, or 17 seconds of job time, per merged
+change. Assumption: today's crates stand in for the packages not yet split
+out, and any change to `crates/main/src` runs everything. The savings come
+from 43 changes. The script is in
+[`research/main-split-trial/README.md`](../research/main-split-trial/README.md).
+
 ### Failure replay changed the proposal
 
 The local JUnit extract contains 108 failure/rerun records, 72 in main,
@@ -526,17 +597,19 @@ not earn a fictional share of main's integration-test cost.
 | Step | Deliverable and completion criterion | Incremental test saving in the 340-change replay | Compilation saving / reason to do it |
 | --- | --- | --- | --- |
 | 0 | Shadow plan output only: area identities, fixture consumers and A are compared to the existing selected tests; complete failure replay, second-role agreement. | 0 | No saving; detects mapping errors without weakening the check. |
-| 1 (first build) | Test-only nine-area selection plus A; pilot and rollback switch. Source changes unchanged. | 296.775 summed test-minutes total; 0.873 per merged change. | Usually none: Cargo may still compile all main integration targets unless build enumeration is narrowed as well. Record this, do not claim skipped execution saves linking. |
-| 2 | First source split: terminal-extensions and adjacent tests. Follow immediately after a successful pilot, not after a general selector rewrite. | 0 additional credited. Later unit-test-only edits can avoid main; no per-feature timing estimate available. | An edit to its own tests compiles the new library/test and its dependencies, not main's large unit target. Source changes still rebuild dependent executables. Establish actual rustc/link costs before proceeding. |
+| 1 (first build) | Test-only nine-area selection plus A; pilot and rollback switch. Source changes unchanged. **Not expected to meet its bar: about 13 job-seconds against 30.** | 296.775 summed test-minutes total; 0.873 per merged change, about 13 seconds of job time. | Usually none: Cargo may still compile all main integration targets unless build enumeration is narrowed as well. Record this, do not claim skipped execution saves linking. |
+| 2 | First source split: terminal-extensions and adjacent tests. **Not recommended: [trialled](#trial-does-moving-code-out-of-main-make-builds-faster), bar missed.** | 0 additional credited. Later unit-test-only edits can avoid main; no per-feature timing estimate available. | Measured: a unit-test edit builds 52% faster, a source edit 97% slower, because main's integration tests are rebuilt too. |
 | 3a / 3b | keeper-runtime including adoption, then invocation including dynamic completion. Shared ID validation first, version input explicit. Each is independently revertible. | 0 additional credited for each; existing main program coverage remains. | Stops keeper source being compiled independently through both executable module roots; argv tests no longer compile session logic. Thin roots may still relink. |
 | 4a / 4b | Extract routing reads, then application-settings and the sandbox latch seam. Keep these as two patches; no all-feature facade. | 0 additional credited for each. | Settings/credential tests gain smaller targets; shared routing changes still fan out widely, intentionally. This stage enables configuration-host without importing the runtime knot. |
 | 5a / 5b | Extract repository-set loader and MCP declaration formatting; move configuration-host and its tests next. | 0 additional credited for each. | Configure/model-list tests need no session assembly/keeper binary. Snapshot and fault-input paths stay valid. |
 | 6a / 6b / 6c | Prepare service consumer ports in place (delegate launch, MCP late registration, model host); move session-services; move session-runtime. | 0 additional credited for each until cases demonstrably move lower. | The runtime depends on services, never vice versa. Tool/delegate/MCP adapter tests can compile without terminal/argv/root; runtime tests compile no terminal UI. |
 | 7a / 7b / 7c | Move terminal-entry; move command-adapters/hub-entry adapters; move extension-case adapters and remove feature functions from executable roots. | 0 additional credited for each. | Command/terminal setup tests get dedicated targets. Main is finally just composition; roots remain cheap but real binary links are unavoidable. |
 | 8a | Move only proven lower-layer cases: synthetic PTY driver self-tests first, then public-entry cases one area per patch. Keep wiring proofs. | Not measured. Upper bound for the entire current screen_looks target is 155.880 seconds per selected run, **not** the saving from its small movable subset. | Can avoid building Fiber for driver tests; remaining program cases still build it. Re-time each moved identity, don't divide by source lines. |
-| 8b | Enable named-package selection of P areas, one reviewed row at a time, only with complete dependency/input mapping and paired failure replay. | Not measured; retain **0 credited additional saving** in the business case until measured. Conservative table has wide overlaps; many Core changes will still run everything. | Build selected test targets rather than an unrestricted main no-run build; measure binary link counts. Do not infer test scope from the executable's Cargo dependency closure alone. |
+| 8b | Enable named-package selection of P areas, one reviewed row at a time, only with complete dependency/input mapping and paired failure replay. | Replayed at about 77 summed test-minutes, to about 17 job-seconds per merged change with step 1 ([assumption](#replaying-step-8b)); not measured in CI. Conservative table has wide overlaps; many Core changes will still run everything. | Build selected test targets rather than an unrestricted main no-run build; measure binary link counts. Do not infer test scope from the executable's Cargo dependency closure alone. |
 
-Steps 2–7 are the whole source split, not an optional single new library
+The trial does not support steps 2–7 as a way to faster builds; the
+compilation column above is the design's expectation, not a measurement, except
+for step 2. Steps 2–7 are the whole source split, not an optional single new library
 leaving the rest in main. They deliberately claim compilation isolation,
 not unmeasured execution savings. There are also **7** historical diffs confined
 to main's source unit-test files and plain docs in this population. Count
@@ -743,6 +816,11 @@ Retain without qualification:
 > specified schedules. A selection failure fails CI, never skips a check.
 
 ## Decision requested at review
+
+Stop the source split as a way to faster builds: its first step missed the
+trial's bar. Step 1 is not expected to meet its 0.5-minute bar, with or without
+step 8b, so do not build it on this arithmetic. The paragraph below is what the
+design asks of review if either is taken up anyway.
 
 Approve the ownership/DAG and the bounded pilot, not an immediate general
 semantic test selector. Fiber must supply open-ticket coordination lists,

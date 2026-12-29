@@ -297,6 +297,23 @@ fn a_run_stays_in_the_box_with_no_message_held() {
 }
 
 #[test]
+fn a_delete_entered_before_the_open_ends_stays_and_asks_on_the_next_enter() {
+    let mut app = resuming();
+    let ack = connect(&mut app);
+    let full = raise(&mut app, &ack);
+    assert_eq!(enter(&mut app, "/delete"), Effect::None);
+    assert_eq!(app.draft(), "/delete");
+    assert!(has_notice(&app, STILL_OPENING));
+    accept_full(&mut app, &full, 1);
+    app.on_line(turn_started(0));
+    app.on_line(turn_completed(1));
+    let lines = sent(app.on_key(Key::Enter, now()));
+    let deletes = only(&lines, "delete");
+    assert_eq!(deletes.len(), 1, "{lines:?}");
+    assert_eq!(deletes[0]["args"]["dry_run"], true);
+}
+
+#[test]
 fn an_empty_enter_holds_nothing_and_an_image_alone_is_a_message() {
     let mut app = resuming();
     assert_eq!(app.on_key(Key::Enter, now()), Effect::None);

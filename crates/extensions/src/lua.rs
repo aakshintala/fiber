@@ -500,6 +500,19 @@ impl LuaExtension {
         })
     }
 
+    /// The timeout `function` of `provider` declared.
+    pub(crate) fn provider_timeout(&self, provider: &str, function: &str) -> Option<Duration> {
+        self.registered(|timeouts| {
+            timeouts
+                .providers
+                .get(provider)
+                .and_then(|functions| functions.get(function))
+                .copied()
+        })
+        .ok()
+        .flatten()
+    }
+
     pub(crate) fn ensure_provider(&self, provider: &str) -> Result<bool, Error> {
         let asked = self.hub.clock().now();
         let mut shared = self.hub.lock();
@@ -1189,8 +1202,8 @@ pub(crate) enum Target {
 /// name and why an HTTP request it makes is recorded. `models`, `quota`,
 /// `credential` (a stored credential and a login alike) and `cost` are
 /// recorded; `sign` and every other target never are, whatever HTTP they
-/// send. The function-name mapping is the contract's, shared with the
-/// process adapter; this only reads the target. A pure mapping of the
+/// send. The function-name mapping is the contract's; this only reads
+/// the target. A pure mapping of the
 /// value, as the seam holds no behaviour.
 pub(crate) fn provider_purpose(target: &Target) -> Option<(&str, ProviderPurpose)> {
     let Target::Provider { name, function, .. } = target else {
@@ -1284,7 +1297,6 @@ mod timers;
 mod tool;
 mod vm;
 
-pub(crate) use declared::{DeclaredHook, DeclaredWatcher, is_known_kind};
 #[cfg(test)]
 pub(crate) use host_calls::{
     Pause, pause_observed_execution, pause_settle, unpause_observed_execution, unpause_settle,
@@ -1294,7 +1306,7 @@ use hub::{CallbackTimeouts, Gate, Next, Phase, Shared, StopReason};
 pub(crate) use hub::{DeclaredHooks, DeclaredWatchers, HookPhase};
 #[cfg(test)]
 pub(crate) use schedule::fail_next_spawn_for;
-pub(crate) use tool::{DeclaredTool, StaticEffects, effects_from, urls_from};
+pub(crate) use tool::{DeclaredTool, effects_from, urls_from};
 use vm::{Step, Vm};
 
 #[cfg(test)]

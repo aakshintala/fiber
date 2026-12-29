@@ -71,7 +71,7 @@ fn stop_fiber(setup: &Setup, report: &Report) {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "Stopped 1 sessions and the hub.\n"
+        "Stopped 1 session and the hub.\n"
     );
 }
 

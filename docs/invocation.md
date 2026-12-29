@@ -253,7 +253,9 @@ command that already does that job:
    "Logging in").
 2. whether to import Claude Code's or Codex's configuration, offered for each
    source whose directory exists and has no completed receipt. Yes runs
-   `fiber import` for it (`docs/configuration.md`, "Importing").
+   `fiber import` for it (`docs/configuration.md`, "Importing"). A source with
+   a completed receipt is shown as already imported, and nothing is said to be
+   skipped unless a source still waits for its import.
 3. the default `model` and `thinking`, from the signed-in providers' models,
    with the current global values preselected. The answer is written to the
    global `config.json`; skipping leaves it unset.
@@ -263,7 +265,8 @@ command that already does that job:
 4. whether to install completions for the shell `$SHELL` names. Yes appends
    one line that runs `fiber completion <shell>` to that shell's startup
    file (`~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`), unless
-   the line is already there.
+   the line is already there. It prints one line naming the file it added the line to,
+   or that already held it.
 5. whether to register the hub as a login service, default no. Yes runs
    `fiber hub install` without `--port`; a hub already registered is named,
    not asked.
@@ -308,7 +311,7 @@ prints each such notice.
 
 | Command | What it does |
 |---|---|
-| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. |
+| `mcp add [--project \| --repo] <name> <url>` | Declares a remote server. A url that is not an `http://` or `https://` address with a host is a usage error, and nothing is written. |
 | `mcp add [--project \| --repo] <name> [-e KEY=value]... [--secret KEY]... -- <command> [args]...` | Declares a stdio server. `--secret KEY` reads the value from a hidden prompt, or stdin without a terminal, stores it at `credentials/mcp.<name>.<KEY>`, and writes `{ "secret": "mcp.<name>.<KEY>" }` as the variable's value. |
 | `mcp remove [--project \| --repo] <name>` | Removes a server's declaration. |
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
@@ -504,8 +507,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | `from_session_id` (string), `parent_session_id` (string, optional), the sender's parent session when it has one, `text` (string) |
 | `cancel` | none |
 | `reply` | `request_id` (string) and the answer ("Replying") |
-| `call` | `call` (string), the call's name as Lua writes it, such as `fiber.tool`; `args` (array), the Lua call's arguments; `request_id` (string, optional), the request answered. Process extensions only, on their own pipe; rejected `invalid_arguments` on an ordinary client connection |
-| `ready` | none, ending the extension's registrations. Process extensions only, on their own pipe; rejected `invalid_arguments` on an ordinary client connection |
 | `job_stop` | `job_id` (string) |
 | `job_input` | `job_id` (string), `text` (string) |
 | `offered_file` | `request_id` (string), the pending offer; `path` (string), exactly one of its items' `files` |
@@ -547,8 +548,6 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `message` | Delivers a session message from another session (`docs/tools.md`, "Messaging other sessions"). During a turn it is a steering message; between turns it starts a turn. Rejected `closing` after `close`. |
 | `cancel` | Ends the running turn (`docs/architecture.md`, "Cancellation"), and stops a running `shell` command. A `shell` that `cancel` stops before its command starts is rejected `cancelled`. Rejected `stale_request` if no turn is running and no `shell` command is. |
 | `reply` | Answers an interaction the loop raised: approval, confirm, select, multi-select, text input or form ("Replying"). |
-| `call` | Sends one process-extension call: a registration, a `host` call or a `state` call, answered with `command_accepted` carrying its return as `result.value`, or `command_rejected` with the `code` and `message` a Lua call raises (`docs/extensions.md`, "Process extensions"). Process extensions only. |
-| `ready` | Ends a process extension's registrations; the startup deadline is met when it arrives (`docs/extensions.md`, "Process extensions"). Process extensions only. |
 | `job_stop` | Stops a running job by `job_id`, at once, even while a model response streams (`docs/architecture.md`, "One inbox"). Rejected `stale_request` if the job is not running. |
 | `job_input` | Writes `text` to a running job started with `tty`, as the `jobs` action `write` does for the model (`docs/tools.md`, "Background jobs"), and is accepted once written. The job's output reaches the client on its stream as usual. Rejected `stale_request` if the job is not running, and `invalid_arguments` if it was not started with `tty`. |
 | `background` | Moves every shell call running in the current turn to the background (`docs/tools.md`, "Shell"). Rejected `stale_request` if none is running. |
@@ -729,13 +728,6 @@ or with a prefix the request did not offer, or `decisions` whose length is
 not the number of items offered. A global standing rule is added by
 editing the global rules file, never from an approval.
 
-**A process extension answers Fiber's requests with `reply`.** It carries
-`request_id` and exactly one of `result` (any JSON value, what the Lua
-function returns) or `error` (`{ code, message }`, which fails the call as a
-Lua error does). Its `command_accepted` names the reply command's own id, as
-usual, and completes the named pending request (`docs/extensions.md`,
-"Process extensions").
-
 ## Lifecycle
 
 **Every process announces itself with `fiber_started`**, carrying the Fiber
@@ -746,7 +738,12 @@ first line; in a resumed process it is the process's first line
 `fiber ask --resume <id>` and `fiber resume <id>` take the same selector: a
 full session id or any prefix of one that is unique among the project's
 sessions. A session whose plain directory or repository is gone is opened from
-home, because `fiber resume <id>` looks only in the current project. `fiber resume` with no id opens home. `fiber ask --resume` with no
+home, because `fiber resume <id>` looks only in the current project. A selector
+that names another project's session is an error saying which directory to run
+from, or that the directory is gone and Home's session list opens or deletes it.
+`sessions archive`, `export` and `delete` select the same way. A delegate is
+not selected by them or by `fiber resume`: the error names its parent.
+`fiber ask --resume` still takes a delegate's id. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect only when the resume
 starts a new process. A running session keeps its current configuration and
@@ -979,7 +976,7 @@ rationale and the rejected layouts are
   that process: the internal `session` command, in-process `ask`, or the case
   runner's `extension-case` child. The hub starts one for a client; a parent
   starts one for each delegate. Each session starts its own MCP servers
-  and process extensions, so nothing is shared between sessions
+  and extensions, so nothing is shared between sessions
   (`docs/mcp.md`, `docs/extensions.md`).
 - **No session has a pipe driver.** Every driver is a client over the
   session's socket. `fiber ask`'s stdout is a watcher.
@@ -1100,7 +1097,9 @@ and a repeat does nothing. A SIGTERM or SIGINT after it is a second signal.
   "Calls"); a pending elicitation goes with its call. Then each stdio
   server's stdin is closed. Each server runs in its own process session and
   process group, and its process group gets SIGTERM, then SIGKILL 800 ms
-  later.
+  later. A server still starting gets the same if Fiber has its process back
+  from the start within 800 ms of the stop. After that Fiber gives the start
+  up, and kills a process that comes back later without SIGTERM.
 - A credential command a `model` or `credential` switch is reading gets SIGKILL, and the
   switch is rejected `closing`. On a foreground entry path (`fiber models`,
   `fiber refresh-model-lists`, the terminal picker) it gets SIGKILL again until its
@@ -1429,7 +1428,7 @@ answers each command it read exactly once. `Exited`: its log ends in
 | `fork` | `workspace` (absolute string); `session_id` names the source | Starts a new session in the selected workspace, continuing the source session's history, and answers with the child's `session_id`. The source stays unchanged. |
 | `archive` | `session` (string) | Archives an exited session ("Archiving"). Refused `session_held` while another process holds the session's lock. An archived session is accepted, and its log is not written again; when its newest `recent.jsonl` row lacks `archived`, as after an archive that failed partway, that row is appended again with `archived` true. Every archived session is told to every feed subscriber as `session_archived`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). A retry that writes nothing still tells every feed subscriber. |
 | `import` | `source` (string, optional), `claude-code` or `codex`; absent means both sources | Runs the same one-time import `fiber import` runs (`docs/configuration.md`, "Importing"), and reports the same imported and left-behind lists. |
-| `delete` | `session` (string), `cascade` (boolean, optional), `expect` (array of strings, optional), `dry_run` (boolean, optional) | Deletes an exited session ("Deleting and pruning"). With `cascade`, `expect` is the sessions the person confirmed; the delete is rejected `stale_request` when the sessions it would remove differ. With `dry_run`, it answers `sessions`, the ids it would remove, and `held`, those of them that another process holds right now, and deletes nothing. A real delete refused `session_held` also carries `held`, the busy ids in check order. On a rejection, this field appears only on that delete refusal. Its `message` stays ``Session `<id>` is held by another process.``, with `<id>` replaced by the first held id. If a later lock probe fails, the refusal is `io_failed` and nothing is deleted. Every removed session is told to every feed subscriber as `session_deleted`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). With `cascade`, the lines arrive in removal order, each dependent before the session it continues. |
+| `delete` | `session` (string), `cascade` (boolean, optional), `expect` (array of strings, optional), `dry_run` (boolean, optional) | Deletes an exited session ("Deleting and pruning"). With `cascade`, `expect` is the sessions the person confirmed; the delete is rejected `stale_request` when the sessions it would remove differ. With `dry_run`, it answers `sessions`, the ids it would remove, `held`, those of them that another process holds right now, and `names`, an object from id to name or first prompt for those that have one (omitted when none does), and deletes nothing. A real delete refused `session_held` also carries `held`, the busy ids in check order. On a rejection, this field appears only on that delete refusal. Its `message` stays ``Session `<id>` is held by another process.``, with `<id>` replaced by the first held id. If a later lock probe fails, the refusal is `io_failed` and nothing is deleted. Every removed session is told to every feed subscriber as `session_deleted`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). With `cascade`, the lines arrive in removal order, each dependent before the session it continues. |
 | `prune` | `older_than` (string, optional), `cascade` (boolean, optional), `force` (boolean, optional), `dry_run` (boolean, optional), `expect` (object, optional) | Prunes the hub's own machine across every project ("Deleting and pruning"). A `prune` dry run answers `lines`, the lines prune would print, `would_free`, the space it would free, and `items`, the sessions (`{id, cascade}`), worktree paths, pinned content hashes and diagnostic paths it would remove; a confirmed run answers `freed`, the space freed, `total`, and `failures`, one entry per item that failed after execution began. The client sends the dry run's `items` back as `expect`, and the hub rejects the prune `stale_request` when what it would remove differs, deleting nothing. |
 | `prompt_history` | `project` (string), `before` (integer, optional) | Answers with a page of the project's prompt history, newest first (`docs/state.md`). `project` is the project's key, as for `recent`. |
 | `read_file` | `session` (string), `path` (string, relative to the session directory, as the log names the file, such as `artifacts/i_3f2a.png`) | Answers with one file from the session's `artifacts/` ("A session's files"). |

@@ -635,6 +635,7 @@ fn canonical_urls_keep_paths_and_queries_byte_for_byte() {
         ("https://h/", Some("https://h/")),
         ("https://h/x?", Some("https://h/x?")),
         ("https://[::1]:443/x", Some("https://[::1]/x")),
+        ("https://[not-an-ip]/x", None),
         ("ws://h/x", None),
         ("h/x", None),
         ("https://", None),

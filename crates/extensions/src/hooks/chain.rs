@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use config::Config;
-use contract::CommandId;
+use contract::hook::{HookFailure, StateLine};
+use serde_json::Value;
 
+use crate::Error;
 use crate::lua::{DeclaredHooks, HookPhase, LuaExtension};
-use crate::runtime::{FunctionRef, FunctionTarget, LuaBinding, LuaKind, Runtime};
 
 use super::SessionExtensions;
 
@@ -33,11 +34,12 @@ pub(super) const BEFORE_MESSAGE: &str = "before_message";
 /// The `before_compaction` hook point.
 pub(super) const BEFORE_COMPACTION: &str = "before_compaction";
 
-/// One hook in a chain: its function behind the session's runtime, so the
-/// dispatch names no backend.
+/// One hook in a chain.
 pub(super) struct Entry {
-    /// Its function behind the session's runtime.
-    pub(super) hook: FunctionRef,
+    /// The VM that runs it.
+    lua: Arc<LuaExtension>,
+    /// Its place among its extension's hooks at the point, from 0.
+    index: usize,
     /// Whether its failure stops what it guards.
     pub(super) blocking: bool,
     /// Whether it is a `check` hook: it refuses or lets it pass, without
@@ -66,6 +68,28 @@ impl Entry {
             _ => message,
         }
     }
+
+    /// Runs the hook on `arg` and decodes its answer with `accept`, as
+    /// [`LuaExtension::hook_with`] does.
+    pub(super) fn call<T>(
+        &self,
+        arg: Value,
+        accept: impl FnOnce(Value) -> Result<(T, bool), Error>,
+    ) -> Result<(T, Vec<StateLine>, bool), Error> {
+        self.lua.hook_with(self.point, self.index, arg, accept)
+    }
+
+    /// Refuses only the own hook reached while the loop serves a command's
+    /// chain.
+    pub(super) fn own_command_failure(&self) -> Option<HookFailure> {
+        self.lua.runs_own_command_call().then(|| HookFailure {
+            extension: self.extension.clone(),
+            message: format!(
+                "The `{}` hook would wait behind its extension's command",
+                self.point
+            ),
+        })
+    }
 }
 
 /// Each point's hooks across extensions, in load order, before they run.
@@ -91,57 +115,10 @@ pub(super) struct Lifecycle {
 }
 
 impl Builder {
-    /// Pushes a process package's `declared` hooks onto the builder, in
-    /// registration order, behind the references its registry minted: the
-    /// registry and the session share one runtime, so the references keep
-    /// the generation they registered under. A hook with no reference
-    /// stays out, as a hook that did not register does.
-    pub(super) fn push_process(
-        &mut self,
-        name: &str,
-        declared: &DeclaredHooks,
-        runs: &BTreeMap<(String, usize), FunctionRef>,
-    ) {
-        for point in [
-            SESSION_START,
-            TURN_START,
-            BEFORE_MODEL_CALL,
-            TURN_END,
-            BEFORE_COMPACTION,
-            BEFORE_TOOL,
-            BEFORE_MESSAGE,
-            super::AFTER_TOOL,
-        ] {
-            for (index, hook) in declared
-                .by_point
-                .get(point)
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
-                let Some(run) = runs.get(&(point.to_owned(), index)) else {
-                    continue;
-                };
-                self.entries.entry(point).or_default().push(Entry {
-                    hook: run.clone(),
-                    blocking: hook.blocking,
-                    check: hook.phase == HookPhase::Check,
-                    extension: name.to_owned(),
-                    entry: hook.entry.clone(),
-                    point,
-                    phase: hook.phase,
-                    phase_explicit: hook.phase_explicit,
-                });
-            }
-        }
-    }
-
     /// Pushes `declared`'s hooks at the three points onto the builder, in
-    /// registration order, registering each behind the session's runtime:
-    /// the entry carries the reference, never the backend.
+    /// registration order.
     pub(super) fn push(
         &mut self,
-        runtime: &Runtime,
         name: &str,
         extension: &Arc<LuaExtension>,
         declared: &DeclaredHooks,
@@ -163,20 +140,9 @@ impl Builder {
                 .flatten()
                 .enumerate()
             {
-                let made = runtime.register_function(
-                    name,
-                    CommandId(format!("lua:{name}:{point}:{index}")),
-                    "run".to_owned(),
-                    FunctionTarget::Lua(LuaBinding {
-                        extension: Arc::downgrade(extension),
-                        kind: LuaKind::Hook {
-                            point: point.to_owned(),
-                            index,
-                        },
-                    }),
-                );
                 self.entries.entry(point).or_default().push(Entry {
-                    hook: made,
+                    lua: Arc::clone(extension),
+                    index,
                     blocking: hook.blocking,
                     check: hook.phase == HookPhase::Check,
                     extension: name.to_owned(),
@@ -221,7 +187,7 @@ fn sorted(config: &Config, point: &str, entries: Option<Vec<Entry>>) -> Vec<Entr
     // then the rest by name; one extension's hooks in registration order.
     let mut entries = entries.unwrap_or_default();
     // The sort is stable, so one extension's hooks keep registration order:
-    // each entry carries its own reference, and no index is compared.
+    // no index is compared.
     entries.sort_by_key(|entry: &Entry| {
         (
             entry.phase,

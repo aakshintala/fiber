@@ -76,6 +76,9 @@ except ModuleNotFoundError:
     class BaseAgent:
         options_model: ClassVar[type | None] = None
 
+        def __init__(self, logs_dir: Path | None = None, **kwargs) -> None:
+            self.logs_dir = logs_dir
+
     class Cli:
         def __init__(self, flag: str, *, format: str | None = None) -> None:
             self.flag = flag

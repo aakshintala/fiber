@@ -26,7 +26,11 @@ use support::{Setup, function_call, stream, text_reply};
 /// The first-party package under test.
 const EXPORT_NAME: &str = "github.com/aakshintala/fiber/extensions/export";
 
-impl Setup {
+trait SetupExt: Sized {
+    fn install_export(&self);
+}
+
+impl SetupExt for Setup {
     /// Installs the real `export` package from the repository.
     fn install_export(&self) {
         let request = extensions::Request::Path(

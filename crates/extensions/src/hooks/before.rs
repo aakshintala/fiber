@@ -42,20 +42,17 @@ pub(super) fn before_tool(
     let mut changed_by = Vec::new();
     let mut notices = Vec::new();
     for entry in session.before_tool.iter().filter(|entry| !entry.check) {
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
-        if let Some(failure) = session.runtime.runs_own_command(&entry.hook, BEFORE_TOOL) {
+        let name = entry.extension.as_str();
+        if let Some(failure) = entry.own_command_failure() {
             return BeforeToolAnswer {
                 outcome: BeforeToolOutcome::Failed(failure),
                 notices: grouped(notices),
             };
         }
         let arg = shown(call, &arguments);
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg, None, |value| {
-                let change = decode_tool(&name, value)?;
+        let returned = entry
+            .call(arg, |value| {
+                let change = decode_tool(name, value)?;
                 let changed = matches!(&change, ToolReturn::Rewrite(_));
                 Ok((change, changed))
             })
@@ -71,7 +68,7 @@ pub(super) fn before_tool(
             Ok(ToolReturn::Nothing) => {}
             Ok(ToolReturn::Rewrite(rewritten)) => {
                 arguments = rewritten;
-                name_once(&mut changed_by, &name);
+                name_once(&mut changed_by, name);
             }
             Ok(ToolReturn::Refuse(reason)) => {
                 return BeforeToolAnswer {
@@ -91,7 +88,7 @@ pub(super) fn before_tool(
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_TOOL, &name, &entry.failure(&error))),
+            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &entry.failure(&error))),
         }
     }
     BeforeToolAnswer {
@@ -112,20 +109,17 @@ pub(super) fn before_tool(
 pub(super) fn check_tool(session: &SessionExtensions, call: &BeforeToolCall<'_>) -> CheckAnswer {
     let mut notices = Vec::new();
     for entry in session.before_tool.iter().filter(|entry| entry.check) {
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
-        if let Some(failure) = session.runtime.runs_own_command(&entry.hook, BEFORE_TOOL) {
+        let name = entry.extension.as_str();
+        if let Some(failure) = entry.own_command_failure() {
             return CheckAnswer {
                 outcome: CheckOutcome::Failed(failure),
                 notices: grouped(notices),
             };
         }
         let arg = shown(call, call.arguments);
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg, None, |value| {
-                decode_check(&name, value).map(|change| (change, false))
+        let returned = entry
+            .call(arg, |value| {
+                decode_check(name, value).map(|change| (change, false))
             })
             .map(|(change, lines, _)| {
                 session.state.queue(lines);
@@ -151,7 +145,7 @@ pub(super) fn check_tool(session: &SessionExtensions, call: &BeforeToolCall<'_>)
                     notices: grouped(notices),
                 };
             }
-            Err(error) => notices.push(failed_notice(BEFORE_TOOL, &name, &entry.failure(&error))),
+            Err(error) => notices.push(failed_notice(BEFORE_TOOL, name, &entry.failure(&error))),
         }
     }
     CheckAnswer {
@@ -171,15 +165,12 @@ pub(super) fn before_message(
     let mut context = Vec::new();
     let mut notices = Vec::new();
     for entry in &session.before_message {
-        let Some(name) = session.runtime.owner_name(&entry.hook) else {
-            continue;
-        };
+        let name = entry.extension.as_str();
         let current = content.as_deref().unwrap_or(message.content);
         let arg = shown_message(current, message);
-        let returned = session
-            .runtime
-            .hook_with(&entry.hook, arg, None, |value| {
-                let change = decode_message(&name, current, value, entry.check)?;
+        let returned = entry
+            .call(arg, |value| {
+                let change = decode_message(name, current, value, entry.check)?;
                 let changed = matches!(&change, MessageReturn::Change { .. });
                 Ok((change, changed))
             })
@@ -196,7 +187,7 @@ pub(super) fn before_message(
             Ok((MessageReturn::Change { replace, text }, lines)) => {
                 if let Some(parts) = replace {
                     content = Some(parts);
-                    name_once(&mut changed_by, &name);
+                    name_once(&mut changed_by, name);
                 }
                 if let Some(text) = text {
                     context.push(Context {
@@ -226,9 +217,7 @@ pub(super) fn before_message(
                     notices: grouped(notices),
                 };
             }
-            Err(error) => {
-                notices.push(failed_notice(BEFORE_MESSAGE, &name, &entry.failure(&error)))
-            }
+            Err(error) => notices.push(failed_notice(BEFORE_MESSAGE, name, &entry.failure(&error))),
         }
     }
     if content.is_some() || !context.is_empty() {

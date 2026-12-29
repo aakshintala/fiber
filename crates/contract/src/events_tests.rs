@@ -687,6 +687,10 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"version": "0.0.1", "resumed": false}),
         ),
         (
+            "fiber_started",
+            json!({"version": "0.0.1", "resumed": true, "gone": ["/w/a"]}),
+        ),
+        (
             "fiber_exited",
             json!({"exit_code": 1, "usage": usage, "final_action_id": "a", "text": "t",
             "error": error, "suspended_on": "r", "questions": questions}),
@@ -1142,7 +1146,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "tools": [{"name": "read", "registered_by": "e", "deferred": false,
             "definition": {"type": "object"}}],
             "replaced": [{"name": "read", "from": "builtin", "to": "e"}],
-            "built_in_off": true}),
+            "built_in_off": true, "script_only": ["shell"]}),
         ),
         (
             "model_changed",
@@ -1395,16 +1399,6 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "command_rejected",
             json!({"code": "malformed", "message": "m"}),
-        ),
-        (
-            "extension_hello",
-            json!({"session_id": "s", "reason": "new", "workspace": "/w",
-            "data_dirs": {"machine": "/m", "project": "/p"}, "state": {}}),
-        ),
-        (
-            "extension_request",
-            json!({"request_id": "r_A", "registration": "c_reg", "key": "run",
-            "args": [{"object": {}, "list": []}]}),
         ),
     ]
 }
@@ -3201,49 +3195,6 @@ fn a_session_status_omits_supervised_when_false_and_round_trips_when_true() {
     assert_eq!(serde_json::to_value(&present).unwrap(), shown);
 }
 
-/// A `call` hello carries no `session_id` and reads back; any other
-/// reason without one is rejected, and a `call` with one is rejected
-/// too: the runs are distinct variants (`docs/events.md`,
-/// `extension_hello`).
-#[test]
-fn a_call_hello_omits_session_id_and_other_reasons_require_it() {
-    let hello = ExtensionHello::Call(CallHello {
-        reason: CallReason::Call,
-        workspace: "/work".to_owned(),
-        data_dirs: ExtensionDataDirs {
-            machine: "/data".to_owned(),
-            project: "/data/project".to_owned(),
-        },
-        state: Default::default(),
-    });
-    let value = serde_json::to_value(&hello).unwrap();
-    assert_eq!(value.get("reason"), Some(&json!("call")));
-    assert!(
-        !value.as_object().unwrap().contains_key("session_id"),
-        "a call hello omits session_id: {value}"
-    );
-    assert_eq!(
-        serde_json::from_value::<ExtensionHello>(value).unwrap(),
-        hello
-    );
-    let mut resume = serde_json::to_value(&hello).unwrap();
-    resume["reason"] = json!("resume");
-    serde_json::from_value::<ExtensionHello>(resume).expect_err("resume needs session_id");
-    let mut contradicting = serde_json::to_value(&hello).unwrap();
-    contradicting["session_id"] = json!("s");
-    serde_json::from_value::<ExtensionHello>(contradicting)
-        .expect_err("a call hello cannot carry a session id");
-    let session_call = serde_json::json!({
-        "session_id": "s",
-        "reason": "call",
-        "workspace": "/work",
-        "data_dirs": {"machine": "/data", "project": "/data/project"},
-        "state": {},
-    });
-    serde_json::from_value::<ExtensionHello>(session_call)
-        .expect_err("a session hello cannot carry reason call");
-}
-
 /// One pass's notice batch for the grouping tests: `code` with `message`,
 /// concerning `extension` when one is named.
 fn grouped_notice(code: ErrorCode, message: &str, extension: Option<&str>) -> Notice {
@@ -3302,7 +3253,7 @@ fn groups_keep_first_seen_code_order_and_item_order() {
         [
             (
                 ErrorCode::SkillShadowed,
-                "3 skills are shadowed: first\n- first\n- second\n- third".to_owned(),
+                "3 skills are shadowed:\n- first\n- second\n- third".to_owned(),
             ),
             (ErrorCode::IoFailed, "unreadable".to_owned(),),
         ]
@@ -3344,7 +3295,7 @@ fn the_grouped_message_lists_every_item_in_order() {
         grouped,
         vec![Notice {
             code: ErrorCode::SkillShadowed,
-            message: "3 skills are shadowed: first\n- first\n- second\n- third".to_owned(),
+            message: "3 skills are shadowed:\n- first\n- second\n- third".to_owned(),
             extension: None,
         }]
     );
@@ -3388,7 +3339,7 @@ fn a_common_extension_stays_on_the_group() {
         grouped,
         vec![Notice {
             code: ErrorCode::HookFailed,
-            message: "2 hooks failed: first failed\n\
+            message: "2 hooks failed:\n\
                       - first failed (extension `a`)\n\
                       - second failed (extension `a`)"
                 .to_owned(),
@@ -3414,7 +3365,7 @@ fn a_mixed_extension_group_names_none_but_lists_each_item() {
         grouped,
         vec![Notice {
             code: ErrorCode::HookFailed,
-            message: "3 hooks failed: first failed\n\
+            message: "3 hooks failed:\n\
                       - first failed (extension `a`)\n\
                       - second failed\n\
                       - third failed (extension `b`)"
@@ -3439,13 +3390,13 @@ fn absent_extensions_stay_absent() {
         grouped,
         vec![Notice {
             code: ErrorCode::SkillShadowed,
-            message: "2 skills are shadowed: first\n- first\n- second".to_owned(),
+            message: "2 skills are shadowed:\n- first\n- second".to_owned(),
             extension: None,
         }]
     );
 }
 
-/// The default lead names the documented count and first item for each
+/// The default lead names the documented count, repeating no item, for each
 /// remaining bulk code, a known code, and an unknown one
 /// (`docs/errors.md`, "Registry").
 #[test]
@@ -3460,7 +3411,7 @@ fn the_default_lead_names_the_count_and_first_item() {
     ] {
         assert_eq!(
             grouped_lead(&grouped_notice(code, "first", None), 2),
-            format!("2 {plural}: first")
+            format!("2 {plural}:")
         );
     }
     assert_eq!(
@@ -3469,40 +3420,14 @@ fn the_default_lead_names_the_count_and_first_item() {
     );
     assert_eq!(
         grouped_lead(&grouped_notice(ErrorCode::CacheRebuild, "first", None), 3),
-        "3 `cache_rebuild` notices: first"
+        "3 `cache_rebuild` notices:"
     );
     assert_eq!(
         grouped_lead(
             &grouped_notice(ErrorCode::Other("custom".into()), "first", None),
             2
         ),
-        "2 `custom` notices: first"
-    );
-}
-
-/// A session hello carries its session id and one of the session
-/// reasons, and reads back with its shape unchanged (`docs/events.md`,
-/// `extension_hello`).
-#[test]
-fn a_session_hello_carries_its_session_id_and_reason() {
-    let hello = ExtensionHello::Session(SessionHello {
-        session_id: SessionId("s".into()),
-        reason: SessionReason::New,
-        workspace: "/work".to_owned(),
-        data_dirs: ExtensionDataDirs {
-            machine: "/data".to_owned(),
-            project: "/data/project".to_owned(),
-        },
-        state: Default::default(),
-    });
-    let value = serde_json::to_value(&hello).unwrap();
-    assert_eq!(
-        serde_json::to_string(&value).unwrap(),
-        r#"{"data_dirs":{"machine":"/data","project":"/data/project"},"reason":"new","session_id":"s","state":{},"workspace":"/work"}"#,
-    );
-    assert_eq!(
-        serde_json::from_value::<ExtensionHello>(value).unwrap(),
-        hello
+        "2 `custom` notices:"
     );
 }
 
