@@ -362,6 +362,9 @@ pub(crate) fn check_model(
     let mut providers = providers;
     let lookup = crate::hub_env::placeholder_lookup(home, &providers, clock);
     let _notices = providers.fill_placeholders(&config, &lookup)?;
+    // Built into the binary rather than installed, so it joins only the
+    // reference that names it.
+    providers.add_scripted(typed);
     match providers.resolve(typed) {
         Ok(_) => Ok(notices),
         Err(e @ extensions::Error::Unconfigured { .. }) => {

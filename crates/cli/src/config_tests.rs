@@ -989,6 +989,21 @@ fn set_of_an_unconfigured_model_warns_and_writes() {
 }
 
 #[test]
+fn set_scripted_model_with_a_cached_provider() {
+    let setup = Setup::new();
+    install(&setup.home(), "acme", "acme", &models(&["big"]));
+    assert!(setup.set(Layer::Global, "model", "nosuch/m").is_err());
+    for typed in ["scripted/x.json", "scripted/x.json:high"] {
+        let (result, err) = setup.set_capturing(Layer::Global, "model", typed);
+        assert!(result.is_ok(), "{typed}: {result:?}; {err}");
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(setup.home().join("config.json")).unwrap())
+                .unwrap();
+        assert_eq!(written, json!({"model": typed}));
+    }
+}
+
+#[test]
 fn set_of_a_configured_model_is_silent() {
     let setup = Setup::new();
     install(&setup.home(), "acme", "acme", &models(&["big"]));
