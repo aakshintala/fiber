@@ -1048,7 +1048,7 @@ fn refresh_inside_the_window_calls_the_function_once_and_stores_its_result() {
     assert_eq!(mode(&env.credential()), 0o600);
     assert_eq!(mode(env.credential().parent().unwrap()), 0o700);
     assert_eq!(
-        mode(&env.home().join("credentials/acme/default.lock")),
+        mode(&env.home().join("locks/credentials/acme/default.lock")),
         0o600
     );
 }

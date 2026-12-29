@@ -995,8 +995,8 @@ fn update_nightly_floored_extension_to_newest_nightly() {
 }
 
 /// Says not now to the unseeded home's first-run import offer: every TUI
-/// journey starts from a plain home, since the suite never seeds import
-/// receipts.
+/// journey that calls this seeds `~/.claude` before spawning, so there is
+/// something to offer, and never seeds import receipts.
 fn dismiss_first_run_offer(run: &mut Run) -> Mark {
     run.wait_screen_any("the first-run import offer", |grid| {
         shows(grid, "Import settings")
@@ -1170,6 +1170,7 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             );
             let bin = journey_bin();
             let env = spawn_env_with_fake_key();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 160, 48, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
@@ -1422,6 +1423,7 @@ fn each_model_picker_notice_code_shown_as_itself() {
                 &json!({"model": "fake/m-ok", "hub": {"idle_exit_ms": 200}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -1677,6 +1679,7 @@ fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps
             // wheel step. It must keep the session model under its provider
             // heading on open, then the focused model under its heading
             // after the wheel; the footer gives way before either row does.
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -2201,6 +2204,7 @@ fn images_past_the_placeholder_range_keep_a_unique_viewer_target() {
                 ("FIBER_TEST_FAKE_KEY", "sk-test"),
             ];
             env.extend(TRUECOLOUR.iter().copied());
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(&setup, 100, 30, &bin, &[], &env);
             run.ready();
             dismiss_first_run_offer(&mut run);
@@ -2430,6 +2434,7 @@ fn spawn_env_with_fake_key() -> Vec<(&'static str, &'static str)> {
 /// only once the binary is ready for input.
 fn start_byte_journey(setup: &Setup, bin: &Path) -> Run {
     let env = spawn_env_with_fake_key();
+    setup.seed_claude_dir();
     let mut run = Run::spawn_journey(setup, 160, 48, bin, &[], &env);
     run.ready();
     run.wait_bytes_any(support::pty::KITTY_PUSH, "kitty keyboard flags pushed");
@@ -2960,6 +2965,7 @@ fn replay_databricks_compaction_keeps_labelled_pairs() {
                     "reviewer": {"model": "scripted/r.json"}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3151,6 +3157,7 @@ fn replay_bedrock_converse_text_turn() {
                     "hub": {"idle_exit_ms": 200}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3248,6 +3255,7 @@ fn replay_empty_failed_tool_result_carries_timeout_text() {
                 }}}}),
             );
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,
@@ -3365,7 +3373,7 @@ fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
 }
 
 /// The grouped journey's overlay text in shape: the lead naming the
-/// first shadow pair, then one `- ` bullet per pair (`group_notices`
+/// count, then one `- ` bullet per pair (`group_notices`
 /// with `grouped_lead` in `contract/src/events/context.rs`, shadow
 /// message in `loop/src/skills.rs`). Only word lengths reach the wrap
 /// count, so the stand-in paths carry the logged lengths.
@@ -3378,11 +3386,7 @@ fn overlay_text(root_len: usize) -> String {
     let bullets: Vec<String> = (0..25)
         .map(|index| format!("- {}", message(index)))
         .collect();
-    format!(
-        "25 skills are shadowed: {}\n{}",
-        message(0),
-        bullets.join("\n")
-    )
+    format!("25 skills are shadowed:\n{}", bullets.join("\n"))
 }
 
 /// The pty rows a 120-column run needs to show the whole grouped notice:
@@ -3415,10 +3419,10 @@ fn wrapped_rows_replays_the_overlay_wrap() {
 }
 
 /// The overlay height fits the wrap it replays: at `root_len` 41 the
-/// lead takes 5 rows and each bullet 5, for 16 + 8 + 130.
+/// lead takes 1 row and each bullet 5, for 16 + 8 + 126.
 #[test]
 fn overlay_rows_fits_the_replayed_wrap() {
-    assert_eq!(overlay_rows(41), 154);
+    assert_eq!(overlay_rows(41), 150);
 }
 
 /// Sessions under `dir` with an events file: an unreadable directory
@@ -3466,6 +3470,7 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
                 .to_string_lossy()
                 .len();
             let bin = journey_bin();
+            setup.seed_claude_dir();
             let mut run = Run::spawn_journey(
                 &setup,
                 120,

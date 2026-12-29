@@ -908,7 +908,7 @@ fn assert_grouped_pair(notices: &[contract::events::Notice]) {
     assert_eq!(notice.code, ErrorCode::HookFailed);
     assert_eq!(notice.extension, None);
     assert!(
-        notice.message.starts_with("2 hooks failed: "),
+        notice.message.starts_with("2 hooks failed:"),
         "{}",
         notice.message
     );

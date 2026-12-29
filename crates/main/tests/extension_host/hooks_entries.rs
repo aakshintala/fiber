@@ -49,7 +49,13 @@ fn entry(point: &str, command: &str, args: Value, timeout: u64, on_failure: &str
     })
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn install_hooks(&self);
+    fn remove_hooks(&self);
+    fn hooks_entries_run(&self, args: &[&str]) -> Run;
+}
+
+impl SetupExt for Setup {
     /// Installs the real `hooks` package from the repository.
     fn install_hooks(&self) {
         let request = extensions::Request::Path(
@@ -1110,7 +1116,7 @@ fn entries_without_a_string_command_are_not_registered_and_name_the_entry() {
     assert_eq!(notices[0]["payload"]["code"], "extension_failed");
     let message = notices[0]["payload"]["message"].as_str().unwrap();
     assert!(
-        message.starts_with("2 `extension_failed` notices: "),
+        message.starts_with("2 `extension_failed` notices:"),
         "{message}"
     );
     assert!(message.contains("command"), "{message}");

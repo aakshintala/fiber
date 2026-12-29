@@ -634,7 +634,16 @@ pub(crate) struct Baseline {
     pub(crate) version: u32,
     /// One entry per protected path.
     pub(crate) entries: Vec<Entry>,
+    /// Resolved folders granted by calls using this baseline. Missing means
+    /// legacy, full restoration; only Linux relies on these Landlock bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) writable_folders: Option<Vec<WritableFolder>>,
 }
+
+/// A lossless path in the baseline's write provenance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct WritableFolder(#[serde(with = "super::raw_names::path")] pub(crate) PathBuf);
 
 /// Snapshots every protected path of `workspace`'s project: shared
 /// `.git/config` and hooks, registered worktree pointers and `config.worktree`,
@@ -1004,10 +1013,30 @@ pub(crate) fn invalidate_baseline(path: &Path) -> Result<(), io::Error> {
 /// Records the baseline atomically: the bytes go to a temporary file in
 /// the same directory, then rename onto the baseline, so a concurrent
 /// reader never sees a half-written file.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn write_baseline(path: &Path, entries: &[Entry]) -> Result<(), io::Error> {
+    let writable_folders = read_baseline(path)
+        .ok()
+        .and_then(|old| old.writable_folders);
+    write_with_folders(path, entries, writable_folders)
+}
+
+/// A new snapshot can forget earlier grants only with the exclusive active
+/// hold: confined descendants inherit that hold, including after keeper death.
+#[cfg(target_os = "linux")]
+pub(crate) fn write_snapshot(path: &Path, entries: &[Entry]) -> Result<(), io::Error> {
+    write_with_folders(path, entries, Some(Vec::new()))
+}
+
+pub(crate) fn write_with_folders(
+    path: &Path,
+    entries: &[Entry],
+    writable_folders: Option<Vec<WritableFolder>>,
+) -> Result<(), io::Error> {
     let baseline = Baseline {
         version: BASELINE_VERSION,
         entries: entries.to_vec(),
+        writable_folders,
     };
     let bytes = serde_json::to_vec(&baseline)
         .map_err(|source| io::Error::new(io::ErrorKind::InvalidData, source))?;

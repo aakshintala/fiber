@@ -27,7 +27,15 @@ use support::{Deadline, Output, Setup, spawn_watched};
 /// script only works when the step ran where the files stayed.
 const STEP: &str = r#"pwd > where; printf '#!/bin/sh\ncat "%s/payload.txt"\n' "$(pwd)" > run.sh"#;
 
-impl Setup {
+trait SetupExt: Sized {
+    fn new_with_source() -> Self;
+    fn source_dir(&self) -> PathBuf;
+    fn installed(&self) -> PathBuf;
+    fn extension_step_source(&self, payload: &str, version: &str);
+    fn extension_step_extension(&self, args: &[&str]) -> Output;
+}
+
+impl SetupExt for Setup {
     fn new_with_source() -> Self {
         let deadline = Deadline::start();
         let setup = Self {

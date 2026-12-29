@@ -195,3 +195,9 @@ fn every_listed_default_key_shows_in_its_row() {
         }
     }
 }
+
+#[test]
+fn every_action_is_one_that_keys_may_name() {
+    let ids: Vec<&str> = BINDINGS.iter().map(|binding| binding.id).collect();
+    assert_eq!(ids, contract::settings::KEY_ACTIONS);
+}

@@ -90,18 +90,12 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List, width: u16) -> Frame {
     }
     Frame {
         footer_action: true,
-        joins: Vec::new(),
-        split_body: None,
-        title_accessory: None,
-        chrome: None,
         title: "Status".to_owned(),
         command: "/status".to_owned(),
         rows,
         list,
-        gutter_mark: ratatui::style::Style::default(),
-        below: Vec::new(),
-        field: None,
         footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
+        ..Frame::new()
     }
 }
 

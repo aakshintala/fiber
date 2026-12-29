@@ -28,7 +28,6 @@ mod pin_check_jig;
 mod pinned_copy;
 mod pinned_depends;
 mod placeholders;
-mod process_activation;
 mod provider_diagnostics;
 mod providers_planned;
 mod release;

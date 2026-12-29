@@ -127,9 +127,10 @@ impl Builder {
     /// Returns the row's line index.
     pub(super) fn title(&mut self, title: &Title, width: u16) -> usize {
         let session = format!(" from {}", title.session);
-        let count = title
-            .questions
-            .map(|questions| format!(" · {questions} questions, any can be skipped"));
+        let count = title.questions.map(|questions| {
+            let questions = crate::format::count(questions as u64, "question", "questions");
+            format!(" · {questions}, any can be skipped")
+        });
         let place = title.place.map(|(k, n)| format!(" · {k} of {n}"));
         let mut left: Vec<(&str, Style)> = vec![("Question", HEAD), (session.as_str(), TITLE)];
         if let Some(count) = count.as_ref() {
@@ -139,6 +140,46 @@ impl Builder {
             left.push((place.as_str(), PLACE));
         }
         self.right_aligned(&left, &[("Esc: chat about this", HINT)], width)
+    }
+
+    /// Draws an option shared by both question form variants.
+    pub(super) fn option(
+        &mut self,
+        option: usize,
+        choice: &contract::shapes::Choice,
+        tick: &str,
+        chosen: bool,
+        here: bool,
+    ) -> usize {
+        let secondary = Style::new().fg(Role::Secondary.color());
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let underlined = Style::new().add_modifier(Modifier::UNDERLINED);
+        let label = match (chosen, here) {
+            (true, true) => bold.add_modifier(Modifier::UNDERLINED),
+            (true, false) => bold,
+            (false, true) => underlined,
+            (false, false) => Style::default(),
+        };
+        let number = format!("{} ", option.saturating_add(1));
+        let description = choice.description.as_ref().map(|text| format!("  {text}"));
+        let mut segments = vec![
+            if here {
+                ("▸ ", secondary)
+            } else {
+                ("  ", Style::default())
+            },
+            (number.as_str(), dim),
+            (tick, if chosen { secondary } else { dim }),
+            (" ", Style::default()),
+            (choice.label.as_str(), label),
+        ];
+        if let Some(description) = description.as_ref() {
+            segments.push((description.as_str(), dim));
+        }
+        let line = self.row(&segments);
+        self.spot(line, Spot::Option(option));
+        line
     }
 
     /// A click target over the whole `line`.

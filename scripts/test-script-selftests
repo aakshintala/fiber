@@ -86,6 +86,7 @@ for test_name in \
   check-keep-going \
   check-partitions \
   check-phases \
+  older-bin \
   flake-report \
   retry-filter \
   release-publish-reachability \

@@ -124,7 +124,9 @@ same key. A file that sets one key under both spellings is `config_invalid`.
 Tool modes are read when the preamble is built. A tool's own mode wins over
 `tools_default` regardless of layer: a global `tools."shell".mode = "on"`
 survives `-c tools_default=off`. Set `tools_default` to `"off"` to switch off
-all built-ins, and add `tools."shell".mode = "on"` to keep only shell. Extension
+all built-ins, and add `tools."shell".mode = "on"` to keep only shell. Set it
+to `"script_only"` for code mode only: the built-ins are hidden from the model
+and a script calls them (`docs/tools.md`, "Which tools the model sees"). Extension
 and MCP tools have their own switches: their enabled and disabled lists still
 apply, and a mode of `"on"` cannot bring back a tool excluded by them. A mode
 for an unknown name gives a notice naming it when the preamble is built; the
@@ -163,8 +165,8 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `retry.attempts` | 3 | yes | Retries of a failed model call (`docs/model-routing.md`, "When a model call fails"). A reviewer stage uses the same retry budget (`docs/permissions.md`, "Its verdict"). |
 | `retry.initial_delay_ms` | 2000 | yes | The first backoff, doubling each retry. |
 | `retry.max_delay_ms` | 60000 | yes | The cap on one backoff, and on a wait a server asks for. |
-| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"` or `"off"`. It does not apply to other extension or MCP names. |
-| `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
+| `tools_default` | `"on"` | no | Mode for built-in names (`mcp_resources` among them) without their own mode, including future built-ins and replacements: `"on"`, `"script_only"` or `"off"`. It does not apply to other extension or MCP names. |
+| `tools."<name>".mode` | `"on"` | no | Mode of a built-in, extension or MCP tool name (`mcp__<server>__<tool>`): `"on"`, `"script_only"` or `"off"` (`docs/tools.md`, "Which tools the model sees"). |
 | `tools."<name>".max_result_bytes` | the tool's own, or 16384 | yes | The tool's result cap (`docs/tools.md`, "Bounded results"). |
 | `tools."<name>".deferred` | the tool's own | yes | Whether the tool is deferred (`docs/tools.md`, "What is deferred by default"). |
 | `skills.disabled` | `[]` | no | Names of skills switched off: left out of the listing, refused by the `skill` tool and not expanded by `/name`. The project's list and the global list both apply. The terminal's `/skills` view writes it (`docs/system-prompt.md`, "Skills"). |
@@ -179,7 +181,6 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `mcp.servers."<name>"` | none | yes, with approval | An MCP server ("MCP servers"). |
 | `repository_extensions` | none | yes, with approval | The extension packages the repository ships: a list of objects with `path`, inside the repository, and `required`, default false (`docs/extensions.md`, "Code a repository ships"). Set anywhere but the repository's file, it is ignored with a `notice`. |
 | `extensions."<name>".enabled` | true | no | Whether an installed extension's non-provider parts load; `false` globally and `true` in a project's file scopes those parts to that project (`docs/extensions.md`, "Code a repository ships"). Provider data and discovery ignore this key: credential presence is their switch. In a mixed package, `false` still suppresses init, commands and hooks. |
-| `extensions."<name>".startup_timeout_ms` | 5000 | yes | A process extension's startup deadline. |
 | `extensions."<name>".commands."<command>"` | none | yes | A new name for one of the extension's commands, when two extensions clash. |
 | `extensions."<name>".tools.enabled`, `extensions."<name>".tools.disabled` | none | yes | Lists of the extension's tool names to declare or leave out, as an MCP server's `tools.enabled` and `tools.disabled` do ("MCP servers"); the terminal's `/tools` switch writes them (`docs/tui.md`, "Swapped views"). |
 | `extensions."<name>".providers.disabled` | none | yes | The extension's provider names to leave out. |
@@ -191,8 +192,8 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"); a `"-<extension>/<widget>"` entry hides that widget even when it is installed. The input box's status line, shown while the panel is not, follows the same order. |
 | `tui.rail.shown` | `true` | no | Whether the terminal's rail shows; ⌥R and `/rail` write it (`docs/tui.md`, "The rail"). |
-| `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |
-| `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, kept from 30 to 60 columns; dragging its edge writes it. |
+| `tui.rail.width` | 15 | no | The rail's share of the screen's width, in percent, from 10 to 40, kept from 22 to 48 columns; dragging its edge writes it (`docs/tui.md`, "Layout"). |
+| `tui.panel.width` | 21 | no | The panel's share of the screen's width, in percent, from 15 to 45, kept from 30 to 60 columns; dragging its edge writes it. |
 | `tui.theme` | none | no | The theme's name: `auto`, `dark`, `light` or the name of a theme file in Fiber home's `themes/` or an installed, enabled extension's `themes/`. A switched-off extension's themes are not listed, and naming one reads as a missing file. With none or `auto`, the theme follows the terminal's light or dark appearance (`docs/tui.md`, "Themes"). |
 | `tui.editor` | none | no | The command Ctrl+G and "Open in editor" run, such as `nvim` or `code --wait`; with none, `$VISUAL`, then `$EDITOR` (`docs/tui.md`, "The editor"). |
 | `tui.reduced_motion` | false | no | Whether every animation takes its still form. Detection is not built yet (see #686) (`docs/tui.md`, "Reduced motion"). |
@@ -502,12 +503,15 @@ order is lost on the first write.
 came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
-it writes anything.
+it writes anything. It refuses `keys."<action>"` for an action id that is not
+in `docs/tui.md`, "Bindings". A negative number is read as the value, not as a
+flag.
 
 `fiber config set model <ref>` also checks the reference against the cached
 model list, by the rules in `docs/model-routing.md`, "Naming a model". A
 reference that matches nothing fails with `no_model` and names the closest
-matches. With no cached list, the value is accepted. A reference to a model
+matches, one that names a provider that is not installed included. With no
+cached list, the value is accepted. A reference to a model
 left out with `model_unconfigured` (`docs/model-routing.md`,
 "A per-account host") is written: Fiber prints that notice on stderr as one
 line, `fiber: ` and its message, and exits 0, so the person can set the host
@@ -564,12 +568,6 @@ holds what `docs/extensions.md` ("What a package holds") lists:
   "binaries": {
     "darwin-arm64": { "url": "https://...", "sha256": "..." }
   },
-  "process": {
-    "program": "node",
-    "args": ["dist/main.js"],
-    "required": false,
-    "exit_timeout_ms": 2000
-  },
   "install": ["npm", "ci"],
   "memory_mib": 8,
   "repo_settings": ["workspace_url"],
@@ -589,8 +587,7 @@ holds what `docs/extensions.md` ("What a package holds") lists:
 
 `fiber` is the lowest Fiber version it runs on. `api` is the extension API's
 major version it was written for; Fiber loads it only when that is Fiber's own
-(`docs/extensions.md`, "The extension API version"). `process` is present only for
-a process extension, and `exit_timeout_ms` has no default. Its `program` follows the same rule as a Lua `host.exec` program: a path containing `/` that is not absolute resolves against the package directory and must stay inside it, a bare name resolves on `PATH`, and an absolute path is used as written. A Lua extension's
+(`docs/extensions.md`, "The extension API version"). A Lua extension's
 entry script is `init.lua` at the top of its directory; its provider's Lua is
 `providers/<name>.lua`. Each `providers` key must be one filename, not a path.
 A TUI extension's entry script is `tui/init.lua`. Its manifest declares `tui.session_versions`, the session-half version range the TUI extension works with (`docs/extensions.md`, "Client halves"). The range is an object: `min` is required and inclusive, `before` is optional and exclusive, and both are version tags in the form `docs/extensions.md`, "Versions", uses (`v1.4.0`) that compare as SemVer. A candidate version is refused as either bound; a session half that runs one is compared with the range like any other. With no `before`, the range has no upper bound. A session half's version `v` is in the range when `min <= v`, and also `v < before` when `before` is given. Any other version follows "Client halves": the client half is inert for that session, the built-in draws, and one notice names the extension and both versions. An install reads the range without running Lua, and refuses a range with a missing `min`, a value that is not a version tag, or `before` at or below `min`.
@@ -774,7 +771,9 @@ declares") lists:
 once (`docs/invocation.md`, "Commands and flags"). It reads `~/.claude`
 (Claude Code) or `~/.codex` (Codex) and copies what maps into Fiber's own
 configuration; it never reads the other harness again, and it imports no
-past conversations. Every pinned source path is optional: a missing file,
+past conversations. The command always says what it did: with nothing to
+import it prints "nothing to import from" the source directory, and with a
+completed receipt "already imported from" it. Every pinned source path is optional: a missing file,
 table or directory means nothing to import from it, never an error.
 `~/.claude.json` is state and caches, not configuration, and the import
 never reads it.

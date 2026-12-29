@@ -26,7 +26,8 @@ use crate::resume::{HELD_POLL, SHUTDOWN_BOUND, exited_in, not_found};
 /// continues it, dependents first. With `cascade`, `expect` holds the set
 /// the person confirmed; without `cascade` it is checked but not compared.
 /// With `dry_run`, answers `sessions`, the ids the delete would remove,
-/// and `held`, those another process holds, and deletes nothing. Accepted
+/// `held`, those another process holds, and `names`, those that have a
+/// name or a first prompt, and deletes nothing. Accepted
 /// with no `result`, except the dry run's answer.
 pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Value>, DeleteRefused> {
     let parsed = parse(args).ok_or_else(invalid)?;
@@ -67,7 +68,15 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     }
     if parsed.dry_run {
         let ids: Vec<&str> = set.iter().map(|(id, _, _)| id.as_str()).collect();
-        return Ok(Some(serde_json::json!({"sessions": ids, "held": busy})));
+        let mut answer = Map::from_iter([
+            ("sessions".to_owned(), serde_json::json!(ids)),
+            ("held".to_owned(), serde_json::json!(busy)),
+        ]);
+        let names = display_names(&set);
+        if !names.is_empty() {
+            answer.insert("names".to_owned(), Value::Object(names));
+        }
+        return Ok(Some(Value::Object(answer)));
     }
     if let Some(first) = busy.first().cloned() {
         return Err(held_refused(&first, busy));
@@ -82,6 +91,16 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     }
     drop(locks);
     Ok(None)
+}
+
+/// Each session's display name by id; a session with none is left out.
+fn display_names(set: &[(SessionId, String, PathBuf)]) -> Map<String, Value> {
+    set.iter()
+        .filter_map(|(id, _, dir)| {
+            let name = log::clean_name(&log::session_display_name(dir)?);
+            (!name.is_empty()).then(|| (id.as_str().to_owned(), Value::String(name)))
+        })
+        .collect()
 }
 
 /// Takes `dir`'s lock like [`log::try_hold`], except that a session whose

@@ -251,10 +251,10 @@ impl Loop {
         }
     }
 
-    /// Keeps a tool a reconnect brought in off when its mode is off and
-    /// the built preamble does not declare it: the preamble's `off` set
-    /// holds only the names registered when it was built. Its `/tools`
-    /// row, which the reconnect declared, goes too.
+    /// Keeps a tool a reconnect brought in undeclared when its mode is not
+    /// on and the built preamble does not declare it: the preamble's sets
+    /// hold only the names registered when it was built. Its `/tools` row,
+    /// which the reconnect declared, goes too.
     fn keep_off(&mut self, name: &str) {
         let declared = self
             .preamble
@@ -263,8 +263,13 @@ impl Loop {
         if declared || (self.prompt.modes.on(name) && !self.is_off(name)) {
             return;
         }
+        let undeclared = self.prompt.modes.undeclared(&self.tools);
         if let Some(preamble) = self.preamble.as_mut() {
-            preamble.off.insert(name.to_owned());
+            if undeclared.script_only.contains(name) {
+                preamble.script_only.insert(name.to_owned());
+            } else if !preamble.script_only.contains(name) {
+                preamble.off.insert(name.to_owned());
+            }
         }
         if let Some(rows) = self.tool_rows.as_ref() {
             (rows.declare)(name, None);
@@ -412,6 +417,7 @@ impl Loop {
         self.load_after_reload = true;
         self.invalidate_sandbox(PreambleReason::Reload)?;
         if self.opened {
+            self.skills.set_skill_on(self.lists_skills());
             let skills = self.skills.reload_check();
             for notice in group_notices(skills.notices, grouped_lead) {
                 self.write(&Event::Notice(notice), None, None)?;

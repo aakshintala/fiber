@@ -58,7 +58,22 @@ fn write_stub(file: &Path, text: &str) {
     fs::set_permissions(file, permissions).unwrap();
 }
 
-impl Setup {
+trait SetupExt: Sized {
+    fn run_setup(&self, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output;
+    fn hub_units(&self) -> Vec<PathBuf>;
+    fn run_on_terminal(&self, args: &[&str], typed: &str, env: &[(&str, &str)]) -> Output;
+    fn run_on_terminal_for(
+        &self,
+        args: &[&str],
+        typed: &str,
+        env: &[(&str, &str)],
+        what: &str,
+    ) -> Output;
+    fn install_thinking_provider(&self, server: &ProviderServer);
+    fn install_other(&self, server: &ProviderServer);
+}
+
+impl SetupExt for Setup {
     /// Runs `fiber` with `args` and `stdin` piped in (closed when `None`),
     /// `HOME` at the test root and `FIBER_HOME` at the test home, with
     /// `env` added last so a test can extend `PATH` with its stubs.
@@ -136,332 +151,7 @@ impl Setup {
         units.sort();
         units
     }
-}
 
-fn read_json(file: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
-}
-
-#[test]
-fn one_flag_per_step_applies_every_answer() {
-    let setup = Setup::new();
-    let server = ProviderServer::start([]).unwrap();
-    setup.provider(&server);
-    // A malformed receipt is offered again: the import runs and replaces
-    // it with one that parses with the matching source.
-    fs::write(setup.home().join("import-claude-code.json"), "not json").unwrap();
-    // An unrelated global key survives the model write.
-    fs::write(
-        setup.home().join("config.json"),
-        json!({"unrelated": "kept"}).to_string(),
-    )
-    .unwrap();
-    // The source directory exists, as the import offer requires.
-    fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
-    let path = stub_managers(&setup);
-
-    let run = setup.run_setup(
-        &[
-            "setup",
-            "--provider",
-            "fake",
-            "--model",
-            "fake/m",
-            "--thinking",
-            "high",
-            "--import",
-            "claude-code",
-            "--completions",
-            "zsh",
-            "--hub",
-        ],
-        Some("sk-test-login\n"),
-        &[("PATH", &path)],
-    );
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert!(!run.stderr.contains("skipped"), "{}", run.stderr);
-    // The key piped on stdin is stored; the value itself is never printed.
-    assert!(
-        setup.home().join("credentials/fake/default").is_file(),
-        "stderr: {}",
-        run.stderr
-    );
-    assert!(!run.stdout.contains("sk-test-login"), "{}", run.stdout);
-    assert!(!run.stderr.contains("sk-test-login"), "{}", run.stderr);
-    // The receipt parses with the matching source.
-    let receipt = read_json(&setup.home().join("import-claude-code.json"));
-    assert_eq!(receipt["source"], "claude-code", "{receipt}");
-    // The model and thinking land on the same keys the picker saves, and
-    // the unrelated key survives.
-    let config = read_json(&setup.home().join("config.json"));
-    assert_eq!(config["model"], "fake/m", "{config}");
-    assert_eq!(config["models"]["fake/m"]["thinking"], "high", "{config}");
-    assert_eq!(config["unrelated"], "kept", "{config}");
-    // The startup file gains exactly one completion line.
-    let startup = setup.root.path().join(".zshrc");
-    let text = fs::read_to_string(&startup).unwrap();
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("fiber completion zsh"))
-        .collect();
-    assert_eq!(lines.len(), 1, "{text}");
-    // The hub's login-service file lands exactly once.
-    assert_eq!(setup.hub_units().len(), 1, "stderr: {}", run.stderr);
-
-    // Answering completions again leaves the startup file byte-identical.
-    let again = setup.run_setup(&["setup", "--completions", "zsh"], None, &[]);
-    assert_eq!(again.code, Some(0), "stderr: {}", again.stderr);
-    assert_eq!(fs::read_to_string(&startup).unwrap(), text);
-}
-
-#[test]
-fn default_setup_has_test_provider_and_model() {
-    let setup = Setup::new();
-    let (providers, notices) = extensions::Providers::load(&setup.home()).unwrap();
-    assert!(notices.is_empty(), "{notices:?}");
-    let model = providers.resolve("fake/m").unwrap();
-    assert!(matches!(
-        model.provider.credential_from.credential(),
-        Some(config::CredentialSource::Env(name)) if name == "FIBER_TEST_FAKE_KEY"
-    ));
-    assert_eq!(
-        read_json(&setup.home().join("config.json"))["model"],
-        "fake/m"
-    );
-
-    let first_run = Setup::without_provider();
-    let (providers, notices) = extensions::Providers::load(&first_run.home()).unwrap();
-    assert!(notices.is_empty(), "{notices:?}");
-    assert!(!providers.has_installed_providers());
-    assert!(!first_run.home().join("config.json").exists());
-
-    let explicit = Setup::new();
-    let server = ProviderServer::start([]).unwrap();
-    explicit.provider(&server);
-    let (providers, notices) = extensions::Providers::load(&explicit.home()).unwrap();
-    assert!(notices.is_empty(), "{notices:?}");
-    let model = providers.resolve("fake/m").unwrap();
-    assert_eq!(model.model.base_url, format!("{}/v1", server.url()));
-    assert_eq!(
-        read_json(&explicit.home().join("config.json"))["model"],
-        "fake/m"
-    );
-}
-
-#[test]
-fn without_flags_nothing_is_asked_and_each_skip_names_its_command() {
-    let setup = Setup::without_provider();
-    let run = setup.run_setup(&["setup"], None, &[]);
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.stdout, "", "stdout: {}", run.stdout);
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    assert_eq!(
-        lines,
-        [
-            "skipped providers: run fiber login",
-            "skipped import: run fiber import",
-            "skipped model: run fiber setup --model <model>",
-            "skipped completions: run fiber setup --completions <shell>",
-            "skipped hub: run fiber setup --hub",
-        ],
-        "{}",
-        run.stderr
-    );
-    // Nothing was asked, so nothing was written.
-    assert_eq!(fs::read_dir(setup.home()).unwrap().count(), 0);
-    assert!(!setup.root.path().join(".zshrc").exists());
-    assert!(setup.hub_units().is_empty());
-}
-
-#[test]
-fn no_flags_leave_their_steps_out_without_asking() {
-    let setup = Setup::without_provider();
-    let run = setup.run_setup(&["setup", "--no-completions", "--no-hub"], None, &[]);
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    assert_eq!(
-        lines,
-        [
-            "skipped providers: run fiber login",
-            "skipped import: run fiber import",
-            "skipped model: run fiber setup --model <model>",
-        ],
-        "{}",
-        run.stderr
-    );
-    // The refused steps wrote nothing.
-    assert!(!setup.root.path().join(".zshrc").exists());
-    assert!(setup.hub_units().is_empty());
-}
-
-#[test]
-fn a_model_flag_with_nobody_signed_in_still_writes_the_model() {
-    let setup = Setup::without_provider();
-    let run = setup.run_setup(&["setup", "--model", "fake/m"], None, &[]);
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    let config = read_json(&setup.home().join("config.json"));
-    assert_eq!(config["model"], "fake/m", "{config}");
-    // The model step ran, so only the other four print their skip lines.
-    let lines: Vec<&str> = run.stderr.lines().collect();
-    assert_eq!(
-        lines,
-        [
-            "skipped providers: run fiber login",
-            "skipped import: run fiber import",
-            "skipped completions: run fiber setup --completions <shell>",
-            "skipped hub: run fiber setup --hub",
-        ],
-        "{}",
-        run.stderr
-    );
-}
-
-#[test]
-fn unknown_model_matches_config_set() {
-    let setup = Setup::new();
-    let config = setup.run_setup(&["config", "set", "model", "fake/typo"], None, &[]);
-    assert_eq!(config.code, Some(1), "stderr: {}", config.stderr);
-    assert!(
-        config
-            .stderr
-            .contains("No installed model matches `fake/typo`.")
-            && config.stderr.contains("Closest: `fake/m`."),
-        "{}",
-        config.stderr
-    );
-    let before = fs::read(setup.home().join("config.json")).unwrap();
-
-    let run = setup.run_setup(&["setup", "--model", "fake/typo"], None, &[]);
-
-    assert_eq!(
-        run.code,
-        Some(1),
-        "stdout: {}\nstderr: {}",
-        run.stdout,
-        run.stderr
-    );
-    assert_eq!(run.stderr, config.stderr);
-    assert_eq!(fs::read(setup.home().join("config.json")).unwrap(), before);
-}
-
-#[test]
-fn bad_thinking_writes_nothing() {
-    let setup = Setup::new();
-    let config_file = setup.home().join("config.json");
-    fs::write(
-        &config_file,
-        r#"{"model":"fake/m","reviewer":{"model":"existing/reviewer"},"model_lists":{"models_dev":false}}"#,
-    )
-    .unwrap();
-    let before = fs::read(&config_file).unwrap();
-
-    let run = setup.run_setup(
-        &[
-            "setup",
-            "--model",
-            "fake/m",
-            "--thinking",
-            "not-a-level",
-            "--reviewer-model",
-            "candidate/reviewer",
-        ],
-        None,
-        &[],
-    );
-
-    assert_eq!(
-        run.code,
-        Some(1),
-        "stdout: {}\nstderr: {}",
-        run.stdout,
-        run.stderr
-    );
-    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
-    assert_eq!(fs::read(&config_file).unwrap(), before);
-}
-
-#[test]
-fn existing_model_suppresses_skipped_model() {
-    let setup = Setup::new();
-
-    let run = setup.run_setup(&["setup"], None, &[]);
-
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert!(!run.stderr.contains("skipped model:"), "{}", run.stderr);
-    assert!(run.stderr.contains("skipped providers:"), "{}", run.stderr);
-    assert!(run.stderr.contains("skipped import:"), "{}", run.stderr);
-}
-
-#[test]
-fn a_startup_file_without_a_trailing_newline_keeps_its_last_line() {
-    let setup = Setup::new();
-    fs::write(setup.root.path().join(".zshrc"), "export KEEP=1").unwrap();
-    let run = setup.run_setup(&["setup", "--completions", "zsh"], None, &[]);
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(
-        fs::read_to_string(setup.root.path().join(".zshrc")).unwrap(),
-        "export KEEP=1\neval \"$(fiber completion zsh)\"\n"
-    );
-}
-
-#[test]
-fn an_unreadable_startup_file_fails_before_any_write() {
-    let setup = Setup::new();
-    // A directory fails to read with an error other than `NotFound`: the
-    // step must report the read instead of wiping the file's contents.
-    fs::create_dir(setup.root.path().join(".bashrc")).unwrap();
-    let run = setup.run_setup(&["setup", "--completions", "bash"], None, &[]);
-    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert!(
-        run.stderr.contains("setup completions failed: reading"),
-        "{}",
-        run.stderr
-    );
-    // Nothing was written: the existing contents survive.
-    assert!(setup.root.path().join(".bashrc").is_dir());
-}
-
-#[test]
-fn completions_for_bash_and_fish_land_in_their_startup_files() {
-    let setup = Setup::new();
-    for (shell, file) in [("bash", ".bashrc"), ("fish", ".config/fish/config.fish")] {
-        let run = setup.run_setup(&["setup", "--completions", shell], None, &[]);
-        assert_eq!(run.code, Some(0), "{shell}: {}", run.stderr);
-        let text = fs::read_to_string(setup.root.path().join(file)).unwrap();
-        let expected = format!("eval \"$(fiber completion {shell})\"\n");
-        assert_eq!(text, expected, "{shell}");
-    }
-}
-
-#[test]
-fn an_unknown_provider_fails_naming_the_step_and_runs_nothing_later() {
-    let setup = Setup::without_provider();
-    let run = setup.run_setup(
-        &["setup", "--provider", "nope", "--model", "fake/m"],
-        None,
-        &[],
-    );
-    assert_ne!(run.code, Some(0), "stdout: {}", run.stdout);
-    assert!(
-        run.stderr.contains("setup providers failed"),
-        "{}",
-        run.stderr
-    );
-    // No later step ran: the model was never written.
-    assert!(!setup.home().join("config.json").exists());
-}
-
-#[test]
-fn thinking_without_a_model_fails_naming_the_step() {
-    let setup = Setup::without_provider();
-    let run = setup.run_setup(&["setup", "--thinking", "high"], None, &[]);
-    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
-    // The model step failed, so the later steps never ran.
-    assert!(!run.stderr.contains("skipped hub"), "{}", run.stderr);
-}
-
-impl Setup {
     /// Runs `fiber` with `args` and stdin on a new pseudo-terminal fed
     /// `typed`, stdout and stderr on pipes: stdin is a terminal, so the
     /// questions are asked. The test types whole answers up front; every
@@ -582,6 +272,328 @@ impl Setup {
             None,
         );
     }
+}
+
+fn read_json(file: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+}
+
+#[test]
+fn one_flag_per_step_applies_every_answer() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([]).unwrap();
+    setup.provider(&server);
+    // A malformed receipt is offered again: the import runs and replaces
+    // it with one that parses with the matching source.
+    fs::write(setup.home().join("import-claude-code.json"), "not json").unwrap();
+    // An unrelated global key survives the model write.
+    fs::write(
+        setup.home().join("config.json"),
+        json!({"unrelated": "kept"}).to_string(),
+    )
+    .unwrap();
+    // The source directory exists, as the import offer requires.
+    fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
+    let path = stub_managers(&setup);
+
+    let run = setup.run_setup(
+        &[
+            "setup",
+            "--provider",
+            "fake",
+            "--model",
+            "fake/m",
+            "--thinking",
+            "high",
+            "--import",
+            "claude-code",
+            "--completions",
+            "zsh",
+            "--hub",
+        ],
+        Some("sk-test-login\n"),
+        &[("PATH", &path)],
+    );
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(!run.stderr.contains("skipped"), "{}", run.stderr);
+    // The key piped on stdin is stored; the value itself is never printed.
+    assert!(
+        setup.home().join("credentials/fake/default").is_file(),
+        "stderr: {}",
+        run.stderr
+    );
+    assert!(!run.stdout.contains("sk-test-login"), "{}", run.stdout);
+    assert!(!run.stderr.contains("sk-test-login"), "{}", run.stderr);
+    // The receipt parses with the matching source.
+    let receipt = read_json(&setup.home().join("import-claude-code.json"));
+    assert_eq!(receipt["source"], "claude-code", "{receipt}");
+    // The model and thinking land on the same keys the picker saves, and
+    // the unrelated key survives.
+    let config = read_json(&setup.home().join("config.json"));
+    assert_eq!(config["model"], "fake/m", "{config}");
+    assert_eq!(config["models"]["fake/m"]["thinking"], "high", "{config}");
+    assert_eq!(config["unrelated"], "kept", "{config}");
+    // The startup file gains exactly one completion line.
+    let startup = setup.root.path().join(".zshrc");
+    let text = fs::read_to_string(&startup).unwrap();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("fiber completion zsh"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{text}");
+    // The hub's login-service file lands exactly once.
+    assert_eq!(setup.hub_units().len(), 1, "stderr: {}", run.stderr);
+
+    // Answering completions again leaves the startup file byte-identical.
+    let again = setup.run_setup(&["setup", "--completions", "zsh"], None, &[]);
+    assert_eq!(again.code, Some(0), "stderr: {}", again.stderr);
+    assert_eq!(fs::read_to_string(&startup).unwrap(), text);
+}
+
+#[test]
+fn default_setup_has_test_provider_and_model() {
+    let setup = Setup::new();
+    let (providers, notices) = extensions::Providers::load(&setup.home()).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    let model = providers.resolve("fake/m").unwrap();
+    assert!(matches!(
+        model.provider.credential_from.credential(),
+        Some(config::CredentialSource::Env(name)) if name == "FIBER_TEST_FAKE_KEY"
+    ));
+    assert_eq!(
+        read_json(&setup.home().join("config.json"))["model"],
+        "fake/m"
+    );
+
+    let first_run = Setup::without_provider();
+    let (providers, notices) = extensions::Providers::load(&first_run.home()).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    assert!(!providers.has_installed_providers());
+    assert!(!first_run.home().join("config.json").exists());
+
+    let explicit = Setup::new();
+    let server = ProviderServer::start([]).unwrap();
+    explicit.provider(&server);
+    let (providers, notices) = extensions::Providers::load(&explicit.home()).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    let model = providers.resolve("fake/m").unwrap();
+    assert_eq!(model.model.base_url, format!("{}/v1", server.url()));
+    assert_eq!(
+        read_json(&explicit.home().join("config.json"))["model"],
+        "fake/m"
+    );
+}
+
+#[test]
+fn without_flags_nothing_is_asked_and_each_skip_names_its_command() {
+    let setup = Setup::without_provider();
+    fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
+    let run = setup.run_setup(&["setup"], None, &[]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.stdout, "", "stdout: {}", run.stdout);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "skipped providers: run fiber login",
+            "skipped import: run fiber import",
+            "skipped model: run fiber setup --model <model>",
+            "skipped completions: run fiber setup --completions <shell>",
+            "skipped hub: run fiber setup --hub",
+        ],
+        "{}",
+        run.stderr
+    );
+    // Nothing was asked, so nothing was written.
+    assert_eq!(fs::read_dir(setup.home()).unwrap().count(), 0);
+    assert!(!setup.root.path().join(".zshrc").exists());
+    assert!(setup.hub_units().is_empty());
+}
+
+#[test]
+fn no_flags_leave_their_steps_out_without_asking() {
+    let setup = Setup::without_provider();
+    let run = setup.run_setup(&["setup", "--no-completions", "--no-hub"], None, &[]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "skipped providers: run fiber login",
+            "skipped model: run fiber setup --model <model>",
+        ],
+        "{}",
+        run.stderr
+    );
+    // The refused steps wrote nothing.
+    assert!(!setup.root.path().join(".zshrc").exists());
+    assert!(setup.hub_units().is_empty());
+}
+
+#[test]
+fn a_model_flag_with_nobody_signed_in_still_writes_the_model() {
+    let setup = Setup::without_provider();
+    let run = setup.run_setup(&["setup", "--model", "fake/m"], None, &[]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let config = read_json(&setup.home().join("config.json"));
+    assert_eq!(config["model"], "fake/m", "{config}");
+    // The model step ran, so only the other four print their skip lines.
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "skipped providers: run fiber login",
+            "skipped completions: run fiber setup --completions <shell>",
+            "skipped hub: run fiber setup --hub",
+        ],
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn unknown_model_matches_config_set() {
+    let setup = Setup::new();
+    let config = setup.run_setup(&["config", "set", "model", "fake/typo"], None, &[]);
+    assert_eq!(config.code, Some(1), "stderr: {}", config.stderr);
+    assert!(
+        config
+            .stderr
+            .contains("No installed model matches `fake/typo`.")
+            && config.stderr.contains("Closest: `fake/m`."),
+        "{}",
+        config.stderr
+    );
+    let before = fs::read(setup.home().join("config.json")).unwrap();
+
+    let run = setup.run_setup(&["setup", "--model", "fake/typo"], None, &[]);
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert_eq!(run.stderr, config.stderr);
+    assert_eq!(fs::read(setup.home().join("config.json")).unwrap(), before);
+}
+
+#[test]
+fn bad_thinking_writes_nothing() {
+    let setup = Setup::new();
+    let config_file = setup.home().join("config.json");
+    fs::write(
+        &config_file,
+        r#"{"model":"fake/m","reviewer":{"model":"existing/reviewer"},"model_lists":{"models_dev":false}}"#,
+    )
+    .unwrap();
+    let before = fs::read(&config_file).unwrap();
+
+    let run = setup.run_setup(
+        &[
+            "setup",
+            "--model",
+            "fake/m",
+            "--thinking",
+            "not-a-level",
+            "--reviewer-model",
+            "candidate/reviewer",
+        ],
+        None,
+        &[],
+    );
+
+    assert_eq!(
+        run.code,
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        run.stdout,
+        run.stderr
+    );
+    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
+    assert_eq!(fs::read(&config_file).unwrap(), before);
+}
+
+#[test]
+fn existing_model_suppresses_skipped_model() {
+    let setup = Setup::new();
+
+    let run = setup.run_setup(&["setup"], None, &[]);
+
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(!run.stderr.contains("skipped model:"), "{}", run.stderr);
+    assert!(run.stderr.contains("skipped providers:"), "{}", run.stderr);
+    assert!(!run.stderr.contains("skipped import:"), "{}", run.stderr);
+}
+
+#[test]
+fn a_startup_file_without_a_trailing_newline_keeps_its_last_line() {
+    let setup = Setup::new();
+    fs::write(setup.root.path().join(".zshrc"), "export KEEP=1").unwrap();
+    let run = setup.run_setup(&["setup", "--completions", "zsh"], None, &[]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(
+        fs::read_to_string(setup.root.path().join(".zshrc")).unwrap(),
+        "export KEEP=1\neval \"$(fiber completion zsh)\"\n"
+    );
+}
+
+#[test]
+fn an_unreadable_startup_file_fails_before_any_write() {
+    let setup = Setup::new();
+    // A directory fails to read with an error other than `NotFound`: the
+    // step must report the read instead of wiping the file's contents.
+    fs::create_dir(setup.root.path().join(".bashrc")).unwrap();
+    let run = setup.run_setup(&["setup", "--completions", "bash"], None, &[]);
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert!(
+        run.stderr.contains("setup completions failed: reading"),
+        "{}",
+        run.stderr
+    );
+    // Nothing was written: the existing contents survive.
+    assert!(setup.root.path().join(".bashrc").is_dir());
+}
+
+#[test]
+fn completions_for_bash_and_fish_land_in_their_startup_files() {
+    let setup = Setup::new();
+    for (shell, file) in [("bash", ".bashrc"), ("fish", ".config/fish/config.fish")] {
+        let run = setup.run_setup(&["setup", "--completions", shell], None, &[]);
+        assert_eq!(run.code, Some(0), "{shell}: {}", run.stderr);
+        let text = fs::read_to_string(setup.root.path().join(file)).unwrap();
+        let expected = format!("eval \"$(fiber completion {shell})\"\n");
+        assert_eq!(text, expected, "{shell}");
+    }
+}
+
+#[test]
+fn an_unknown_provider_fails_naming_the_step_and_runs_nothing_later() {
+    let setup = Setup::without_provider();
+    let run = setup.run_setup(
+        &["setup", "--provider", "nope", "--model", "fake/m"],
+        None,
+        &[],
+    );
+    assert_ne!(run.code, Some(0), "stdout: {}", run.stdout);
+    assert!(
+        run.stderr.contains("setup providers failed"),
+        "{}",
+        run.stderr
+    );
+    // No later step ran: the model was never written.
+    assert!(!setup.home().join("config.json").exists());
+}
+
+#[test]
+fn thinking_without_a_model_fails_naming_the_step() {
+    let setup = Setup::without_provider();
+    let run = setup.run_setup(&["setup", "--thinking", "high"], None, &[]);
+    assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
+    assert!(run.stderr.contains("setup model failed"), "{}", run.stderr);
+    // The model step failed, so the later steps never ran.
+    assert!(!run.stderr.contains("skipped hub"), "{}", run.stderr);
 }
 
 /// The position of `needle` in `text`, for asserting prompt order.
@@ -747,11 +759,7 @@ fn without_providers_the_first_and_third_steps_skip_and_nothing_is_asked() {
         "{}",
         run.stderr
     );
-    assert!(
-        run.stderr.contains("skipped import: run fiber import"),
-        "{}",
-        run.stderr
-    );
+    assert!(!run.stderr.contains("skipped import"), "{}", run.stderr);
     assert!(
         run.stderr
             .contains("skipped model: run fiber setup --model <model>"),

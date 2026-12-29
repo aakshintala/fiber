@@ -18,7 +18,6 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
 use contract::clock::Clock;
 use contract::diag::{DebugLog, HttpRequest};
 use contract::mcp_tokens::TokenFiles;
@@ -486,17 +485,12 @@ fn register(
 fn random_43(
     fill: &dyn Fn(&mut [u8]) -> Result<(), ring::error::Unspecified>,
 ) -> Result<String, LoginError> {
-    let mut bytes = [0_u8; 32];
-    fill(&mut bytes).map_err(|_| LoginError::Random)?;
-    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+    support::pkce::random_43(fill).map_err(|_| LoginError::Random)
 }
 
 /// The S256 challenge of `verifier` (RFC 7636, section 4.2).
 fn challenge_of(verifier: &str) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(ring::digest::digest(
-        &ring::digest::SHA256,
-        verifier.as_bytes(),
-    ))
+    support::pkce::challenge(verifier)
 }
 
 /// Percent-encodes a query value: the unreserved set stays, everything

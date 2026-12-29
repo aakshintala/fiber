@@ -70,10 +70,12 @@ fn fake(global: Vec<RuleRow>, project: Result<Vec<RuleRow>, &str>) -> Fake {
     if let Ok(mut rules) = fake.rules.lock() {
         *rules = Ok((
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/rules"),
                 rows: Ok(global),
             },
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/projects/-w/rules"),
                 rows: project
                     .map_err(|message| crate::ConfigureError {
@@ -646,10 +648,12 @@ fn a_revoke_rereads_and_says_it_applies_to_the_next_call() {
     if let Ok(mut sections) = fake.rules.lock() {
         *sections = Ok((
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/rules"),
                 rows: Ok(Vec::new()),
             },
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/projects/-w/rules"),
                 rows: Ok(Vec::new()),
             },
@@ -707,10 +711,12 @@ fn revoking_the_last_row_selects_the_new_last() {
     if let Ok(mut sections) = fake.rules.lock() {
         *sections = Ok((
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/rules"),
                 rows: Ok(Vec::new()),
             },
             RulesSection {
+                bad: Vec::new(),
                 file: PathBuf::from("/home/projects/-w/rules"),
                 rows: Ok(Vec::new()),
             },
@@ -929,5 +935,21 @@ fn wheel_move_clears_and_clamp_preserves_what_was_said() {
         rules.said,
         ["held"],
         "a clamped wheel preserves the message"
+    );
+}
+
+#[test]
+fn a_bad_line_shows_below_the_valid_rules() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    if let Ok(mut sections) = fake.rules.lock()
+        && let Ok((global, _)) = sections.as_mut()
+    {
+        global.bad = vec![2];
+    }
+    let shown = texts(&open(&fake));
+    assert!(shown[1].starts_with("allow "), "{shown:?}");
+    assert_eq!(
+        shown[2],
+        "Line 2 is not a valid rule, so calls are denied until it is fixed."
     );
 }

@@ -565,11 +565,8 @@ fn rules_reads_the_session_workspaces_project_file() {
     let seam = Seam::new(dirs.home());
     let (global, project) = seam.rules(&one).unwrap_or_else(|e| panic!("rules: {e}"));
     assert_eq!(global.file, dirs.home().join("rules"));
-    let message = global.rows.unwrap_err();
-    assert!(
-        message.contains(&format!("{}:2:", dirs.home().join("rules").display())),
-        "{message}"
-    );
+    assert_eq!(global.bad, [2]);
+    assert_eq!(global.rows.unwrap_or_else(|e| panic!("rows: {e}")).len(), 1);
     assert_eq!(project.file, rules_file(&dirs, &one));
     let rows = project.rows.unwrap_or_else(|e| panic!("rows: {e}"));
     assert_eq!(rows.len(), 1);

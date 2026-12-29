@@ -4,24 +4,18 @@
 //! the 15-minute wait. The single entry is [`wait_callback_within`]; everything
 //! else is its helper, with the listener's own limits.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use contract::clock::Clock;
+use support::loopback::{
+    Head, form_decode, head_ended, query_pairs, read_head, request_target, respond, split_target,
+};
+pub(crate) use support::loopback::{MAX_HEAD, SILENT_POLLS};
 
 use super::{LoginError, is_known_error};
-
-/// The longest request head the callback listener reads. Past it the
-/// client gets a 431 and the listener serves the next connection.
-pub(crate) const MAX_HEAD: usize = 8 * 1024;
-
-/// How many reads in a row a callback connection may send nothing before
-/// the listener drops it and serves the next. Browsers open idle
-/// speculative connections, so silence on one cannot end the wait. The
-/// count restarts whenever bytes arrive.
-pub(crate) const SILENT_POLLS: u32 = 100;
 
 /// One callback socket read's kernel timeout: short, so the injected
 /// 900 s deadline is checked between reads and an idle or slow-drip
@@ -96,70 +90,15 @@ fn signal_silence() {
 /// A query string's parameters in order, percent-decoded with `+` as a
 /// space.
 fn parse_query(query: &str) -> Vec<(String, String)> {
-    query
-        .split('&')
-        .filter(|pair| !pair.is_empty())
-        .map(|pair| {
-            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            (decode(name), decode(value))
-        })
+    query_pairs(query)
+        .map(|(name, value)| (decode(name), decode(value)))
         .collect()
 }
 
 /// Percent-decodes one query value, with `+` as a space; the tests
 /// read query values back through it.
 pub(crate) fn decode(text: &str) -> String {
-    let mut out = Vec::with_capacity(text.len());
-    let mut bytes = text.bytes();
-    while let Some(byte) = bytes.next() {
-        match byte {
-            b'+' => out.push(b' '),
-            b'%' => {
-                // Two hex digits make a byte; anything else leaves the
-                // `%` as written and the next bytes to be read as
-                // themselves.
-                let mut ahead = bytes.clone();
-                let hex = |next: Option<u8>| next.and_then(|b| char::from(b).to_digit(16));
-                match (hex(ahead.next()), hex(ahead.next())) {
-                    (Some(high), Some(low)) => {
-                        if let Ok(value) = u8::try_from(high * 16 + low) {
-                            out.push(value);
-                            bytes = ahead;
-                        } else {
-                            out.push(b'%');
-                        }
-                    }
-                    _ => out.push(b'%'),
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// The request line's target, when the head is a request.
-fn request_target(head: &[u8]) -> Option<&str> {
-    let line = head.split(|byte| *byte == b'\n').next()?;
-    let line = std::str::from_utf8(line).ok()?;
-    let mut parts = line.split_whitespace();
-    let (_method, target, version) = (parts.next()?, parts.next()?, parts.next()?);
-    (version.starts_with("HTTP/") && parts.next().is_none()).then_some(target)
-}
-
-fn respond(stream: &mut TcpStream, status: &str) {
-    let body = if status.starts_with("200") {
-        "<!doctype html><title>Fiber</title><p>You can close this tab and return to Fiber.</p>"
-    } else {
-        ""
-    };
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    match stream.write_all(reply.as_bytes()) {
-        Ok(()) | Err(_) => {}
-    }
+    String::from_utf8_lossy(&form_decode(text)).into_owned()
 }
 
 pub(crate) enum Served {
@@ -198,16 +137,26 @@ pub(crate) fn answer_within(
     // The poll pause: one condvar wait, so the drain's park below never
     // spins and the fake clock still sees every park.
     let poll = (Mutex::new(()), Condvar::new());
-    let mut head = Vec::new();
-    let mut byte = [0_u8; 1];
-    let mut silent = 0;
-    loop {
-        // The whole head read is bounded by the injected deadline: an
-        // idle or slow-drip connection cannot extend the wait.
-        if clock.now() >= deadline {
-            return Some(Served::Failed(LoginError::Timeout));
-        }
-        if head.len() >= MAX_HEAD {
+    // The whole head read is bounded by the injected deadline: an idle or
+    // slow-drip connection cannot extend the wait.
+    let read = read_head(
+        &mut stream,
+        silent_polls,
+        || clock.now() >= deadline,
+        |_byte| {
+            #[cfg(test)]
+            if _byte {
+                signal_read();
+            } else {
+                signal_silence();
+            }
+        },
+    );
+    let head = match read {
+        Head::Complete(head) => head,
+        Head::Gone => return None,
+        Head::Stopped => return Some(Served::Failed(LoginError::Timeout)),
+        Head::TooLong(mut head) => {
             respond(&mut stream, "431 Request Header Fields Too Large");
             // The reply is written before the rest of the head is read:
             // closing with the request half-read resets the connection,
@@ -217,6 +166,7 @@ pub(crate) fn answer_within(
             // of bytes, and by the same injected deadline as the head
             // read, so a head that never ends still ends here, and a peer
             // that drips the refused head cannot extend the wait.
+            let mut byte = [0_u8; 1];
             while head.len() < 2 * MAX_HEAD {
                 if clock.now() >= deadline {
                     return Some(Served::Failed(LoginError::Timeout));
@@ -244,45 +194,24 @@ pub(crate) fn answer_within(
                     }
                     Err(_) => break,
                 }
-                if head.ends_with(b"\r\n\r\n") || head.ends_with(b"\n\n") {
+                if head_ended(&head) {
                     break;
                 }
             }
             return None;
         }
-        match stream.read(&mut byte) {
-            Ok(0) => return None,
-            Ok(_) => {
-                head.push(byte[0]);
-                silent = 0;
-                #[cfg(test)]
-                signal_read();
-            }
-            Err(_) => {
-                silent += 1;
-                #[cfg(test)]
-                signal_silence();
-                if silent >= silent_polls {
-                    return None;
-                }
-            }
-        }
-        if head.ends_with(b"\r\n\r\n") || head.ends_with(b"\n\n") {
-            break;
-        }
-    }
+    };
     let Some(target) = request_target(&head) else {
         respond(&mut stream, "400 Bad Request");
         return Some(Served::Failed(LoginError::Callback(
             "callback request".to_owned(),
         )));
     };
-    let path = target.split_once('?').map_or(target, |(path, _)| path);
+    let (path, query) = split_target(target);
     if path != "/callback" {
         respond(&mut stream, "404 Not Found");
         return None;
     }
-    let query = target.split_once('?').map_or("", |(_, query)| query);
     let pairs = parse_query(query);
     let find = |name| {
         pairs

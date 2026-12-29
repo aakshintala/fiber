@@ -5,7 +5,7 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 # The delegate listing regression has a nested fake-server completion deadline
 # of 90 s; 270 s leaves room for setup and bounded cleanup.
 [[profile.default.overrides]]
-filter = 'package(main) & test(=delegates::delegate_models_omits_logged_out_provider_references)'
+filter = 'package(main) & test(=delegation::delegates::delegate_models_omits_logged_out_provider_references)'
 slow-timeout = { period = "30s", terminate-after = 9 }
 
 # cargo-mutants' profile (.cargo/mutants.toml): the first failure stops every
@@ -30,15 +30,15 @@ priority = 100
 # continue_session.rs:46:5 replace session_continues -> i32 with 1.
 # These two e2e tests are its only killers; otherwise the suite reaches them
 # after the 120 s mutant timeout. Use package(main): the self-test scratch
-# package has no session_turns binary.
+# package has no integration binary.
 [[profile.mutants.overrides]]
-filter = 'package(main) & (test(=continue_session::continues_keeps_the_worktree_in_both_exit_orders) | test(=continue_session::continues_takes_supervised_from_the_new_request_only))'
+filter = 'package(main) & (test(=session_turns::continue_session::continues_keeps_the_worktree_in_both_exit_orders) | test(=session_turns::continue_session::continues_takes_supervised_from_the_new_request_only))'
 priority = 50
 
 # session_command.rs handover guard: false loses a running job; true restores
 # an empty handover. These two keeper tests catch both outcomes before timeout.
 [[profile.mutants.overrides]]
-filter = 'package(main) & (test(=keeper::a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending) | test(=keeper::a_resume_with_an_empty_handover_starts_without_restoring))'
+filter = 'package(main) & (test(=hub_daemon::keeper::a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending) | test(=hub_daemon::keeper::a_resume_with_an_empty_handover_starts_without_restoring))'
 priority = 50
 
 # docs/ci.md, "On every pull request that changes code": the stress job runs
@@ -51,10 +51,8 @@ test-threads = "num-cpus"
 
 # docs/ci.md, "On every pull request that changes code": the test job runs
 # nextest under this profile, so a failed binary-level test retries once.
-# kind(test) is the integration-test binaries: the single-file ones
-# (crates/main/tests/*.rs) and the area ones (crates/main/tests/<area>/main.rs,
-# which cargo discovers as one test target each); the unit tests in
-# crates/main/src/ are kind(bin) and never retry.
+# kind(test) includes the consolidated integration program and the explicitly
+# selected journeys. Unit tests in crates/main/src/ are kind(bin) and never retry.
 [profile.ci]
 inherits = "default"
 
@@ -85,14 +83,7 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 # have no such deadline and keep the default kill. Longest deadline 80 s,
 # proofs ~ms local run: 2×80 + ms rounds to 9 periods (270 s).
 [[profile.default.overrides]]
-filter = 'package(main) & (test(=support_helpers::a_click_found_before_a_row_is_inserted_lands_on_the_target_row) | test(=support_helpers::an_absent_target_panics_naming_the_wait_and_the_last_grid) | test(=support_helpers::a_held_writer_sends_nothing_even_after_it_is_released) | test(=support_helpers::an_open_synchronized_frame_waits_for_its_close_then_refinds))'
-slow-timeout = { period = "30s", terminate-after = 9 }
-
-# docs/testing.md, "Waits and timeouts": the terminal refusal test allows
-# 100 s for its bounded setup, real 30 s bind deadline and clean quit; 270 s
-# is at least twice the root deadline plus run time.
-[[profile.default.overrides]]
-filter = 'package(main) & test(=resume_bind_timeout::bind_timeout_refusal_is_shown_on_screen)'
+filter = 'package(main) & (test(=hub_daemon::support_helpers::a_click_found_before_a_row_is_inserted_lands_on_the_target_row) | test(=hub_daemon::support_helpers::an_absent_target_panics_naming_the_wait_and_the_last_grid) | test(=hub_daemon::support_helpers::a_held_writer_sends_nothing_even_after_it_is_released) | test(=hub_daemon::support_helpers::an_open_synchronized_frame_waits_for_its_close_then_refinds))'
 slow-timeout = { period = "30s", terminate-after = 9 }
 
 # docs/testing.md, "Waits and timeouts": the long paging search holds four

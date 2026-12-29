@@ -413,10 +413,20 @@ rows for `beam-contributor`, `hy4-flash`, `glm-5.4`, `minimax-m4`,
 `muse-ember-1.1-free`, `subq-savant-1.4-free` and `step-5` instead follow the
 models.dev catalog because there is no probe measurement for them: the first
 four, `muse-ember-1.1-free` and `subq-savant-1.4-free` use its advertised
-reasoning options, while `step-5` has none in its own OpenCode Go entry. A
-catalogued OpenCode Go or Zen model with no own, inherited or checked-in
-thinking row is left out until a row is added; the nightly workflow lists it in
-the open issue `Model catalog: models without a thinking row`.
+reasoning options, while `step-5` has none in its own OpenCode Go entry.
+
+An OpenCode Go or Zen model takes its thinking levels from the first of these
+that names it: its own table row, the direct vendor's row for the same id,
+models.dev's `reasoning_options`, and the checked-in provider file. The
+catalog comes before the file so that a catalog correction reaches Fiber. From
+the catalog, `effort` values are the levels, `none` being `off`, and a
+`toggle` beside `effort` adds `off`. A `toggle` alone, `budget_tokens` alone
+or an empty list gives no levels, and so does a model that none of the four
+names: it is listed and Fiber sends no level. The catalog names no default.
+An effort value that is not a thinking level is dropped, and the generator
+prints the model and value. A new id ending in `-free` with no table row is
+left out, with a printed line: free models are meant for OpenCode's own
+harness.
 
 ### Bedrock Invoke wire facts
 
@@ -968,7 +978,7 @@ A provider may also declare a Lua `models()` function that returns its model
 list. Fiber stores the result on disk in [Fiber home](state.md)'s cache, and
 every surface that shows a model list draws from that copy at once: the
 terminal's model picker, `fiber models`, and anything an agent reads. A refresh
-runs in the background and never holds a list back. The generator leaves out ids a package's table skips because the vendor rejects them, and a gateway model no probe reaches is skipped.
+runs in the background and never holds a list back. The generator leaves out ids a package's table skips because the vendor rejects them, and a new gateway `-free` model with no thinking row ("OpenCode wire facts").
 
 - **At start,** Fiber refreshes each provider that has a credential when its
   cached list is older than `model_lists.refresh_after` (`docs/configuration.md`)
@@ -1020,18 +1030,19 @@ matching serving endpoint alone does not make a service uncallable; a
 Gateway-only chat service can still be called through its advertised route
 ("Protocols and providers"). Fiber drains each marked entry into one
 `model_omitted` notice naming the model and the reason, the way `model_invalid`
-names a defective declaration. At session start and in `fiber models`, only a
-provider with a credential raises this notice; a logged-out provider's marked
-models are still left out, and a later admission after login reports them.
+names a defective declaration. Only a provider with a credential raises this
+notice; a logged-out provider's marked models are still left out, and a later
+admission after login reports them. When the configuration cannot be loaded,
+which providers have a credential is unknown, and none raises this notice.
 Each reported omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
 whole-document parse the streaming projection replaces.
 
 The load reports at most one counted `model_invalid` notice per discovery pass
-and each `model_omitted` once per marked entry of a provider with a credential
-at session start and in `fiber models`; a later admission on the same registry
-reports only what the registry has not already reported.
+and each `model_omitted` once per marked entry of a provider with a credential;
+a later admission on the same registry reports only what the registry has not
+already reported.
 
 #### Which models exist, and what Fiber knows about them
 
@@ -1054,6 +1065,11 @@ The fallback lowercases each model ID and excludes IDs containing `tts`,
 excludes the exact Muse ID `sam-3.1`. Complete positive or negative models.dev
 capability data wins over these name markers. A generated model with no live
 catalog row stays under the generated list's rules.
+
+A vendor may list a model only by its dated snapshot and still take the
+undated alias. When the live list holds `<alias>-YYYYMMDD` and the generated
+list holds both ids, the alias stays listed beside the snapshot, so a setting
+that names it keeps working.
 
 A package whose vendor has no listing endpoint, and every package
 before its first refresh or without a credential, shows its generated list
@@ -1084,8 +1100,15 @@ marked new (`docs/tui.md`, "The model picker"). It keeps the thinking levels
 and default the provider declared; when the provider declared no levels, it has
 no thinking levels or default. It takes cautious values for the fields Fiber
 guessed: text input only, a context window of 128000 tokens, an output limit
-of 8192, and no price, so its cost reads as unknown. The mark and the cautious
-values go once any of the three names the model.
+of 8192, and no price, so its cost reads as unknown. Only a field the vendor
+left out, or gave as a limit of 0, is guessed. The mark and the cautious values
+go once any of the three names the model.
+
+A session that starts on a model marked new, or switches to one, shows a
+`model_guessed` notice naming it and the values Fiber guessed. It adds that no
+thinking levels are available when the model has none. Each session process
+raises it once per model, so a resumed session raises it again while the model
+is still new.
 
 When the catalog is fresh, a model models.dev marks `status = "deprecated"`
 is left out of every list. Fiber also checks the undated base row for IDs ending
@@ -1426,7 +1449,9 @@ that global key, including with `--all`; a project selection is left alone.
 If other stored labels remain, none is selected automatically: use
 `/credential` to choose one. The next login saves its label when the global
 key is unset. A provider that logs in by browser
-also takes `--device`, which logs in with a device code instead.
+also takes `--device`, which logs in with a device code instead. With the code,
+`fiber login` says how long it waits (the `credential()` timeout) and that
+Ctrl+C cancels.
 
 The `fiber login`, `fiber setup` and `/login` lists include providers whose
 credentials Fiber can store or whose data declares a browser login. They omit
@@ -1443,7 +1468,8 @@ At a terminal the login asks, once the credential is stored, which model
 reviews that provider's calls: the provider's models with the saved
 `providers."<name>".reviewer_model` preselected, else the package default,
 and nothing preselected when neither exists. The pick is saved to that
-global key, one per provider; `reviewer.model` stays the override that
+global key, one per provider. The prompt marks the preselection "(saved)" when
+it is saved and "(default)" when it is the package's; `reviewer.model` stays the override that
 applies to every provider. The prompt lists the provider's recommended
 models, then `Other… (type to filter)` ("Recommended models"). Without a
 terminal the credential is stored and nothing is asked.

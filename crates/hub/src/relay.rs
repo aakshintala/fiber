@@ -41,7 +41,7 @@ use std::thread;
 use contract::commands::SubscribeLevel;
 use contract::diag::DebugLog;
 use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
-pub(crate) use contract::{from_session_message, unreadable_target_message};
+pub(crate) use contract::{FromSessionRefusal, from_session_message};
 use serde_json::{Map, Value};
 
 mod ack;
@@ -154,53 +154,6 @@ pub(crate) enum RelayTarget {
     SyntheticReplay,
 }
 
-/// The refused command class a `from_session` message names
-/// (`docs/permissions.md`, "Sessions on the sockets").
-pub(crate) enum FromSessionRefusal<'a> {
-    /// An approval answer to a session.
-    Approval {
-        /// The session the approval is for.
-        target: &'a SessionId,
-    },
-    /// `prompt`, `steer`, `reply` or `sandbox` to a session on the
-    /// caller's walk or sharing a session process with it.
-    SessionCommand {
-        /// The refused wire command.
-        command: &'a str,
-        /// The refused session.
-        target: &'a SessionId,
-    },
-    /// `pairing_code`.
-    PairingCode,
-}
-
-impl<'a> From<FromSessionRefusal<'a>> for contract::FromSessionRefusal<'a> {
-    fn from(refusal: FromSessionRefusal<'a>) -> Self {
-        match refusal {
-            FromSessionRefusal::Approval { target } => Self::Approval { target },
-            FromSessionRefusal::SessionCommand { command, target } => {
-                Self::SessionCommand { command, target }
-            }
-            FromSessionRefusal::PairingCode => Self::PairingCode,
-        }
-    }
-}
-
-impl<'a> From<&'a crate::connection::Attribution> for contract::FromSessionAttribution<'a> {
-    fn from(attribution: &'a crate::connection::Attribution) -> Self {
-        match attribution {
-            crate::connection::Attribution::Local { .. } => Self::Local,
-            crate::connection::Attribution::Incomplete { pid: Some(pid), .. } => {
-                Self::IncompleteWalk { pid: *pid }
-            }
-            crate::connection::Attribution::Incomplete { peer_error, .. } => Self::Unidentified {
-                peer_error: peer_error.as_deref(),
-            },
-            crate::connection::Attribution::Remote => Self::Unidentified { peer_error: None },
-        }
-    }
-}
-
 /// Whether the stripped session command answers an approval: a `reply`
 /// carrying the approval answer key (`docs/invocation.md`, "Replying").
 fn is_approval_reply(stripped: &Map<String, Value>) -> bool {
@@ -229,100 +182,33 @@ pub(crate) fn session_command_refusal(
     read: &dyn support::peer::ProcessRead,
     clock: &dyn support::clock::Clock,
 ) -> Option<crate::connection::Refused> {
-    use crate::connection::{Attribution, Refused};
-    let caller_matches: &[support::peer::Pid] = match attribution {
-        Attribution::Local {
-            session_process_pids,
-            ..
-        } => {
-            if session_process_pids.is_empty() {
-                return None;
-            }
-            session_process_pids
-        }
-        Attribution::Incomplete { .. } => &[],
-        Attribution::Remote => return None,
-    };
-    // A synthetic replay has no live target process and keeps its existing
-    // not-found behavior. Refusal 1 applies to every live session socket,
-    // regardless of the target ancestry.
-    if matches!(target_state, RelayTarget::SyntheticReplay) {
-        return None;
-    }
-    if is_approval_reply(stripped) {
-        return Some(Refused {
-            code: ErrorCode::FromSession,
-            message: from_session_message(attribution, FromSessionRefusal::Approval { target }),
-        });
-    }
-    // An incomplete caller walk fails closed unless the target's direct
-    // parent is a keeper whose kernel parent is the known peer.
-    let command = stripped
-        .get("command")
-        .and_then(Value::as_str)
-        .filter(|command| contract::commands::is_from_session_command(command))?;
-    let refusal = || FromSessionRefusal::SessionCommand { command, target };
     let target_pid = match target_state {
-        RelayTarget::SyntheticReplay => unreachable!("synthetic replay returned above"),
-        RelayTarget::LiveUnreadable => {
-            return Some(Refused {
-                code: ErrorCode::FromSession,
-                message: unreadable_target_message(target, command),
-            });
-        }
-        RelayTarget::Live { pid } => pid,
+        // A synthetic replay has no live target process and keeps its
+        // existing not-found behavior.
+        RelayTarget::SyntheticReplay => return None,
+        RelayTarget::LiveUnreadable => None,
+        RelayTarget::Live { pid } => Some(pid),
     };
-    let target_walk = match support::peer::walk_ancestors_until(
-        target_pid,
-        crate::connection::process_boundary_pid(),
+    contract::from_session_refusal(
+        contract::SessionRequest {
+            attribution,
+            approval_reply: is_approval_reply(stripped),
+            command: stripped.get("command").and_then(Value::as_str),
+            session: target,
+            target: target_pid.map(|pid| contract::RefusalTarget {
+                pid,
+                boundary: Some(crate::connection::process_boundary_pid()),
+            }),
+            handover_caller: false,
+            lifeline: None,
+        },
         read,
         clock,
-        contract::session_process::is_session_process,
-        contract::session_process::is_keeper_process,
-    ) {
-        Ok(walk) if walk.reached_boundary => walk.walk,
-        Ok(_) | Err(_) => {
-            return Some(Refused {
-                code: ErrorCode::FromSession,
-                message: unreadable_target_message(target, command),
-            });
-        }
-    };
-    // Parent and session-host ancestors come from one kernel walk, so a
-    // second parent read cannot authorize against a different process tree.
-    let keeper_parent_exception =
-        target_walk.parent_is_keeper && target_walk.grandparent_pid == attribution.peer_pid();
-    if matches!(attribution, Attribution::Incomplete { .. }) && !keeper_parent_exception {
-        return Some(Refused {
-            code: ErrorCode::FromSession,
-            message: from_session_message(attribution, refusal()),
-        });
-    }
-    if keeper_parent_exception {
-        return None;
-    }
-    match attribution {
-        Attribution::Incomplete { .. } => Some(Refused {
-            code: ErrorCode::FromSession,
-            message: from_session_message(attribution, refusal()),
-        }),
-        Attribution::Remote => None,
-        Attribution::Local { .. } => {
-            if caller_matches.contains(&target_pid)
-                || target_walk
-                    .matched_pids
-                    .iter()
-                    .any(|pid| caller_matches.contains(pid))
-            {
-                Some(Refused {
-                    code: ErrorCode::FromSession,
-                    message: from_session_message(attribution, refusal()),
-                })
-            } else {
-                None
-            }
-        }
-    }
+    )
+    .map(|message| crate::connection::Refused {
+        code: ErrorCode::FromSession,
+        message,
+    })
 }
 
 /// The credential label an opening `subscribe` asks the resumed session
@@ -1204,7 +1090,7 @@ fn replay_fold(
         CommandState::Written,
     )]));
     let mark = crate::rejoin::Mark::now(&hub.home, session);
-    let (hub_end, preload_end) = match UnixStream::pair() {
+    let (hub_end, preload_end) = match support::spawn::socket_pair() {
         Ok(pair) => pair,
         Err(_) => {
             could_not_replay(writer, hub, relays, session, id);
@@ -1319,7 +1205,11 @@ fn exited_fold(dir: &std::path::Path) -> ExitedFold {
 
 fn exited_fold_error(error: log::Error) -> ErrorCode {
     match error {
-        log::Error::NotFound(_) => ErrorCode::SessionNotFound,
+        log::Error::NotFound(_)
+        | log::Error::SelectorNotFound(_)
+        | log::Error::Delegate { .. }
+        | log::Error::OtherProject { .. }
+        | log::Error::ProjectGone { .. } => ErrorCode::SessionNotFound,
         // Only an append meets `Ended`; a history is read.
         log::Error::Ended { .. } => ErrorCode::Closing,
         log::Error::Held { .. }

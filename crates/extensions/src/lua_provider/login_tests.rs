@@ -446,3 +446,12 @@ fn a_login_started_after_stop_runs_no_credential() {
         "the login ran: {error:?}"
     );
 }
+
+#[test]
+fn a_login_waits_the_declared_credential_timeout() {
+    let (_root, provider) = provider("fiber-provider-login-timeout", LOGIN, "nil");
+    assert_eq!(
+        provider.login_timeout(),
+        Some(std::time::Duration::from_millis(60_000))
+    );
+}

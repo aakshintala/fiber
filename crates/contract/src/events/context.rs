@@ -200,23 +200,20 @@ const BULK_LEADS: &[(ErrorCode, &str)] = &[
     (ErrorCode::ModelUnconfigured, "models are unconfigured"),
 ];
 
-/// The default lead for a group: bulk codes name what was counted and the
-/// first item's message, except `skill_invalid`, whose list already names
-/// each item. Other codes name their code and the first message. Only groups
-/// of more than one item reach it; singletons pass through unchanged.
+/// The default lead for a group: a count of what was raised, named for a
+/// bulk code and by its code otherwise. It repeats no item's message, since
+/// the list under it names each one. Only groups of more than one item reach
+/// it; singletons pass through unchanged.
 #[must_use]
 pub fn grouped_lead(first: &Notice, count: usize) -> String {
     if let Some((_, plural)) = BULK_LEADS.iter().find(|(code, _)| *code == first.code) {
-        if first.code == ErrorCode::SkillInvalid {
-            return format!("{count} {plural}:");
-        }
-        return format!("{count} {plural}: {}", first.message);
+        return format!("{count} {plural}:");
     }
     let code = serde_json::to_value(&first.code)
         .ok()
         .and_then(|code| code.as_str().map(str::to_owned))
         .unwrap_or_else(|| "notice".to_owned());
-    format!("{count} `{code}` notices: {}", first.message)
+    format!("{count} `{code}` notices:")
 }
 
 /// Why a preamble was built.
@@ -298,6 +295,11 @@ pub struct PreambleBuilt {
     /// adopt it with the rest of the preamble. Absent when none was.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub built_in_off: bool,
+    /// The registered tools that are script-only, sorted by name; a fork
+    /// and a rewind adopt them with the rest of the preamble. Absent when
+    /// none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub script_only: Vec<String>,
 }
 
 /// A tool registered under a name already taken, on `preamble_built`.

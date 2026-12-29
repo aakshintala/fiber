@@ -10,7 +10,7 @@ use ratatui::text::Span;
 
 use self::install::{error_row, install_row, logged_out_row, outcome_rows};
 use super::overlay::{self, Place, Row};
-use crate::format::width as cells;
+use crate::format::{cut, width as cells};
 use crate::model_picker::{Fresh, InstallRow, LeftOutRow, LoggedOutRow, ModelRow, PickerView};
 use crate::mouse::{Target, TargetId};
 use crate::swapped::Spot;
@@ -31,12 +31,10 @@ const CHROME: u16 = 4;
 
 /// One dim body row with no bar and no targets.
 fn dim_row(text: String) -> Row {
-    Row {
-        spans: vec![Span::styled(text, Style::new().add_modifier(Modifier::DIM))],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![Span::styled(
+        text,
+        Style::new().add_modifier(Modifier::DIM),
+    )])
 }
 
 /// The filter row: "Type to search" dim until something is typed, then
@@ -745,15 +743,10 @@ fn spans_width(spans: &[Span<'_>]) -> usize {
 /// One left-out count row, hung under its heading like a model's second
 /// row. It has no bar or targets: focus skips it and clicks ignore it.
 fn count_row(row: &LeftOutRow) -> Row {
-    Row {
-        spans: vec![
-            Span::raw("    ".to_owned()),
-            Span::styled(row.text.clone(), Style::new().add_modifier(Modifier::DIM)),
-        ],
-        right: Vec::new(),
-        targets: Vec::new(),
-        barred: false,
-    }
+    Row::of(vec![
+        Span::raw("    ".to_owned()),
+        Span::styled(row.text.clone(), Style::new().add_modifier(Modifier::DIM)),
+    ])
 }
 
 /// One "Other…" line, hung under the provider's models. The gutter shows
@@ -775,12 +768,7 @@ fn other_row(row: &LeftOutRow, focused: bool) -> Row {
 /// count heading.
 fn blank_row(trim_count: bool) -> DisplayRow {
     DisplayRow {
-        row: Row {
-            spans: Vec::new(),
-            right: Vec::new(),
-            targets: Vec::new(),
-            barred: false,
-        },
+        row: Row::of(Vec::new()),
         focus: None,
         trim_count,
     }
@@ -1238,6 +1226,40 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
         rows.push(buttons_row(view, refresh_at));
     }
     rows.extend(list);
+    // Only shorten the model id itself. Other metadata may be clipped by
+    // the frame, but an incomplete id must not look like a complete one.
+    // The checklist (the view with no refresh button) puts its checkbox in
+    // the first cell and the id in the second.
+    let id_cell = usize::from(!view.refresh);
+    for row in &mut rows {
+        let is_model = row
+            .targets
+            .iter()
+            .any(|(_, _, target)| matches!(target, TargetId::View(Spot::Row(_))));
+        let id_end = row.targets.iter().find_map(|(_, end, target)| {
+            (is_model && matches!(target, TargetId::View(Spot::Cell(_, cell)) if *cell == id_cell))
+                .then_some(usize::from(*end))
+        });
+        let right = spans_width(&row.right);
+        let room = inner.saturating_sub(right + usize::from(right > 0));
+        if id_end.is_some_and(|end| end > room) && room > 0 {
+            let mut remaining = room - 1;
+            let mut kept = Vec::new();
+            for span in &row.spans {
+                let text = cut(&span.content, remaining);
+                remaining = remaining.saturating_sub(cells(&text));
+                if !text.is_empty() {
+                    kept.push(Span::styled(text, span.style));
+                }
+                if remaining == 0 {
+                    break;
+                }
+            }
+            let style = kept.last().map_or(Style::new(), |span| span.style);
+            kept.push(Span::styled("…", style));
+            row.spans = kept;
+        }
+    }
     rows
 }
 

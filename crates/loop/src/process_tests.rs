@@ -65,7 +65,7 @@ impl Session {
     /// A process starts: the summary restarts, as each process reports its
     /// own lines only (`docs/events.md`, `fiber_exited`).
     fn started(&mut self, resumed: bool) {
-        fiber_started(&self.log, "1.2.3", resumed).unwrap();
+        fiber_started(&self.log, "1.2.3", resumed, Vec::new()).unwrap();
         self.summary = Summary::default();
     }
 
@@ -73,7 +73,7 @@ impl Session {
     /// left open, carried, and nothing of its calls, as the resume's
     /// history pass seeds it.
     fn resumed(&mut self) {
-        fiber_started(&self.log, "1.2.3", true).unwrap();
+        fiber_started(&self.log, "1.2.3", true, Vec::new()).unwrap();
         let earlier = std::mem::take(&mut self.summary);
         self.summary = Summary {
             open: earlier.open,

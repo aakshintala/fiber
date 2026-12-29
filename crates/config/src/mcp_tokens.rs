@@ -44,6 +44,7 @@ impl HeldTokenFile for CredentialLock {
                 | ConfigError::FiberHome(_)
                 | ConfigError::Override { .. }
                 | ConfigError::Refused { .. }
+                | ConfigError::UnknownAction { .. }
                 | ConfigError::ProjectKey { .. }
                 | ConfigError::Shape { .. }
                 | ConfigError::CredentialMissing { .. }
@@ -67,6 +68,7 @@ fn read_error(error: ConfigError) -> TokenFileError {
         | ConfigError::FiberHome(_)
         | ConfigError::Override { .. }
         | ConfigError::Refused { .. }
+        | ConfigError::UnknownAction { .. }
         | ConfigError::ProjectKey { .. }
         | ConfigError::Shape { .. }
         | ConfigError::CredentialMissing { .. }

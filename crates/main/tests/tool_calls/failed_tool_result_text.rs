@@ -24,7 +24,14 @@ use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{KillGroup, Setup, StdoutRun, write_json};
 
-impl Setup {
+trait SetupExt: Sized {
+    fn failed_tool_result_text_provider_on(&self, server: &ProviderServer, protocol: &str);
+    fn configure(&self, servers: &Value);
+    fn failed_tool_result_text_fixture(&self, tools: &Value, calls: &[(&str, &str)]) -> PathBuf;
+    fn failed_tool_result_text_run(&self, args: &[&str]) -> StdoutRun;
+}
+
+impl SetupExt for Setup {
     /// Installs a provider `fake` with model `m` on `protocol` at the fake
     /// server, and makes `fake/m` the configured model.
     fn failed_tool_result_text_provider_on(&self, server: &ProviderServer, protocol: &str) {
