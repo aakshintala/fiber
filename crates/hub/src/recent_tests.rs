@@ -1039,17 +1039,26 @@ fn seeds_skip_archived_crashed_and_waiting_rows() {
     assert_eq!(ids(&seeds(&temp.dir)), [id(2), id(1)]);
 }
 
+/// Gives `file` a modification time no earlier write had, so a coarse
+/// filesystem clock cannot make an overwrite look unwritten.
+fn age(file: &std::path::Path) {
+    let file = fs::File::options().write(true).open(file).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+}
+
 #[test]
 fn a_held_index_rereads_same_length_and_longer_in_place_overwrites() {
+    // The last row read stays where it was, so only an earlier one differs.
     // `docs/state.md`, "What each part holds": a file replaced from outside
     // is read again from its start, rather than mixed with cached rows.
     let mut observed = Vec::new();
     let mut expected = Vec::new();
-    for replacement_ids in [vec![2], vec![2, 3]] {
+    for replacement_ids in [vec![3, 2], vec![3, 2, 4]] {
         let temp = Temp::new();
         temp.append(&row(1, "p", Left::Exited, None));
+        temp.append(&row(2, "p", Left::Exited, None));
         let index = RecentIndex::new(&temp.dir);
-        assert_eq!(ids(&index.rows()), [id(1)]);
+        assert_eq!(ids(&index.rows()), [id(1), id(2)]);
         let replacement: String = replacement_ids
             .iter()
             .map(|n| {
@@ -1058,6 +1067,7 @@ fn a_held_index_rereads_same_length_and_longer_in_place_overwrites() {
             })
             .collect();
         fs::write(path(&temp.dir), replacement).unwrap();
+        age(&path(&temp.dir));
         let wanted = replacement_ids.into_iter().map(id).collect::<Vec<_>>();
         assert_eq!(ids(&RecentIndex::new(&temp.dir).rows()), wanted);
         observed.push(ids(&index.rows()));

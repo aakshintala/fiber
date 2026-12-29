@@ -1397,6 +1397,13 @@ fn recent_sessions_and_archive_follow_an_in_place_overwrite() {
 
     // `docs/state.md`, "What each part holds": overwritten in place.
     fs::write(temp.dir.join("recent.jsonl"), backup).unwrap();
+    // A time no earlier write had, however coarse the filesystem's clock.
+    fs::File::options()
+        .write(true)
+        .open(temp.dir.join("recent.jsonl"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
 
     let page = recent();
     assert_eq!(page["total"], 1, "{page}");
