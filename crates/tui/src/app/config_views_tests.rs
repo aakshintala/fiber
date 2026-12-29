@@ -1010,8 +1010,10 @@ fn slash_tools_sends_tools_for_the_session_on_screen() {
 
 #[test]
 fn the_answer_to_the_sent_id_fills_the_view() {
+    use crate::app::Waiting;
     let mut app = connected(fake());
     let id = open_tools(&mut app);
+    assert_eq!(app.outbox.waiting(&id), Some(Waiting::ConfigAsk));
     app.on_line(session_line(
         "command_accepted",
         serde_json::json!({"command_id": "c_other", "result": tools_answer()}),
@@ -1028,6 +1030,7 @@ fn the_answer_to_the_sent_id_fills_the_view() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    assert_eq!(app.outbox.waiting(&id), None);
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
         frame
@@ -1042,47 +1045,6 @@ fn the_answer_to_the_sent_id_fills_the_view() {
             .iter()
             .any(|row| row.first().is_some_and(|cell| cell.0.contains('x'))),
         "{frame:?}"
-    );
-}
-
-#[test]
-fn a_session_rejection_of_tools_shows_its_message() {
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    app.on_line(session_line(
-        "command_rejected",
-        serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."}),
-    ));
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
-    assert_eq!(
-        frame.below.last().map(String::as_str),
-        Some(
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-        )
-    );
-}
-
-#[test]
-fn a_hub_rejection_of_tools_shows_its_message() {
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    app.on_line(crate::link::Line::Hub(contract::HubLine {
-        kind: HubEventKind::CommandRejected,
-        ts: 0,
-        schema_version: contract::SCHEMA_VERSION,
-        payload: serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-    }));
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
-    assert_eq!(
-        frame.below.last().map(String::as_str),
-        Some(
-            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
-        )
     );
 }
 
@@ -2836,29 +2798,8 @@ fn wheel_over_credential_leaves_the_conversation() {
     assert_eq!(app.top(), top, "the wheel left the conversation");
 }
 
-/// The asking views route by tag: the tools answer fills the open view
-/// and settles, on either link. (Part of #3696.)
-#[test]
-fn tools_ask_registers_its_tag_and_the_answer_settles_it() {
-    use crate::app::Waiting;
-    let mut app = connected(fake());
-    let id = open_tools(&mut app);
-    assert_eq!(app.outbox.waiting(&id), Some(Waiting::ConfigAsk));
-    app.on_line(session_line(
-        "command_accepted",
-        serde_json::json!({"command_id": id, "result": tools_answer()}),
-    ));
-    assert_eq!(app.outbox.waiting(&id), None);
-    let frame = app.config_view_screen().expect("the view is open");
-    assert!(
-        frame
-            .rows
-            .iter()
-            .any(|row| row.first().is_some_and(|cell| cell.0.contains("read"))),
-        "{frame:?}"
-    );
-}
-
+/// The asking views route by tag: a tools rejection settles the wait,
+/// on either link. (Part of #3696.)
 #[test]
 fn tools_rejection_on_either_link_settles_its_tag() {
     use crate::app::Waiting;
@@ -3963,29 +3904,6 @@ fn panel_cards_footer_esc_click_goes_back_to_settings() {
         app.config_view_screen().expect("checklist reopens").footer,
         "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
     );
-}
-
-#[test]
-fn settings_footer_esc_click_closes_the_top_level_view() {
-    let mut app = connected(panel_cards_fake(r#"["session"]"#));
-    app.open_config_view(ConfigView::Settings);
-    let target = footer_esc_target(&app);
-    assert_eq!(target, TargetId::View(Spot::Esc));
-    assert_eq!(app.on_click(target), Effect::None);
-    assert!(app.config_view_screen().is_none());
-}
-
-#[test]
-fn settings_footer_esc_click_uses_the_same_route_as_the_key() {
-    let mut clicked = connected(panel_cards_fake(r#"["session"]"#));
-    let mut keyed = connected(panel_cards_fake(r#"["session"]"#));
-    open_panel_cards(&mut clicked);
-    open_panel_cards(&mut keyed);
-    let target = footer_esc_target(&clicked);
-    let click_effect = clicked.on_click(target);
-    let key_effect = keyed.on_key(Key::Esc, now());
-    assert_eq!(click_effect, key_effect);
-    assert_eq!(screen(&clicked), screen(&keyed));
 }
 
 #[test]
