@@ -1214,7 +1214,7 @@ fn a_confined_commit_reaches_only_the_null_device() {
     std::fs::create_dir_all(&repo).expect("create repo");
     let git = |args: &[&str]| {
         let status = support::spawn::spawn(
-            &mut std::process::Command::new("git")
+            std::process::Command::new("git")
                 .args(args)
                 .current_dir(&repo),
         )

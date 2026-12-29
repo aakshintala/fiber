@@ -1511,13 +1511,17 @@ mod deferred_tests {
             let _sent = ended_tx.send(close_call(&dir, active));
         });
         // With the bug the end returns at once; a fixed end waits for the spawn.
-        let early = ended.recv_timeout(Duration::from_secs(1)).ok();
+        let early = fakes::Deadline::after(Duration::from_secs(1))
+            .recv(&ended)
+            .ok();
         go_write.write_all(b"x").unwrap();
         let mut child = spawning.join().unwrap();
         child.wait().unwrap();
         let outcome = match early {
             Some(outcome) => outcome,
-            None => ended.recv_timeout(Duration::from_secs(10)).unwrap(),
+            None => fakes::Deadline::after(Duration::from_secs(10))
+                .recv(&ended)
+                .unwrap(),
         };
 
         assert_eq!(outcome, Ok(()));
