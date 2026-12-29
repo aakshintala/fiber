@@ -2386,7 +2386,10 @@ impl Hooks for SessionExtensions {
                 }
                 Err(e) => notices.push(notice(
                     ErrorCode::HookFailed,
-                    format!("The `{AFTER_TOOL}` hook failed, so its change was dropped: {e}"),
+                    format!(
+                        "The `{AFTER_TOOL}` hook failed, so its change was dropped: {}",
+                        entry.failure(&e)
+                    ),
                     Some(&name),
                 )),
             }

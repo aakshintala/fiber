@@ -76,12 +76,12 @@ pub(super) fn before_compaction(
                 return BeforeCompactionAnswer {
                     outcome: BeforeCompactionOutcome::Failed(HookFailure {
                         extension: name.to_owned(),
-                        message: error.to_string(),
+                        message: entry.failure(&error),
                     }),
                     notices,
                 };
             }
-            Err(error) => notices.push(failed_notice(&name, &error)),
+            Err(error) => notices.push(failed_notice(&name, &entry.failure(&error))),
         }
     }
     if note.is_some() {
@@ -300,7 +300,7 @@ fn decode(extension: &str, value: Value) -> Result<Option<String>, Error> {
 /// A `non-blocking` hook's failure: its change is dropped, the chain goes
 /// on, and this notice names it (`docs/extensions.md`, "When a hook
 /// fails").
-fn failed_notice(extension: &str, error: &Error) -> Notice {
+fn failed_notice(extension: &str, error: &str) -> Notice {
     notice(
         ErrorCode::HookFailed,
         format!("The `{BEFORE_COMPACTION}` hook failed, so its change was dropped: {error}"),

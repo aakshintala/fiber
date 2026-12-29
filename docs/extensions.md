@@ -1473,8 +1473,11 @@ script short:
   refuse: `before_message`, `before_tool` and `before_model_call`.
 
 Any other exit, exit 2 at a point that cannot refuse, a signal or a timeout is
-a failure, which the entry's `on_failure` decides. A failure is never a pass,
-so a `blocking` guard fails closed. A watcher's answer is ignored.
+a failure, which the entry's `on_failure` decides. The failure names the entry;
+for a nonzero exit it includes at most the first 1024 bytes of standard error.
+A failure is never a pass, so a `blocking` guard fails closed. A watcher's
+answer is ignored. `fiber models` and `fiber config get` do not print hook
+registration notices.
 
 The extension registers its entries in name order, so declared hooks at the
 same point and phase run in name order. `hooks.order` places the `hooks`

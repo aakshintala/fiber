@@ -662,6 +662,92 @@ fn failed_configured_hook_reports_its_stderr() {
 }
 
 #[test]
+fn configured_hook_timeout_names_its_entry() {
+    let home = Home::new();
+    home.install(
+        "hooks",
+        Some(include_str!("../../../extensions/hooks/init.lua")),
+        &[],
+    );
+    let config = home.config(&[
+        r#"extensions."fiber.test/hooks".settings.hooks.slow={"point":"session_start","command":"/bin/sleep","args":["5"],"timeout":100,"on_failure":"non-blocking"}"#,
+    ]);
+    let home_path = home.home();
+    let session = Arc::new(bounded(move || {
+        SessionExtensions::load(
+            &home_path,
+            &config,
+            Arc::new(support::clock::System),
+            Arc::new(FakeLock::new()),
+            None,
+        )
+    }));
+    let workspace = home.root.path().join("workspace");
+    let answer = bounded(move || {
+        session.session_start(&contract::hook::SessionStart {
+            reason: contract::hook::StartReason::Start,
+            session_id: &contract::SessionId::parse("s_0000000000004c1d").unwrap(),
+            workspace: workspace.to_str().unwrap(),
+            cancel: &fakes::CancelToken::new(),
+        })
+    });
+    assert_eq!(answer.notices.len(), 1, "{:?}", answer.notices);
+    assert!(
+        answer.notices[0].message.contains("slow"),
+        "{:?}",
+        answer.notices
+    );
+}
+
+#[test]
+fn configured_hook_missing_program_names_its_entry() {
+    let home = Home::new();
+    home.install(
+        "hooks",
+        Some(include_str!("../../../extensions/hooks/init.lua")),
+        &[],
+    );
+    let session = home.load(&[
+        r#"extensions."fiber.test/hooks".settings.hooks.missing={"point":"session_start","command":"/no-such-fiber-hook-program","timeout":10000,"on_failure":"non-blocking"}"#,
+    ]);
+    let workspace = home.root.path().join("workspace");
+    let answer = bounded(move || {
+        session.session_start(&contract::hook::SessionStart {
+            reason: contract::hook::StartReason::Start,
+            session_id: &contract::SessionId::parse("s_0000000000004c1d").unwrap(),
+            workspace: workspace.to_str().unwrap(),
+            cancel: &fakes::CancelToken::new(),
+        })
+    });
+    assert_eq!(answer.notices.len(), 1, "{:?}", answer.notices);
+    assert!(
+        answer.notices[0].message.contains("missing"),
+        "{:?}",
+        answer.notices
+    );
+}
+
+#[test]
+fn empty_tools_notice_names_entry_and_field() {
+    let home = Home::new();
+    home.install(
+        "hooks",
+        Some(include_str!("../../../extensions/hooks/init.lua")),
+        &[],
+    );
+    let session = home.load(&[
+        r#"extensions."fiber.test/hooks".settings.hooks.formatter={"point":"before_tool","command":"true","tools":[],"timeout":10000,"on_failure":"non-blocking"}"#,
+    ]);
+    let notices = session.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].message.contains("formatter"), "{notices:?}");
+    assert!(
+        notices[0].message.contains("`tools` must be"),
+        "{notices:?}"
+    );
+}
+
+#[test]
 fn a_timeout_of_one_and_a_named_phase_register() {
     let home = Home::new();
     home.install(

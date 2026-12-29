@@ -92,6 +92,15 @@ impl Setup {
 }
 
 #[test]
+fn get_omits_notices_for_uninstalled_configured_hooks() {
+    let setup = Setup::new();
+    setup.write(&setup.home().join("config/hooks.json"), &json!({"hooks":{"quiet":{"point":"session_start","command":"true","timeout":1000,"on_failure":"non-blocking"}}}));
+    let (result, _, err) = setup.get("hubs");
+    result.unwrap();
+    assert!(!err.contains("hooks"), "{err}");
+}
+
+#[test]
 fn get_of_an_empty_hub_list_reports_an_empty_map() {
     let setup = Setup::new();
 

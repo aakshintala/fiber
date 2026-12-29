@@ -45,6 +45,18 @@ pub(crate) fn set_source_mtime(dir: &std::path::Path, mtime: std::time::SystemTi
 }
 
 #[test]
+fn models_omit_notices_for_uninstalled_configured_hooks() {
+    let setup = Setup::new();
+    let dir = setup.home().join("config");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("hooks.json"), json!({"hooks":{"quiet":{"point":"session_start","command":"true","timeout":1000,"on_failure":"non-blocking"}}}).to_string()).unwrap();
+    let no_spawn = |_| Ok(());
+    let (result, _, err) = setup.run(None, true, &no_spawn, fakes::clock::FakeClock::new());
+    result.unwrap();
+    assert!(!err.contains("hooks"), "{err}");
+}
+
+#[test]
 fn models_composition_parity() {
     let setup = Setup::new();
     let models = json!([{

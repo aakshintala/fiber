@@ -55,6 +55,19 @@ pub(super) struct Entry {
     pub(super) phase_explicit: bool,
 }
 
+impl Entry {
+    pub(super) fn failure(&self, error: &crate::Error) -> String {
+        let message = error.to_string();
+        match &self.entry {
+            // The `hooks` extension's own errors already name the entry.
+            Some(entry) if !message.contains(&format!("entry `{entry}`")) => {
+                format!("entry `{entry}`: {message}")
+            }
+            _ => message,
+        }
+    }
+}
+
 /// Each point's hooks across extensions, in load order, before they run.
 #[derive(Default)]
 pub(super) struct Builder {
