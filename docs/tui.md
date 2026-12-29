@@ -1033,6 +1033,13 @@ install still running.
   it; Ctrl+S, `session_only`'s key, chooses it for this session only.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
   empty list does nothing. A session-only choice adds no extra row.
+  From `/credential <label>` or a choice until the session accepts or refuses
+  the switch, and until any running turn ends, when the switch applies, the
+  terminal holds one message and then sends it. A later choice replaces the
+  earlier one, and the message waits for it. A refusal, a lost connection or
+  leaving the session puts it back in the input box. A `!` command, another message and any other command that goes to the
+  session, apart from `/clear` and `/credential`, stay in the box with "Not
+  sent: the account switch is still pending."
 - **The usage view,** `/usage`: aligned tables group the session's `usage`
   (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
   Unlike `/context`, which estimates its category breakdown, `/usage` sums
@@ -3154,7 +3161,10 @@ folder lasts for the session.
 `/clear` asks the hub to start a fresh session in the workspace of the session
 on screen (its worktree included), with that session's model, thinking level
 and credential label, and switches the screen to it with an empty
-conversation. The new session builds its own prompt cache; nothing in the old
+conversation. A label chosen with `/credential` is the one it keeps, before
+any `model_changed` names it. `/clear` typed before the labels answer sends
+the switch first, ahead of the `start`; while the switch holds a message,
+`/clear` stays in the box with a notice. The new session builds its own prompt cache; nothing in the old
 session's prefix changes. The new session takes the old one's card on the
 rail, keeping its number. The terminal keeps the old session on screen until
 the hub answers with the new session's id, and holds a message sent meanwhile
