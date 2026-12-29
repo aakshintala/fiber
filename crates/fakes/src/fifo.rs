@@ -25,14 +25,14 @@ use std::process::{Command, Stdio};
 pub fn fifo(path: impl AsRef<Path>) {
     let path = path.as_ref();
     let what = format!("mkfifo {}", path.display());
-    let child = match Command::new("mkfifo")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-    {
+    let child = match support::spawn::spawn(
+        Command::new("mkfifo")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0),
+    ) {
         Ok(child) => child,
         Err(err) => panic!("mkfifo {}: {err}", path.display()),
     };

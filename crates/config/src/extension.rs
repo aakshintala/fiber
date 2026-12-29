@@ -711,6 +711,7 @@ fn read_typed<T: DeserializeOwned>(file: &Path, expected: &'static str) -> Resul
                 line,
                 column,
                 expected,
+                missing: missing_field(&e),
             }
         } else {
             ConfigError::Json {
@@ -720,6 +721,14 @@ fn read_typed<T: DeserializeOwned>(file: &Path, expected: &'static str) -> Resul
             }
         }
     })
+}
+
+/// The field serde reports as missing. Only that name is taken from its
+/// message: other data errors quote the file's values, which may be secrets.
+fn missing_field(error: &serde_json::Error) -> Option<String> {
+    let message = error.to_string();
+    let (field, _) = message.strip_prefix("missing field `")?.split_once('`')?;
+    Some(field.to_owned())
 }
 
 /// An extension's declared setting keys: the manifest's `repo_settings`

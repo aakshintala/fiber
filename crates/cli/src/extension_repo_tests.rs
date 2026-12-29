@@ -417,7 +417,10 @@ fn remove_declined_records_nothing() {
     assert_eq!(got.unwrap(), 1, "{err}");
     assert_eq!(
         err,
-        format!("Remove {MEMORY}\nGo ahead? [y/N] fiber: nothing was removed.\n")
+        format!(
+            "Remove {MEMORY}\nDelete extensions.\"memory\".enabled from every config.json\n\
+             Go ahead? [y/N] fiber: nothing was removed.\n"
+        )
     );
     let body = setup.approval(&digest).unwrap();
     assert_eq!(body["decision"], "approve");
