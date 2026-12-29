@@ -2559,6 +2559,23 @@ fn zero_width_draws_no_steering_drop_target() {
 }
 
 #[test]
+fn export_feedback_shows_the_written_path() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    app.on_line(session_line(
+        S_A,
+        "extension_ui",
+        serde_json::json!({
+            "extension": "github.com/aakshintala/fiber/extensions/export",
+            "status": "wrote notes.md"
+        }),
+        None,
+    ));
+    let drawn = screen(&app);
+    assert!(drawn.contains("wrote notes.md"), "{drawn}");
+}
+
+#[test]
 fn notices_above_the_working_line() {
     let mut app = empty();
     attach(&mut app, S_A);
