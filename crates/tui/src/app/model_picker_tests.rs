@@ -343,9 +343,7 @@ fn catalogue_notices_group_by_code() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, "model_invalid");
     assert!(
-        rows[0]
-            .1
-            .starts_with("2 `model_invalid` notices: a first cached list is bad\n"),
+        rows[0].1.starts_with("2 `model_invalid` notices:\n"),
         "{}",
         rows[0].1
     );

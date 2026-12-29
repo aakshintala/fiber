@@ -356,7 +356,7 @@ exited. Opening an archived row resumes it the same way, which unarchives it. A 
 focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run, with or without a draft in the box; the draft stays as it was. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
-person with those sessions named, stops every running one first, then
+person with those sessions named (each that continues it by name and id, or by id alone when it has no name), stops every running one first, then
 deletes that same set, which never changes after the question. Esc, a click
 outside the frame or on its ✕ cancels and deletes nothing. It waits for fresh
 exit evidence only for held sessions represented in the feed; a delegate
@@ -1371,7 +1371,9 @@ install still running.
 - **`/rules`:** every standing rule by scope, global and then this project.
   Its top row is "Rules  /rules" only. Each rule shows the prefix it allows,
   when and from which session it was added, and a ✕ that revokes it.
-  Revoking deletes the line and applies to the next call judged. Ctrl+G opens
+  A line that is not a valid rule hides none of the others: a row under its
+  file's rules names its line number and says calls are denied until it is
+  fixed. Revoking deletes the line and applies to the next call judged. Ctrl+G opens
   the rules file (`docs/permissions.md`, "Remembering a decision"); on a
   remote terminal it opens the hub's file instead ("Swapped views"). "Global"
   and "This project" are bold headings; a rule's row is "allow
@@ -2116,8 +2118,8 @@ stays whole. Clicking a
 notice shows the whole text in an overlay.
 
 One pass stacks one notice per code: a pass that finds the same failure
-many times stacks one grouped row, whose message names the count and the
-first item and lists every item. In one terminal run, a notice whose code
+many times stacks one grouped row, whose message names the count and lists
+every item, the first item first. In one terminal run, a notice whose code
 and text match one already shown does not show again. `model_guessed` is the
 exception: the terminal shows every one a session process raises, so it shows
 again when a session is reopened and in each new session.

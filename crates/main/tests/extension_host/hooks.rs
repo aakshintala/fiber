@@ -637,7 +637,7 @@ fn hooks_that_do_not_register_or_fail_softly_leave_the_output_with_a_notice() {
         .expect("an extension_failed notice");
     assert_eq!(failed.1, "fiber.test/bad");
     assert!(
-        failed.2.starts_with("2 `extension_failed` notices: "),
+        failed.2.starts_with("2 `extension_failed` notices:"),
         "{registered:?}"
     );
     assert!(

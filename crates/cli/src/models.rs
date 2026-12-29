@@ -291,10 +291,7 @@ fn run(
     notices.extend(grouped_notices);
     let notices = contract::events::group_notices(notices, |first, count| {
         if first.code == contract::ErrorCode::ModelUnconfigured {
-            return format!(
-                "{total_unconfigured} models are unconfigured: {}",
-                first.message
-            );
+            return format!("{total_unconfigured} models are unconfigured:");
         }
         contract::events::grouped_lead(first, count)
     });

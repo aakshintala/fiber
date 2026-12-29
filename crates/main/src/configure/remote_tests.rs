@@ -1250,13 +1250,8 @@ fn remote_rules_report_rows_removals_and_parse_errors() {
         "invalid rule",
     );
     let rules = result(&seam, "rules", json!({"workspace":workspace}));
-    assert!(
-        rules["project"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("line 1")
-    );
-    assert!(rules["project"].get("rows").is_none());
+    assert_eq!(rules["project"]["bad"], json!([1]));
+    assert_eq!(rules["project"]["rows"], json!([]));
 }
 
 #[test]

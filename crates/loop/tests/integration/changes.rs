@@ -389,7 +389,7 @@ fn two_new_shadowed_skills_group_at_the_next_turn_start() {
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "skill_shadowed");
     let message = notices[0].payload["message"].as_str().unwrap();
-    assert!(message.starts_with("2 skills are shadowed: "), "{message}");
+    assert!(message.starts_with("2 skills are shadowed:"), "{message}");
     assert!(message.contains("- Skill alpha at "), "{message}");
     assert!(message.contains("- Skill beta at "), "{message}");
 }

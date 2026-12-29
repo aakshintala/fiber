@@ -1116,7 +1116,7 @@ fn entries_without_a_string_command_are_not_registered_and_name_the_entry() {
     assert_eq!(notices[0]["payload"]["code"], "extension_failed");
     let message = notices[0]["payload"]["message"].as_str().unwrap();
     assert!(
-        message.starts_with("2 `extension_failed` notices: "),
+        message.starts_with("2 `extension_failed` notices:"),
         "{message}"
     );
     assert!(message.contains("command"), "{message}");
