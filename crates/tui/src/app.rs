@@ -2884,9 +2884,9 @@ impl App {
                         send.push(self.ask_commands(&envelope.session_id));
                     }
                 }
+                contract::events::ExtensionKind::ExtensionUi => self.extension_status(envelope),
                 contract::events::ExtensionKind::ExtensionStateSet
                 | contract::events::ExtensionKind::ExtensionStateUnset
-                | contract::events::ExtensionKind::ExtensionUi
                 | contract::events::ExtensionKind::ExtensionMessage
                 | contract::events::ExtensionKind::ExtensionLog
                 | contract::events::ExtensionKind::ExtensionExec => {}

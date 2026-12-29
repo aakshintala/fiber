@@ -404,7 +404,8 @@ overlap and resolution rules as Linux.
 Failure goes toward review. When the sandbox cannot be applied — no
 Landlock, an old kernel below ABI 2, a missing `/usr/bin/sandbox-exec` on
 macOS, or an unsupported platform — the event omits
-`confined`, calls are reviewed as today and the session says so once. A call
+`confined`, calls are reviewed as today and the session says so once, in a
+`notice` with code `sandbox_unavailable`. A call
 declared `confined` never runs unconfined: if applying the sandbox fails at
 spawn, the call fails. The event wording is that ruling's:
 `confined: the call runs only inside the sandbox; if the sandbox can't be

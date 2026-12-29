@@ -2132,6 +2132,9 @@ exception: the terminal shows every one a session process raises, so it shows
 again when a session is reopened and in each new session.
 
 - At most 3 show, then "+N more", which lists them.
+- An extension's status line (`host.status`) is a notice that fades. Each
+  extension has one: a new status replaces it, shown before or not, and an
+  empty status removes it.
 - The "N approvals waiting" row (see "An approval") sits above the notices, and on a screen too short for both it drops first.
 - A notice that arrives during a drag waits for the release.
 

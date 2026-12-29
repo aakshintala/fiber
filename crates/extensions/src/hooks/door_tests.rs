@@ -760,6 +760,30 @@ impl contract::emit::Emit for Events {
 }
 
 #[test]
+fn a_failed_commands_notice_gives_the_reason_before_the_extensions_name() {
+    let home = Home::new();
+    home.install(
+        "x",
+        "fiber.command('go', {timeout=1000,run=function() error('`notes.md` already exists', 0) end})",
+    );
+    let session = home.load();
+    let (send, events) = mpsc::channel();
+    session.emit_to(Arc::new(Events(send)));
+    session
+        .command(&contract::CommandId("c_door".into()), "go", "")
+        .unwrap()();
+    let notice = Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&events, "failure notice");
+    let contract::events::Event::Notice(notice) = notice else {
+        panic!("expected a notice");
+    };
+    assert_eq!(
+        notice.message,
+        "Command `go` failed: `notes.md` already exists (fiber.test/x)"
+    );
+    assert_eq!(notice.extension.as_deref(), Some("fiber.test/x"));
+}
+
+#[test]
 fn the_door_returns_a_tool_failure_normally_and_ends_a_running_call_at_timeout() {
     struct EndNotice(mpsc::Sender<()>);
     impl contract::clock::Wake for EndNotice {

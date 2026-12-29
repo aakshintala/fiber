@@ -2576,6 +2576,27 @@ fn export_feedback_shows_the_written_path() {
 }
 
 #[test]
+fn an_extension_has_one_status_notice_and_an_empty_status_removes_it() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    let mut status = |text: &str| {
+        app.on_line(session_line(
+            S_A,
+            "extension_ui",
+            serde_json::json!({"extension": "fiber.test/a", "status": text}),
+            None,
+        ));
+        screen(&app)
+    };
+    assert!(status("indexing").contains("indexing"));
+    let replaced = status("ready");
+    assert!(replaced.contains("ready"), "{replaced}");
+    assert!(!replaced.contains("indexing"), "{replaced}");
+    let cleared = status("");
+    assert!(!cleared.contains("ready"), "{cleared}");
+}
+
+#[test]
 fn notices_above_the_working_line() {
     let mut app = empty();
     attach(&mut app, S_A);

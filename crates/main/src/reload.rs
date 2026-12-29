@@ -1085,7 +1085,7 @@ impl State {
                 return None;
             }
             Some(contract::events::Notice {
-                code: unavailable.code(),
+                code: contract::ErrorCode::SandboxUnavailable,
                 message: format!("sandbox unavailable: {unavailable}"),
                 extension: None,
             })
