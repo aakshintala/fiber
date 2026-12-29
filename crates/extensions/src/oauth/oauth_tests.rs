@@ -255,6 +255,8 @@ fn head_pausing(pause: u32) -> Head {
 #[test]
 fn a_connection_silent_for_the_bound_is_dropped_and_pauses_one_poll_shorter_never_are() {
     assert_eq!((SILENT_POLLS, POLL.as_millis()), (100, 20));
+    // A browser that does not choose its own count gets the production one.
+    assert_eq!(SystemBrowser::default().callback_silent_polls(), 100);
     assert!(matches!(head_pausing(SILENT_POLLS), Head::Gone));
     // A pause before every byte: far more silent polls in all than the bound.
     assert!(matches!(head_pausing(SILENT_POLLS - 1), Head::Complete(_)));
