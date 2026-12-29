@@ -353,6 +353,14 @@ fn bang_command_outliving_a_turn_draws_the_sent_row() {
     // The person's command runs while the prompt stays free, its output
     // going with the next prompt (`docs/tui.md`, "The input box").
     run.write(b"!cat person-gate\r");
+    // Opening the write end returns once `cat` reads, so the person's
+    // command runs before the turn starts. It runs on while the end is open.
+    let person_gate = bounded(setup.deadline, "the person's command to start", move || {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(person_fifo)
+            .unwrap()
+    });
     // The next prompt starts the scripted turn while the person's command
     // runs. The second `go` write's Mark bounds this turn's finished title,
     // so the wait cannot match the earlier turn.
@@ -360,15 +368,9 @@ fn bang_command_outliving_a_turn_draws_the_sent_row() {
     // The 1 s agent timeout ends the turn while the person's command runs
     // on past it.
     let finished_mark = run.turn_finished(turn_mark);
-    // Releases the person's command: opening waits for `cat` to read, and
-    // closing ends its input with nothing to print.
-    bounded(
-        setup.deadline,
-        "the person's command to be released",
-        move || {
-            fs::write(person_fifo, "").unwrap();
-        },
-    );
+    // Releases the person's command: closing ends its input with nothing to
+    // print.
+    drop(person_gate);
     // The sent row: the command, the sent note and the exit status, as a
     // set. `docs/tui.md` "The input box" promises no order for these
     // rows, so none is asserted (`docs/testing.md`, "Event streams").

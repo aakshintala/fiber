@@ -890,6 +890,8 @@ impl Runtime {
     ) {
         let wake: Arc<dyn contract::clock::Wake> = parker.clone();
         self.clock.subscribe(Arc::downgrade(&wake));
+        // Names the limit for a test that moves the clock of the real program.
+        let _waiting = support::clock::waiting("keeper.bound", bound_at);
         loop {
             let seen = parker.generation();
             if self.bound.load(Ordering::Acquire) != generation {

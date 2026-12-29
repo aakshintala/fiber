@@ -97,9 +97,9 @@ is a real child session process, because it is Fiber. The fakes are:
   record; stale records are refused. A move wakes subscribed waiters. A new
   limit with no name needs `support::clock::waiting` around its actual wait,
   and that wait must subscribe to the clock. The existing names are
-  `hub.bind`, `hub.connect`, `hub.idle`, `keeper.takeover`,
-  `session.close_answers`, `session.close_teardown` and `session.retry`. The
-  test's own deadline stays
+  `hub.bind`, `hub.connect`, `hub.idle`, `keeper.bound`, `keeper.takeover`,
+  `mcp.startup`, `session.close_answers`, `session.close_teardown` and
+  `session.retry`. The test's own deadline stays
   real, as do kernel timeouts and other programs' time. Use a debug-build
   spawn, never the release selector: the hook is compiled only under
   `debug_assertions`, and shipped artifacts are checked for its absence.

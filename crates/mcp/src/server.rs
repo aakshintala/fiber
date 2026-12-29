@@ -306,6 +306,8 @@ impl Server {
         // The one deadline runs from before the spawn, so it also ends a
         // start the system has not returned from.
         let deadline = deadline(clock.as_ref(), startup_timeout);
+        // Names the limit for a test that moves the clock of the real program.
+        let _waiting = support::clock::waiting("mcp.startup", deadline);
         let shared = Arc::new(Shared::default());
         clock.subscribe(Arc::downgrade(&(Arc::clone(&shared) as Arc<dyn Wake>)));
         let (mut child, listing) = crate::child::spawn_by(cmd, &shared, clock, deadline)?;

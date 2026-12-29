@@ -24,6 +24,7 @@ mod install_script;
 mod name_session;
 mod project_path;
 mod prune;
+mod prune_bind;
 mod pwd;
 mod release_install;
 mod release_notes;

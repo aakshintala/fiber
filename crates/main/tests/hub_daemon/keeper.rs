@@ -30,7 +30,7 @@ use support::{
     session_dir, spawn_watched, subscribe_direct, until_after, write_json,
 };
 
-fn script(setup: &Setup, name: &str, steps: Value) {
+pub(super) fn script(setup: &Setup, name: &str, steps: Value) {
     write_json(&setup.workspace().join(name), &json!({"steps":steps}));
 }
 fn configured() -> Setup {
@@ -429,7 +429,7 @@ pub(super) fn wait_for_refuse_only_socket(
     }
 }
 
-fn run(setup: &Setup, args: &[&str]) -> std::process::Output {
+pub(super) fn run(setup: &Setup, args: &[&str]) -> std::process::Output {
     let mut command = setup.fiber(args);
     command.current_dir(setup.workspace());
     run_to_exit(
@@ -438,7 +438,7 @@ fn run(setup: &Setup, args: &[&str]) -> std::process::Output {
         command,
     )
 }
-fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
+pub(super) fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
     let out = child.stdout.take().unwrap();
     let (send, lines) = mpsc::channel();
     thread::spawn(move || {
@@ -450,7 +450,7 @@ fn stdout(child: &mut Child) -> mpsc::Receiver<String> {
     });
     lines
 }
-fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Value {
+pub(super) fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Value {
     let wait = deadline.start_wait();
     loop {
         let text = wait
@@ -462,7 +462,7 @@ fn event(lines: &mpsc::Receiver<String>, kind: &str, deadline: Deadline) -> Valu
         }
     }
 }
-fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
+pub(super) fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
     let (send, result) = mpsc::channel();
     thread::spawn(move || match send.send(child.wait()) {
         Ok(()) | Err(_) => {}
@@ -473,24 +473,24 @@ fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
 /// A crashed session whose keeper holds one background job: the seeded id,
 /// both fifos, the `echo $$` / `cat` command and the two-call script the
 /// keeper-bound tests share.
-struct BoundFixture {
-    setup: Setup,
-    id: String,
-    keeper_pattern: String,
-    keeper_watchdog: Watchdog,
-    marker: String,
-    job_watchdog: Watchdog,
-    ready: fakes::children::Ready,
-    gate: PathBuf,
+pub(super) struct BoundFixture {
+    pub(super) setup: Setup,
+    pub(super) id: String,
+    pub(super) keeper_pattern: String,
+    pub(super) keeper_watchdog: Watchdog,
+    pub(super) marker: String,
+    pub(super) job_watchdog: Watchdog,
+    pub(super) ready: fakes::children::Ready,
+    pub(super) gate: PathBuf,
     /// The clock the sessions and keepers started after the seed run share,
     /// when the test moves it.
-    clock: Option<MovedClock>,
+    pub(super) clock: Option<MovedClock>,
 }
 
 impl BoundFixture {
     /// One `fiber` invocation: the debug build on the fixture's clock when
     /// it has one.
-    fn command(&self, args: &[&str]) -> Command {
+    pub(super) fn command(&self, args: &[&str]) -> Command {
         match &self.clock {
             Some(clock) => {
                 let mut command = self.setup.fiber_debug_build(args);
@@ -503,7 +503,7 @@ impl BoundFixture {
     }
 }
 
-fn bound_fixture() -> BoundFixture {
+pub(super) fn bound_fixture() -> BoundFixture {
     fixture_for(|marker, ready, gate| {
         format!(
             "sh -c 'echo before-{marker}; echo $$ > {}; cat {}; echo done-{marker}' {marker}",
@@ -641,13 +641,13 @@ fn published(path: &std::path::Path) -> Option<u64> {
 }
 
 /// What a crashed session leaves: its one background job under the keeper.
-struct Crashed {
+pub(super) struct Crashed {
     /// The job's durable id.
-    job: String,
+    pub(super) job: String,
     /// The job's output file.
-    output: PathBuf,
+    pub(super) output: PathBuf,
     /// The job's process group, to reap what a test leaves behind.
-    job_group: u32,
+    pub(super) job_group: u32,
 }
 
 /// Runs the fixture's session until its job is held by the keeper and kills
@@ -717,19 +717,19 @@ fn crash_after(
 }
 
 /// A resumed session serving a socket, killed with its group on drop.
-struct Serving {
-    child: Option<Child>,
-    group: u32,
-    watchdog: Option<Watchdog>,
-    socket: PathBuf,
+pub(super) struct Serving {
+    pub(super) child: Option<Child>,
+    pub(super) group: u32,
+    pub(super) watchdog: Option<Watchdog>,
+    pub(super) socket: PathBuf,
     /// The subscribed connection, once attached.
-    link: Option<(Socket, Subscribed)>,
-    deadline: Deadline,
-    guard: Option<KillGroup>,
+    pub(super) link: Option<(Socket, Subscribed)>,
+    pub(super) deadline: Deadline,
+    pub(super) guard: Option<KillGroup>,
 }
 
 /// `fiber session --resume` on the fixture's crashed session, subscribed.
-fn serve_resume(setup: &Setup, id: &str, extra: &[&str]) -> Serving {
+pub(super) fn serve_resume(setup: &Setup, id: &str, extra: &[&str]) -> Serving {
     let mut serving = serve_resume_unattached(setup, id, extra);
     serving.attach();
     serving
@@ -777,34 +777,34 @@ fn serve_resume_with(
 }
 
 impl Serving {
-    fn pid(&self) -> u32 {
+    pub(super) fn pid(&self) -> u32 {
         self.group
     }
 
     /// Connects and subscribes at the full level.
-    fn attach(&mut self) {
+    pub(super) fn attach(&mut self) {
         let client = Socket::connect(self.deadline, &self.socket);
         let sub = subscribe_direct(&client);
         self.link = Some((client, sub));
     }
 
-    fn client(&self) -> &Socket {
+    pub(super) fn client(&self) -> &Socket {
         &self.link.as_ref().expect("attached").0
     }
 
     /// Lines of the stream until `done`.
     #[track_caller]
-    fn until(&self, what: &str, done: impl FnMut(&Value) -> bool) -> Vec<Value> {
+    pub(super) fn until(&self, what: &str, done: impl FnMut(&Value) -> bool) -> Vec<Value> {
         let (client, sub) = self.link.as_ref().expect("attached");
         until_after(client, sub, what, done)
     }
 
-    fn send(&self, line: &str) {
+    pub(super) fn send(&self, line: &str) {
         self.client().send(line);
     }
 
     /// Kills the session's whole process group, as a crash does.
-    fn crash(&mut self) {
+    pub(super) fn crash(&mut self) {
         fakes::kill_group(self.group, "KILL").unwrap();
         assert!(!reap(self.child.take().unwrap(), self.deadline).success());
         assert!(fakes::group_empties(self.group, self.deadline.start_wait()));
@@ -816,7 +816,7 @@ impl Serving {
     }
 
     /// Ends the session with `close` and reaps it.
-    fn close(mut self) {
+    pub(super) fn close(mut self) {
         if self.link.is_none() {
             self.attach();
         }
@@ -844,18 +844,18 @@ impl Drop for Serving {
     }
 }
 
-fn release(path: &std::path::Path, deadline: Deadline) {
+pub(super) fn release(path: &std::path::Path, deadline: Deadline) {
     let path = path.to_path_buf();
     support::bounded(deadline.start_wait(), "releasing a held job", move || {
         fs::write(path, b"").unwrap();
     });
 }
 
-fn log_lines(setup: &Setup, id: &str) -> Vec<Value> {
+pub(super) fn log_lines(setup: &Setup, id: &str) -> Vec<Value> {
     complete_lines(&fs::read_to_string(session_dir(setup, id).join("events.jsonl")).unwrap())
 }
 
-fn completions(lines: &[Value]) -> Vec<&Value> {
+pub(super) fn completions(lines: &[Value]) -> Vec<&Value> {
     lines
         .iter()
         .filter(|line| line["kind"] == "job_completed")
@@ -1305,7 +1305,7 @@ fn a_resume_takes_a_running_job_from_its_keeper_and_writes_its_ending() {
 }
 
 /// Whether process `pid` still exists.
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     fakes::pid_alive(pid)
 }
 
@@ -1337,17 +1337,17 @@ fn stop_line(job: &str) -> String {
 
 /// A resumed session holding the old job, and a second job it started after
 /// the handover, which runs under a keeper of its own.
-struct TwoKeepers {
-    fixture: BoundFixture,
-    crashed: Crashed,
-    serving: Serving,
-    old_keeper: u32,
-    new_keeper: u32,
-    second: String,
-    second_group: u32,
-    second_gate: PathBuf,
+pub(super) struct TwoKeepers {
+    pub(super) fixture: BoundFixture,
+    pub(super) crashed: Crashed,
+    pub(super) serving: Serving,
+    pub(super) old_keeper: u32,
+    pub(super) new_keeper: u32,
+    pub(super) second: String,
+    pub(super) second_group: u32,
+    pub(super) second_gate: PathBuf,
     /// Reaps both jobs' groups if the test ends early.
-    _guards: [KillGroup; 2],
+    pub(super) _guards: [KillGroup; 2],
 }
 
 const AC3_APPROVAL_COMMAND: &str = "echo fiber-4042-ac3-approval";
@@ -1451,11 +1451,11 @@ fn old_keeper_hub_reply_helper() {
 /// a second background command. The script then answers each later wake, such
 /// as a completion notice, with a line of text.
 fn two_keepers() -> TwoKeepers {
-    two_keepers_on(false)
+    two_keepers_on(None)
 }
 
-/// [`two_keepers`], with both keepers on a moved clock when `moved`.
-fn two_keepers_on(moved: bool) -> TwoKeepers {
+/// [`two_keepers`], with both keepers on the clock `moved` makes, if any.
+pub(super) fn two_keepers_on(moved: Option<fn(&std::path::Path) -> MovedClock>) -> TwoKeepers {
     let mut fixture = fixture_for(|marker, ready, gate| {
         format!(
             "sh -c 'echo before-{marker}; echo $$ > {}; cat {}; echo done-{marker}' {marker}",
@@ -1463,7 +1463,7 @@ fn two_keepers_on(moved: bool) -> TwoKeepers {
             gate.display()
         )
     });
-    fixture.clock = moved.then(|| MovedClock::new(fixture.setup.root.path()));
+    fixture.clock = moved.map(|new| new(fixture.setup.root.path()));
     two_keepers_from_fixture(fixture, |second_marker, ready, second_gate| {
         let command = format!(
             "sh -c 'echo $$ > {}; cat {}; echo done-{second_marker}' {second_marker}",
@@ -1568,12 +1568,12 @@ fn two_keepers_from_fixture(
 
 impl TwoKeepers {
     /// Ends both jobs and the keepers: the test-owned cleanup.
-    fn reap(self) {
+    pub(super) fn reap(self) {
         self.reap_after(|| {});
     }
 
     /// Runs extra process cleanup before the fixture drops its temporary home.
-    fn reap_after(self, after: impl FnOnce()) {
+    pub(super) fn reap_after(self, after: impl FnOnce()) {
         let deadline = self.fixture.setup.deadline;
         if self.serving.child.is_some() {
             self.serving.close();
@@ -1921,183 +1921,6 @@ fn a_new_command_after_a_handover_runs_under_a_fresh_keeper_and_each_stop_reache
             .iter()
             .any(|line| line["payload"]["error"]["code"] == "orphaned")
     );
-    two.reap();
-}
-
-#[test]
-fn a_second_crash_leaves_one_keeper_the_log_and_the_third_resume_orphans_the_other() {
-    let mut two = two_keepers_on(true);
-    let setup = &two.fixture.setup;
-    let id = two.fixture.id.clone();
-    let dir = session_dir(setup, &id);
-    // The resumed serving socket reports the scripted turn's completion
-    // before the snapshot used to bound the takeover.
-    two.serving
-        .until("the serving scripted turn to end", |line| {
-            line["kind"] == "turn_completed"
-        });
-    // Take the snapshot while the serving process is still alive: the only
-    // post-snapshot `keeper_bound` can then come from the takeover after crash.
-    // Waiting below for that marker proves the append completed before reading
-    // the takeover tail.
-    let crashed_log = fs::read(dir.join("events.jsonl")).unwrap();
-    let takeover = two.fixture.clock.as_ref().unwrap().mark("keeper.takeover");
-    two.serving.crash();
-    // Two keepers race for the lock and either may win. The label names the
-    // winner once it holds the lock, and the socket accepts once it serves.
-    let holder = dir.clone();
-    fakes::wait_until(
-        "a keeper to take the lock",
-        setup.deadline.start_wait(),
-        move || log::lock_label(&holder).is_some_and(|label| label.starts_with("keeper ")),
-    );
-    let winner: u32 = log::lock_label(&dir)
-        .unwrap()
-        .strip_prefix("keeper ")
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!([two.old_keeper, two.new_keeper].contains(&winner));
-    let socket = setup.session_socket(&id);
-    fakes::wait_until(
-        "the winning keeper's socket to accept",
-        setup.deadline.start_wait(),
-        move || std::os::unix::net::UnixStream::connect(&socket).is_ok(),
-    );
-    let (loser, won, lost) = if winner == two.old_keeper {
-        (two.new_keeper, &two.crashed.job, &two.second)
-    } else {
-        (two.old_keeper, &two.second, &two.crashed.job)
-    };
-    let (won_group, lost_group, won_gate) = if winner == two.old_keeper {
-        (
-            two.crashed.job_group,
-            two.second_group,
-            two.fixture.gate.clone(),
-        )
-    } else {
-        (
-            two.second_group,
-            two.crashed.job_group,
-            two.second_gate.clone(),
-        )
-    };
-    // The loser waits for the lock the winner holds: move the clock past its
-    // takeover limit rather than sit it out.
-    let clock = two.fixture.clock.as_ref().unwrap();
-    let parked = clock.wait_parked_by(takeover, loser, setup.deadline);
-    clock.advance(&[&parked], Duration::from_secs(5));
-    // The loser stops tool calls only, writes nothing and leaves.
-    fakes::wait_until("the losing keeper to exit", setup.deadline.start_wait(), {
-        move || !alive(loser)
-    });
-    assert!(alive(winner));
-    // A test waits for the signal that proves the operation it needs: a
-    // socket accepting a connection only proves the acceptor runs, which
-    // races the bound append, so wait for the bound record past the bytes
-    // the log held at the crash instead.
-    let crashed_len = crashed_log.len();
-    fakes::wait_until(
-        "the winner to append its bound record",
-        setup.deadline.start_wait(),
-        {
-            let dir = dir.clone();
-            move || {
-                fs::read(dir.join("events.jsonl"))
-                    .map(|bytes| {
-                        bytes.get(crashed_len..).is_some_and(|tail| {
-                            String::from_utf8_lossy(tail).contains("keeper_bound")
-                        })
-                    })
-                    .unwrap_or(false)
-            }
-        },
-    );
-    // The winner's takeover appends only its two marker records: no job
-    // ended, so no ending was written. The wait above holds until the bound
-    // record lands past the crash, so the tail below is the whole takeover.
-    let after = fs::read(dir.join("events.jsonl")).unwrap();
-    let Some(new) = after.strip_prefix(crashed_log.as_slice()) else {
-        panic!("the takeover appends to the log, never rewrites it");
-    };
-    let new_lines = complete_lines(std::str::from_utf8(new).expect("takeover records are UTF-8"));
-    let kinds: Vec<&str> = new_lines
-        .iter()
-        .filter_map(|line| line.get("kind").and_then(Value::as_str))
-        .collect();
-    // `docs/events.md`, "Jobs" and `docs/tools.md`, "The keeper" promise
-    // the takeover markers: a crash takeover writes `keeper_started`,
-    // then `keeper_bound`.
-    assert_eq!(
-        kinds,
-        ["keeper_started", "keeper_bound"],
-        "the winner appends only its takeover markers: no job ended"
-    );
-    // Its job runs on, with no keeper left to account for it.
-    assert!(fakes::group_alive(lost_group));
-    assert!(fakes::group_alive(won_group));
-
-    // The third resume takes the winner's job and orphans the loser's.
-    // A script of text only: the notices wake the model, which starts nothing.
-    script(
-        setup,
-        "quiet.json",
-        json!([{"text":"Noted."},{"text":"Noted."},{"text":"Noted."},{"text":"Noted."}]),
-    );
-    let third = serve_resume(setup, &id, &["--model", "scripted/quiet.json"]);
-    let holder = dir.clone();
-    let pid = third.pid().to_string();
-    fakes::wait_until(
-        "the third process to hold the lock",
-        setup.deadline.start_wait(),
-        move || log::lock_label(&holder).as_deref() == Some(pid.as_str()),
-    );
-    let settled = dir.clone();
-    fakes::wait_until(
-        "the loser's job to be settled",
-        setup.deadline.start_wait(),
-        move || {
-            fs::read_to_string(settled.join("events.jsonl"))
-                .is_ok_and(|text| text.contains(r#""code":"orphaned""#))
-        },
-    );
-    let lines = log_lines(setup, &id);
-    let ends = completions(&lines);
-    assert_eq!(ends.len(), 1, "only the loser's job is settled: {ends:?}");
-    assert_eq!(ends[0]["payload"]["job_id"], lost.as_str());
-    assert_eq!(ends[0]["payload"]["error"]["code"], "orphaned");
-    // The winner's job is the session's again, running.
-    assert!(fakes::group_alive(won_group));
-    release(&won_gate, setup.deadline);
-    third.until("the winner's job to end", |line| {
-        line["kind"] == "job_completed" && line["payload"]["job_id"] == won.as_str()
-    });
-    fakes::wait_until(
-        "the winning keeper to exit",
-        setup.deadline.start_wait(),
-        move || !alive(winner),
-    );
-    let lines = log_lines(setup, &id);
-    let ends = completions(&lines);
-    assert_eq!(ends.len(), 2, "{ends:?}");
-    let ended: Vec<_> = ends
-        .iter()
-        .map(|end| {
-            (
-                end["payload"]["job_id"].as_str().unwrap(),
-                &end["payload"]["status"],
-            )
-        })
-        .collect();
-    assert!(
-        ended.contains(&(lost.as_str(), &json!("failed"))),
-        "{ended:?}"
-    );
-    assert!(
-        ended.contains(&(won.as_str(), &json!("completed"))),
-        "{ended:?}"
-    );
-    third.close();
     two.reap();
 }
 
@@ -3898,133 +3721,6 @@ fn keeper_takeover_records_started_then_bound_in_the_resumed_log() {
     fixture
         .job_watchdog
         .stand_down(setup.deadline.cleanup_phase());
-}
-
-#[test]
-fn keeper_bound_timeout_resume_delivers_keeper_timeout() {
-    let BoundFixture {
-        setup,
-        id: id_owned,
-        keeper_pattern,
-        keeper_watchdog,
-        marker,
-        job_watchdog,
-        ready,
-        gate: _,
-        clock: _,
-    } = bound_fixture();
-    let id = id_owned.as_str();
-    // Shorten the keeper's post-crash bound for this test alone: the hook is
-    // per-command environment, so nothing leaks into other tests. The keeper
-    // inherits it because the session spawn sets only `FIBER_HOME`.
-    let mut ask = setup.fiber_debug_build(&[
-        "ask",
-        "--resume",
-        id,
-        "--model",
-        "scripted/job.json",
-        "start the job",
-    ]);
-    ask.current_dir(setup.workspace());
-    ask.env("FIBER_KEEPER_BOUND_MS", "500");
-    let (mut child, session_watchdog) = spawn_watched(&mut ask);
-    let group = child.id();
-    let guard = KillGroup(group);
-    let lines = stdout(&mut child);
-    let started = event(&lines, "job_started", setup.deadline);
-    let job = started["payload"]["job_id"].as_str().unwrap().to_owned();
-    event(&lines, "tool_call_started", setup.deadline);
-    let ready_pids = ready.wait(setup.deadline.start_wait());
-    assert!(!ready_pids.is_empty(), "the held job reports its pid");
-    let job_group = ready_pids[0];
-    fakes::kill_group(group, "KILL").unwrap();
-    assert!(!reap(child, setup.deadline).success());
-    assert!(fakes::group_empties(group, setup.deadline.start_wait()));
-    std::mem::forget(guard);
-    session_watchdog.stand_down(setup.deadline.cleanup_phase());
-
-    // No wait on the keeper's socket here: with this bound the keeper may
-    // have expired and unlinked it before a poll runs. The keeper's own
-    // record below shows it took the log.
-    let dir = session_dir(&setup, id);
-    fakes::wait_until(
-        "keeper-timeout job_completed to appear",
-        setup.deadline.start_wait(),
-        {
-            let dir = dir.clone();
-            move || {
-                fs::read(dir.join("events.jsonl"))
-                    .map(|bytes| String::from_utf8_lossy(&bytes).contains("keeper_timeout"))
-                    .unwrap_or(false)
-            }
-        },
-    );
-    let lines = complete_lines(&fs::read_to_string(dir.join("events.jsonl")).unwrap());
-    let ends: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "job_completed")
-        .collect();
-    assert_eq!(ends.len(), 1, "the bound writes one ending: {lines:?}");
-    let end = &ends[0]["payload"];
-    assert_eq!(end["job_id"], job);
-    assert_eq!(end["status"], "failed");
-    assert_eq!(end["error"]["code"], "keeper_timeout");
-    for field in ["output_tail", "notice", "changed_by"] {
-        assert!(
-            end.get(field).is_none(),
-            "keeper must not set {field}: {end}"
-        );
-    }
-    assert!(
-        fakes::group_empties(job_group, setup.deadline.start_wait()),
-        "the timed-out job's process group is gone"
-    );
-    assert!(
-        fakes::matching_exits(&keeper_pattern, setup.deadline.start_wait()),
-        "no keeper process remains after the timeout exit"
-    );
-    script(&setup, "done.json", json!([{"text":"Recovered."}]));
-    let resumed = run(
-        &setup,
-        &["ask", "--resume", id, "--model", "scripted/done.json", "go"],
-    );
-    assert!(
-        resumed.status.success(),
-        "resume after the timeout exit succeeds, it is not refused as Held: {}",
-        String::from_utf8_lossy(&resumed.stderr)
-    );
-    let resumed_lines =
-        complete_lines(&String::from_utf8(resumed.stdout.clone()).unwrap_or_default());
-    assert!(
-        !resumed_lines
-            .iter()
-            .any(|line| line["payload"]["error"]["code"] == "session_held"),
-        "the post-bound resume is not refused as Held"
-    );
-    let lines = complete_lines(&fs::read_to_string(dir.join("events.jsonl")).unwrap());
-    let ends: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "job_completed")
-        .collect();
-    assert_eq!(ends.len(), 1);
-    assert_eq!(ends[0]["payload"]["job_id"], job);
-    assert_eq!(ends[0]["payload"]["status"], "failed");
-    assert_eq!(ends[0]["payload"]["error"]["code"], "keeper_timeout");
-    let ended_at = lines
-        .iter()
-        .position(|line| line["kind"] == "job_completed")
-        .unwrap();
-    let resumed_at = lines
-        .iter()
-        .rposition(|line| line["kind"] == "fiber_started")
-        .unwrap();
-    assert!(
-        ended_at < resumed_at,
-        "docs/tools.md, \"The keeper\": keeper appends the job's end while the session is gone"
-    );
-    assert!(fakes::matching_exits(&marker, setup.deadline.start_wait()));
-    keeper_watchdog.stand_down(setup.deadline.cleanup_phase());
-    job_watchdog.stand_down(setup.deadline.cleanup_phase());
 }
 
 #[test]
