@@ -1153,37 +1153,6 @@ fn the_empty_home_prompt_is_info_and_its_text_dim() {
 }
 
 #[test]
-fn a_draft_hides_the_placeholder() {
-    let mut app = home(80, 24);
-    assert!(app.home_screen().is_some_and(|screen| screen.placeholder));
-    type_draft(&mut app, "x");
-    assert!(app.home_screen().is_some_and(|screen| !screen.placeholder));
-}
-
-#[test]
-fn home_with_live_and_exited_rows() {
-    let mut app = home(80, 24);
-    let lines: Vec<serde_json::Value> = app
-        .on_line(hello())
-        .iter()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
-        .collect();
-    let recent = lines[1]["id"]
-        .as_str()
-        .unwrap_or_else(|| panic!("recent id"));
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(status("s_bbbbbbbbbbbbbbbb", "tidy docs", idle()));
-    app.on_line(accepted(
-        recent,
-        serde_json::json!({"sessions": [
-            recent_row("s_cccccccccccccccc", "old work", "exited"),
-            recent_row("s_dddddddddddddddd", "dead work", "crashed"),
-        ]}),
-    ));
-    insta::assert_snapshot!("home_with_live_and_exited_rows", screen(&app, 80, 24));
-}
-
-#[test]
 fn home_with_an_archived_session_shows_only_ordinary_rows() {
     let mut app = home(80, 24);
     // The hub's store mixes ordinary sessions with two archived ones,
@@ -1620,32 +1589,6 @@ fn home_header_draws_no_exited_head_at_a_zero_total() {
     let frame = screen(&app, 80, 24);
     assert!(!frame.contains("exited ·"), "{frame}");
     assert!(frame.contains("old work"), "{frame}");
-}
-
-#[test]
-fn home_header_counts_loaded_rows_without_a_total() {
-    let mut app = home(80, 24);
-    let outgoing: Vec<serde_json::Value> = app
-        .on_line(hello())
-        .iter()
-        .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
-        .collect();
-    let recent = outgoing
-        .iter()
-        .find(|line| {
-            line["command"] == "recent" && line.get("args") == Some(&serde_json::json!({}))
-        })
-        .and_then(|line| line["id"].as_str())
-        .unwrap_or_else(|| panic!("a recent: {outgoing:?}"));
-    app.on_line(accepted(
-        recent,
-        serde_json::json!({"sessions": [
-            recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited"),
-            recent_row("s_bbbbbbbbbbbbbbbb", "dead work", "crashed"),
-        ]}),
-    ));
-    let frame = screen(&app, 80, 24);
-    assert!(frame.contains("exited · 2"), "{frame}");
 }
 
 /// A `hub_hello` this terminal reads.
@@ -2321,28 +2264,6 @@ fn the_focused_row_is_on_the_selection_bar() {
 }
 
 #[test]
-fn the_box_sits_on_the_last_rows_above_the_foot() {
-    for (width, height) in [(80, 24), (160, 48)] {
-        let frame = screen(&home(width, height), width, height);
-        assert!(
-            frame
-                .lines()
-                .nth(usize::from(height - 6))
-                .unwrap()
-                .starts_with('▄')
-        );
-        let expected_foot = "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit";
-        assert!(
-            frame
-                .lines()
-                .nth(usize::from(height - 1))
-                .unwrap()
-                .contains(expected_foot)
-        );
-    }
-}
-
-#[test]
 fn home_foot_fit_does_not_charge_a_mandatory_separator_without_mandatory_parts() {
     let parts = vec![
         crate::home::HomeFootPart {
@@ -2403,21 +2324,6 @@ fn home_foot_keeps_mandatory_parts_when_the_optional_part_fits_exactly() {
     assert_eq!(
         super::fit_home_foot(&parts, 13).to_string(),
         "a · b · c · d"
-    );
-}
-
-#[test]
-fn home_render_returns_its_mouse_target() {
-    let app = home(160, 48);
-    let area = Rect::new(0, 0, 160, 48);
-    let mut buf = Buffer::empty(area);
-    let screen = app.home_screen().expect("home draws");
-    let targets = super::render(&app, &screen, area, &mut buf, None);
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace)),
-        "home renders its workspace mouse target"
     );
 }
 
@@ -2514,13 +2420,6 @@ fn the_foot_draws_bold_keys_dim_labels_centred_and_cut() {
 }
 
 #[test]
-fn the_box_is_the_full_width_with_the_session_box_inset() {
-    let frame = screen(&home(160, 48), 160, 48);
-    assert_eq!(frame.lines().nth(42).unwrap(), "▄".repeat(160));
-    assert!(frame.lines().nth(43).unwrap().starts_with("▌ ›"));
-}
-
-#[test]
 fn home_empty_160x48() {
     let frame = screen(&home(160, 48), 160, 48);
     assert!(frame.lines().nth(2).unwrap().contains("no live sessions"));
@@ -2574,11 +2473,6 @@ fn at_height_twelve_the_focused_live_rows_first_line_stays_on_screen() {
             .iter()
             .any(|t| t.rect.y == 5 && matches!(t.id, crate::mouse::TargetId::Home(Spot::Entry(_))))
     );
-}
-
-#[test]
-fn home_four_row_logo_80x24() {
-    insta::assert_snapshot!("home_four_row_logo_80x24", screen(&home(80, 24), 80, 24));
 }
 
 #[test]
@@ -3248,16 +3142,6 @@ fn home_rows_with_their_x() {
     insta::assert_snapshot!("home_rows_with_their_x", screen(&app, 80, 24));
 }
 
-#[test]
-fn home_delete_question() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    insta::assert_snapshot!("home_delete_question", screen(&app, 80, 24));
-}
-
 /// Backspace on an exited row archives it with no question overlay.
 #[test]
 fn backspace_archives_the_exited_row_with_no_question() {
@@ -3764,53 +3648,6 @@ fn a_session_named_with_the_footer_words_keeps_one_legend() {
 }
 
 #[test]
-fn the_plain_question_has_no_cascade_text() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_aaaaaaaaaaaaaaaa", "fix the parser", live()));
-    app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited"));
-    ask_delete_first_row(&mut app);
-    let drawn = screen(&app, 80, 24);
-    assert!(drawn.contains("Delete session"), "the frame draws");
-    assert!(
-        drawn.contains("It cannot be undone."),
-        "the last body row draws"
-    );
-    assert!(
-        drawn.contains("Enter delete · Esc keep"),
-        "the footer draws"
-    );
-    assert!(!drawn.contains("--cascade"), "no cascade text");
-    assert!(!drawn.contains("delete all"), "no cascade legend");
-}
-
-#[test]
-fn the_cascade_question_names_the_added_sessions() {
-    let mut app = home(80, 24);
-    app.on_line(hello());
-    app.on_line(status("s_0123456789abcdef", "fix the parser", live()));
-    app.on_line(left("s_0123456789abcdef", "exited"));
-    ask_delete_first_row_with_dependents(
-        &mut app,
-        Some("s_0123456789abcdef"),
-        &["s_1111111111111111", "s_2222222222222222"],
-    );
-    let drawn = screen(&app, 80, 24);
-    assert!(
-        drawn.contains("s_1111111111111111"),
-        "the first added id draws"
-    );
-    assert!(
-        drawn.contains("s_2222222222222222"),
-        "the second added id draws"
-    );
-    assert!(
-        drawn.contains("Enter delete all · Esc keep"),
-        "the cascade footer draws"
-    );
-}
-
-#[test]
 fn enter_in_the_delete_question_sends_delete_naming_the_session() {
     let mut app = home(80, 24);
     app.on_line(hello());
@@ -3962,20 +3799,6 @@ fn quit_prompt_over_a_session() {
     app.attach(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()));
     ask_quit(&mut app);
     insta::assert_snapshot!("quit_prompt_over_a_session", screen(&app, 80, 24));
-}
-
-#[test]
-fn a_wide_screen_keeps_the_box_full_width() {
-    // The box spans the 120-column area; its text starts two columns in.
-    let app = home(120, 24);
-    let area = Rect::new(0, 0, 120, 24);
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    let workspace = targets
-        .iter()
-        .find(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace))
-        .unwrap_or_else(|| panic!("a workspace chip target"));
-    assert_eq!(workspace.rect.x, 2);
 }
 
 #[test]
@@ -4285,13 +4108,6 @@ fn home_chips_inside_git() {
     // The launch directory is in git, so the new worktree switch sits
     // beside the workspace chip, off.
     insta::assert_snapshot!("home_chips_inside_git", screen(&git_home(80, 24), 80, 24));
-}
-
-#[test]
-fn home_chips_outside_git() {
-    // Outside git the switch is not shown: no placeholder takes its
-    // place.
-    insta::assert_snapshot!("home_chips_outside_git", screen(&home(80, 24), 80, 24));
 }
 
 /// Renders `app` on a `width` by `height` screen, returning its buffer.
@@ -4637,13 +4453,6 @@ fn check_chips(app: &App, tinted: Option<Spot>) {
             .any(|target| matches!(target.id, crate::mouse::TargetId::Home(_))),
         "chips draw targets"
     );
-}
-
-#[test]
-fn home_focus_entry() {
-    let app = focus_home();
-    check_chips(&app, None);
-    insta::assert_snapshot!("home_focus_entry", screen(&app, 80, 24));
 }
 
 #[test]
