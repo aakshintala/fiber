@@ -306,7 +306,7 @@ fn hub_models_lists_the_hub_catalogue_and_none_of_the_clients() {
         json!([{
             "code": "extension_incompatible",
             "message": format!(
-                "`old-ext` was written for extension API {}, and this Fiber speaks API {}.",
+                "`old-ext` was written for extension API {}, and this Fiber speaks API {} (extension_incompatible).",
                 extensions::API + 1,
                 extensions::API,
             ),
