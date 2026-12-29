@@ -1457,3 +1457,17 @@ fn a_confined_command_that_traps_sigterm_reports_its_own_exit() {
     let status = terminated("trap 'exit 7' TERM; ");
     assert_eq!(status.code(), Some(7), "got {status}");
 }
+
+/// A real-time signal has no name to end the relay with, so its exit is the
+/// shell's convention for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_command_killed_by_a_real_time_signal_reports_128_plus_it() {
+    let confined = Confined::new();
+    let _first = confined.begin();
+    let (child, _listing, _streams) = confined.spawn("kill -34 $$".to_owned());
+    let watch = fakes::Watchdog::group(child.id());
+    let status = reap_within(child);
+    watch.stand_down(fakes::Deadline::after(WAIT));
+    assert_eq!(status.code(), Some(162), "got {status}");
+}

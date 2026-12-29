@@ -782,11 +782,9 @@ fn build_inner(
                     let guarded = super::sandbox::guardian::stand_guard(
                         std::os::fd::AsRawFd::as_raw_fd(held),
                     )
-                    .and_then(|()| {
-                        clear_cloexec(held)
-                            .map_err(|error| error.raw_os_error().unwrap_or(libc::EIO))
-                    });
-                    if let Err(code) = guarded {
+                    .and_then(|()| clear_cloexec(held));
+                    if let Err(error) = guarded {
+                        let code = error.raw_os_error().unwrap_or(libc::EIO);
                         write_errno(&child, code);
                         return Err(std::io::Error::from_raw_os_error(code));
                     }

@@ -13,23 +13,12 @@
 //!    └─ shell (the relay's group, then confined)
 //! ```
 
+use std::cmp::Ordering;
+use std::io;
 use std::os::fd::RawFd;
 
-/// The signals a stop or a terminal sends the group. The relay ignores them,
-/// so it lives to report how the shell took them.
-const IGNORED: [libc::c_int; 8] = [
-    libc::SIGTERM,
-    libc::SIGINT,
-    libc::SIGHUP,
-    libc::SIGQUIT,
-    libc::SIGPIPE,
-    libc::SIGUSR1,
-    libc::SIGUSR2,
-    libc::SIGALRM,
-];
-
 /// Splits the pre-exec child into relay, guardian and shell. Returns only in
-/// the shell, which goes on to install the policy and exec, or with the errno
+/// the shell, which goes on to install the policy and exec, or with the error
 /// that must abort the spawn. `hold` is the shared take of the active lock.
 ///
 /// Every step is a system call: nothing here allocates or takes a lock.
@@ -37,11 +26,11 @@ const IGNORED: [libc::c_int; 8] = [
     unsafe_code,
     reason = "forks the guardian between fork and exec, with system calls only"
 )]
-pub(crate) fn stand_guard(hold: RawFd) -> Result<(), i32> {
-    let mut ends: [RawFd; 2] = [-1; 2];
+pub(crate) fn stand_guard(hold: RawFd) -> io::Result<()> {
+    let mut ends: [RawFd; 2] = [0; 2];
     // SAFETY: `ends` is a two-descriptor buffer the kernel fills.
     if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        return Err(errno());
+        return Err(io::Error::last_os_error());
     }
     let [read, write] = ends;
     match fork()? {
@@ -50,7 +39,7 @@ pub(crate) fn stand_guard(hold: RawFd) -> Result<(), i32> {
     }
     // SAFETY: `prctl` with integer arguments; it reads no memory.
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
-        return Err(errno());
+        return Err(io::Error::last_os_error());
     }
     // The shell forks before `setsid`, so it stays in the caller's group.
     match fork()? {
@@ -61,20 +50,27 @@ pub(crate) fn stand_guard(hold: RawFd) -> Result<(), i32> {
 
 /// A fork that runs no `atfork` handler, so it takes no lock.
 #[allow(unsafe_code, reason = "the raw fork between fork and exec")]
-fn fork() -> Result<libc::pid_t, i32> {
+fn fork() -> io::Result<libc::pid_t> {
     // SAFETY: `clone` with only an exit signal and no new stack is `fork`;
     // each side goes on to make system calls only, until exec or `_exit`.
     let pid = unsafe { libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0) };
     libc::pid_t::try_from(pid)
         .ok()
         .filter(|pid| *pid >= 0)
-        .ok_or_else(errno)
+        .ok_or_else(io::Error::last_os_error)
 }
 
-fn errno() -> i32 {
-    std::io::Error::last_os_error()
-        .raw_os_error()
-        .unwrap_or(libc::EIO)
+/// Blocks every signal that can be blocked, so a stop, a terminal or a handler
+/// this copy inherited neither ends the process nor interrupts its waits.
+#[allow(unsafe_code, reason = "sets the mask in the unexec'd child")]
+fn block_signals() {
+    // SAFETY: the set is built here before it is read, and no handler is
+    // installed.
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigfillset(&raw mut set);
+        libc::sigprocmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut());
+    }
 }
 
 /// Ends as the shell ends, reading its wait status from the guardian. A
@@ -82,22 +78,13 @@ fn errno() -> i32 {
 /// killed.
 #[allow(unsafe_code, reason = "system calls in the unexec'd child")]
 fn relay(read: RawFd) -> ! {
-    for signal in IGNORED {
-        // SAFETY: setting a disposition to ignore installs no handler.
-        unsafe { libc::signal(signal, libc::SIG_IGN) };
-    }
+    // The relay lives to report how the shell took a signal to the group.
+    block_signals();
     close_all_but(read, read);
     let mut bytes = [0u8; 4];
-    let got = loop {
-        // SAFETY: `bytes` is a four-byte buffer. The write is one atomic pipe
-        // write of the same size.
-        let got = unsafe { libc::read(read, bytes.as_mut_ptr().cast(), bytes.len()) };
-        // A handler this copy inherited, for a signal such as a terminal
-        // resize, must not end the wait.
-        if got >= 0 || errno() != libc::EINTR {
-            break got;
-        }
-    };
+    // SAFETY: `bytes` is a four-byte buffer. The write is one atomic pipe
+    // write of the same size.
+    let got = unsafe { libc::read(read, bytes.as_mut_ptr().cast(), bytes.len()) };
     let status = if got == 4 {
         libc::c_int::from_ne_bytes(bytes)
     } else {
@@ -134,11 +121,11 @@ fn relay(read: RawFd) -> ! {
 /// it finds the lock free.
 #[allow(unsafe_code, reason = "system calls in the unexec'd child")]
 fn watch(shell: libc::pid_t, hold: RawFd, write: RawFd) -> ! {
-    // SAFETY: a new session and dispositions that install no handler. The
+    block_signals();
+    // SAFETY: a new session and a disposition that installs no handler. The
     // guardian leaves the caller's group, so a group stop does not end it.
     unsafe {
         libc::setsid();
-        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
         libc::signal(libc::SIGCHLD, libc::SIG_DFL);
     }
     close_all_but(hold, write);
@@ -146,10 +133,10 @@ fn watch(shell: libc::pid_t, hold: RawFd, write: RawFd) -> ! {
     while reap(&mut status, 0) != shell {}
     let mut other = 0;
     let left = loop {
-        match reap(&mut other, libc::WNOHANG) {
-            0 => break true,
-            pid if pid < 0 => break false,
-            _ => {}
+        match reap(&mut other, libc::WNOHANG).cmp(&0) {
+            Ordering::Greater => {}
+            Ordering::Equal => break true,
+            Ordering::Less => break false,
         }
     };
     let bytes = status.to_ne_bytes();
@@ -163,11 +150,7 @@ fn watch(shell: libc::pid_t, hold: RawFd, write: RawFd) -> ! {
         libc::close(write);
     }
     if left {
-        loop {
-            if reap(&mut other, 0) < 0 && errno() != libc::EINTR {
-                break;
-            }
-        }
+        while reap(&mut other, 0).is_positive() {}
     }
     // SAFETY: `_exit` runs no handler.
     unsafe { libc::_exit(0) }
