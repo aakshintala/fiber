@@ -5063,6 +5063,7 @@ fn a_number_row_shows_its_unit_in_row_text() {
     let number = |key: &str, json: &str| text(key, Number, json);
     // Sliders: any value shows plain with its unit.
     assert_eq!(number("tui.rail.width", "15"), "15% of screen width");
+    assert_eq!(number("tui.rail.width", "15.5"), "15.5% of screen width");
     assert_eq!(number("tui.rail.width", "40"), "40% of screen width");
     assert_eq!(number("tui.panel.width", "21"), "21% of screen width");
     assert_eq!(number("quota.notice_at", "80"), "80% used");
@@ -5418,6 +5419,17 @@ fn number_and_duration_lists_step_up_from_the_middle() {
     assert_eq!(
         writes(&fake),
         [w(Layer::Global, "model_lists.refresh_after", "\"12h\"")]
+    );
+}
+
+#[test]
+fn enter_steps_a_custom_number_to_the_next_list_entry_above() {
+    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
+    let mut settings = at(&fake, "compaction.tokens");
+    one(&mut settings, &fake, Key::Enter);
+    assert_eq!(
+        writes(&fake),
+        [w(Layer::Project, "compaction.tokens", "400000")]
     );
 }
 
