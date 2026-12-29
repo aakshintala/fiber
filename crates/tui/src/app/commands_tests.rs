@@ -2641,7 +2641,7 @@ fn a_failed_calls_empty_usage_never_says_a_rebuild_of_no_tokens() {
                 {
                     Some(text.clone())
                 }
-                _ => None,
+                crate::app::NoticeLine::Notice { .. } | crate::app::NoticeLine::More(_) => None,
             })
             .collect();
         let expected: Vec<String> = expected
