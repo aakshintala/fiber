@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 #[cfg(test)]
@@ -213,13 +213,17 @@ impl Held {
     /// chunk at a time and not parsed.
     fn unchanged(&self) -> io::Result<bool> {
         let mut now = Context::new(&SHA256);
-        let mut chunk = vec![0; 64 * 1024];
-        let mut at = 0;
-        while at < self.end {
-            let len = chunk.len().min((self.end - at) as usize);
-            self.file.read_exact_at(&mut chunk[..len], at)?;
-            now.update(&chunk[..len]);
-            at += len as u64;
+        let mut file = &self.file;
+        file.seek(SeekFrom::Start(0))?;
+        let mut reader = BufReader::with_capacity(64 * 1024, file.take(self.end));
+        loop {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                break;
+            }
+            now.update(chunk);
+            let len = chunk.len();
+            reader.consume(len);
         }
         Ok(now.finish().as_ref() == self.read.clone().finish().as_ref())
     }
