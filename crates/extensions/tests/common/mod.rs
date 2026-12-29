@@ -641,6 +641,20 @@ pub(crate) fn on_worker_within<T: Send + 'static>(
     waited_for: &'static str,
     operation: impl FnOnce() -> T + Send + 'static,
 ) -> T {
+    on_worker_sliced(bound, waited_for, operation, |result| {
+        Deadline::after(Duration::from_millis(200)).recv(result)
+    })
+}
+
+/// [`on_worker_within`] with the slice wait as a parameter: each call of
+/// `slice` waits out one `ROUND` of silence for the result. A test passes
+/// its own to count slices when it says so, without sitting them out.
+pub(crate) fn on_worker_sliced<T: Send + 'static>(
+    bound: Duration,
+    waited_for: &'static str,
+    operation: impl FnOnce() -> T + Send + 'static,
+    slice: impl Fn(&mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError>,
+) -> T {
     let (done, result) = mpsc::channel();
     let worker = std::thread::spawn(move || {
         done.send(operation()).unwrap();
@@ -652,7 +666,7 @@ pub(crate) fn on_worker_within<T: Send + 'static>(
     let mut seen = GIT_PROGRESS.load(Ordering::Relaxed);
     let mut silent = Duration::ZERO;
     loop {
-        match Deadline::after(ROUND).recv(&result) {
+        match slice(&result) {
             Ok(value) => {
                 worker.join().unwrap();
                 return value;
