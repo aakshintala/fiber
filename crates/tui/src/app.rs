@@ -831,8 +831,6 @@ impl App {
     /// answer releases the line kept for resending as it folds.
     pub(crate) fn on_line(&mut self, line: Line) -> Vec<String> {
         let mut lines = self.on_line_inner(line);
-        // A turn's end lets a message held on an account switch go.
-        lines.extend(self.credential_idle());
         lines.extend(self.settle_and_find_outgoing());
         lines
     }
@@ -881,6 +879,8 @@ impl App {
                 Line::Session(envelope) => self.on_session(envelope, answer.as_ref()),
             },
         };
+        // A turn's end lets a message held on an account switch go.
+        lines.extend(self.credential_idle());
         lines.extend(self.home_outgoing());
         // The `sessions` snapshot cruises the fold: its id rides
         // paired, so a failed write settles by the carried id.

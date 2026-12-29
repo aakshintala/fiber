@@ -3025,8 +3025,9 @@ fn a_prompt_held_on_a_switch_made_mid_turn_waits_for_the_turn_to_end() {
     let switch = switch_of(&mut app, &ask);
     let lines = accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
     assert!(lines.is_empty(), "{lines:?}");
+    // The event loop folds with `on_line_inner`.
     let lines: Vec<serde_json::Value> = app
-        .on_line(session_line(
+        .on_line_inner(session_line(
             "turn_completed",
             serde_json::json!({"outcome": "completed"}),
         ))
