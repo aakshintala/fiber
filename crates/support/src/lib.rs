@@ -3,7 +3,7 @@
 //! guard, the poison-ignoring `lock`, the admission lock, the stoppable read, the line
 //! framing, the counted body reader, lowercase hex and SHA-256, the `mint` id,
 //! the atomic file write, the scrubbed `git`
-//! command builder, and the one-at-a-time process start
+//! command builder, Unix socket setup, and the one-at-a-time process start
 //! (`docs/architecture.md`, "The modules").
 
 #[cfg(test)]
@@ -74,6 +74,9 @@ pub mod stoppable;
 
 /// One wire line: bytes to the next line feed.
 pub mod framing;
+
+/// Setup for the Unix sockets under `run/`.
+pub mod socket;
 
 /// Counts bytes read through a body reader, including a partial read before an error.
 pub mod counted {

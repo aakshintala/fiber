@@ -151,6 +151,13 @@ struct PendingEnd {
 }
 
 impl Inner {
+    fn latch_last_delegate_stop(&mut self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        let stop_all = self.stop_all_delegates;
+        self.jobs
+            .last_mut()
+            .and_then(|job| Self::latched_stop(stop_all, job))
+    }
+
     /// The stop for a latched stop-all on a newly committed job: marks
     /// it sent so no later scan repeats it, and returns its stop to run
     /// with the lock released. Without a latched stop-all there is
@@ -594,13 +601,7 @@ impl Registry {
         // one-way trip unregistered. The stop runs with the lock
         // released; the admission gate stays held by the caller, as when
         // `retain_extensions` sends its stops.
-        let latched = {
-            let stop_all = inner.stop_all_delegates;
-            inner
-                .jobs
-                .last_mut()
-                .and_then(|job| Inner::latched_stop(stop_all, job))
-        };
+        let latched = inner.latch_last_delegate_stop();
         drop(inner);
         if let Some(stop) = latched {
             stop();
@@ -780,13 +781,7 @@ impl Registry {
         ));
         // As in `open_started`: a latched stop-all stops the starting
         // delegate at once, with the lock released.
-        let latched = {
-            let stop_all = inner.stop_all_delegates;
-            inner
-                .jobs
-                .last_mut()
-                .and_then(|job| Inner::latched_stop(stop_all, job))
-        };
+        let latched = inner.latch_last_delegate_stop();
         drop(inner);
         if let Some(stop) = latched {
             stop();

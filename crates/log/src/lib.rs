@@ -43,7 +43,10 @@ use std::path::{Path, PathBuf};
 
 use contract::{ErrorCode, SessionId};
 
-pub use artifact::{OutputRead, Refusal, Unreadable, check_artifact_path, open_artifact};
+pub use artifact::{
+    OutputRead, Refusal, Unreadable, check_artifact_path, open_artifact, read_output_file,
+    replace_output_file,
+};
 pub use delete::{delete_session, is_plain_dir};
 pub use dependents::{Children, dependents};
 #[cfg(feature = "alloc-stats")]
