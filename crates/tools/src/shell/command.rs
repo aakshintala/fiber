@@ -764,8 +764,8 @@ fn build_inner(
             reason = "installs the prepared Linux policy between fork and exec"
         )]
         // SAFETY: The closure runs between fork and exec, so it only runs
-        // syscalls: clearing CLOEXEC on the inherited active hold with
-        // `fcntl`, then Landlock `restrict_self` and seccomp `apply_filter`
+        // syscalls: `stand_guard`'s forks, clearing CLOEXEC on the
+        // inherited active hold with `fcntl`, then Landlock `restrict_self` and seccomp `apply_filter`
         // on a policy prepared before fork. Success performs no allocation
         // and takes no lock: the ruleset is consumed through the borrowed
         // policy and the seccomp program only borrowed, never moved or
@@ -776,12 +776,20 @@ fn build_inner(
         unsafe {
             use std::os::unix::process::CommandExt as _;
             cmd.pre_exec(move || {
-                if let Some(held) = inherited.as_ref()
-                    && let Err(error) = clear_cloexec(held)
-                {
-                    let code = error.raw_os_error().unwrap_or(libc::EIO);
-                    write_errno(&child, code);
-                    return Err(std::io::Error::from_raw_os_error(code));
+                if let Some(held) = inherited.as_ref() {
+                    // From here only the shell returns; the guardian above
+                    // it keeps the hold for whatever the command leaves.
+                    let guarded = super::sandbox::guardian::stand_guard(
+                        std::os::fd::AsRawFd::as_raw_fd(held),
+                    )
+                    .and_then(|()| {
+                        clear_cloexec(held)
+                            .map_err(|error| error.raw_os_error().unwrap_or(libc::EIO))
+                    });
+                    if let Err(code) = guarded {
+                        write_errno(&child, code);
+                        return Err(std::io::Error::from_raw_os_error(code));
+                    }
                 }
                 if let Err(code) = install(&mut policy) {
                     write_errno(&child, code);

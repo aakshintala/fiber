@@ -116,6 +116,11 @@ fn keeper_fixture() {
     let _parked = stdin.read(&mut parked);
 }
 
+/// Writes the shell's process group id, which a confined command's `$$` is
+/// not (`docs/sandbox.md`, "Protected paths"), using only shell builtins.
+#[cfg(target_os = "linux")]
+const REPORT_GROUP: &str = "read -r _ _ _ _ group _ < /proc/$$/stat; echo \"$group\"";
+
 /// The confined writer: damages the protected file, opens the release
 /// FIFO, acknowledges past the damage once parked on that open read, then
 /// blocks reading it. The acknowledgement proves the release read is
@@ -124,7 +129,7 @@ fn keeper_fixture() {
 #[cfg(target_os = "linux")]
 fn writer_script(token: &str, ready: &Path, release: &Path, target: &Path) -> String {
     format!(
-        "# {token}\necho $$ > {}\nprintf 'damaged' > {}\nexec 3< {}\necho $$ >> {}\nread -r line <&3",
+        "# {token}\n{REPORT_GROUP} > {}\nprintf 'damaged' > {}\nexec 3< {}\necho $$ >> {}\nread -r line <&3",
         fakes::shell_quote(ready),
         fakes::shell_quote(target),
         fakes::shell_quote(release),
@@ -140,7 +145,7 @@ fn writer_script(token: &str, ready: &Path, release: &Path, target: &Path) -> St
 #[cfg(target_os = "linux")]
 fn grandchild_script(token: &str, ready: &Path, release: &Path, target: &Path) -> String {
     format!(
-        "# {token}\necho $$ > {}\nsh -c 'printf \"damaged\" > \"{}\"; exec 3< \"{}\"; echo $$ >> \"{}\"; exec cat <&3 > /dev/null' &\nexit 0",
+        "# {token}\n{REPORT_GROUP} > {}\nsh -c 'printf \"damaged\" > \"{}\"; exec 3< \"{}\"; echo $$ >> \"{}\"; exec cat <&3 > /dev/null' &\nexit 0",
         fakes::shell_quote(ready),
         fakes::shell_quote(target),
         fakes::shell_quote(release),

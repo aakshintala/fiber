@@ -20,7 +20,8 @@
 //! active shared lock lasts until the call's final report, including after
 //! adoption. The spawn builder opens a separate shared hold of the same
 //! lock for the confined child to inherit, so the baseline stays fixed
-//! while any child of a dead keeper still runs. Every active probe is
+//! while any child of a dead keeper still runs. A guardian above each confined
+//! command holds it too, for leftovers that closed theirs. Every active probe is
 //! non-blocking, so an ending call waiting on the baseline lock cannot
 //! deadlock a beginning call.
 //!
@@ -1178,9 +1179,8 @@ fn finish_failure(cause: &str) -> Report {
 /// parent; the child clears that flag before the policy applies, so no
 /// unrelated spawn inherits it.
 ///
-/// debt: a descendant that closes its inherited descriptors and outlives
-/// its group escapes this hold, a sighting of a protected path restored
-/// under a live writer.
+/// The child's copy is not what tracks its descendants: they can close it.
+/// `sandbox::guardian` holds the same lock for as long as any of them lives.
 #[cfg(target_os = "linux")]
 pub(crate) fn inherit_active(baseline: &Path) -> io::Result<File> {
     if baseline
