@@ -9613,6 +9613,72 @@ fn a_rewind_held_at_summary_goes_home_on_the_refused_raise() {
     assert!(app.notice().is_some());
 }
 
+/// Attaches through `/fork` from a `summary` attachment and refuses the
+/// fork's `full` subscribe with `code` and `message`.
+fn forked_with_refused_full(code: &str, message: &str) -> App {
+    const FORK: &str = "s_cccccccccccccccc";
+    let mut app = attached_at(false);
+    let Effect::Send(sent) = enter_text(&mut app, "/fork") else {
+        panic!("/fork sends");
+    };
+    let rewind: Value = serde_json::from_str(&sent[0]).unwrap_or_else(|err| panic!("{err}"));
+    let lines = app.on_line(Line::Session(
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(OLD.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), rewind["id"].clone()),
+                ("result".to_owned(), json!({"new_session_id": FORK})),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+    ));
+    let full: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(full["args"]["level"], "full");
+    app.on_line(session_refused(
+        FORK,
+        full["id"].as_str().unwrap_or_default(),
+        code,
+        message,
+    ));
+    app
+}
+
+#[test]
+fn a_rewind_after_a_fork_refused_as_held_stays_on_the_child() {
+    let mut app = forked_with_refused_full(
+        "invalid_arguments",
+        "This connection is already subscribed at this level.",
+    );
+    let raise = rewound_raise(&mut app);
+    let retry = refuse_as_held(&mut app, &raise["id"]);
+    assert_eq!(retry.len(), 1, "the refused raise starts the summary retry");
+    let summary: Value = serde_json::from_str(&retry[0]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(summary["args"]["level"], "summary");
+    assert_eq!(app.session().map(|s| s.0.as_str()), Some(REWOUND));
+}
+
+#[test]
+fn a_fork_refused_otherwise_records_no_level_for_a_later_rewind() {
+    for (code, message) in [
+        (
+            "io_failed",
+            "This connection is already subscribed at this level.",
+        ),
+        ("invalid_arguments", "refused"),
+    ] {
+        let mut app = forked_with_refused_full(code, message);
+        let raise = rewound_raise(&mut app);
+        assert!(refuse_as_held(&mut app, &raise["id"]).is_empty());
+        assert!(app.session().is_none(), "{code}: {message}");
+    }
+}
+
 #[test]
 fn a_rewind_held_at_full_goes_home_when_its_first_stage_is_refused() {
     let mut app = attached_at(true);
