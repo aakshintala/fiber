@@ -775,7 +775,10 @@ fn a_failed_turn_exits_1_with_the_turns_error() {
     assert_eq!(exited["error"]["code"], "provider_unavailable");
     assert_eq!(exited.get("text"), None);
     let message = exited["error"]["message"].as_str().unwrap();
-    assert_eq!(run.stderr, format!("fiber: {message}\n"));
+    assert_eq!(
+        run.stderr,
+        format!("fiber: {message}\nProvider said: {{}}\n")
+    );
     assert!(run.session_dir(&setup).join("events.jsonl").is_file());
 }
 
@@ -794,7 +797,10 @@ fn a_payment_failure_prints_provider_advice_on_stderr() {
     let run = setup.run_with_stdin(&["ask", "hi"], None);
 
     assert_eq!(run.code, Some(1), "stderr: {}", run.stderr);
-    assert_eq!(run.last()["payload"]["error"]["provider"]["message"], advice);
+    assert_eq!(
+        run.last()["payload"]["error"]["provider"]["message"],
+        advice
+    );
     assert!(
         run.stderr.contains(advice),
         "fiber ask must print the provider's actionable advice; stderr: {}",

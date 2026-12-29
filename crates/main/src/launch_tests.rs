@@ -205,6 +205,38 @@ fn model_thinking_and_logo_glyph_come_from_config() {
     assert_eq!(unset.logo_glyph, "⌇");
 }
 
+/// The terminal loads its config without the run's flags, so the chip
+/// reads the run's thinking from the layer.
+#[test]
+fn a_runs_thinking_flag_names_the_chips_level() {
+    let dir = fakes::TempDir::new("fiber-launch-run-thinking");
+    let workspace = dir.path().to_path_buf();
+    let config = config(dir.path(), &workspace, Vec::new());
+    for (overrides, expected) in [
+        (vec!["thinking=low"], Some("low")),
+        (
+            vec!["thinking=low", "models.\"acme/m.1\".thinking=medium"],
+            Some("medium"),
+        ),
+        (
+            vec!["models.\"acme/m.1\".thinking=medium", "thinking=low"],
+            Some("medium"),
+        ),
+        (vec!["models.acme/other.thinking=medium"], None),
+    ] {
+        let launch = launch(
+            workspace.clone(),
+            &workspace,
+            &config,
+            tui::ThemeSetting::Follow,
+            dir.path(),
+            Some("acme/m.1".to_owned()),
+            overrides.iter().map(|text| (*text).to_owned()).collect(),
+        );
+        assert_eq!(launch.thinking.as_deref(), expected, "{overrides:?}");
+    }
+}
+
 #[test]
 fn tui_hover_false_reads_off() {
     let dir = fakes::TempDir::new("fiber-launch-hover");
