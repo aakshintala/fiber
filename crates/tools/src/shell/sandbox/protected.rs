@@ -1229,10 +1229,8 @@ pub(crate) fn gate_active(baseline: &Path) -> io::Result<ActiveLock> {
 /// holder is a setup error. The descriptor stays close-on-exec in the
 /// parent; the child clears that flag before the policy applies.
 ///
-/// This hold is never unlocked, so no other child may copy it: the caller
-/// takes [`support::spawn::hold`] before opening it and starts the confined
-/// child with [`support::group::spawn_last`], which closes the parent's copy
-/// before releasing the spawn lock.
+/// This hold is never unlocked, so no other child may copy it: a caller that
+/// starts a confined child takes it through [`inherit_for_child`].
 ///
 /// debt: a descendant that closes its inherited descriptors and outlives
 /// its group escapes this hold, a sighting of a protected path restored
@@ -1262,6 +1260,18 @@ pub(crate) fn inherit_active(baseline: &Path) -> io::Result<File> {
         )),
         Err(TryLockError::Error(source)) => Err(source),
     }
+}
+
+/// [`inherit_active`] under the spawn lock, taken before the hold is opened.
+/// The caller starts the confined child with [`support::group::spawn_last`],
+/// which closes the parent's copy of the hold before releasing the lock. The
+/// hold comes first in the pair, so dropping the pair closes it first too.
+#[cfg(target_os = "linux")]
+pub(crate) fn inherit_for_child(
+    baseline: &Path,
+) -> io::Result<(File, std::sync::MutexGuard<'static, ()>)> {
+    let held = support::spawn::hold();
+    Ok((inherit_active(baseline)?, held))
 }
 
 /// A setup failure naming what could not be read or recorded.

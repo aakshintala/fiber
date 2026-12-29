@@ -769,15 +769,16 @@ fn build_inner(
         // "The keeper"): the child inherits it, so a recovery probe sees
         // WouldBlock while the command lives. Taken after the socket pair,
         // whose creation takes the spawn lock itself.
-        spawn_lock = baseline.map(|_| support::spawn::hold());
-        let inherited = baseline
-            .map(super::sandbox::protected::inherit_active)
+        let (inherited, held) = baseline
+            .map(super::sandbox::protected::inherit_for_child)
             .transpose()
             .map_err(|error| {
                 std::io::Error::other(SandboxApply {
                     cause: error.to_string(),
                 })
-            })?;
+            })?
+            .unzip();
+        spawn_lock = held;
         #[allow(
             unsafe_code,
             reason = "installs the prepared Linux policy between fork and exec"
