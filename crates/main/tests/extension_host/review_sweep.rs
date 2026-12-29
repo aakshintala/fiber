@@ -1217,6 +1217,8 @@ fn rejects_unlabelled_reviewer_items() {
 #[test]
 fn native_reviewed_labels_and_json_are_required() {
     for (kind, text, valid) in [
+        ("call", r#"Tool call succeeded: {"changed":["a.rs"]}"#, true),
+        ("call", "Tool call succeeded: a.rs", false),
         ("person", "The person: hi", true),
         ("person", "hi", false),
         ("person", "The agent: hi", false),
