@@ -1776,6 +1776,125 @@ fn remove_without_a_terminal_refuses_and_keeps_it() {
 }
 
 #[test]
+fn management_diagnostics_name_fields_codes_versions_and_settings() {
+    let mut failures = Vec::new();
+    for (label, field, provider_file) in
+        [("manifest", "version", false), ("provider", "name", true)]
+    {
+        let setup = Setup::new();
+        let mut value = if provider_file {
+            provider("p", &["http://127.0.0.1:1/v1"])
+        } else {
+            manifest(NAME_A)
+        };
+        value.as_object_mut().unwrap().remove(field);
+        let source = if provider_file {
+            let source = setup.source(
+                "aaa",
+                &manifest(NAME_A),
+                &[provider("p", &["http://127.0.0.1:1/v1"])],
+            );
+            write_file(&source.join("providers/p.json"), &value.to_string());
+            source
+        } else {
+            setup.source("aaa", &value, &[])
+        };
+        let (_, got) = run_install(
+            &setup.home(),
+            Request::Path(source),
+            &Origin::github(),
+            false,
+            &mut Unread,
+        );
+        let error = got.unwrap_err().to_string();
+        if !error.contains(field) || !error.contains(".json") {
+            failures.push(format!("{label} missing {field}: {error}"));
+        }
+    }
+    for (field, value) in [
+        ("api", serde_json::json!(999)),
+        ("fiber", serde_json::json!("999.0.0")),
+    ] {
+        let setup = Setup::new();
+        let mut value_manifest = manifest(NAME_A);
+        value_manifest[field] = value;
+        let source = setup.source("aaa", &value_manifest, &[]);
+        let (_, got) = run_install(
+            &setup.home(),
+            Request::Path(source),
+            &Origin::github(),
+            false,
+            &mut Unread,
+        );
+        let error = got.unwrap_err();
+        if !error.to_string().contains("extension_incompatible") {
+            failures.push(format!(
+                "{field} compatibility display (code {:?}): {error}",
+                error.code()
+            ));
+        }
+    }
+    let setup = Setup::new();
+    install_fixture(&setup.home(), &setup.source("aaa", &manifest(NAME_A), &[]));
+    let (summary, got) = run_remove(
+        &setup.home(),
+        NAME_A,
+        false,
+        true,
+        &mut io::Cursor::new(b"n\n"),
+    );
+    assert_eq!(got.unwrap(), 1);
+    let key = format!("extensions.\"{NAME_A}\".enabled");
+    if !summary.contains(&key) {
+        failures.push(format!("removal missing {key}: {summary}"));
+    }
+    let setup = Setup::new();
+    let repo = fakes::git::repo("management-diagnostics-version");
+    let mut value = manifest(NAME_A);
+    value["version"] = serde_json::json!("1.0.0");
+    write_file(&repo.path().join("extension.json"), &value.to_string());
+    fakes::git::git(repo.path(), &["add", "."]);
+    fakes::git::git(repo.path(), &["commit", "-qm", "fixture"]);
+    fakes::git::git(repo.path(), &["tag", "v1.0.0"]);
+    let path = repo.path().to_owned();
+    let origin = Origin::new("git", move |_| format!("file://{}", path.display()));
+    assert_eq!(
+        run_install(
+            &setup.home(),
+            Request::Install(NAME_A.into()),
+            &origin,
+            false,
+            &mut Unread
+        )
+        .1
+        .unwrap(),
+        0
+    );
+    let (before, got) = run_list(&setup.home());
+    got.unwrap();
+    assert_eq!(
+        run_install(
+            &setup.home(),
+            Request::Reinstall(NAME_A.into()),
+            &origin,
+            false,
+            &mut Unread
+        )
+        .1
+        .unwrap(),
+        0
+    );
+    let (after, got) = run_list(&setup.home());
+    got.unwrap();
+    if before != after {
+        failures.push(format!(
+            "version changed: before={before:?}, after={after:?}"
+        ));
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn remove_declined_removes_nothing_and_exits_one() {
     let setup = Setup::new();
     install_fixture(
