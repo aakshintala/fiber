@@ -1924,18 +1924,21 @@ fn a_shadowed_personal_provider_prints_one_notice() {
             // the lead plus one item line per load repeating it.
             assert!(out.contains("acme/repo-model"), "{out:?}");
             assert!(!out.contains("personal-model"), "{out:?}");
-            let shadowed: Vec<&str> = err
+            let (_, listed) = err
+                .split_once("2 extensions are shadowed:\n")
+                .unwrap_or_else(|| panic!("{err:?}"));
+            let shadowed: Vec<&str> = listed
                 .lines()
                 .filter(|line| line.contains("in place of your install"))
                 .collect();
-            assert_eq!(shadowed.len(), 3, "{err:?}");
-            assert!(
-                shadowed[0].starts_with("2 extensions are shadowed:"),
+            assert_eq!(shadowed.len(), 2, "{err:?}");
+            assert!(shadowed[0].starts_with("- "), "{err:?}");
+            assert_eq!(shadowed[0], shadowed[1]);
+            assert_eq!(
+                err.matches("in place of your install").count(),
+                2,
                 "{err:?}"
             );
-            assert!(shadowed[1].starts_with("- "), "{err:?}");
-            assert!(shadowed[2].starts_with("- "), "{err:?}");
-            assert_eq!(shadowed[1], shadowed[2]);
         },
     );
 }
