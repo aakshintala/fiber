@@ -30,11 +30,11 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt as _;
-        // SAFETY: the child hook does nothing and uses no process state.
         #[allow(
             unsafe_code,
             reason = "an empty child hook selects the exec-status pipe path"
         )]
+        // SAFETY: the child hook does nothing and uses no process state.
         unsafe {
             command.pre_exec(|| Ok(()))
         };
