@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "eca8c079003fc6187e97d55fb9f4a2f21129af984f5c03806d50b44d9f1902b5"
+        "45781ad5086ec86ff83d2e3108340c05ebfd51ec3aacff0be2403b097e7bf20f"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -479,7 +479,8 @@ fn restore_evidence_distinguishes_edit_outcomes() {
         let mut asks = PendingAsks::default();
         let action = ActionId("a_edit".into());
         let mut edit = call("edit");
-        edit.arguments = json!({"path": "person.txt", "edits": [{"old_text": "old", "new_text": "new"}]});
+        edit.arguments =
+            json!({"path": "person.txt", "edits": [{"old_text": "old", "new_text": "new"}]});
         render_reviewed(
             &mut reviewed,
             &Event::ToolCallRequested(edit),
@@ -512,7 +513,10 @@ fn restore_evidence_distinguishes_edit_outcomes() {
                 &mut asks,
             );
         }
-        reviewed.into_iter().map(|item| item.input).collect::<Vec<_>>()
+        reviewed
+            .into_iter()
+            .map(|item| item.input)
+            .collect::<Vec<_>>()
     };
     let succeeded = render(Some(CallStatus::Completed));
     let non_successes = [
