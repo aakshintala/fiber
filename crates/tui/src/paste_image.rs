@@ -349,7 +349,7 @@ fn run(
             Ok(_) | Err(_) => {}
         }
     }
-    let (wake_read, wake_write) = match std::io::pipe() {
+    let (wake_read, wake_write) = match support::spawn::pipe() {
         Ok((read, write)) => (read, write),
         Err(error) => {
             drop(support::group::signal(id, Signal::KILL));

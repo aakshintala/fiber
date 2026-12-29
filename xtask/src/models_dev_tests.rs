@@ -246,18 +246,9 @@ fn an_only_id_filtered_out_is_an_error() {
     );
 }
 
-/// Thinking rows for the `old` fixture id on gateway probes: a gateway
-/// model needs a row, so the probe names one.
-static OLD_THINKING: [(&str, &[&str], Option<&str>); 1] = [("old", &["low"], None)];
-
 /// `package` with its identity kept but its reviewer, subset and stale
-/// entries cleared, so one fixture model generates cleanly. A gateway
-/// probe keeps a left-out model only when it names no thinking row: a
-/// row for a left-out id is a stale table entry.
-fn probe_package(
-    package: &Package,
-    thinking: &'static [(&'static str, &'static [&'static str], Option<&'static str>)],
-) -> Package {
+/// entries cleared, so one fixture model generates cleanly.
+fn probe_package(package: &Package) -> Package {
     Package {
         path: package.path,
         source: package.source,
@@ -274,7 +265,7 @@ fn probe_package(
         every_model: package.every_model,
         by_protocol: package.by_protocol,
         by_model: &[],
-        thinking,
+        thinking: &[],
     }
 }
 
@@ -286,7 +277,7 @@ fn deprecated_is_dropped_in_every_package() {
             "{} leaves out deprecated models",
             package.path
         );
-        let probe = probe_package(package, &[]);
+        let probe = probe_package(package);
         let (output, left_out) = generate_one(
             &probe,
             &[("old", tool_model(json!({"status": "deprecated"})))],
@@ -303,14 +294,6 @@ fn deprecated_is_dropped_in_every_package() {
             )],
             "{}",
             package.path
-        );
-        let probe = probe_package(
-            package,
-            if is_gateway(package) {
-                &OLD_THINKING
-            } else {
-                &[]
-            },
         );
         // `docs/model-routing.md`, "What a provider extension declares": the
         // generator keeps each source's models that call tools and output
@@ -435,6 +418,16 @@ fn vendor_package(source: &'static str, path: &'static str) -> Package {
     }
 }
 
+/// A source model advertising these `reasoning_options`.
+fn reasoning_model(options: Value) -> Value {
+    tool_model(json!({"reasoning_options": options}))
+}
+
+/// A source model advertising these effort values.
+fn effort_model(values: &[&str]) -> Value {
+    reasoning_model(json!([{"type": "effort", "values": values}]))
+}
+
 /// The generated output for `file` in `outputs`, such as the gateway's.
 fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
     outputs
@@ -538,25 +531,14 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
 }
 
 #[test]
-fn opencode_go_hy4_flash_without_its_row_is_skipped() {
-    let mut package = gateway_package("opencode-go");
-    package.thinking = &[];
-    let input = catalog("opencode-go", &[("hy4-flash", tool_model(json!({})))]);
-    let (outputs, left_out) = generate(&input, std::slice::from_ref(&package)).unwrap();
-    assert_eq!(outputs[0].models, 0);
-    assert_eq!(
-        left_out,
-        ["skipped opencode-go: hy4-flash: no thinking row"]
-    );
-}
-
-#[test]
-fn a_gateway_model_with_no_row_at_all_is_skipped() {
+fn a_gateway_model_with_no_row_at_all_is_listed_with_no_level() {
     let gateway = gateway_package("g");
     let input = catalog("g", &[("m", tool_model(json!({})))]);
     let (outputs, left_out) = generate(&input, std::slice::from_ref(&gateway)).unwrap();
-    assert_eq!(outputs[0].models, 0);
-    assert_eq!(left_out, ["skipped opencode-go: m: no thinking row"]);
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let model = generated_model(&outputs[0], "m").unwrap();
+    assert_eq!(model["thinking_levels"], json!([]));
+    assert!(model.get("thinking_default").is_none());
     // A non-gateway package with the same content still declares none.
     let plain = fixed_package("g", "openai-responses");
     let (output, _) = generate_one(&plain, &[("m", tool_model(json!({})))]);
@@ -573,7 +555,7 @@ fn a_gateway_model_inherits_the_vendor_row_for_its_exact_id() {
     let mut vendor = vendor_package("v", "providers/openai/providers/openai.json");
     vendor.thinking = &[("m", &["low", "high"], Some("low"))];
     let gateway = gateway_package("g");
-    let model = tool_model(json!({}));
+    let model = effort_model(&["max"]);
     let input = catalogs(&[("v", &[("m", model.clone())]), ("g", &[("m", model)])]);
     let (outputs, _) = generate(&input, &[vendor, gateway]).unwrap();
     let model = generated_model(output_for(&outputs, "opencode-go.json"), "m").unwrap();
@@ -591,11 +573,11 @@ fn inheritance_matches_the_whole_id_only() {
         ("v", &[("m", model.clone())]),
         ("g", &[("m", model.clone()), ("m-extra", model)]),
     ]);
-    let (outputs, left_out) = generate(&input, &[vendor, gateway]).unwrap();
+    let (outputs, _) = generate(&input, &[vendor, gateway]).unwrap();
     let gateway = output_for(&outputs, "opencode-go.json");
-    assert!(generated_model(gateway, "m").is_some());
-    assert!(generated_model(gateway, "m-extra").is_none());
-    assert_eq!(left_out, ["skipped opencode-go: m-extra: no thinking row"]);
+    let levels = |id| generated_model(gateway, id).unwrap()["thinking_levels"].clone();
+    assert_eq!(levels("m"), json!(["low"]));
+    assert_eq!(levels("m-extra"), json!([]));
 }
 
 #[test]
@@ -604,7 +586,7 @@ fn a_gateway_own_row_beats_the_vendor_row() {
     vendor.thinking = &[("m", &["low"], Some("low"))];
     let mut gateway = gateway_package("g");
     gateway.thinking = &[("m", &["high"], None)];
-    let model = tool_model(json!({}));
+    let model = effort_model(&["max"]);
     let input = catalogs(&[("v", &[("m", model.clone())]), ("g", &[("m", model)])]);
     let (outputs, _) = generate(&input, &[vendor, gateway]).unwrap();
     let model = generated_model(output_for(&outputs, "opencode-go.json"), "m").unwrap();
@@ -1042,6 +1024,11 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
                     .is_some_and(|levels| !levels.is_empty())
             }) {
                 let id = model["id"].as_str().unwrap();
+                // A gateway's levels without a row of its own are the
+                // catalog's or the vendor's, and ask no row of the vendor.
+                if is_gateway(sibling) && !sibling.thinking.iter().any(|row| row.0 == id) {
+                    continue;
+                }
                 if VENDOR_THINKING_EXCEPTIONS
                     .iter()
                     .any(|(excepted, _)| *excepted == id)
@@ -1517,7 +1504,7 @@ fn trim_keeps_every_model_and_only_the_fields_read() {
         assert_eq!(model["tool_call"], false);
         assert_eq!(model["status"], "deprecated");
         assert_eq!(model["name"], "Acme Model");
-        assert!(model.get("reasoning_options").is_none());
+        assert_eq!(model["reasoning_options"], json!([]));
         assert!(model["limit"].get("input").is_none());
         assert!(model["cost"].get("context_over_200k").is_none());
         assert!(model["cost"]["tiers"][0].get("extra").is_none());
@@ -2281,12 +2268,132 @@ fn a_checked_in_row_does_not_keep_a_gateway_model_without_context() {
 }
 
 #[test]
-fn a_gateway_model_with_no_checked_in_row_is_reported_as_skipped() {
+fn a_gateway_model_takes_its_levels_from_reasoning_options() {
+    let effort = |values: Value| json!({"type": "effort", "values": values});
+    let toggle = json!({"type": "toggle"});
+    let budget = json!({"type": "budget_tokens"});
+    for (options, expected) in [
+        // Written in vocabulary order, with `none` as `off`.
+        (
+            json!([effort(json!(["max", "low", "none"]))]),
+            json!(["off", "low", "max"]),
+        ),
+        (
+            json!([toggle, effort(json!(["high"]))]),
+            json!(["off", "high"]),
+        ),
+        (json!([toggle]), json!([])),
+        (json!([budget]), json!([])),
+        (json!([]), json!([])),
+    ] {
+        let model = reasoning_model(options.clone());
+        let (output, left_out) = generate_one(&gateway_package("g"), &[("m", model)]);
+        assert!(left_out.is_empty(), "{left_out:?}");
+        let model = generated_model(&output, "m").unwrap();
+        assert_eq!(model["thinking_levels"], expected, "{options}");
+        assert!(model.get("thinking_default").is_none(), "{options}");
+    }
+}
+
+#[test]
+fn an_effort_value_outside_the_vocabulary_is_dropped_with_a_line() {
+    let model = effort_model(&["low", "ultra"]);
+    let (output, left_out) = generate_one(&gateway_package("g"), &[("m", model)]);
+    let model = generated_model(&output, "m").unwrap();
+    assert_eq!(model["thinking_levels"], json!(["low"]));
+    assert_eq!(
+        left_out,
+        [r#"models-dev: opencode-go/m effort value "ultra" is not a thinking level; dropped"#]
+    );
+}
+
+#[test]
+fn catalog_options_beat_the_checked_in_levels() {
+    let package = gateway_package("g");
+    let checked_in = json!({"thinking_levels": ["max"], "thinking_default": "max"});
+    let existing = existing_models(
+        package.path,
+        &[("listed", checked_in.clone()), ("unlisted", checked_in)],
+    );
+    let input = catalog(
+        "g",
+        &[
+            ("listed", effort_model(&["low"])),
+            ("unlisted", tool_model(json!({}))),
+        ],
+    );
+    let (outputs, _) =
+        generate_with_existing(&input, std::slice::from_ref(&package), &existing).unwrap();
+    let listed = generated_model(&outputs[0], "listed").unwrap();
+    assert_eq!(listed["thinking_levels"], json!(["low"]));
+    assert!(listed.get("thinking_default").is_none());
+    // With no list in the catalog, the checked-in levels stay.
+    let unlisted = generated_model(&outputs[0], "unlisted").unwrap();
+    assert_eq!(unlisted["thinking_levels"], json!(["max"]));
+    assert_eq!(unlisted["thinking_default"], "max");
+}
+
+#[test]
+fn a_new_free_gateway_model_stays_out_unless_it_has_a_row() {
     let mut package = gateway_package("g");
-    package.path = "providers/opencode/providers/opencode-zen.json";
-    let input = catalog("g", &[("unknown", tool_model(json!({})))]);
-    let (outputs, left_out) =
-        generate_with_existing(&input, std::slice::from_ref(&package), &BTreeMap::new()).unwrap();
-    assert_eq!(outputs[0].models, 0);
-    assert_eq!(left_out, ["skipped opencode-zen: unknown: no thinking row"]);
+    package.thinking = &[("rowed-free", &["low"], None)];
+    let (output, left_out) = generate_one(
+        &package,
+        &[
+            ("new-free", effort_model(&["low"])),
+            ("rowed-free", effort_model(&["low"])),
+        ],
+    );
+    assert!(generated_model(&output, "new-free").is_none());
+    assert!(generated_model(&output, "rowed-free").is_some());
+    // The nightly workflow collects `skipped ` lines as work to do.
+    assert_eq!(
+        left_out,
+        ["models-dev: opencode-go/new-free is a free model with no thinking row; left out"]
+    );
+}
+
+#[test]
+fn the_snapshot_lists_the_gateway_models_with_their_catalog_levels() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let low_high_max = json!(["low", "high", "max"]);
+    let off_low_high_max = json!(["off", "low", "high", "max"]);
+    let to_max = json!(["minimal", "low", "medium", "high", "xhigh", "max"]);
+    let both: &[&str] = &["opencode-go.json", "opencode-zen.json"];
+    let go: &[&str] = &["opencode-go.json"];
+    let zen: &[&str] = &["opencode-zen.json"];
+    for (id, files, expected) in [
+        ("deepseek-v4.1-flash-fast", both, off_low_high_max),
+        ("glm-5.3-fast", both, low_high_max.clone()),
+        ("kimi-k3.1-pro-fast", both, low_high_max.clone()),
+        ("subq-savant-1.4", both, low_high_max.clone()),
+        ("subq-savant-1.5", both, low_high_max.clone()),
+        ("kimi-k3.2-flash", go, low_high_max),
+        ("muse-ember-1.1", both, to_max),
+        (
+            "gemini-helium",
+            zen,
+            json!(["minimal", "low", "medium", "high", "xhigh"]),
+        ),
+        ("hy4", both, json!(["off", "high"])),
+        (
+            "minimax-m3.1-flash",
+            both,
+            json!(["low", "medium", "high", "xhigh", "max"]),
+        ),
+        (
+            "qwen3.8-omni-flash",
+            zen,
+            json!(["off", "low", "medium", "xhigh"]),
+        ),
+        ("nemotron-3.5-super-vl", zen, json!([])),
+        ("flint-v1.1-free", zen, json!([])),
+    ] {
+        for file in files {
+            let model = generated_model(output_for(&outputs, file), id)
+                .unwrap_or_else(|| panic!("{file} does not list {id}"));
+            assert_eq!(model["thinking_levels"], expected, "{file} {id}");
+        }
+    }
 }

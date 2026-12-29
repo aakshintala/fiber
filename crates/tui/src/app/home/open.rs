@@ -13,6 +13,10 @@ use contract::ErrorCode;
 use contract::SessionId;
 use contract::commands::{Command, SubscribeArgs, SubscribeLevel};
 
+/// The refusal of a `subscribe` at the level the connection already holds
+/// (`docs/invocation.md`, "What each command does").
+const ALREADY_HELD: &str = "This connection is already subscribed at this level.";
+
 /// This connection's subscriptions: the level per session, the session
 /// opening and the lowering lines reconciliation queued.
 #[derive(Default)]
@@ -37,6 +41,10 @@ pub(super) struct Subscriptions {
     /// (`docs/invocation.md`, "What each command does").
     /// Replaced by the next open, cleared by reset.
     held_full: Option<SessionId>,
+    /// The ids of `/fork`'s `full` subscribes waiting for their answer:
+    /// the hub may have moved `full` to the fork first, and then refuses
+    /// one as already held. Cleared by reset.
+    fork_full: Vec<String>,
     /// The closed session being resumed, whose `commands` go out once its
     /// `full` subscribe is accepted: its first stage was refused, so they
     /// never did. Replaced by the next open, cleared by reset.
@@ -152,6 +160,20 @@ impl Subscriptions {
         self.held_full = Some(session);
     }
 
+    /// Notes `id` as a `/fork`'s `full` subscribe.
+    fn note_fork_full(&mut self, id: String) {
+        self.fork_full.push(id);
+    }
+
+    /// Takes the answered subscribe `id`: whether it was a `/fork`'s.
+    fn take_fork_full(&mut self, id: &str) -> bool {
+        let found = self.fork_full.iter().position(|held| held == id);
+        if let Some(index) = found {
+            self.fork_full.remove(index);
+        }
+        found.is_some()
+    }
+
     /// Whether the refusal answering `id`, sent for `session`, is the
     /// open's `full` subscribe after the hub already holds `full`. The
     /// caller also checks the refusal's exact code and message.
@@ -208,6 +230,7 @@ impl Subscriptions {
         self.opening = None;
         self.unwritable = None;
         self.held_full = None;
+        self.fork_full.clear();
         self.commands_owed = None;
     }
 
@@ -366,6 +389,14 @@ impl App {
     /// `subscribe`).
     pub(in crate::app) fn subscribed_level(&self, session: &SessionId) -> Option<SubscribeLevel> {
         self.home.subs.expected(&self.outbox, session)
+    }
+
+    /// A `/fork`'s `full` subscribe for its new session, noted so its
+    /// refusal as already held records the level.
+    pub(in crate::app) fn subscribe_fork(&mut self, session: &SessionId) -> String {
+        let sent = self.subscribe_sent(session, SubscribeLevel::Full);
+        self.home.subs.note_fork_full(sent.id.0);
+        sent.line
     }
 
     /// The accepted level this connection holds for `session`, if any;
@@ -538,7 +569,7 @@ impl App {
     ) -> Option<Vec<String>> {
         if !self.home.subs.raise_already_held(session, id)
             || refusal_code(payload) != ErrorCode::InvalidArguments
-            || refusal(payload) != "This connection is already subscribed at this level."
+            || refusal(payload) != ALREADY_HELD
         {
             return None;
         }
@@ -733,6 +764,14 @@ impl App {
             return None;
         }
         self.outbox.settled(id);
+        // A `/fork` subscribe refused as already held says the level is held.
+        if self.home.subs.take_fork_full(id)
+            && !accepted
+            && refusal_code(payload) == ErrorCode::InvalidArguments
+            && refusal(payload) == ALREADY_HELD
+        {
+            self.home.subs.accept(session.clone(), level);
+        }
         if !accepted {
             let code = payload
                 .get("code")

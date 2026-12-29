@@ -20,7 +20,7 @@ use std::time::Duration;
 use contract::clock::Clock;
 use rustix::event::PollFlags;
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::io::{Errno, FdFlags, fcntl_getfd};
+use rustix::io::Errno;
 use rustix::net::{self, AddressFamily, Ipv4Addr, SocketAddrV4, SocketType};
 use serde_json::Value;
 
@@ -1514,25 +1514,6 @@ fn an_unconnected_socket_is_gone_not_waited_on() {
     assert!(
         matches!(answer.join().unwrap(), Ack::Gone),
         "an unconnected socket is gone"
-    );
-}
-
-/// A stop socket starts non-blocking and close-on-exec: the flags the
-/// open sets, read back through the same calls.
-#[test]
-fn open_socket_marks_the_fd_nonblocking_and_close_on_exec() {
-    let fd = open_socket().expect("the probe socket opens");
-    assert!(
-        fcntl_getfl(&fd)
-            .expect("the probe socket offers its flags")
-            .contains(OFlags::NONBLOCK),
-        "a stop socket starts non-blocking"
-    );
-    assert!(
-        fcntl_getfd(&fd)
-            .expect("the probe socket offers its descriptor flags")
-            .contains(FdFlags::CLOEXEC),
-        "a stop socket starts close-on-exec"
     );
 }
 

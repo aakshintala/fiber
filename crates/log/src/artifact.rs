@@ -206,61 +206,12 @@ impl Log {
     pub fn read_output(&self, relative: &Path, limit: u64) -> Result<OutputRead, Unreadable> {
         let name = direct_artifact_name(relative).ok_or(Unreadable::Io)?;
         let path = self.dir().join(ARTIFACTS).join(name);
-        // No `symlink_metadata` first: the open itself refuses a link, and
-        // `NONBLOCK` keeps a FIFO from blocking it. The `fstat` covers the
-        // descriptor actually opened, not the path.
-        let fd = rustix::fs::open(
-            &path,
-            rustix::fs::OFlags::RDONLY
-                .union(rustix::fs::OFlags::NOFOLLOW)
-                .union(rustix::fs::OFlags::NONBLOCK)
-                .union(rustix::fs::OFlags::CLOEXEC),
-            rustix::fs::Mode::empty(),
-        )
-        .map_err(|error| {
-            // A link refuses with `LOOP`; a socket with `NXIO` on Linux and
-            // `OPNOTSUPP` on macOS: none is a regular file, without ever
-            // following or blocking on the path. Anything else is a read
-            // failure (missing, unreadable).
-            if error == rustix::io::Errno::LOOP
-                || error == rustix::io::Errno::NXIO
-                || error == rustix::io::Errno::OPNOTSUPP
-            {
-                Unreadable::NotRegular
-            } else {
-                Unreadable::Io
-            }
-        })?;
-        let opened = rustix::fs::fstat(&fd).map_err(|_| Unreadable::Io)?;
-        if rustix::fs::FileType::from_raw_mode(opened.st_mode) != rustix::fs::FileType::RegularFile
-        {
-            return Err(Unreadable::NotRegular);
-        }
-        let file = std::fs::File::from(fd);
-        let mut capped = file.take(limit.saturating_add(1));
-        let mut bytes = Vec::new();
-        capped.read_to_end(&mut bytes).map_err(|_| Unreadable::Io)?;
-        if bytes.len() as u64 > limit {
-            let size = capped
-                .get_ref()
-                .metadata()
-                .map_err(|_| Unreadable::Io)?
-                .len()
-                .max(bytes.len() as u64);
-            return Ok(OutputRead::Large { size });
-        }
-        Ok(OutputRead::Small(bytes))
+        read_output_file(&path, limit)
     }
 
     /// Replaces the artifact `relative`, one file directly under this
-    /// log's `artifacts/`, with `bytes`, keeping the original's permission
-    /// bits: the bytes go to a sibling file first, which is given those
-    /// bits and `rename`d over the path (over a link, the link). The
-    /// sibling is created exclusively and written through its own handle,
-    /// so a pre-existing sibling link never redirects the write; only a
-    /// sibling this call created is removed on an error path. A path that
-    /// is not one direct artifact child is [`Error::Io`] naming the
-    /// resolved path, and nothing is written.
+    /// log's `artifacts/`, with `bytes`, keeping its permission bits.
+    /// Invalid paths fail without writing anything.
     pub fn replace_output(&self, relative: &Path, bytes: &[u8]) -> Result<(), Error> {
         let name = direct_artifact_name(relative).ok_or_else(|| {
             io_at(&self.dir().join(relative))(io::Error::new(
@@ -272,9 +223,59 @@ impl Log {
     }
 }
 
-/// Replaces the file at `path` with `bytes`, keeping the original's
-/// permission bits, as [`Log::replace_output`] does.
-fn replace_output_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+/// Reads a job output file without following links or blocking on a FIFO.
+/// The caller must establish that this path is outside the session directory,
+/// or validate it as a direct artifact child first.
+pub fn read_output_file(path: &Path, limit: u64) -> Result<OutputRead, Unreadable> {
+    // No `symlink_metadata` first: the open itself refuses a link, and
+    // `NONBLOCK` keeps a FIFO from blocking it. The `fstat` covers the
+    // descriptor actually opened, not the path.
+    let fd = rustix::fs::open(
+        path,
+        rustix::fs::OFlags::RDONLY
+            .union(rustix::fs::OFlags::NOFOLLOW)
+            .union(rustix::fs::OFlags::NONBLOCK)
+            .union(rustix::fs::OFlags::CLOEXEC),
+        rustix::fs::Mode::empty(),
+    )
+    .map_err(|error| {
+        // A link refuses with `LOOP`; a socket with `NXIO` on Linux and
+        // `OPNOTSUPP` on macOS: none is a regular file, without ever
+        // following or blocking on the path. Anything else is a read
+        // failure (missing, unreadable).
+        if error == rustix::io::Errno::LOOP
+            || error == rustix::io::Errno::NXIO
+            || error == rustix::io::Errno::OPNOTSUPP
+        {
+            Unreadable::NotRegular
+        } else {
+            Unreadable::Io
+        }
+    })?;
+    let opened = rustix::fs::fstat(&fd).map_err(|_| Unreadable::Io)?;
+    if rustix::fs::FileType::from_raw_mode(opened.st_mode) != rustix::fs::FileType::RegularFile {
+        return Err(Unreadable::NotRegular);
+    }
+    let file = std::fs::File::from(fd);
+    let mut capped = file.take(limit.saturating_add(1));
+    let mut bytes = Vec::new();
+    capped.read_to_end(&mut bytes).map_err(|_| Unreadable::Io)?;
+    if bytes.len() as u64 > limit {
+        let size = capped
+            .get_ref()
+            .metadata()
+            .map_err(|_| Unreadable::Io)?
+            .len()
+            .max(bytes.len() as u64);
+        return Ok(OutputRead::Large { size });
+    }
+    Ok(OutputRead::Small(bytes))
+}
+
+/// Replaces a job output file, keeping its permission bits. The caller must
+/// establish that this path is outside the session directory, or validate it
+/// as a direct artifact child first.
+pub fn replace_output_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     use std::io::Write as _;
     let mut name = path
         .file_name()

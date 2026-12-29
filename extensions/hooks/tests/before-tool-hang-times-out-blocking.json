@@ -96,12 +96,12 @@
         "content": [
           {
             "type": "text",
-            "text": "The `before_tool` hook of extension github.com/aakshintala/fiber/extensions/hooks failed, so the call did not run: `github.com/aakshintala/fiber/extensions/hooks`: `before_tool` passed its 5000 ms timeout and was stopped."
+            "text": "The `before_tool` hook of extension github.com/aakshintala/fiber/extensions/hooks failed, so the call did not run: entry `slow`: `github.com/aakshintala/fiber/extensions/hooks`: `before_tool` passed its 5000 ms timeout and was stopped."
           }
         ],
         "error": {
           "code": "hook_failed",
-          "message": "The `before_tool` hook of extension github.com/aakshintala/fiber/extensions/hooks failed, so the call did not run: `github.com/aakshintala/fiber/extensions/hooks`: `before_tool` passed its 5000 ms timeout and was stopped."
+          "message": "The `before_tool` hook of extension github.com/aakshintala/fiber/extensions/hooks failed, so the call did not run: entry `slow`: `github.com/aakshintala/fiber/extensions/hooks`: `before_tool` passed its 5000 ms timeout and was stopped."
         },
         "status": "failed"
       }

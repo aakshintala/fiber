@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::Clock;
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, FocusedInput, HandlerResult, KeyOutcome, LayoutInput,
-    LedgerResult, RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
+    AnswerDisposition, Decision, FocusedInput, HandlerResult, LayoutInput, LedgerResult, RawRect,
+    RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -2307,8 +2307,8 @@ fn a_person_owned_binding_stays_dormant_with_one_notice() {
     );
     assert_eq!(renderer.key_action(&ctx(None), "ctrl+q", true), None);
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+q", true),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+q", true),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -2371,8 +2371,8 @@ fn focused_key_dispatch_forwards_each_input_kind() {
         let (renderer, notices) = loader.load();
         assert!(notices.is_empty(), "{notices:?}");
         assert_eq!(
-            renderer.on_key(&ctx(None), "input_box", event),
-            KeyOutcome::Handled,
+            renderer.on_key_result(&ctx(None), "input_box", event),
+            HandlerResult::Handled(true),
             "{field}"
         );
         assert!(renderer.take_pending().is_empty());
@@ -2393,12 +2393,12 @@ fn focused_key_missing_or_incompatible_slot_falls_through() {
     assert!(notices.is_empty(), "{notices:?}");
     let event = FocusedInput::Key("esc");
     assert_eq!(
-        renderer.on_key(&ctx(None), "missing", event),
-        KeyOutcome::NotHandled
+        renderer.on_key_result(&ctx(None), "missing", event),
+        HandlerResult::Handled(false)
     );
     assert_eq!(
-        renderer.on_key(&ctx(Some(vec![])), "input_box", event),
-        KeyOutcome::NotHandled
+        renderer.on_key_result(&ctx(Some(vec![])), "input_box", event),
+        HandlerResult::Handled(false)
     );
     let pending = renderer.take_pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
@@ -2418,8 +2418,8 @@ fn focused_key_failure_is_not_handled_and_noticed_once() {
     assert!(notices.is_empty(), "{notices:?}");
     for _ in 0..2 {
         assert_eq!(
-            renderer.on_key(&ctx(None), "input_box", FocusedInput::Text("x")),
-            KeyOutcome::NotHandled
+            renderer.on_key_result(&ctx(None), "input_box", FocusedInput::Text("x")),
+            HandlerResult::Handled(false)
         );
     }
     let pending = renderer.take_pending();
@@ -2452,8 +2452,8 @@ fn focused_key_timeout_switches_off_the_extension() {
     clock.advance();
     for _ in 0..2 {
         assert_eq!(
-            renderer.on_key(&ctx(None), "input_box", FocusedInput::Key("esc")),
-            KeyOutcome::NotHandled
+            renderer.on_key_result(&ctx(None), "input_box", FocusedInput::Key("esc")),
+            HandlerResult::Handled(false)
         );
     }
     let pending = renderer.take_pending();
@@ -2483,19 +2483,19 @@ fn click_dispatch() {
     // A handled id stops dispatch; an unhandled id falls through to the
     // terminal with no notice.
     assert_eq!(
-        renderer.on_click(&ctx(None), "error_line", "badge"),
-        KeyOutcome::Handled
+        renderer.on_click_result(&ctx(None), "error_line", "badge"),
+        HandlerResult::Handled(true)
     );
     assert_eq!(
-        renderer.on_click(&ctx(None), "error_line", "other"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(None), "error_line", "other"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
     // A click never consults the person's keys: the dormant binding stays
     // silent and unrun.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+q", true),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+q", true),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -2518,12 +2518,12 @@ fn click_error_notice_once() {
         // `docs/tui.md`, "When an extension fails": an erroring or
         // wrong-shaped click handler counts as not having handled it.
         assert_eq!(
-            renderer.on_click(&ctx(None), "error_line", "badge"),
-            KeyOutcome::NotHandled
+            renderer.on_click_result(&ctx(None), "error_line", "badge"),
+            HandlerResult::Handled(false)
         );
         assert_eq!(
-            renderer.on_click(&ctx(None), "home", "badge"),
-            KeyOutcome::NotHandled
+            renderer.on_click_result(&ctx(None), "home", "badge"),
+            HandlerResult::Handled(false)
         );
     }
     // One hook_failed notice per extension and slot until /reload
@@ -2548,12 +2548,12 @@ fn click_error_notice_once() {
     // A hook failure leaves the VM on and deduplicated: a later failing
     // click still falls through with no new notice.
     assert_eq!(
-        renderer.on_click(&ctx(None), "error_line", "badge"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(None), "error_line", "badge"),
+        HandlerResult::Handled(false)
     );
     assert_eq!(
-        renderer.on_click(&ctx(None), "home", "badge"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(None), "home", "badge"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -2589,8 +2589,8 @@ fn click_timeout_abandons_worker() {
     // The terminal-side clock is past the deadline while the worker remains
     // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
-        renderer.on_click(&ctx(None), "error_line", "badge"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(None), "error_line", "badge"),
+        HandlerResult::Handled(false)
     );
     let pending = renderer.take_pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
@@ -2606,8 +2606,8 @@ fn click_timeout_abandons_worker() {
         SlotSelection::Absent
     );
     assert_eq!(
-        renderer.on_click(&ctx(None), "error_line", "badge"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(None), "error_line", "badge"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -2626,16 +2626,16 @@ fn click_inert_and_conflict() {
     // An inert session keeps the built-in: the handler would answer
     // handled, so not-handled proves it never ran.
     assert_eq!(
-        renderer.on_click(&ctx(Some(vec![])), "error_line", "badge"),
-        KeyOutcome::NotHandled
+        renderer.on_click_result(&ctx(Some(vec![])), "error_line", "badge"),
+        HandlerResult::Handled(false)
     );
     assert_eq!(
-        renderer.on_click(
+        renderer.on_click_result(
             &ctx(Some(vec![("ranged", "v1.0.0")])),
             "error_line",
             "badge"
         ),
-        KeyOutcome::Handled
+        HandlerResult::Handled(true)
     );
     package(
         &loader,
@@ -2650,8 +2650,8 @@ fn click_inert_and_conflict() {
         // `docs/tui.md`, "When two extensions want one slot": two
         // extensions drawing one slot suppress, and neither handler runs.
         assert_eq!(
-            renderer.on_click(&loaded, "error_line", "badge"),
-            KeyOutcome::NotHandled
+            renderer.on_click_result(&loaded, "error_line", "badge"),
+            HandlerResult::Handled(false)
         );
     }
     let pending = renderer.take_pending();
@@ -2679,8 +2679,8 @@ fn click_home_no_session() {
         halves: None,
     };
     assert_eq!(
-        renderer.on_click(&home, "error_line", "badge"),
-        KeyOutcome::Handled
+        renderer.on_click_result(&home, "error_line", "badge"),
+        HandlerResult::Handled(true)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -2711,8 +2711,8 @@ fn two_extensions_binding_one_key_suppress_with_one_conflict() {
     assert!(pending[0].1.contains("extensions a, b"), "{pending:?}");
     // Neither contender runs while suppressed.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(false)
     );
     assert_eq!(renderer.key_action(&ctx(None), "ctrl+o", false), None);
 }
@@ -2815,8 +2815,8 @@ fn a_key_setting_naming_a_non_contender_never_falls_back() {
     );
     assert!(renderer.take_pending().is_empty());
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(false)
     );
 }
 
@@ -2839,8 +2839,8 @@ fn an_extension_replacing_a_default_wins_silently() {
     );
     assert!(renderer.take_pending().is_empty());
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::Handled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(true)
     );
 }
 
@@ -2955,8 +2955,8 @@ fn a_person_plus_two_extension_collision_suppresses() {
     // The live person binding deactivates both contenders at dispatch,
     // with no new notice: load already reported each dormant binding.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+k", true),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+k", true),
+        HandlerResult::Handled(false)
     );
     assert_eq!(renderer.key_action(&ctx(None), "ctrl+k", true), None);
     assert!(renderer.take_pending().is_empty());
@@ -3007,8 +3007,8 @@ fn a_live_person_binding_deactivates_with_one_notice() {
     // A `/keys` edit person-binds the key after load: the dormant binding
     // skips with the load-time person notice, once per key and extension.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+k", true),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+k", true),
+        HandlerResult::Handled(false)
     );
     let pending = renderer.take_pending();
     // `docs/tui.md`, "When two extensions want one slot": a live person binding deactivates with one notice per key and extension until /reload.
@@ -3017,15 +3017,15 @@ fn a_live_person_binding_deactivates_with_one_notice() {
     assert!(pending[0].1.contains("extension a"), "{pending:?}");
     // Repeated strokes never repeat the notice.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+k", true),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+k", true),
+        HandlerResult::Handled(false)
     );
     assert_eq!(renderer.key_action(&ctx(None), "ctrl+k", true), None);
     assert!(renderer.take_pending().is_empty());
     // Removing the person binding hands the key back at once.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+k", false),
-        KeyOutcome::Handled
+        renderer.run_key_result(&ctx(None), "ctrl+k", false),
+        HandlerResult::Handled(true)
     );
 }
 
@@ -3048,12 +3048,12 @@ fn a_run_error_and_a_wrong_shape_fall_through_with_one_notice_each() {
     assert!(notices.is_empty(), "{notices:?}");
     for _ in 0..2 {
         assert_eq!(
-            renderer.run_key(&ctx(None), "ctrl+o", false),
-            KeyOutcome::NotHandled
+            renderer.run_key_result(&ctx(None), "ctrl+o", false),
+            HandlerResult::Handled(false)
         );
         assert_eq!(
-            renderer.run_key(&ctx(None), "ctrl+p", false),
-            KeyOutcome::NotHandled
+            renderer.run_key_result(&ctx(None), "ctrl+p", false),
+            HandlerResult::Handled(false)
         );
     }
     let pending = renderer.take_pending();
@@ -3075,8 +3075,8 @@ fn a_run_error_and_a_wrong_shape_fall_through_with_one_notice_each() {
     // A hook failure leaves the VM on and deduplicated: a later erroring
     // call still falls through with no new notice.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -3104,8 +3104,8 @@ fn an_action_winner_resolves_without_calling_the_vm() {
     );
     // An action-only key never runs: no notice, no handling.
     assert_eq!(
-        renderer.run_key(&ctx(None), "alt+h", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "alt+h", false),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -3244,8 +3244,8 @@ fn a_run_timeout_abandons_the_unresponsive_worker() {
     // The terminal-side clock is past the deadline while the worker remains
     // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(false)
     );
     let pending = renderer.take_pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
@@ -3261,8 +3261,8 @@ fn a_run_timeout_abandons_the_unresponsive_worker() {
         SlotSelection::Absent
     );
     assert_eq!(
-        renderer.run_key(&ctx(None), "ctrl+o", false),
-        KeyOutcome::NotHandled
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -4345,12 +4345,12 @@ fn command_rename_applies() {
         }]
     );
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-new", ""),
-        KeyOutcome::Handled
+        renderer.run_tui_command_result(&ctx(None), "ledger-new", ""),
+        HandlerResult::Handled(true)
     );
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", ""),
+        HandlerResult::Handled(false)
     );
 }
 
@@ -4435,8 +4435,8 @@ fn command_same_final_name_neither_wins() {
     }
     // A conflicted name runs nowhere, silently after its one notice.
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", "fast"),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", "fast"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -4545,8 +4545,8 @@ fn command_timeout_abandons_worker_with_one_notice() {
     // The worker's clock stays at its origin inside the C-bound match, while
     // the terminal sees a past-deadline read and abandons the silent worker.
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", ""),
+        HandlerResult::Handled(false)
     );
     let pending = renderer.take_pending();
     assert_eq!(pending.len(), 1, "{pending:?}");
@@ -4560,8 +4560,8 @@ fn command_timeout_abandons_worker_with_one_notice() {
     assert!(renderer.tui_commands(&home_ctx()).is_empty());
     assert!(renderer.tui_commands(&ctx(None)).is_empty());
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", ""),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -4574,8 +4574,8 @@ fn command_error_is_one_hook_failed_then_silent() {
     assert!(notices.is_empty(), "{notices:?}");
     for _ in 0..2 {
         assert_eq!(
-            renderer.run_tui_command(&ctx(None), "ledger-diff", "fast"),
-            KeyOutcome::NotHandled
+            renderer.run_tui_command_result(&ctx(None), "ledger-diff", "fast"),
+            HandlerResult::Handled(false)
         );
     }
     let pending = renderer.take_pending();
@@ -4591,8 +4591,8 @@ fn command_error_is_one_hook_failed_then_silent() {
     );
     // A wrong shape leaves the extension on: the failure repeats silently.
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", "fast"),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", "fast"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -4606,15 +4606,16 @@ fn command_run_receives_session_and_args() {
         None,
         Some(&cmd_source(
             "if input.session_id ~= 's' then error('session_id was ' .. tostring(input.session_id)) end\n\
-             if input.args ~= 'fast' then error('args was ' .. tostring(input.args)) end",
+             if input.args ~= 'fast' then error('args was ' .. tostring(input.args)) end\n\
+             return true",
         )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
     // `docs/extensions.md`, "Commands and screens": `run` receives the session on screen and the text after the name.
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "ledger-diff", "fast"),
-        KeyOutcome::Handled
+        renderer.run_tui_command_result(&ctx(None), "ledger-diff", "fast"),
+        HandlerResult::Handled(true)
     );
 }
 
@@ -4627,15 +4628,16 @@ fn command_home_run_omits_session_id() {
         None,
         Some(&cmd_source(
             "if input.session_id ~= nil then error('session_id was present') end\n\
-             if input.args ~= '' then error('args was not empty') end",
+             if input.args ~= '' then error('args was not empty') end\n\
+             return true",
         )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
     // `docs/extensions.md`, "Commands and screens": with no `session_id` key on home.
     assert_eq!(
-        renderer.run_tui_command(&home_ctx(), "ledger-diff", ""),
-        KeyOutcome::Handled
+        renderer.run_tui_command_result(&home_ctx(), "ledger-diff", ""),
+        HandlerResult::Handled(true)
     );
 }
 
@@ -4646,8 +4648,8 @@ fn command_unknown_name_is_not_handled() {
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
     assert_eq!(
-        renderer.run_tui_command(&ctx(None), "nope", "fast"),
-        KeyOutcome::NotHandled
+        renderer.run_tui_command_result(&ctx(None), "nope", "fast"),
+        HandlerResult::Handled(false)
     );
     assert!(renderer.take_pending().is_empty());
 }
@@ -4667,12 +4669,12 @@ fn kitty_binding_and_fallback_dispatch_through_composite() {
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
     assert_eq!(
-        renderer.run_key(&ctx(None), "shift+enter", false),
-        KeyOutcome::Handled
+        renderer.run_key_result(&ctx(None), "shift+enter", false),
+        HandlerResult::Handled(true)
     );
     assert_eq!(
-        renderer.run_key(&ctx(None), "enter", false),
-        KeyOutcome::Handled
+        renderer.run_key_result(&ctx(None), "enter", false),
+        HandlerResult::Handled(true)
     );
     assert!(renderer.take_pending().is_empty());
 }

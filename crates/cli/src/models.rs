@@ -217,7 +217,11 @@ fn run(
     let mut notices: Vec<Notice> = config.notices().to_vec();
     notices.extend(loading);
     let extensions = load(&config, set);
-    notices.extend(extensions.notices());
+    notices.extend(extensions.notices().into_iter().filter(|notice| {
+        !(notice.extension.as_deref() == Some(config::full_name("hooks").as_str())
+            && (notice.code == contract::ErrorCode::ExtensionMissing
+                || notice.message.contains("hook not registered")))
+    }));
     // Each placeholder value from the hub's captured environment, so the
     // list agrees with the session the hub would start; no hub answers
     // and the process environment serves, as before.
@@ -291,10 +295,7 @@ fn run(
     notices.extend(grouped_notices);
     let notices = contract::events::group_notices(notices, |first, count| {
         if first.code == contract::ErrorCode::ModelUnconfigured {
-            return format!(
-                "{total_unconfigured} models are unconfigured: {}",
-                first.message
-            );
+            return format!("{total_unconfigured} models are unconfigured:");
         }
         contract::events::grouped_lead(first, count)
     });

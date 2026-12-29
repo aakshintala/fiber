@@ -21,7 +21,8 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-use super::baseline::{self, Entry, Identity, StatePaths};
+use super::baseline::{self, Baseline, Entry, Identity, StatePaths, WritableFolder};
+use super::provenance;
 use super::restore;
 use super::{Report, RestoreFailure};
 use contract::shapes::QUARANTINE_MARK;
@@ -49,8 +50,8 @@ enum Disposal {
 /// Compares and restores `entries`, then rolls back the registrations they do
 /// not hold. A compare that failed to restore a path returns alone: with a
 /// recorded pointer unrestored, rediscovery would be unsound.
-pub(crate) fn restore_entries(entries: &[Entry], dir: &StatePaths, workspace: &Path) -> Report {
-    settle_entries(entries, dir, workspace, Disposal::Remove)
+pub(crate) fn restore_entries(held: &Baseline, dir: &StatePaths, workspace: &Path) -> Report {
+    settle_entries(held, dir, workspace, Disposal::Remove)
 }
 
 /// `restore_entries`, but a registration the entries do not hold is moved
@@ -58,25 +59,31 @@ pub(crate) fn restore_entries(entries: &[Entry], dir: &StatePaths, workspace: &P
 /// `<git common dir>/fiber-quarantine/<stamp>/` and its `.git` pointer
 /// renamed in place to `.git.fiber-quarantined-<stamp>`.
 pub(crate) fn quarantine_entries(
-    entries: &[Entry],
+    held: &Baseline,
     dir: &StatePaths,
     workspace: &Path,
     stamp: u64,
 ) -> Report {
-    settle_entries(entries, dir, workspace, Disposal::Quarantine { stamp })
+    settle_entries(held, dir, workspace, Disposal::Quarantine { stamp })
 }
 
 fn settle_entries(
-    entries: &[Entry],
+    held: &Baseline,
     dir: &StatePaths,
     workspace: &Path,
     disposal: Disposal,
 ) -> Report {
-    let mut report = restore::compare_restore_entries(entries);
+    let mut report = restore::compare_restore_baseline(held, &dir.identity.path);
     if report.failed.is_empty() {
         merge(
             &mut report,
-            reconcile(workspace, &dir.identity, entries, disposal),
+            reconcile(
+                workspace,
+                &dir.identity,
+                &held.entries,
+                disposal,
+                held.writable_folders.as_deref(),
+            ),
         );
     }
     report
@@ -108,7 +115,13 @@ fn settle_report(
     {
         merge(
             &mut report,
-            reconcile(workspace, &dir.identity, &baseline.entries, disposal),
+            reconcile(
+                workspace,
+                &dir.identity,
+                &baseline.entries,
+                disposal,
+                baseline.writable_folders.as_deref(),
+            ),
         );
     }
     Ok(report)
@@ -172,7 +185,13 @@ struct Candidate {
 /// not hold, or moves it aside under `Disposal::Quarantine`. Outside a
 /// repository it does nothing. A discovery that fails touches nothing, and a
 /// candidate that does not verify is a failure, never a removal or a move.
-fn reconcile(workspace: &Path, found: &Identity, entries: &[Entry], disposal: Disposal) -> Report {
+fn reconcile(
+    workspace: &Path,
+    found: &Identity,
+    entries: &[Entry],
+    disposal: Disposal,
+    folders: Option<&[WritableFolder]>,
+) -> Report {
     let mut report = Report {
         restored: Vec::new(),
         failed: Vec::new(),
@@ -224,7 +243,15 @@ fn reconcile(workspace: &Path, found: &Identity, entries: &[Entry], disposal: Di
             continue;
         }
         let shown = shown(&discovered.main_root, &candidate.root);
-        match (verify(&candidate, &found.path), disposal) {
+        let verified = verify(&candidate, &found.path);
+        if let Ok(Some(paths)) = &verified
+            && paths
+                .first()
+                .is_some_and(|admin| !provenance::covers(folders, admin))
+        {
+            continue;
+        }
+        match (verified, disposal) {
             (Ok(None), _) => {}
             (Ok(Some(paths)), Disposal::Remove) => {
                 roll_back(&discovered.main_root, &candidate, &paths, &mut report);

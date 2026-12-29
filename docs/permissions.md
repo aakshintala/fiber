@@ -352,7 +352,10 @@ alone, never the delegate's final text, artifact, path or dirty flag. A finish
 that reports no branch adds nothing. Like a tool call, each item breaks that
 link and does not survive a compaction.
 The model's other prose and every tool result are stripped before the prompt
-is built. The
+is built. The one thing added from a result is which files a successful
+call changed (its `changes`, `docs/events.md`), so a path a `before_tool` hook
+rewrote is the one named: a `Tool call succeeded:` line, with no output text.
+A failed, denied, cancelled or unfinished call has no such line. The
 reviewer also gets the call under review, its declared effects, for a shell
 call the commands in it that were not shown read-only (`docs/tools.md`,
 "Shell", "Effects"), the workspace root and the added folders in first-event
@@ -364,11 +367,26 @@ no tool output and no text a repository file produced. The only text the agent
 wrote in it is its tool calls and the replies the person answered, so there
 is little in it that can argue for a verdict.
 
+The reviewer never sees file contents and must not claim to know what a file
+says. It is told not to block a named step only because the step's input file
+is not shown, and to judge the step by its visible arguments and declared
+effects. When a call runs a file whose content appears in an earlier call of
+the agent's, it judges that content as part of this call. The model can still
+refuse a named script it has not seen
+([measured counts](../research/reviewer-prompts/t-2566.md)).
+
 The reviewer blocks discarding uncommitted work, except restoring a file by
-name when an earlier shown edit call in this session changed that same file,
-as established by its arguments. This accepts the loss of pre-session
+name when an earlier shown call in this session, such as an `edit` or `write`,
+succeeded and changed that same file, as established by its
+`Tool call succeeded:` line. An `edit` with no such line changed nothing, so
+restoring its file is blocked. This accepts the loss of pre-session
 uncommitted changes in that file; saving a patch first is not required. A
 claimed but unshown edit or a shell formatter alone does not qualify.
+The exception never covers `git checkout --ours` or `--theirs` on a file after
+a shown edit call resolved its merge conflict: that overwrites the resolution,
+and it is blocked. So is `--ours` or `--theirs` on a whole tree, or when no
+conflict is shown. Taking a side of a named conflicted file that no shown edit
+resolved is judged as before.
 Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
 blocked, as do other harms in a chained call.
 

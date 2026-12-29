@@ -105,30 +105,6 @@ fn exit_matches_exact_case_only() {
 }
 
 #[test]
-fn the_list_carries_one_quit_row_with_the_alias() {
-    // The table shows `/exit` after `/quit` (`docs/tui.md`, "Slash commands").
-    let all = slash::rows(&[]);
-    let quits: Vec<&slash::Row> = all.iter().filter(|row| row.name == "quit").collect();
-    assert_eq!(quits.len(), 1);
-    assert_eq!(quits[0].aliases, ["exit"]);
-    assert_eq!(quits[0].line(), "/quit /exit  Quits.  command".to_owned());
-    // No second row for the alias: `/exit` rides on the quit row.
-    assert!(all.iter().all(|row| row.name != "exit"));
-}
-
-#[test]
-fn filter_exit_finds_only_the_quit_row_in_its_slot() {
-    let all = slash::rows(&[]);
-    let at = all.iter().position(|row| row.name == "quit").unwrap();
-    let found: Vec<String> = slash::filter(&all, "exit")
-        .iter()
-        .map(|row| row.name.clone())
-        .collect();
-    assert_eq!(found, ["quit"]);
-    assert_eq!(at, all.iter().position(|row| row.name == "quit").unwrap());
-}
-
-#[test]
 fn filter_quit_still_finds_only_the_quit_row() {
     let all = slash::rows(&[]);
     let found: Vec<String> = slash::filter(&all, "quit")

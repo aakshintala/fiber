@@ -643,7 +643,7 @@ fn a_reload_groups_the_prepared_notices_by_code() {
     assert_eq!(notices[0].payload.get("extension"), None);
     let message = notices[0].payload["message"].as_str().unwrap();
     assert!(
-        message.starts_with("2 extensions are shadowed: "),
+        message.starts_with("2 extensions are shadowed:"),
         "{message}"
     );
     assert!(message.contains("`a` loads in place"), "{message}");

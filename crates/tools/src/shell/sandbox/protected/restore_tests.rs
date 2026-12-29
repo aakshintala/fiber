@@ -367,6 +367,27 @@ fn missing_entry(path: &Path, display: &str) -> Entry {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn an_outside_file_under_a_removed_parent_is_left_alone() {
+    let root = fakes::TempDir::new("fiber-restore-outside-missing-parent");
+    let entry = file_entry(
+        &root.path().join("removed/inner/config"),
+        "removed/inner/config",
+        0o600,
+        b"recorded",
+    );
+
+    let report = super::compare_restore_scoped(&[entry], Some(&[]), root.path());
+
+    assert!(report.restored.is_empty(), "{report:?}");
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert!(
+        !root.path().join("removed").exists(),
+        "an outside removal must not recreate another job's directory"
+    );
+}
+
 #[test]
 fn a_missing_entry_under_a_missing_parent_is_neither_restored_nor_failed() {
     let root = fakes::TempDir::new("fiber-restore-missing-parent");

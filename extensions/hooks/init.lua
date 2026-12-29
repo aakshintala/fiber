@@ -41,6 +41,16 @@ local function resolve(command)
   return workspace .. "/" .. command
 end
 
+-- At most the first 1024 bytes of a failed command's standard error, as
+-- the end of its failure message. A cut never leaves half a character.
+local function cause(stderr)
+  local head = stderr:sub(1, 1024)
+  if #stderr > 1024 then
+    head = head:gsub("[\192-\255][\128-\191]*$", "")
+  end
+  return head ~= "" and (": " .. head) or ""
+end
+
 local function run_entry(name, point, command, args, tools_set)
   return function(given)
     -- The workspace lands in `cwd` and under `/`-programs: a hook that
@@ -80,7 +90,7 @@ local function run_entry(name, point, command, args, tools_set)
       return { refuse = reason }
     end
     if code ~= 0 then
-      error("entry `" .. name .. "`: command exited with status " .. tostring(code), 0)
+      error("entry `" .. name .. "`: command exited with status " .. tostring(code) .. cause(result.stderr), 0)
     end
     local out = result.stdout
     if out == "" then
@@ -124,7 +134,8 @@ local function run_watcher(name, command, args)
     -- a notice, and there is no `on_failure` (`docs/extensions.md`,
     -- "Watchers", "How the command answers").
     if result.exit_code ~= 0 then
-      error("entry `" .. name .. "`: command exited with status " .. tostring(result.exit_code), 0)
+      local status = "command exited with status " .. tostring(result.exit_code)
+      error("entry `" .. name .. "`: " .. status .. cause(result.stderr), 0)
     end
     -- A watcher's answer is ignored (`docs/extensions.md`, "Hooks declared
     -- in configuration", "How the command answers").
@@ -171,10 +182,16 @@ local function register(name, entry)
   -- `tools`, refused the same way as `command` above. Omitted, it means
   -- every tool call.
   local tools_set = nil
+  local function refuse_tools()
+    fiber.hook(entry.point, {
+      entry = name,
+      refused = "`tools` must be a non-empty list of tool names, on `before_tool` or `after_tool`",
+    })
+  end
   if entry.tools ~= nil then
     local at_tool_point = entry.point == "before_tool" or entry.point == "after_tool"
     if not at_tool_point or type(entry.tools) ~= "table" or next(entry.tools) == nil then
-      fiber.hook("tools", { entry = name })
+      refuse_tools()
       return
     end
     -- A `tools` list names exact tool names in order: a keyed or sparse
@@ -184,13 +201,13 @@ local function register(name, entry)
     local count = 0
     for key, tool in pairs(entry.tools) do
       if type(key) ~= "number" or key < 1 or key % 1 ~= 0 or key > len or type(tool) ~= "string" then
-        fiber.hook("tools", { entry = name })
+        refuse_tools()
         return
       end
       count = count + 1
     end
     if count ~= len then
-      fiber.hook("tools", { entry = name })
+      refuse_tools()
       return
     end
     tools_set = {}

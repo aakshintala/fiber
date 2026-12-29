@@ -375,6 +375,14 @@ pub(crate) struct DelegateUsage<'a> {
     pub(crate) context_is_latest: bool,
 }
 
+/// An account switch sent, by its command id.
+#[derive(Debug)]
+struct Choice {
+    id: String,
+    label: String,
+    accepted: bool,
+}
+
 /// The attached session's folded panel data.
 #[derive(Debug, Default)]
 pub(crate) struct PanelState {
@@ -388,6 +396,8 @@ pub(crate) struct PanelState {
     /// The credential label this attachment's `start` named, until a
     /// `preamble_built` or `model_changed` replaces it.
     start_credential: Option<String>,
+    /// The latest account switch asked for that no line names yet.
+    choice: Option<Choice>,
     /// Whether the attached session runs in a worktree Fiber created.
     worktree: bool,
     /// The attached session's recorded workspace root, from the latest
@@ -820,13 +830,47 @@ impl PanelState {
         self.figures.credential = credential;
     }
 
-    /// The credential state a clear carries: the latest build or switch,
-    /// including an explicit absence, otherwise the label its `start` named.
+    /// Notes the label the switch `id` asked for, before any line names it.
+    pub(crate) fn choose_credential(&mut self, id: &str, label: &str) {
+        self.choice = Some(Choice {
+            id: id.to_owned(),
+            label: label.to_owned(),
+            accepted: false,
+        });
+    }
+
+    /// The session accepted the switch `id`.
+    pub(crate) fn choice_accepted(&mut self, id: &str) {
+        if let Some(choice) = self.choice.as_mut().filter(|choice| choice.id == id) {
+            choice.accepted = true;
+        }
+    }
+
+    /// The switch `id` changed nothing.
+    pub(crate) fn choice_refused(&mut self, id: &str) {
+        self.choice.take_if(|choice| choice.id == id);
+    }
+
+    /// The connection ended: only folded lines say what the label is.
+    pub(crate) fn choice_dropped(&mut self) {
+        self.choice = None;
+    }
+
+    /// A `model_changed` naming `label` folded: it speaks for an accepted
+    /// choice from now on.
+    pub(crate) fn choice_folded(&mut self, label: Option<&str>) {
+        self.choice
+            .take_if(|choice| choice.accepted || label == Some(&choice.label));
+    }
+
+    /// The credential state a clear carries: an account switch not yet
+    /// folded, else the latest build or switch, including an explicit
+    /// absence, otherwise the label its `start` named.
     pub(crate) fn clear_credential(&self) -> Option<Option<&str>> {
-        self.figures
-            .credential
+        self.choice
             .as_ref()
-            .map(Option::as_deref)
+            .map(|choice| Some(choice.label.as_str()))
+            .or_else(|| self.figures.credential.as_ref().map(Option::as_deref))
             .or_else(|| self.start_credential.as_deref().map(Some))
     }
 

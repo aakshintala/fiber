@@ -706,6 +706,50 @@ pub(crate) fn spawn_sites(files: &[RustFile]) -> Vec<String> {
     failures
 }
 
+/// Calls that make a pipe, a socket pair or a terminal.
+const DESCRIPTOR_CALLS: &[&str] = &[
+    "pipe",
+    "pipe_with",
+    "openpt",
+    "posix_openpt",
+    "openpty",
+    "forkpty",
+    "socketpair",
+];
+
+/// Whether the token at `i` makes a pipe, a socket pair or a terminal:
+/// `io::pipe` and a Unix socket's `pair`, named at all so a function passed
+/// by value counts, or a call in [`DESCRIPTOR_CALLS`]. A method, a
+/// definition, a type's own function and `support::spawn`'s are not one.
+fn creates_descriptor(tokens: &[SourceToken], i: usize) -> bool {
+    let path = |qualifier: &str, name: &str| {
+        ident(tokens.get(i), qualifier)
+            && punct(tokens.get(i + 1), ':')
+            && punct(tokens.get(i + 2), ':')
+            && ident(tokens.get(i + 3), name)
+    };
+    if path("io", "pipe") || path("UnixStream", "pair") || path("UnixDatagram", "pair") {
+        return true;
+    }
+    let call = DESCRIPTOR_CALLS
+        .iter()
+        .any(|name| ident(tokens.get(i), name))
+        && punct(tokens.get(i + 1), '(');
+    let back = |n: usize| i.checked_sub(n).and_then(|at| tokens.get(at));
+    if !call || punct(back(1), '.') || ident(back(1), "fn") {
+        return false;
+    }
+    if !punct(back(1), ':') {
+        return true;
+    }
+    // `io::pipe(` was reported at its `io`.
+    let owned = |token: &SourceToken| {
+        matches!(&token.kind, SourceKind::Ident(word)
+            if word == "io" || word == "spawn" || word.starts_with(char::is_uppercase))
+    };
+    !back(3).is_some_and(owned)
+}
+
 /// The direct starts in one file's production code.
 fn direct_starts(file: &RustFile) -> Result<Vec<String>, String> {
     let mut tokens = file_tokens(file)?;
@@ -723,6 +767,13 @@ fn direct_starts(file: &RustFile) -> Result<Vec<String>, String> {
     let reads_status = runs_commands && !STATUS_ALLOWLIST.contains(&file.path.as_str());
     let mut starts = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
+        let descriptor = creates_descriptor(&tokens, i);
+        if descriptor {
+            starts.push(format!(
+                "{}:{}: direct descriptor creation: use `support::spawn`",
+                file.path, token.line
+            ));
+        }
         if !punct(Some(token), '.')
             || !punct(tokens.get(i + 2), '(')
             || !punct(tokens.get(i + 3), ')')
@@ -1350,7 +1401,6 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
     source_allowance!("crates/log/src/crash.rs", "fn write_report|root:home", "join:crashes", "#1720"),
     source_allowance!("crates/main/src/launch.rs", "fn launch|root:home", "join:cache", "#1720"),
     source_allowance!("crates/main/src/main.rs", "fn ask_permissions|root:home", "join:credentials", "#1720"),
-    source_allowance!("crates/main/src/mcp_servers.rs", "fn session_tools|root:home", "join:cache", "#1720"),
     source_allowance!("crates/main/src/prompt_files.rs", "fn system", "prompt:SYSTEM.md", "#1720"),
     source_allowance!("crates/main/src/prompt_files.rs", "fn append", "prompt:APPEND_SYSTEM.md", "#1720"),
     source_allowance!("crates/main/src/prompt_files.rs", "fn read_one|root:home", "join:projects", "#1720"),

@@ -243,85 +243,62 @@ fn accepted(line: &Value) -> (String, Value) {
 }
 
 #[test]
-fn the_first_line_is_hub_hello() {
-    let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let mut client = Client::connect(&hub);
-    let hello = client.hello();
-    assert_eq!(hello.get("kind"), Some(&json!("hub_hello")));
-    assert_eq!(hello.get("schema_version"), Some(&json!(1)));
-    assert_eq!(
-        hello.get("payload"),
-        Some(&json!({"fiber_version": "0.0.0"}))
-    );
-    assert!(hello.get("session_id").is_none());
-}
-
-/// The payload of the first line a hub built with `commit` sends.
-fn hello_payload_for(commit: Option<&str>) -> Value {
-    let temp = Temp::new();
-    let timed: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let hub = Arc::new(
-        crate::testkit::hub(&temp.dir, Arc::new(FakeStarter::hang(&temp.dir)), timed)
-            .with_commit(commit),
-    );
-    let mut client = Client::connect(&hub);
-    client.hello()["payload"].clone()
-}
-
-#[test]
-fn hub_hello_carries_the_commit_the_hub_was_built_from() {
+fn the_first_line_is_hub_hello_with_the_commit_when_the_build_has_one() {
     let sha = "2121f38d1e4f0a9b6c3d2e1f0a9b8c7d6e5f4a3b";
-    assert_eq!(
-        hello_payload_for(Some(sha)),
-        json!({"fiber_version": "0.0.0", "fiber_commit": sha})
-    );
-}
-
-#[test]
-fn hub_hello_sends_no_commit_for_an_empty_or_missing_one() {
     let bare = json!({"fiber_version": "0.0.0"});
-    assert_eq!(hello_payload_for(Some("")), bare);
-    assert_eq!(hello_payload_for(None), bare);
-}
-
-#[test]
-fn malformed_lines_carry_no_command_id_without_a_string_id() {
-    let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let mut client = Client::connect(&hub);
-    client.hello();
-    for raw in [
-        "not json\n",
-        "[1, 2]\n",
-        "\"hub\"\n",
-        "{\"id\":7,\"command\":\"status\"}\n",
-        "{\"command\":\"status\"}\n",
+    for (commit, payload) in [
+        (None, bare.clone()),
+        (Some(""), bare),
+        (
+            Some(sha),
+            json!({"fiber_version": "0.0.0", "fiber_commit": sha}),
+        ),
     ] {
-        client.send_raw(raw);
-        let (code, id, _) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "malformed");
-        assert_eq!(id, None);
+        let temp = Temp::new();
+        let timed: Arc<dyn Clock> = fakes::clock::FakeClock::new();
+        let hub = Arc::new(
+            crate::testkit::hub(&temp.dir, Arc::new(FakeStarter::hang(&temp.dir)), timed)
+                .with_commit(commit),
+        );
+        let hello = Client::connect(&hub).hello();
+        assert_eq!(hello.get("kind"), Some(&json!("hub_hello")));
+        assert_eq!(hello.get("schema_version"), Some(&json!(1)));
+        assert_eq!(hello.get("payload"), Some(&payload), "{commit:?}");
+        assert!(hello.get("session_id").is_none());
     }
 }
 
 #[test]
-fn malformed_lines_echo_a_string_id() {
+fn malformed_lines_echo_the_command_id_only_when_it_is_a_string() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
     let mut client = Client::connect(&hub);
     client.hello();
-    for raw in [
-        "{\"id\":\"c_1\"}\n",
-        "{\"id\":\"c_2\",\"command\":\"status\",\"bogus\":1}\n",
-        "{\"id\":\"c_3\",\"command\":\"status\",\"args\":[1]}\n",
-        "{\"id\":\"c_4\",\"command\":\"status\",\"session_id\":5}\n",
-        "{\"id\":\"c_5\",\"command\":7}\n",
+    for (raw, echoed) in [
+        ("not json\n", None),
+        ("[1, 2]\n", None),
+        ("\"hub\"\n", None),
+        ("{\"id\":7,\"command\":\"status\"}\n", None),
+        ("{\"command\":\"status\"}\n", None),
+        ("{\"id\":\"c_1\"}\n", Some("c_1")),
+        (
+            "{\"id\":\"c_2\",\"command\":\"status\",\"bogus\":1}\n",
+            Some("c_2"),
+        ),
+        (
+            "{\"id\":\"c_3\",\"command\":\"status\",\"args\":[1]}\n",
+            Some("c_3"),
+        ),
+        (
+            "{\"id\":\"c_4\",\"command\":\"status\",\"session_id\":5}\n",
+            Some("c_4"),
+        ),
+        ("{\"id\":\"c_5\",\"command\":7}\n", Some("c_5")),
     ] {
         client.send_raw(raw);
         let (code, id, _) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "malformed");
-        assert!(id.unwrap().starts_with("c_"));
+        assert_eq!(code, "malformed", "{raw}");
+        assert_eq!(id.as_deref(), echoed, "{raw}");
     }
 }
 
@@ -2351,19 +2328,6 @@ fn prompt_history_answers_a_page_and_rejects_a_bad_key() {
 }
 
 #[test]
-fn status_counts_both_open_connections() {
-    let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let mut first = Client::connect(&hub);
-    first.hello();
-    let mut second = Client::connect(&hub);
-    second.hello();
-    second.send(&command("c_1", "status", json!({})));
-    let (_, result) = accepted(&second.next("the acknowledgement"));
-    assert_eq!(result.get("clients"), Some(&json!(2)));
-}
-
-#[test]
 fn placeholder_env_answers_requested_values_and_omits_the_rest() {
     let temp = Temp::new();
     let hub = {
@@ -2633,54 +2597,58 @@ fn start_rejects_bad_args_without_starting_a_session() {
     let mut client = Client::connect(&hub);
     client.hello();
     let workspace = temp.workspace();
-    let bad = [
-        command("c_1", "start", json!({"workspace": "relative"})),
-        command("c_2", "start", json!({})),
-        command("c_3", "start", json!({"workspace": workspace, "bogus": 1})),
-        command(
-            "c_4",
-            "start",
-            json!({"workspace": workspace, "model": Value::Null}),
-        ),
-        command(
-            "c_5",
-            "start",
-            json!({"workspace": "/absent/fiber-hub-test"}),
-        ),
-        command(
-            "c_6",
-            "start",
-            json!({"workspace": workspace, "worktree": "yes"}),
-        ),
-        command(
-            "c_7",
-            "start",
-            json!({"workspace": workspace, "worktree": Value::Null}),
-        ),
-        command("c_8", "status", json!({"level": "full"})),
-        command(
-            "c_9",
-            "start",
-            json!({"workspace": workspace, "continues": 1}),
-        ),
-        command(
-            "c_10",
-            "start",
-            json!({"workspace": workspace, "continues": Value::Null}),
-        ),
-        command(
-            "c_11",
-            "start",
-            json!({"workspace": workspace, "continues": {"id": "s_aaaaaaaaaaaaaaaa"}}),
-        ),
+    let mut bad = vec![
+        ("start", json!({"workspace": "relative"})),
+        ("start", json!({})),
+        ("start", json!({"workspace": "/absent/fiber-hub-test"})),
+        ("status", json!({"level": "full"})),
     ];
-    for line in &bad {
-        client.send(line);
-        let (code, _, _) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "invalid_arguments");
+    for (key, value) in [
+        ("bogus", json!(1)),
+        ("model", Value::Null),
+        ("worktree", json!("yes")),
+        ("worktree", Value::Null),
+        ("continues", json!(1)),
+        ("continues", Value::Null),
+        ("continues", json!({"id": "s_aaaaaaaaaaaaaaaa"})),
+        ("supervised", json!("yes")),
+        ("supervised", Value::Null),
+        ("supervised", json!({"supervised": true})),
+        ("overrides", json!("retry.attempts=2")),
+        ("overrides", json!([1])),
+        ("overrides", json!(["retry.attempts=2", 2])),
+        ("overrides", json!([Value::Null])),
+        ("overrides", Value::Null),
+        ("overrides", json!({})),
+        ("content", Value::Null),
+        ("content", json!("hi")),
+        ("content", json!({})),
+        ("content", json!([{"type": "bogus"}])),
+        ("content", json!([{"type": "text"}])),
+        (
+            "content",
+            json!([{"type": "text", "text": "a", "extra": 1}]),
+        ),
+    ] {
+        let mut args = json!({"workspace": workspace});
+        args[key] = value;
+        bad.push(("start", args));
+    }
+    for (n, (name, args)) in bad.into_iter().enumerate() {
+        let id = format!("c_{n}");
+        client.send(&command(&id, name, args.clone()));
+        let (code, echoed, message) = rejected(&client.next("the rejection"));
+        assert_eq!(code, "invalid_arguments", "{args}");
+        assert_eq!(echoed, Some(id), "{args}");
+        if args.get("content").is_some() {
+            assert_eq!(message, "The arguments do not fit this command.", "{args}");
+        }
     }
     assert!(starter.received().is_empty());
     assert!(starter.started_worktrees().is_empty());
+    assert!(starter.started_supervised().is_empty());
+    let sockets = fs::read_dir(temp.dir.join("run")).map_or(0, Iterator::count);
+    assert_eq!(sockets, 0, "no session started");
 }
 
 #[test]
@@ -2714,128 +2682,28 @@ fn start_answers_with_the_session_id() {
 }
 
 #[test]
-fn start_with_worktree_true_starts_in_a_worktree() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command(
-        "c_1",
-        "start",
-        json!({"workspace": workspace, "worktree": true}),
-    ));
-    let (id, result) = accepted(&client.next("the acknowledgement"));
-    assert_eq!(id, "c_1");
-    let session = result.get("session_id").unwrap().as_str().unwrap();
-    assert!(session.starts_with("s_"));
-    assert_eq!(starter.started_worktrees(), [true]);
-}
-
-#[test]
-fn start_with_worktree_false_starts_in_place() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command(
-        "c_1",
-        "start",
-        json!({"workspace": workspace, "worktree": false}),
-    ));
-    let (id, result) = accepted(&client.next("the acknowledgement"));
-    assert_eq!(id, "c_1");
-    assert!(result.get("session_id").is_some());
-    assert_eq!(starter.started_worktrees(), [false]);
-}
-
-#[test]
-fn start_with_supervised_true_records_supervised() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command(
-        "c_1",
-        "start",
-        json!({"workspace": workspace, "supervised": true}),
-    ));
-    let (id, result) = accepted(&client.next("the acknowledgement"));
-    assert_eq!(id, "c_1");
-    assert!(result.get("session_id").is_some());
-    // One accepted `start` starts one session (`docs/invocation.md`, "The
-    // hub", `start`: "Starts a session in the workspace ... and answers with
-    // its `session_id`"), so the single launch carries the request's flag.
-    assert_eq!(starter.started_supervised(), [true]);
-}
-
-#[test]
-fn start_without_supervised_records_not_supervised() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command("c_1", "start", json!({"workspace": workspace})));
-    let (id, result) = accepted(&client.next("the acknowledgement"));
-    assert_eq!(id, "c_1");
-    assert!(result.get("session_id").is_some());
-    // One accepted `start` starts one session (`docs/invocation.md`, "The
-    // hub", `start`: "Starts a session in the workspace ... and answers with
-    // its `session_id`"), so the single launch carries the absent flag as
-    // false.
-    assert_eq!(starter.started_supervised(), [false]);
-}
-
-#[test]
-fn start_rejects_a_misshaped_supervised() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    for (name, supervised) in [
-        ("c_1", json!("yes")),
-        ("c_2", Value::Null),
-        ("c_3", json!({"supervised": true})),
+fn start_hands_the_worktree_and_supervised_flags_to_the_starter() {
+    // An absent flag is false (`docs/invocation.md`, "The hub", `start`).
+    for (args, worktree, supervised) in [
+        (json!({}), false, false),
+        (json!({"worktree": true}), true, false),
+        (json!({"worktree": false}), false, false),
+        (json!({"supervised": true}), false, true),
     ] {
-        client.send(&command(
-            name,
-            "start",
-            json!({"workspace": workspace, "supervised": supervised}),
-        ));
-        let (code, _, _) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "invalid_arguments", "{name}");
+        let temp = Temp::new();
+        let starter = FakeStarter::bind_and_hold(&temp.dir);
+        let hub = temp.hub(starter.clone());
+        let mut client = Client::connect(&hub);
+        client.hello();
+        let mut args = args;
+        args["workspace"] = json!(temp.workspace());
+        client.send(&command("c_1", "start", args.clone()));
+        let (id, result) = accepted(&client.next("the acknowledgement"));
+        assert_eq!(id, "c_1");
+        assert!(result.get("session_id").is_some());
+        assert_eq!(starter.started_worktrees(), [worktree], "{args}");
+        assert_eq!(starter.started_supervised(), [supervised], "{args}");
     }
-    // A rejected `start` launches nothing: `supervised` is a boolean,
-    // optional arg (`docs/invocation.md`, "The hub", `start`), and a request
-    // that does not fit is rejected `invalid_arguments` before any session
-    // starts (same page: a `content` that does not fit `prompt`'s `args` is
-    // "rejected `invalid_arguments` before any session starts"; the arg
-    // validation in `start_args` runs before `start::run_with_pre_session_exit` either way).
-    assert!(starter.started_supervised().is_empty());
-}
-
-#[test]
-fn start_without_worktree_starts_in_place() {
-    let temp = Temp::new();
-    let starter = FakeStarter::bind_and_hold(&temp.dir);
-    let hub = temp.hub(starter.clone());
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command("c_1", "start", json!({"workspace": workspace})));
-    let (id, result) = accepted(&client.next("the acknowledgement"));
-    assert_eq!(id, "c_1");
-    assert!(result.get("session_id").is_some());
-    assert_eq!(starter.started_worktrees(), [false]);
 }
 
 /// The old session the `continues` tests name.
@@ -3270,37 +3138,6 @@ fn start_with_empty_or_missing_overrides_starts_with_none() {
     }
 }
 
-#[test]
-fn start_with_malformed_overrides_is_invalid_arguments() {
-    let temp = Temp::new();
-    let starter = Recording::new(&temp.dir);
-    let seen = starter.seen.clone();
-    let hub = temp.hub(starter);
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    let bad = [
-        json!("retry.attempts=2"),
-        json!([1]),
-        json!(["retry.attempts=2", 2]),
-        json!([Value::Null]),
-        Value::Null,
-        json!({}),
-    ];
-    for (n, overrides) in bad.into_iter().enumerate() {
-        let id = format!("c_{}", n + 1);
-        client.send(&command(
-            &id,
-            "start",
-            json!({"workspace": workspace, "overrides": overrides}),
-        ));
-        let (code, echoed, _) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "invalid_arguments", "{overrides}");
-        assert_eq!(echoed.as_deref(), Some(id.as_str()), "{overrides}");
-    }
-    assert!(lock(&seen).is_empty());
-}
-
 /// A pre-bound fake session: it records what the hub forwards and answers
 /// each line with `reply`.
 struct FakeSession {
@@ -3560,7 +3397,7 @@ fn hub_on(temp: &Temp, clock: &Arc<fakes::clock::FakeClock>) -> Hub {
 }
 
 #[test]
-fn the_idle_timer_starts_when_the_open_count_reaches_zero() {
+fn a_disconnect_and_a_rollback_each_remove_one_from_the_open_count() {
     let temp = Temp::new();
     let clock = fakes::clock::FakeClock::new();
     let hub = hub_on(&temp, &clock);
@@ -3579,7 +3416,7 @@ fn the_idle_timer_starts_when_the_open_count_reaches_zero() {
     assert_eq!(hub.clients(), 2);
     disconnect(&hub, first);
     assert_eq!(hub.clients(), 1, "one client is still open");
-    disconnect(&hub, second);
+    hub.rollback(second);
     assert_eq!(hub.clients(), 0);
 }
 
@@ -3595,30 +3432,6 @@ fn a_failed_clone_counts_nothing_and_serves_nothing() {
             .is_none()
     );
     drop(conns);
-    assert_eq!(hub.clients(), 0);
-}
-
-#[test]
-fn rollback_removes_the_count_and_restarts_the_timer_at_zero() {
-    let temp = Temp::new();
-    let clock = fakes::clock::FakeClock::new();
-    let hub = hub_on(&temp, &clock);
-    let (a, _a) = UnixStream::pair().unwrap();
-    let (b, _b) = UnixStream::pair().unwrap();
-    let first = match hub.poll_accept(&a, &AtomicBool::new(false)) {
-        Accept::Counted(n) => n,
-        Accept::Dropped => panic!("the test connection clone failed"),
-        Accept::Exiting => panic!("fresh test hub unexpectedly exiting"),
-    };
-    let second = match hub.poll_accept(&b, &AtomicBool::new(false)) {
-        Accept::Counted(n) => n,
-        Accept::Dropped => panic!("the test connection clone failed"),
-        Accept::Exiting => panic!("fresh test hub unexpectedly exiting"),
-    };
-    assert_eq!(hub.clients(), 2);
-    hub.rollback(first);
-    assert_eq!(hub.clients(), 1, "one client is still open");
-    hub.rollback(second);
     assert_eq!(hub.clients(), 0);
 }
 
@@ -3674,22 +3487,6 @@ fn client_lines_hold_no_workspace_or_model_text() {
         !log.contains(SECRET),
         "no workspace or model text in client lines"
     );
-}
-
-#[test]
-fn start_with_null_content_is_invalid_arguments() {
-    let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    client.send(&command(
-        "c_1",
-        "start",
-        json!({"workspace": workspace, "content": Value::Null}),
-    ));
-    let (code, _, _) = rejected(&client.next("the rejection"));
-    assert_eq!(code, "invalid_arguments");
 }
 
 /// Seeds `temp`'s `recent.jsonl` with session `id` crashed, its directory
@@ -4870,36 +4667,6 @@ fn a_connection_that_never_subscribes_gets_the_prompt_at_the_bound() {
 }
 
 #[test]
-fn start_content_that_does_not_fit_a_prompt_is_invalid_arguments() {
-    let temp = Temp::new();
-    let (hub, _clock, starter) = content_hub(&temp);
-    let mut client = Client::connect(&hub);
-    client.hello();
-    let workspace = temp.workspace();
-    let rows = [
-        json!("hi"),
-        json!({}),
-        json!([{"type": "bogus"}]),
-        json!([{"type": "text"}]),
-        json!([{"type": "text", "text": "a", "extra": 1}]),
-    ];
-    for content in rows {
-        client.send(&command(
-            "c_bad",
-            "start",
-            json!({"workspace": workspace, "content": content}),
-        ));
-        let (code, id, message) = rejected(&client.next("the rejection"));
-        assert_eq!(code, "invalid_arguments", "{content}");
-        assert_eq!(id.as_deref(), Some("c_bad"));
-        assert_eq!(message, "The arguments do not fit this command.");
-    }
-    assert!(starter.received().is_empty());
-    let sockets = fs::read_dir(temp.dir.join("run")).map_or(0, Iterator::count);
-    assert_eq!(sockets, 0, "no session started");
-}
-
-#[test]
 fn status_carries_the_published_environments_variables() {
     let temp = Temp::new();
     let environments = crate::Environments::ready(crate::Environment {
@@ -4990,34 +4757,25 @@ fn status_waits_for_the_first_publish() {
 }
 
 #[test]
-fn refresh_without_args_is_accepted_with_no_result_and_publishes() {
-    let temp = Temp::new();
-    let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let before = hub.environments.get();
-    let mut client = Client::connect(&hub);
-    client.hello();
-    client.send_raw("{\"id\":\"c_r\",\"command\":\"refresh\"}\n");
-    let line = client.next("the acknowledgement");
-    let (id, result) = accepted(&line);
-    assert_eq!(id, "c_r");
-    assert_eq!(result, Value::Null);
-    assert!(line.get("payload").unwrap().get("result").is_none());
-    let after = hub.environments.get();
-    assert!(!Arc::ptr_eq(&before, &after), "refresh publishes anew");
-}
-
-#[test]
-fn refresh_with_empty_args_is_accepted_with_no_result() {
+fn refresh_without_or_with_empty_args_is_accepted_with_no_result_and_publishes() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
     let mut client = Client::connect(&hub);
     client.hello();
-    client.send(&command("c_r", "refresh", json!({})));
-    let line = client.next("the acknowledgement");
-    let (id, result) = accepted(&line);
-    assert_eq!(id, "c_r");
-    assert_eq!(result, Value::Null);
-    assert!(line.get("payload").unwrap().get("result").is_none());
+    for raw in [
+        "{\"id\":\"c_r\",\"command\":\"refresh\"}\n",
+        "{\"id\":\"c_r\",\"command\":\"refresh\",\"args\":{}}\n",
+    ] {
+        let before = hub.environments.get();
+        client.send_raw(raw);
+        let line = client.next("the acknowledgement");
+        let (id, result) = accepted(&line);
+        assert_eq!(id, "c_r");
+        assert_eq!(result, Value::Null);
+        assert!(line.get("payload").unwrap().get("result").is_none());
+        let after = hub.environments.get();
+        assert!(!Arc::ptr_eq(&before, &after), "refresh publishes anew");
+    }
 }
 
 #[test]

@@ -1,13 +1,15 @@
 //! A session's socket at `run/<session_id>` (`docs/state.md`, "What each part holds"):
 //! binding it, and telling a live one from a dead process's.
 
-use std::fs::{self, Permissions};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
+use support::socket::{bind_private, replaceable};
+
 use crate::SessionError;
+
+pub(crate) use support::socket::remove_socket;
 
 /// The longest socket path the platform binds: `sun_path` less its
 /// terminating byte (`docs/state.md`, "What each part holds").
@@ -50,27 +52,8 @@ pub fn bind(home: &Path, dir: &Path) -> Result<(PathBuf, UnixListener), SessionE
         Err(error) if replaceable(&socket, &error) => remove_socket(&socket),
         Err(error) => return Err(io_failed(&socket, error)),
     }
-    let listener = UnixListener::bind(&socket).map_err(|e| io_failed(&socket, e))?;
-    if let Err(e) = fs::set_permissions(&socket, Permissions::from_mode(0o600)) {
-        remove_socket(&socket);
-        return Err(io_failed(&socket, e));
-    }
+    let listener = bind_private(&socket).map_err(|e| io_failed(&socket, e))?;
     Ok((socket, listener))
-}
-
-/// Whether nothing live can hide behind `socket`, whose connect failed
-/// with `error`: a refusal, a missing path, or a regular file. A symlink,
-/// or a path whose type cannot be read, may lead to a live session.
-fn replaceable(socket: &Path, error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-    ) || fs::symlink_metadata(socket).is_ok_and(|meta| meta.file_type().is_file())
-}
-
-pub(crate) fn remove_socket(socket: &Path) {
-    // Nothing there is the usual case.
-    fs::remove_file(socket).unwrap_or(());
 }
 
 fn io_failed(path: &Path, source: io::Error) -> SessionError {

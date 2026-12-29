@@ -1456,7 +1456,7 @@ fn skills() -> std::sync::Arc<dyn contract::skills::Skills> {
 const WIRING_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A rig whose repository declares `db` and nothing else: `db` is
-/// unapproved, so `session_tools` leaves it for the post-offer load.
+/// unapproved, so `PendingSessionTools::join` leaves it for the post-offer load.
 fn offer_rig() -> crate::test_support::Rig {
     let rig = crate::test_support::Rig::new("fiber-mcp-resources-wiring");
     std::fs::create_dir_all(rig.workspace.join("srv")).unwrap();
@@ -1526,7 +1526,7 @@ fn wired(
         "the session tools",
         Deadline::after(WIRING_WITHIN),
         move || {
-            super::session_tools(
+            super::session_tools_pending(
                 fiber,
                 contract::SessionId("s_test".into()),
                 Vec::new(),
@@ -1554,6 +1554,8 @@ fn wired(
                 None,
                 std::collections::BTreeMap::new(),
             )
+            .expect("the session builds")
+            .join()
             .expect("the session builds")
         },
     );
@@ -1653,7 +1655,7 @@ fn reload_server_names_keep_successes_and_omit_failed_starts() {
         "session with a failed optional server",
         Deadline::after(WIRING_WITHIN),
         move || {
-            super::session_tools(
+            super::session_tools_pending(
                 fiber,
                 contract::SessionId("s_test".into()),
                 Vec::new(),
@@ -1681,6 +1683,8 @@ fn reload_server_names_keep_successes_and_omit_failed_starts() {
                 None,
                 std::collections::BTreeMap::new(),
             )
+            .unwrap()
+            .join()
             .unwrap()
         },
     );

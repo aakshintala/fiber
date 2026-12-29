@@ -746,7 +746,7 @@ fn control_characters_in_model_text_draw_as_spaces() {
     assert_eq!(
         shown.lines,
         [
-            "Question from main · 1 questions, any can be skipped        Esc: chat about this",
+            "Question from main · 1 question, any can be skipped         Esc: chat about this",
             "",
             "←  ☐ Pi ck    ✔ Submit  →",
             "",
@@ -1550,7 +1550,7 @@ fn approval_header(k: usize, n: usize) -> String {
 
 /// A one-field form's title: no place suffix with one request waiting.
 fn form_title(session: &str) -> String {
-    let left = format!("Question from {session} · 1 questions, any can be skipped");
+    let left = format!("Question from {session} · 1 question, any can be skipped");
     let pad = 80_usize
         .saturating_sub(crate::format::width(&left).saturating_add("Esc: chat about this".len()))
         .max(1);

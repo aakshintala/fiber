@@ -429,6 +429,47 @@ fn a_dry_run_answers_the_set_and_deletes_nothing() {
 }
 
 #[test]
+fn a_dry_run_names_every_session_that_has_a_name_or_a_first_prompt() {
+    let temp = Temp::new();
+    temp.session("-p", 1, None);
+    let named = temp.session("-p", 2, Some(1));
+    let prompted = temp.session("-q", 3, Some(1));
+    append(
+        &named,
+        json!({"kind": "session_named", "seq": 1, "session_id": id(2), "ts": 1,
+            "payload": {"name": "fix the parser", "by": "person"}}),
+    );
+    // Reading the first prompt parses whole lines, so both are full envelopes.
+    let started = json!({"kind": "session_started", "seq": 0, "session_id": id(3), "ts": 1,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {"workspace": "/w", "forked_from": {"session_id": id(1), "seq": 2}}});
+    let turn = json!({"kind": "turn_started", "seq": 1, "session_id": id(3), "ts": 1,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {"input": [{"type": "message",
+            "content": [{"type": "text", "text": "try another way"}]}]}});
+    fs::write(
+        prompted.join("events.jsonl"),
+        format!("{started}\n{turn}\n"),
+    )
+    .unwrap();
+    let answer = dry_run(
+        &temp.hub(),
+        json!({"session": id(1), "cascade": true, "dry_run": true}),
+    );
+    assert_eq!(
+        answer["names"],
+        json!({id(2): "fix the parser", id(3): "try another way"})
+    );
+}
+
+/// Appends `line` to the log in `dir`.
+fn append(dir: &Path, line: Value) {
+    let mut log = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    log.push_str(&format!("{line}\n"));
+    fs::write(dir.join("events.jsonl"), log).unwrap();
+}
+
+#[test]
 fn a_dry_run_keeps_the_refusals_and_still_removes_nothing() {
     let temp = Temp::new();
     let root = temp.session("-p", 1, None);
