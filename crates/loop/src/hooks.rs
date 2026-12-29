@@ -59,6 +59,25 @@ pub(crate) struct Shaped {
 }
 
 impl Loop {
+    fn dispatch_after_tool(
+        &mut self,
+        hooks: &Arc<dyn Hooks>,
+        call: &AfterToolCall<'_>,
+        turn: Option<&TurnId>,
+    ) -> Result<(AfterToolAnswer, Vec<StateLine>), Error> {
+        let answer = {
+            let _dispatch = self
+                .diag
+                .timed_tool(contract::diag::Op::ToolHooks, call.tool);
+            hooks.after_tool(call)
+        };
+        let state = hooks.take_change_state();
+        self.drain_state(hooks, turn)?;
+        #[cfg(test)]
+        crate::tool_timing_tests::after_dispatch_exit(self.log.clock().as_ref());
+        Ok((answer, state))
+    }
+
     pub(crate) fn drain_state(
         &mut self,
         hooks: &Arc<dyn Hooks>,
@@ -134,14 +153,9 @@ impl Loop {
                 .capped(parts, full, ran.details, None, bound, id)?
                 .with(ran.images));
         };
-        let answer = {
-            // The one actual `after_tool` dispatch on ordinary output:
-            // the guard closes before the notices, so the cap and the
-            // artifact work stay outside.
-            let _dispatch = self
-                .diag
-                .timed_tool(contract::diag::Op::ToolHooks, ran.tool);
-            hooks.after_tool(&AfterToolCall {
+        let (answer, state) = self.dispatch_after_tool(
+            &hooks,
+            &AfterToolCall {
                 tool: ran.tool,
                 arguments: ran.arguments,
                 status: ran.status,
@@ -152,14 +166,9 @@ impl Loop {
 
                 not_regular: false,
                 delivery: None,
-            })
-        };
-        let state = hooks.take_change_state();
-        self.drain_state(&hooks, turn)?;
-        // Test-only boundary past the closed timer: later work the timer
-        // must already have left out.
-        #[cfg(test)]
-        crate::tool_timing_tests::after_dispatch_exit(self.log.clock().as_ref());
+            },
+            turn,
+        )?;
         for notice in answer.notices {
             self.write(&Event::Notice(notice), turn, None)?;
         }
@@ -329,10 +338,9 @@ impl Loop {
         let mut state = Vec::new();
         let answer = match self.hooks.clone() {
             Some(hooks) => {
-                // The one actual `after_tool` dispatch on spilled output.
-                let answer = {
-                    let _dispatch = self.diag.timed_tool(contract::diag::Op::ToolHooks, tool);
-                    hooks.after_tool(&AfterToolCall {
+                let (answer, changed) = self.dispatch_after_tool(
+                    &hooks,
+                    &AfterToolCall {
                         tool,
                         arguments,
                         status,
@@ -343,15 +351,12 @@ impl Loop {
                             path: path.clone(),
                             size,
                         }),
-
                         not_regular: false,
                         delivery: None,
-                    })
-                };
-                state = hooks.take_change_state();
-                self.drain_state(&hooks, turn)?;
-                #[cfg(test)]
-                crate::tool_timing_tests::after_dispatch_exit(self.log.clock().as_ref());
+                    },
+                    turn,
+                )?;
+                state = changed;
                 answer
             }
             None => AfterToolAnswer {
@@ -492,10 +497,9 @@ impl Loop {
         let mut state = Vec::new();
         let answer = match self.hooks.clone() {
             Some(hooks) => {
-                // The one actual `after_tool` dispatch on unsaved output.
-                let answer = {
-                    let _dispatch = self.diag.timed_tool(contract::diag::Op::ToolHooks, tool);
-                    hooks.after_tool(&AfterToolCall {
+                let (answer, changed) = self.dispatch_after_tool(
+                    &hooks,
+                    &AfterToolCall {
                         tool,
                         arguments,
                         status,
@@ -503,15 +507,12 @@ impl Loop {
                         details: details.as_ref(),
                         process,
                         spilled: None,
-
                         not_regular: false,
                         delivery: None,
-                    })
-                };
-                state = hooks.take_change_state();
-                self.drain_state(&hooks, turn)?;
-                #[cfg(test)]
-                crate::tool_timing_tests::after_dispatch_exit(self.log.clock().as_ref());
+                    },
+                    turn,
+                )?;
+                state = changed;
                 answer
             }
             None => AfterToolAnswer {

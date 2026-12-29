@@ -138,9 +138,9 @@ fn draw_delegate_card(
     if area.height < 4 {
         return;
     }
-    let calls = view
-        .calls
-        .map_or("—".to_owned(), |calls| format!("{calls} calls"));
+    let calls = view.calls.map_or("—".to_owned(), |calls| {
+        format::count(calls, "call", "calls")
+    });
     let session = view.session_label.as_deref().unwrap_or("—");
     card_row(
         buf,

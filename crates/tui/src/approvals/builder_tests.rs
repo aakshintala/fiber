@@ -323,6 +323,26 @@ fn the_title_without_a_place_or_count_reads_as_one_question() {
 }
 
 #[test]
+fn a_single_question_title_uses_the_singular() {
+    let mut built = Builder::new();
+    built.title(
+        &Title {
+            request: RequestKey::default(),
+            session: "main".to_owned(),
+            place: None,
+            questions: Some(1),
+        },
+        100,
+    );
+    let panel = built.finish(RequestKey::default());
+    assert!(
+        panel.lines[0].contains("1 question, any can be skipped"),
+        "{}",
+        panel.lines[0]
+    );
+}
+
+#[test]
 fn the_title_without_more_waiting_has_no_place_suffix() {
     let mut built = Builder::new();
     built.title(
@@ -335,6 +355,6 @@ fn the_title_without_more_waiting_has_no_place_suffix() {
         100,
     );
     let panel = built.finish(RequestKey::default());
-    assert!(panel.lines[0].contains("1 questions"), "{}", panel.lines[0]);
+    assert!(panel.lines[0].contains("1 question,"), "{}", panel.lines[0]);
     assert!(!panel.lines[0].contains(" of "), "{}", panel.lines[0]);
 }

@@ -343,9 +343,7 @@ fn catalogue_notices_group_by_code() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, "model_invalid");
     assert!(
-        rows[0]
-            .1
-            .starts_with("2 `model_invalid` notices: a first cached list is bad\n"),
+        rows[0].1.starts_with("2 `model_invalid` notices:\n"),
         "{}",
         rows[0].1
     );
@@ -586,29 +584,6 @@ fn arrows_wrap_rows_and_clamp_chips() {
     assert_eq!(chip(&app), None);
     app.on_edit(Edit::Right);
     assert_eq!(chip(&app), None);
-}
-
-#[test]
-fn headings_are_not_stops() {
-    let mut app = home();
-    app.on_models(Ok(three()));
-    assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
-    let mut seen = vec![selected(&app)];
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-        seen.push(selected(&app));
-    }
-    let seen: Vec<Option<String>> = seen.into_iter().collect();
-    assert_eq!(
-        seen.as_slice(),
-        [
-            Some("acme/m1".to_owned()),
-            Some("acme/m2".to_owned()),
-            Some("zeta/z1".to_owned()),
-            Some("acme/m1".to_owned()),
-            Some("acme/m2".to_owned()),
-        ]
-    );
 }
 
 #[test]

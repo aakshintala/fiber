@@ -207,33 +207,7 @@ impl From<SessionError> for Failure {
     /// The contract record of a case: its code and its sentence, with no
     /// retry and no provider. A forwarded failure returns unchanged.
     fn from(error: SessionError) -> Self {
-        match error {
-            SessionError::Forwarded(failure) => failure,
-            SessionError::NoPrompt
-            | SessionError::StdinNotUtf8
-            | SessionError::StdinUnreadable { .. }
-            | SessionError::SocketPathTooLong { .. }
-            | SessionError::SocketHeld { .. }
-            | SessionError::SocketIo { .. }
-            | SessionError::SharedIo { .. }
-            | SessionError::SubscribeClone { .. }
-            | SessionError::CommandEncode { .. }
-            | SessionError::StdoutFailed { .. }
-            | SessionError::Rejected { .. }
-            | SessionError::VersionMismatch { .. }
-            | SessionError::SessionEnded { .. }
-            | SessionError::ThreadSpawn { .. }
-            | SessionError::WorktreeFailed { .. }
-            | SessionError::WorktreeAccess { .. }
-            | SessionError::RepositoryGone { .. }
-            | SessionError::ShareFailed { .. }
-            | SessionError::WorktreeInUse { .. } => Failure {
-                code: error.code(),
-                message: error.to_string(),
-                retry_after_ms: None,
-                provider: None,
-            },
-        }
+        Self::from(&error)
     }
 }
 

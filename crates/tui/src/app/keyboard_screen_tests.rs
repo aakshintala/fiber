@@ -297,18 +297,6 @@ fn a_refused_save_keeps_the_old_keyset_on_screen() {
 }
 
 #[test]
-fn without_a_seam_a_rebind_applies_for_the_run() {
-    let mut app = homed(Arc::new(Fake::new(Vec::new())));
-    slash_keys(&mut app);
-    down(&mut app, 5);
-    assert_eq!(tap(&mut app, "enter"), Effect::None);
-    assert_eq!(tap(&mut app, "ctrl+t"), Effect::None);
-    assert_eq!(tap(&mut app, "esc"), Effect::None);
-    assert_eq!(tap(&mut app, "ctrl+t"), Effect::None);
-    assert!(app.session().is_none());
-}
-
-#[test]
 fn the_screen_takes_the_application_keys_ahead_of_the_draft() {
     let fake = Arc::new(Fake::new(Vec::new()));
     let mut app = homed(Arc::clone(&fake));

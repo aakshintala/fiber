@@ -127,9 +127,10 @@ impl Builder {
     /// Returns the row's line index.
     pub(super) fn title(&mut self, title: &Title, width: u16) -> usize {
         let session = format!(" from {}", title.session);
-        let count = title
-            .questions
-            .map(|questions| format!(" · {questions} questions, any can be skipped"));
+        let count = title.questions.map(|questions| {
+            let questions = crate::format::count(questions as u64, "question", "questions");
+            format!(" · {questions}, any can be skipped")
+        });
         let place = title.place.map(|(k, n)| format!(" · {k} of {n}"));
         let mut left: Vec<(&str, Style)> = vec![("Question", HEAD), (session.as_str(), TITLE)];
         if let Some(count) = count.as_ref() {

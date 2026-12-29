@@ -3373,7 +3373,7 @@ fn shadowed_paths(name: &str, root_len: usize) -> (String, String) {
 }
 
 /// The grouped journey's overlay text in shape: the lead naming the
-/// first shadow pair, then one `- ` bullet per pair (`group_notices`
+/// count, then one `- ` bullet per pair (`group_notices`
 /// with `grouped_lead` in `contract/src/events/context.rs`, shadow
 /// message in `loop/src/skills.rs`). Only word lengths reach the wrap
 /// count, so the stand-in paths carry the logged lengths.
@@ -3386,11 +3386,7 @@ fn overlay_text(root_len: usize) -> String {
     let bullets: Vec<String> = (0..25)
         .map(|index| format!("- {}", message(index)))
         .collect();
-    format!(
-        "25 skills are shadowed: {}\n{}",
-        message(0),
-        bullets.join("\n")
-    )
+    format!("25 skills are shadowed:\n{}", bullets.join("\n"))
 }
 
 /// The pty rows a 120-column run needs to show the whole grouped notice:
@@ -3423,10 +3419,10 @@ fn wrapped_rows_replays_the_overlay_wrap() {
 }
 
 /// The overlay height fits the wrap it replays: at `root_len` 41 the
-/// lead takes 5 rows and each bullet 5, for 16 + 8 + 130.
+/// lead takes 1 row and each bullet 5, for 16 + 8 + 126.
 #[test]
 fn overlay_rows_fits_the_replayed_wrap() {
-    assert_eq!(overlay_rows(41), 154);
+    assert_eq!(overlay_rows(41), 150);
 }
 
 /// Sessions under `dir` with an events file: an unreadable directory

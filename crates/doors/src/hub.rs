@@ -33,9 +33,9 @@ use contract::HubEventKind;
 use contract::clock::Clock;
 use contract::{HubLine, SCHEMA_VERSION};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::io::{Errno, FdFlags, fcntl_setfd};
+use rustix::io::Errno;
 use rustix::net::{self, SocketAddrUnix, sockopt};
+pub(crate) use support::socket::nonblocking_socket;
 
 /// How long `connect` retries the hub's socket on the injected clock.
 pub const CONNECT_DEADLINE: Duration = Duration::from_secs(5);
@@ -581,15 +581,6 @@ fn wait_for_start(
     }
     clock.sleep(CONNECT_POLL);
     Ok(())
-}
-
-/// A non-blocking, close-on-exec stream socket: Apple has no
-/// `SOCK_NONBLOCK`, so blocking is cleared after opening.
-pub(crate) fn nonblocking_socket() -> io::Result<OwnedFd> {
-    let fd = net::socket(net::AddressFamily::UNIX, net::SocketType::STREAM, None)?;
-    fcntl_setfl(&fd, fcntl_getfl(&fd)?.union(OFlags::NONBLOCK))?;
-    fcntl_setfd(&fd, FdFlags::CLOEXEC)?;
-    Ok(fd)
 }
 
 /// Waits for `events` on `fd` until `deadline`, parking through

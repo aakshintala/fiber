@@ -1090,7 +1090,7 @@ fn replay_fold(
         CommandState::Written,
     )]));
     let mark = crate::rejoin::Mark::now(&hub.home, session);
-    let (hub_end, preload_end) = match UnixStream::pair() {
+    let (hub_end, preload_end) = match support::spawn::socket_pair() {
         Ok(pair) => pair,
         Err(_) => {
             could_not_replay(writer, hub, relays, session, id);
