@@ -2705,6 +2705,7 @@ fn toggle_on_while_unavailable_reviews_and_says_so_once() {
     live.toggle("sb_again", true);
     let unavailable = live.notices("sandbox unavailable: ");
     assert_eq!(unavailable.len(), 1, "the line lands once total");
+    assert_eq!(unavailable[0]["payload"]["code"], "sandbox_unavailable");
     assert!(
         unavailable[0]["payload"]["message"]
             .as_str()
@@ -2774,6 +2775,10 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
         startup_unavailable.len(),
         1,
         "startup says the line once: {startup_unavailable:?}"
+    );
+    assert_eq!(
+        startup_unavailable[0]["payload"]["code"],
+        "sandbox_unavailable"
     );
     let client = running.connect(&setup.socket(&id));
     send(

@@ -863,11 +863,10 @@ fn parts_inner(
     if sandbox_settings.enabled
         && let Err(unavailable) = tools::sandbox_check_available(&sandbox_settings, &workspace)
     {
-        // One notice names the unavailable case; deny/write overlap is a
-        // bad configuration, every other case a tool error
-        // (`docs/sandbox.md`, "How read denies are built").
+        // One notice names the unavailable case
+        // (`docs/sandbox.md`, "When the sandbox is unavailable").
         startup_notices.push(contract::events::Notice {
-            code: unavailable.code(),
+            code: contract::ErrorCode::SandboxUnavailable,
             message: format!("sandbox unavailable: {unavailable}"),
             extension: None,
         });

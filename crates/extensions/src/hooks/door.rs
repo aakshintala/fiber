@@ -25,9 +25,16 @@ impl contract::extension::ExtensionDoor for SessionExtensions {
             .name(format!("command {name}"))
             .spawn(move || {
                 if let Err(e) = queued.wait() {
+                    // A script's own error names the extension last, so a
+                    // clipped row still shows the reason.
+                    let reason = if let crate::Error::Lua { extension, message } = e {
+                        format!("{message} ({extension})")
+                    } else {
+                        e.to_string()
+                    };
                     lua.emit(contract::events::Event::Notice(notice(
                         ErrorCode::ExtensionFailed,
-                        format!("Command `{command}` failed: {e}"),
+                        format!("Command `{command}` failed: {reason}"),
                         Some(&extension),
                     )));
                 }

@@ -238,6 +238,8 @@ codes! {
     ReviewerSetup = "reviewer_setup",
     /// `/sandbox` reports the session sandbox switch.
     Sandbox = "sandbox",
+    /// The session sandbox is enabled and cannot be applied.
+    SandboxUnavailable = "sandbox_unavailable",
     /// The session that started a delegate ended, so its lifeline closed.
     SessionEnded = "session_ended",
     /// A delete names a session that forks or rewinds point at.

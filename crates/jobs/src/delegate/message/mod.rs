@@ -612,6 +612,7 @@ impl DelegateMessage {
             | ErrorCode::ReviewerPromptDropped
             | ErrorCode::ReviewerSetup
             | ErrorCode::Sandbox
+            | ErrorCode::SandboxUnavailable
             | ErrorCode::SessionEnded
             | ErrorCode::SessionHasDependents
             | ErrorCode::SessionHeld

@@ -124,9 +124,10 @@ impl std::fmt::Display for Unavailable {
 impl std::error::Error for Unavailable {}
 
 impl Unavailable {
-    /// The code from `docs/errors.md`: deny/write overlap is a bad
-    /// configuration, every other unavailable case is a tool error, matching
-    /// the startup notice. One fixed code per case, with no wildcard arm.
+    /// The code a failed call carries (`docs/errors.md`): deny/write overlap
+    /// is a bad configuration, every other unavailable case is a tool error.
+    /// The session's notice has its own code, `sandbox_unavailable`. One
+    /// fixed code per case, with no wildcard arm.
     pub fn code(&self) -> contract::ErrorCode {
         match self {
             Self::DenyInsideWrite { .. } => contract::ErrorCode::InvalidArguments,

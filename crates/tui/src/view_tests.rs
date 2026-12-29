@@ -2559,6 +2559,52 @@ fn zero_width_draws_no_steering_drop_target() {
 }
 
 #[test]
+fn export_feedback_shows_the_written_path() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    app.on_line(session_line(
+        S_A,
+        "extension_ui",
+        serde_json::json!({
+            "extension": "github.com/aakshintala/fiber/extensions/export",
+            "status": "wrote notes.md"
+        }),
+        None,
+    ));
+    let row = screen(&app);
+    app.notices.open(0);
+    let one = screen(&app);
+    app.notices.open_all();
+    let all = screen(&app);
+    for drawn in [row, one, all] {
+        assert!(drawn.contains("wrote notes.md"), "{drawn}");
+        assert!(!drawn.contains('⚠'), "{drawn}");
+        assert!(!drawn.contains("extension_status"), "{drawn}");
+    }
+}
+
+#[test]
+fn an_extension_has_one_status_notice_and_an_empty_status_removes_it() {
+    let mut app = empty();
+    attach(&mut app, S_A);
+    let mut status = |text: &str| {
+        app.on_line(session_line(
+            S_A,
+            "extension_ui",
+            serde_json::json!({"extension": "fiber.test/a", "status": text}),
+            None,
+        ));
+        screen(&app)
+    };
+    assert!(status("indexing").contains("indexing"));
+    let replaced = status("ready");
+    assert!(replaced.contains("ready"), "{replaced}");
+    assert!(!replaced.contains("indexing"), "{replaced}");
+    let cleared = status("");
+    assert!(!cleared.contains("ready"), "{cleared}");
+}
+
+#[test]
 fn notices_above_the_working_line() {
     let mut app = empty();
     attach(&mut app, S_A);

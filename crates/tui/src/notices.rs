@@ -8,10 +8,16 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use contract::Envelope;
 use contract::ErrorCode;
+use contract::events::{ExtensionUi, Ui};
 
 use super::App;
 use crate::keys::Key;
+
+/// The code an extension's status line stacks under. It is this terminal's
+/// own, never read off the wire and never drawn.
+pub(crate) const STATUS: &str = "extension_status";
 
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;
@@ -71,6 +77,7 @@ const KINDS: &[(ErrorCode, Kind)] = &[
     (ErrorCode::ReviewerSelectionFailed, Kind::Event),
     (ErrorCode::ReviewerSetup, Kind::Event),
     (ErrorCode::Sandbox, Kind::Event),
+    (ErrorCode::SandboxUnavailable, Kind::Event),
     (ErrorCode::SessionHeld, Kind::Event),
     (ErrorCode::SessionNotFound, Kind::Event),
     (ErrorCode::SkillDirIgnored, Kind::Event),
@@ -169,6 +176,17 @@ pub(crate) enum NoticeLine {
 }
 
 impl Notices {
+    /// Shows `extension`'s latest status line, replacing its earlier one;
+    /// an empty status only clears it (`docs/events.md`, "`extension_ui`").
+    /// A status set again shows again.
+    fn set_status(&mut self, extension: String, status: String) {
+        let code = ErrorCode::Other(STATUS.to_owned());
+        self.clear_code(code.clone(), &extension);
+        if !status.is_empty() {
+            self.push_identified(code, extension, status);
+        }
+    }
+
     /// Adds `text` under `code` on top, dropping a same-code same-text
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside
@@ -192,6 +210,7 @@ impl Notices {
     /// shown notice never does, unless it is `model_guessed`.
     pub(crate) fn push_identified(&mut self, code: ErrorCode, identity: String, text: String) {
         if code != ErrorCode::ModelGuessed
+            && code.name() != STATUS
             && self.seen.contains(&(code.name().to_owned(), text.clone()))
         {
             return;
@@ -477,6 +496,17 @@ impl Notices {
 }
 
 impl App {
+    /// Folds an `extension_ui` status line into the notices; a widget is the
+    /// panel's.
+    pub(crate) fn extension_status(&mut self, envelope: &Envelope) {
+        let Some(ui) = super::read!(envelope, ExtensionUi) else {
+            return;
+        };
+        if let Ui::Status { status } = ui.ui {
+            self.notices.set_status(ui.extension, status);
+        }
+    }
+
     /// The notice rows the view draws above the working line.
     pub(crate) fn notices(&self) -> Vec<NoticeLine> {
         self.notices.lines()

@@ -479,7 +479,7 @@ pub(crate) fn sandbox_toggle(
                 };
                 let reported = latch();
                 let notice = (!reported).then(|| Notice {
-                    code: unavailable.code(),
+                    code: contract::ErrorCode::SandboxUnavailable,
                     message: format!("sandbox unavailable: {unavailable}"),
                     extension: None,
                 });

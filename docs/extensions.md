@@ -1503,7 +1503,7 @@ a multi-select and a setup wizard is a series of forms. `host.status` sets one
 line of status and `host.widget` sets a named block of lines. Both are data:
 each client shows them or not, and a client that attaches late gets the
 latest of each. The built-in terminal shows a widget as a card in its panel
-and does not show the status line. In a session nobody can answer, such as one started by
+and a status line as a notice (`docs/tui.md`, "Notices"). In a session nobody can answer, such as one started by
 `fiber ask`, `host.ask` returns declined.
 
 A session never sends drawing code to a client. An extension that draws

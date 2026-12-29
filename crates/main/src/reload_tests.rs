@@ -4267,6 +4267,14 @@ fn a_reload_that_newly_breaks_the_sandbox_reports_once() {
     fixture.rig.write_global(&broken(true));
     let prepared = fixture.prepare();
     let notices = sandbox_unavailable(&prepared);
+    assert!(
+        prepared.notices.iter().any(|notice| {
+            notice.message.starts_with("sandbox unavailable")
+                && notice.code.name() == "sandbox_unavailable"
+        }),
+        "{:?}",
+        prepared.notices
+    );
     // The session reports sandbox unavailability once (`docs/sandbox.md`,
     // "When the sandbox is unavailable").
     assert_eq!(
