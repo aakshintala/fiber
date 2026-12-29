@@ -311,7 +311,7 @@ pub fn matching(text: &str, bound: Duration) -> io::Result<Vec<u32>> {
         "refusing an empty command-line match: it matches every process the user owns"
     );
     let pgrep = support::spawn::spawn(
-        &mut Command::new("pgrep")
+        Command::new("pgrep")
             .args(["-f", "--", &pattern])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -539,7 +539,7 @@ const PS_TIMEOUT: &str = "<ps timed out>";
 /// group kills never reach the lookup.
 fn spawn_lookup(program: &str, args: &[&str]) -> io::Result<Child> {
     support::spawn::spawn(
-        &mut Command::new(program)
+        Command::new(program)
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

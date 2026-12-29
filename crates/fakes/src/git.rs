@@ -27,7 +27,7 @@ use crate::deadline::Deadline;
 )]
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let child = support::spawn::spawn(
-        &mut Command::new("git")
+        Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
             .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
             .args(["-c", "init.defaultBranch=main"])
@@ -63,7 +63,7 @@ pub fn repo(prefix: &str) -> TempDir {
 /// never reaches the test.
 pub fn branch_exists(repo: &Path, branch: &str) -> bool {
     let child = match support::spawn::spawn(
-        &mut Command::new("git")
+        Command::new("git")
             .arg("-C")
             .arg(repo)
             .args([

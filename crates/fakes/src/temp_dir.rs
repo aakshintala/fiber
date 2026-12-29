@@ -274,7 +274,7 @@ fn holders_message(path: &Path, owner: Option<&str>, holders: &[u32]) -> String 
 fn command_line(pid: u32) -> String {
     const GONE: &str = "<gone>";
     let mut child = match support::spawn::spawn(
-        &mut Command::new("ps")
+        Command::new("ps")
             .args(["-o", "args=", "-p", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

@@ -26,7 +26,7 @@ pub fn fifo(path: impl AsRef<Path>) {
     let path = path.as_ref();
     let what = format!("mkfifo {}", path.display());
     let child = match support::spawn::spawn(
-        &mut Command::new("mkfifo")
+        Command::new("mkfifo")
             .arg(path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
