@@ -2970,6 +2970,92 @@ fn prompt_waits_for_credential_labels_before_starting_a_turn() {
     );
 }
 
+/// The lines a `/clear` sends, after the status it needs has folded.
+fn clear_lines(app: &mut App) -> Vec<serde_json::Value> {
+    let mut status = crate::app::testkit::status(SESSION);
+    if let Line::Session(envelope) = &mut status {
+        envelope
+            .payload
+            .insert("model".to_owned(), serde_json::json!("fake/m"));
+    }
+    app.on_line(status);
+    sent(app.clear())
+}
+
+fn accepted(app: &mut App, id: &str, result: serde_json::Value) -> Vec<serde_json::Value> {
+    app.on_line(session_line(
+        "command_accepted",
+        serde_json::json!({"command_id": id, "result": result}),
+    ))
+    .iter()
+    .map(|line| serde_json::from_str(line).unwrap_or_default())
+    .collect()
+}
+
+fn id_of(line: &serde_json::Value) -> &str {
+    line["id"].as_str().unwrap_or_default()
+}
+
+fn command_of<'a>(lines: &'a [serde_json::Value], name: &str) -> &'a serde_json::Value {
+    lines
+        .iter()
+        .find(|line| line["command"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {lines:?}"))
+}
+
+#[test]
+fn a_held_prompt_goes_once_the_switch_is_accepted_and_returns_when_refused() {
+    for refused in [false, true] {
+        let mut app = connected(fake());
+        let ask = credential_ask(&mut app);
+        app.on_edit(Edit::Paste("after account switch".to_owned()));
+        assert!(sent(app.on_key(Key::Enter, now())).is_empty());
+        let lines = accepted(&mut app, &ask, labels_answer());
+        let switch = id_of(command_of(&lines, "credential")).to_owned();
+        assert!(lines.iter().all(|line| line["command"] != "prompt"));
+        if refused {
+            app.on_line(session_line(
+                "command_rejected",
+                serde_json::json!({"command_id": switch, "code": "busy", "message": "Busy."}),
+            ));
+            assert_eq!(app.draft.expand(), "after account switch");
+        } else {
+            let lines = accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+            command_of(&lines, "prompt");
+        }
+    }
+}
+
+#[test]
+fn clear_before_the_labels_answer_sends_the_switch_and_starts_on_the_new_label() {
+    let mut app = connected(fake());
+    let _ask = credential_ask(&mut app);
+    let lines = clear_lines(&mut app);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[0]["command"], "credential");
+    assert_eq!(lines[0]["args"]["label"], "home");
+    assert!(
+        lines[1].to_string().contains("credential=home"),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn clear_before_model_changed_folds_starts_on_the_new_label() {
+    let mut app = connected(fake());
+    let ask = credential_ask(&mut app);
+    let lines = accepted(&mut app, &ask, labels_answer());
+    let switch = id_of(command_of(&lines, "credential")).to_owned();
+    accepted(&mut app, &switch, serde_json::json!({"provider": "fake"}));
+    let lines = clear_lines(&mut app);
+    assert!(
+        command_of(&lines, "start")
+            .to_string()
+            .contains("credential=home"),
+        "{lines:?}"
+    );
+}
+
 #[test]
 fn credential_switch_answer_settles_its_tag() {
     use crate::app::Waiting;

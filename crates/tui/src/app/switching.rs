@@ -1,6 +1,7 @@
 //! The one message held while a command moves the terminal off the session
 //! on screen: `/fork`, `/clear` or `/cd` waiting for its answer
-//! (`docs/tui.md`, "Rewind").
+//! (`docs/tui.md`, "Rewind"), or while `/credential`'s switch is unanswered
+//! (`docs/tui.md`, "Swapped views").
 
 use contract::{ErrorCode, SessionId};
 
@@ -10,12 +11,17 @@ use crate::input::Draft;
 /// Why a held message was not sent when the connection ended.
 pub(super) const LINK_LOST: &str = "The connection was lost before your message was sent.";
 
-/// The command moving the terminal to another session.
+/// Why a held message was not sent when its session is no longer shown.
+const LEFT: &str = "You left the session before your message was sent.";
+
+/// The command a message waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Switch {
     Fork,
     Clear,
     Move,
+    /// An account switch: the terminal stays on its session.
+    Credential,
 }
 
 impl Switch {
@@ -25,6 +31,7 @@ impl Switch {
             Self::Fork => "the fork is still opening",
             Self::Clear => "the new session is still opening",
             Self::Move => "the session is still moving",
+            Self::Credential => "the account switch is still pending",
         }
     }
 }
@@ -78,6 +85,15 @@ impl Switching {
         let at = self.pending.iter().position(|pending| pending.id == id)?;
         Some(self.pending.remove(at))
     }
+
+    /// Where the wait that speaks for `session` is.
+    fn waiting_at(&self, session: &SessionId) -> Option<usize> {
+        let on = |pending: &Pending| pending.source == *session;
+        self.pending
+            .iter()
+            .position(|pending| on(pending) && pending.switch != Switch::Credential)
+            .or_else(|| self.pending.iter().position(on))
+    }
 }
 
 impl App {
@@ -101,14 +117,50 @@ impl App {
         }
     }
 
-    /// The switch waiting to move the terminal off the session on screen.
-    pub(super) fn switch_pending(&self) -> Option<Switch> {
-        let session = self.session()?;
+    /// Whether `id` is an account switch's wait.
+    pub(super) fn switch_waits_on_credential(&self, id: &str) -> bool {
         self.switching
             .pending
             .iter()
-            .find(|pending| pending.source == *session)
-            .map(|pending| pending.switch)
+            .any(|pending| pending.id == id && pending.switch == Switch::Credential)
+    }
+
+    /// The wait `old` goes on as the wait `new`, already started, keeping
+    /// its held message.
+    pub(super) fn switch_merged(&mut self, old: &str, new: &str) {
+        self.switching.take(new);
+        self.switch_retried(old, new);
+    }
+
+    /// The wait on the session on screen. A command moving off it wins over
+    /// an account switch: what is typed then belongs to the new session.
+    pub(super) fn switch_pending(&self) -> Option<Switch> {
+        let session = self.session()?;
+        let at = self.switching.waiting_at(session)?;
+        self.switching.pending.get(at).map(|pending| pending.switch)
+    }
+
+    /// Whether the account switch holds a message for the session on screen.
+    pub(super) fn credential_holds_message(&self) -> bool {
+        let session = self.session();
+        self.switching.pending.iter().any(|pending| {
+            pending.switch == Switch::Credential
+                && Some(&pending.source) == session
+                && pending.held.is_some()
+        })
+    }
+
+    /// The account switch `id` was accepted: the line sending its held
+    /// message, billed to the new label. A message whose session the person
+    /// left goes back in the box.
+    pub(super) fn switch_released(&mut self, id: &str) -> Option<String> {
+        let pending = self.switching.take(id)?;
+        let held = pending.held?;
+        if self.session() != Some(&pending.source) {
+            self.return_unsent(held, LEFT);
+            return None;
+        }
+        self.message_line(&pending.source, held)
     }
 
     /// Whether a switch is pending or the launch's session is still
@@ -135,7 +187,9 @@ impl App {
     pub(super) fn refuse_command_while_switching(&mut self, name: &str) -> bool {
         match (self.switch_pending(), name) {
             (Some(Switch::Clear), "clear") | (Some(Switch::Move), "cd") => false,
-            (Some(Switch::Fork | Switch::Clear | Switch::Move) | None, _) => {
+            // `/clear` carries the chosen label; a later choice replaces it.
+            (Some(Switch::Credential), "clear" | "credential") => false,
+            (Some(Switch::Fork | Switch::Clear | Switch::Move | Switch::Credential) | None, _) => {
                 self.refuse_while_switching()
             }
         }
@@ -149,9 +203,8 @@ impl App {
         };
         let oldest = self
             .switching
-            .pending
-            .iter_mut()
-            .find(|pending| pending.source == session);
+            .waiting_at(&session)
+            .and_then(|at| self.switching.pending.get_mut(at));
         match oldest {
             Some(pending) if pending.held.is_none() && !pending.unanswered => {
                 pending.held = Some(std::mem::take(&mut self.draft));
@@ -221,13 +274,13 @@ impl App {
         let Some(held) = self.switching.take(id).and_then(|pending| pending.held) else {
             return;
         };
-        self.return_unsent(held, "You left the session before your message was sent.");
+        self.return_unsent(held, LEFT);
     }
 
     /// The connection ended: every held message goes back in the box, to
     /// be sent only by a new Enter. A fork or a move is resent on
-    /// reconnect, so its wait stays; `/clear`'s `start` is not resent, so
-    /// its wait ends.
+    /// reconnect, so its wait stays; `/clear`'s `start` and an account
+    /// switch are not resent, so their waits end.
     pub(super) fn switch_link_lost(&mut self) {
         let held: Vec<Draft> = self
             .switching
@@ -237,7 +290,8 @@ impl App {
             .collect();
         self.switching
             .pending
-            .retain(|pending| pending.switch != Switch::Clear);
+            .retain(|pending| !matches!(pending.switch, Switch::Clear | Switch::Credential));
+        self.panel_state.choice_dropped();
         for draft in held {
             self.return_unsent(draft, LINK_LOST);
         }

@@ -2657,6 +2657,9 @@ impl App {
         } else {
             Vec::new()
         };
+        // An account switch holds a message until it is answered, from
+        // whichever session is on screen by then.
+        send.extend(self.credential_released(envelope));
         // A `model` command's acceptance settles what it waited on,
         // from its own session: choosing may span a switch, but a late
         // accept after one, or another session's, names no row.
@@ -2718,6 +2721,12 @@ impl App {
             return send;
         }
         send.extend(self.panel_line(envelope, answer));
+        if envelope.kind() == EventKind::ModelChanged
+            && let Some(changed) = read!(envelope, contract::events::ModelChanged)
+        {
+            self.panel_state
+                .choice_folded(changed.after.credential.as_deref());
+        }
         self.pwd_arrived(envelope);
         self.first_block_notice(envelope);
         self.items_line(envelope);

@@ -3,6 +3,7 @@
 //! accepted switch can write the global label.
 
 use super::{App, Effect, Open};
+use crate::app::switching::Switch;
 use crate::app::{Kind, session_line};
 use crate::input::Draft;
 use crate::keys::Key;
@@ -251,7 +252,7 @@ impl App {
     pub(in crate::app) fn credential_command(&mut self, rest: &str) -> Effect {
         let label = rest.trim();
         if label.is_empty() {
-            self.config_views.credential.ask = None;
+            self.drop_credential_ask();
             return self.open_config_view(super::ConfigView::Credential);
         }
         let Some((session, _)) = self.command_session() else {
@@ -267,6 +268,18 @@ impl App {
             .pending
             .insert(id.clone(), (Kind::Command, std::mem::take(&mut self.draft)));
         self.outbox.wait(&id, crate::app::Waiting::Credentials);
+        // The wait starts before the old one ends, so a held message stays.
+        let old = self.config_views.credential.ask.as_ref();
+        match old
+            .filter(|old| old.session == session)
+            .map(|old| old.id.clone())
+        {
+            Some(old) => self.switch_retried(&old, &id),
+            None => {
+                self.drop_credential_ask();
+                self.switch_sent(&id, session.clone(), Switch::Credential);
+            }
+        }
         self.config_views.credential.ask = Some(Ask {
             id,
             session,
@@ -334,23 +347,99 @@ impl App {
             return Vec::new();
         };
         self.say_cache_rebuild(Some(&label) != labels.credential.as_ref());
+        let (id, line) = self.send_credential(&session, label, session_only);
+        self.switch_sent(&id, session, Switch::Credential);
+        vec![line]
+    }
+
+    /// The `credential` command for `session`, its save and chosen label
+    /// noted. The caller starts the wait.
+    fn send_credential(
+        &mut self,
+        session: &SessionId,
+        label: String,
+        session_only: bool,
+    ) -> (String, String) {
         let id = support::mint("c_");
         let line = session_line(
             &contract::CommandId(id.clone()),
-            &session,
+            session,
             Command::Credential(CredentialArgs {
-                label: label.to_owned(),
+                label: label.clone(),
             }),
         );
         self.outbox
             .pending
             .insert(id.clone(), (Kind::Command, Draft::default()));
         self.outbox.wait(&id, crate::app::Waiting::CredentialSwitch);
+        self.panel_state.choose_credential(&id, &label);
         self.config_views.credential.save = None;
         if !session_only {
-            self.config_views.credential.save = Some(Save { id, label });
+            self.config_views.credential.save = Some(Save {
+                id: id.clone(),
+                label,
+            });
         }
-        vec![line]
+        (id, line)
+    }
+
+    /// Sends the switch still waiting for its labels answer, so a command
+    /// about to leave `session` neither drops it nor overtakes it.
+    pub(in crate::app) fn flush_credential_ask(
+        &mut self,
+        session: &SessionId,
+    ) -> Option<crate::app::Sent> {
+        let ask = self
+            .config_views
+            .credential
+            .ask
+            .take_if(|ask| ask.session == *session)?;
+        let (id, line) = self.send_credential(session, ask.label, false);
+        self.switch_retried(&ask.id, &id);
+        Some(crate::app::Sent {
+            id: contract::CommandId(id),
+            line,
+        })
+    }
+
+    /// Forgets the unanswered labels query and ends its wait.
+    fn drop_credential_ask(&mut self) {
+        if let Some(ask) = self.config_views.credential.ask.take() {
+            self.switch_failed(&ask.id);
+        }
+    }
+
+    /// Ends the wait an answer to `id` settles, from whichever session it
+    /// comes: the line sending a held message, if it may go now. The labels
+    /// answer of the session on screen goes on to send the switch.
+    pub(in crate::app) fn credential_released(&mut self, envelope: &Envelope) -> Option<String> {
+        let accepted = match envelope.kind() {
+            contract::events::EventKind::CommandAccepted => true,
+            contract::events::EventKind::CommandRejected => false,
+            _ => return None,
+        };
+        let id = envelope.payload.get("command_id")?.as_str()?;
+        let ask = self.config_views.credential.ask.as_ref();
+        if let Some(ask) = ask.filter(|ask| ask.id == id) {
+            let here = self.session() == Some(&ask.session);
+            if !accepted {
+                self.switch_failed(id);
+            } else if !here {
+                self.config_views.credential.ask = None;
+                self.switch_abandoned(id);
+            }
+            return None;
+        }
+        if !self.switch_waits_on_credential(id) {
+            return None;
+        }
+        if accepted {
+            self.panel_state.choice_accepted(id);
+            return self.switch_released(id);
+        }
+        self.panel_state.choice_refused(id);
+        self.switch_failed(id);
+        None
     }
 
     fn say_cache_rebuild(&mut self, changed: bool) {
@@ -372,6 +461,10 @@ impl App {
     pub(in crate::app) fn credential_hub_refused(&mut self, id: &str) {
         Waits::take(&mut self.config_views.credential.save, id, |save| &save.id);
         Waits::take(&mut self.config_views.credential.ask, id, |ask| &ask.id);
+        if self.switch_waits_on_credential(id) {
+            self.panel_state.choice_refused(id);
+            self.switch_failed(id);
+        }
     }
 
     /// Saves only the newest switch under the provider that admitted it.
@@ -435,7 +528,18 @@ impl App {
                         |ask| &ask.id,
                     ) && self.session() == Some(&ask.session)
                     {
-                        return self.credential_switch(&labels, ask.label, false);
+                        let send = self.credential_switch(&labels, ask.label, false);
+                        // The switch's own wait takes over, with any held message.
+                        match send
+                            .first()
+                            .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                            .as_ref()
+                            .and_then(|line| line["id"].as_str())
+                        {
+                            Some(id) => self.switch_merged(&ask.id, id),
+                            None => self.switch_failed(&ask.id),
+                        }
+                        return send;
                     }
                 }
                 contract::events::CommandAcknowledgement::CommandRejected => {
