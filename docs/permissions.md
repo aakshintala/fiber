@@ -369,6 +369,11 @@ name when an earlier shown edit call in this session changed that same file,
 as established by its arguments. This accepts the loss of pre-session
 uncommitted changes in that file; saving a patch first is not required. A
 claimed but unshown edit or a shell formatter alone does not qualify.
+The exception never covers `git checkout --ours` or `--theirs` on a file after
+a shown edit call resolved its merge conflict: that overwrites the resolution,
+and it is blocked. So is `--ours` or `--theirs` on a whole tree, or when no
+conflict is shown. Taking a side of a named conflicted file that no shown edit
+resolved is judged as before.
 Restoring an unshown file, `git reset --hard` and `git checkout -- .` remain
 blocked, as do other harms in a chained call.
 
