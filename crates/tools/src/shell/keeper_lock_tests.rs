@@ -1235,3 +1235,225 @@ fn a_leftover_without_group_or_hold_keeps_the_recorded_folders() {
         .expect("the leftover's exit frees the active lock");
     watch.stand_down(fakes::Deadline::after(WAIT));
 }
+
+/// A confined command with a baseline: what each signal test below starts
+/// from.
+#[cfg(target_os = "linux")]
+struct Confined {
+    work: fakes::TempDir,
+    extra: fakes::TempDir,
+    settings_home: sandbox_home::SandboxHome,
+    handle: std::sync::Arc<ProtectedPaths>,
+    dir: baseline::StatePaths,
+}
+
+#[cfg(target_os = "linux")]
+impl Confined {
+    fn new() -> Self {
+        let work = fakes::TempDir::new("fiber-keeper-lock-signal");
+        let extra = fakes::TempDir::new("fiber-keeper-lock-signal-extra");
+        std::fs::create_dir_all(work.path().join(".fiber")).expect("fiber dir created");
+        let state_home = work.path().join("state-home");
+        let (handle, _) = ProtectedPaths::open(
+            &state_home,
+            work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("open recovers");
+        let dir = baseline::state_paths(
+            &state_home,
+            work.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("state paths");
+        Self {
+            work,
+            extra,
+            settings_home: sandbox_home::SandboxHome::protected(),
+            handle,
+            dir,
+        }
+    }
+
+    fn begin(&self) -> Begin {
+        self.handle
+            .begin_tracked(
+                self.work.path(),
+                "git",
+                crate::BASELINE_IDENTITY_BOUND,
+                &support::clock::System,
+            )
+            .expect("begin probes")
+    }
+
+    fn spawn(&self, script: String) -> (Child, support::group::Listing, super::SpawnStreams) {
+        crate::keeper_spawn(&contract::keeper::Spawn {
+            id: "keeper-lock-signal".to_owned(),
+            program: PathBuf::from("/bin/bash"),
+            args: vec!["-c".to_owned(), script],
+            cwd: self.work.path().to_path_buf(),
+            env: Vec::new(),
+            stdin: contract::keeper::HostStdin::Null,
+            timeout_ms: None,
+            output_cap: OUTPUT_CAP,
+            sandbox: Some(contract::keeper::Sandbox {
+                enabled: true,
+                allow_write: vec![self.extra.path().to_path_buf()],
+                deny_read: Vec::new(),
+                fiber_home: self.settings_home.fiber_home().to_path_buf(),
+                workspace: self.work.path().to_path_buf(),
+                baseline: Some(self.dir.baseline.clone()),
+            }),
+        })
+        .expect("the command spawns")
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn reap_within(mut child: Child) -> std::process::ExitStatus {
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait()));
+    fakes::Deadline::after(WAIT)
+        .recv(&finished)
+        .expect("the signalled command ends")
+        .expect("the command reaps")
+}
+
+/// `docs/sandbox.md`, "Protected paths": the guardian leads no group the
+/// command is in, so killing the command's group leaves it holding the lock
+/// for a leftover in another session.
+#[cfg(target_os = "linux")]
+#[test]
+fn killing_the_command_group_keeps_a_leftovers_folders_recorded() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let confined = Confined::new();
+    let first = confined.begin();
+    let ready = Ready::new(confined.work.path());
+    let release_path = confined.work.path().join("release.fifo");
+    let park_path = confined.work.path().join("park.fifo");
+    fakes::fifo(&release_path);
+    fakes::fifo(&park_path);
+    let hold_open = |path: &Path| {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .expect("the FIFO opens")
+    };
+    let mut release = hold_open(&release_path);
+    let _park = hold_open(&park_path);
+    let token = format!("fiber-keeper-lock-group-{}", std::process::id());
+    let matching = fakes::Watchdog::matching(&token);
+    let leftover = format!(
+        "# {token}\nfor f in /proc/$$/fd/*; do case \"$(readlink \"$f\")\" in *active.lock) n=${{f##*/}}; exec {{n}}>&-;; esac; done; exec 3< {release}; echo $$ >> {ready}; read -r line <&3",
+        release = fakes::shell_quote(&release_path),
+        ready = fakes::shell_quote(ready.path()),
+    );
+    let (child, _listing, _streams) = confined.spawn(format!(
+        "setsid bash -c {} </dev/null >/dev/null 2>&1 &\nread -r line < {}",
+        fakes::shell_quote(Path::new(&leftover)),
+        fakes::shell_quote(&park_path),
+    ));
+    let group = child.id();
+    let command_watch = fakes::Watchdog::group(group);
+    let leftover_group = ready.wait(fakes::Deadline::after(WAIT))[0];
+    let leftover_watch = fakes::Watchdog::group(leftover_group);
+    matching.stand_down(fakes::Deadline::after(WAIT));
+    let folders = || {
+        baseline::read_baseline(&confined.dir.baseline)
+            .expect("the baseline reads")
+            .writable_folders
+    };
+    let recorded = folders();
+
+    support::group::signal(group, rustix::process::Signal::KILL).expect("the group is killed");
+    let status = reap_within(child);
+    assert_eq!(status.signal(), Some(9), "got {status}");
+    // Every member is gone and has closed its files, so a guardian the kill
+    // reached no longer holds the lock.
+    assert!(
+        fakes::group_empties(group, fakes::Deadline::after(WAIT)),
+        "the command's group empties"
+    );
+    command_watch.stand_down(fakes::Deadline::after(WAIT));
+
+    let report = first.guard.finish();
+    assert!(report.is_empty(), "nothing changed, got {report:?}");
+    let next = confined.begin();
+    assert_eq!(
+        folders(),
+        recorded,
+        "the leftover keeps its writable folders recorded"
+    );
+    next.guard.release();
+    release
+        .write_all(b"\n")
+        .expect("the release reaches the leftover");
+    let (done, released) = mpsc::channel();
+    let active = confined.dir.active_lock.clone();
+    thread::spawn(move || {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&active)
+            .expect("the lock opens");
+        file.lock().expect("the lock frees");
+        done.send(())
+    });
+    fakes::Deadline::after(WAIT)
+        .recv(&released)
+        .expect("the leftover's exit frees the active lock");
+    leftover_watch.stand_down(fakes::Deadline::after(WAIT));
+}
+
+/// Runs a confined command that installs `setup`, parks, and then has its
+/// group sent `SIGTERM`; answers how `Child::wait` saw it end.
+#[cfg(target_os = "linux")]
+fn terminated(setup: &str) -> std::process::ExitStatus {
+    let confined = Confined::new();
+    // The call's snapshot: the spawn's baseline is the one it records.
+    let _first = confined.begin();
+    let ready = Ready::new(confined.work.path());
+    let park_path = confined.work.path().join("park.fifo");
+    fakes::fifo(&park_path);
+    let _park = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&park_path)
+        .expect("the FIFO opens");
+    let (child, _listing, _streams) = confined.spawn(format!(
+        "{setup}exec 3< {}; echo $$ >> {}; read -r line <&3",
+        fakes::shell_quote(&park_path),
+        fakes::shell_quote(ready.path()),
+    ));
+    let group = child.id();
+    let watch = fakes::Watchdog::group(group);
+    ready.wait(fakes::Deadline::after(WAIT));
+    support::group::signal(group, rustix::process::Signal::TERM).expect("the group is signalled");
+    let status = reap_within(child);
+    assert!(
+        fakes::group_empties(group, fakes::Deadline::after(WAIT)),
+        "the command's group empties"
+    );
+    watch.stand_down(fakes::Deadline::after(WAIT));
+    status
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_command_killed_by_sigterm_reports_that_signal() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let status = terminated("");
+    assert_eq!(status.signal(), Some(15), "got {status}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_command_that_traps_sigterm_reports_its_own_exit() {
+    let status = terminated("trap 'exit 7' TERM; ");
+    assert_eq!(status.code(), Some(7), "got {status}");
+}

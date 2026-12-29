@@ -115,10 +115,15 @@ fn relay(read: RawFd) -> ! {
             libc::sigemptyset(&raw mut set);
             libc::sigaddset(&raw mut set, signal);
             libc::sigprocmask(libc::SIG_UNBLOCK, &raw const set, std::ptr::null_mut());
-            // Not `raise`: the raw fork leaves libc's cached thread id stale.
-            libc::kill(libc::getpid(), signal);
-            libc::_exit(128 + signal);
         }
+        // Not `raise`: the raw fork leaves libc's cached thread id stale.
+        // A real-time signal has no named value and ends as `128 + signal`.
+        if let Some(named) = rustix::process::Signal::from_named_raw(signal) {
+            // A failure leaves the exit below; nothing here may report it.
+            let _sent = support::group::signal_process(std::process::id(), named);
+        }
+        // SAFETY: `_exit` runs no handler.
+        unsafe { libc::_exit(128 + signal) }
     }
     // SAFETY: `_exit` runs no handler.
     unsafe { libc::_exit(libc::WEXITSTATUS(status)) }
