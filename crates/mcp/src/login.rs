@@ -10,7 +10,7 @@
 mod callback;
 mod discovery;
 
-use callback::wait_callback;
+use callback::{SILENT_POLLS, wait_callback_within};
 use discovery::discover;
 
 use std::io::Read;
@@ -653,13 +653,21 @@ pub fn login_observed(
     clock: &dyn Clock,
     debug: Option<Arc<dyn DebugLog>>,
 ) -> Result<(), LoginError> {
-    login_with_random(files, url, present, clock, debug, &|bytes| {
-        SystemRandom::new().fill(bytes)
-    })
+    login_with_random(
+        files,
+        url,
+        present,
+        clock,
+        debug,
+        &|bytes| SystemRandom::new().fill(bytes),
+        SILENT_POLLS,
+    )
 }
 
 /// The login with its random source as a parameter, so a test can fail
-/// it: `login` runs it on the platform source.
+/// it, and the callback's silent-poll count, so a test can drop an idle
+/// connection sooner: `login` runs it on the platform source and
+/// [`SILENT_POLLS`].
 fn login_with_random(
     files: &dyn TokenFiles,
     url: &str,
@@ -667,6 +675,7 @@ fn login_with_random(
     clock: &dyn Clock,
     debug: Option<Arc<dyn DebugLog>>,
     fill: &dyn Fn(&mut [u8]) -> Result<(), ring::error::Unspecified>,
+    silent_polls: u32,
 ) -> Result<(), LoginError> {
     if url_has_userinfo(url) {
         return Err(LoginError::Userinfo);
@@ -724,7 +733,7 @@ fn login_with_random(
         .now()
         .checked_add(CALLBACK_WAIT)
         .unwrap_or(clock.now());
-    let code = wait_callback(&listener, clock, deadline, &state)?;
+    let code = wait_callback_within(&listener, clock, deadline, &state, silent_polls)?;
     exchange(
         files,
         &found.token_endpoint,
