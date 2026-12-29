@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 #[cfg(test)]
@@ -168,17 +168,30 @@ struct Held {
     file: File,
     /// The bytes read: always the end of a complete line.
     end: u64,
+    /// The last complete line read, which ends at `end`.
+    last: Vec<u8>,
     rows: Vec<RecentRow>,
 }
 
 impl Held {
-    /// Whether `found`, the file now at the path, is the one read, still at
-    /// least as long as what was read. Nothing in Fiber rewrites the file;
-    /// a replaced or shortened one is read again from its start.
+    /// Whether `found`, the file now at the path, is the one read and still
+    /// holds the last line read where it was. Nothing in Fiber rewrites the
+    /// file; a replaced, shortened or overwritten one is read again from its
+    /// start. Only that line is compared, so a request never reads the whole
+    /// file again.
     fn reads(&self, found: &Metadata) -> bool {
         self.file.metadata().is_ok_and(|held| {
             (held.dev(), held.ino()) == (found.dev(), found.ino()) && found.len() >= self.end
-        })
+        }) && self.holds_last()
+    }
+
+    /// Whether the bytes ending at `end` are still the last line read.
+    fn holds_last(&self) -> bool {
+        let mut now = vec![0; self.last.len()];
+        self.file
+            .read_exact_at(&mut now, self.end - self.last.len() as u64)
+            .is_ok()
+            && now == self.last
     }
 
     /// Reads the complete lines appended since the last read, and returns
@@ -195,6 +208,7 @@ impl Held {
             }
             self.end += read as u64;
             self.rows.extend(parse_row(&line));
+            std::mem::swap(&mut self.last, &mut line);
         }
     }
 }
@@ -222,6 +236,7 @@ impl RecentIndex {
                 Ok(file) => Held {
                     file,
                     end: 0,
+                    last: Vec::new(),
                     rows: Vec::new(),
                 },
                 Err(_) => return Vec::new(),
