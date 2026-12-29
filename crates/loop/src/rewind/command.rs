@@ -53,10 +53,6 @@ impl Loop {
     /// session, appends `rewound`, sets `rewound`, drains what came after,
     /// and only then accepts, so the acknowledgement is sent after
     /// `rewound` is written.
-    #[allow(
-        clippy::expect_used,
-        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
-    )]
     pub(crate) fn take_rewind(
         &mut self,
         id: contract::CommandId,
@@ -64,35 +60,9 @@ impl Loop {
         ack: Ack,
         input: &TurnInput,
     ) -> Result<(), Error> {
-        if self.closing {
-            reject(ack, ErrorCode::Closing, crate::inbox::CLOSING);
+        let Some((ack, own)) = self.open_transition(ack, input, TURN_RUNNING, DELEGATE)? else {
             return Ok(());
-        }
-        // A turn about to start: the drain already admitted a prompt or a
-        // steer.
-        if !input.pieces.is_empty() {
-            reject(ack, ErrorCode::Busy, TURN_RUNNING);
-            return Ok(());
-        }
-        // The pre-write check: a malformed line anywhere in the own log
-        // refuses the rewind `log_corrupt` before any write below.
-        let own_lines = log::read(self.log.dir())?;
-        let Some(first) = own_lines.first() else {
-            return Err(Error::NoSessionStarted);
         };
-        if first.kind() != EventKind::SessionStarted {
-            return Err(Error::NoSessionStarted);
-        }
-        let Some(Event::SessionStarted(started)) =
-            Event::from_envelope(first).map_err(Error::Unreadable)?
-        else {
-            return Err(Error::NoSessionStarted);
-        };
-        if started.parent.is_some() {
-            reject(ack, ErrorCode::DelegateSession, DELEGATE);
-            return Ok(());
-        }
-        let own = first.session_id.clone();
         let (from_session, requested, summarise, at_end) = match &args {
             RewindArgs::Rewind {
                 from_session_id,
@@ -131,14 +101,7 @@ impl Loop {
         } else {
             None
         };
-        self.write_last_settled()?;
-        // No session message enters after this: one admitted before it and
-        // still behind the `rewind` is dropped with the drain below.
-        self.close_admission();
-        self.close_extension_starts();
-        self.stop_jobs_for_rewind()?;
-        let new_session_id =
-            SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id");
+        let new_session_id = self.stop_for_transition(Self::stop_jobs_for_rewind)?;
         // `rewound` names the point's session only for an ancestor point:
         // for this session's own point the key is absent.
         let from_session_id = (target.session != own).then(|| target.session.clone());
@@ -156,6 +119,68 @@ impl Loop {
         }
         (ack.0)(Ok(Some(CommandResult::Rewind { new_session_id })));
         Ok(())
+    }
+
+    /// The checks `rewind` and `change_workspace` open with, in order: a
+    /// closing loop, a turn about to start, a readable own log and a
+    /// delegate. `None` once `ack` has been refused; otherwise `ack` and
+    /// this session's own id. Nothing is written.
+    pub(crate) fn open_transition(
+        &self,
+        ack: Ack,
+        input: &TurnInput,
+        turn_running: &str,
+        delegate: &str,
+    ) -> Result<Option<(Ack, SessionId)>, Error> {
+        if self.closing {
+            reject(ack, ErrorCode::Closing, crate::inbox::CLOSING);
+            return Ok(None);
+        }
+        // A turn about to start: the drain already admitted a prompt or a
+        // steer.
+        if !input.pieces.is_empty() {
+            reject(ack, ErrorCode::Busy, turn_running);
+            return Ok(None);
+        }
+        // The pre-write check: a malformed line anywhere in the own log
+        // refuses the command `log_corrupt` before any write.
+        let own_lines = log::read(self.log.dir())?;
+        let Some(first) = own_lines.first() else {
+            return Err(Error::NoSessionStarted);
+        };
+        if first.kind() != EventKind::SessionStarted {
+            return Err(Error::NoSessionStarted);
+        }
+        let Some(Event::SessionStarted(started)) =
+            Event::from_envelope(first).map_err(Error::Unreadable)?
+        else {
+            return Err(Error::NoSessionStarted);
+        };
+        if started.parent.is_some() {
+            reject(ack, ErrorCode::DelegateSession, delegate);
+            return Ok(None);
+        }
+        Ok(Some((ack, first.session_id.clone())))
+    }
+
+    /// The stop before a transition's last line: writes what settled,
+    /// closes admission, stops every running job with `stop_jobs` and mints
+    /// the new session's id.
+    #[allow(
+        clippy::expect_used,
+        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+    )]
+    pub(crate) fn stop_for_transition(
+        &mut self,
+        stop_jobs: fn(&mut Self) -> Result<(), Error>,
+    ) -> Result<SessionId, Error> {
+        self.write_last_settled()?;
+        // No session message enters after this: one admitted before it and
+        // still behind the command is dropped with the caller's drain.
+        self.close_admission();
+        self.close_extension_starts();
+        stop_jobs(self)?;
+        Ok(SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id"))
     }
 
     /// The log the point counts in: this session's own log, or the ancestor
