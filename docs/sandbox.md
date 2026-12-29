@@ -54,7 +54,11 @@ the person's `sandbox.deny_read` paths.
   leads out. A linked worktree needs Git metadata outside its workspace:
   its git directory and the shared `objects/`, `refs/` and `logs/`
   subdirectories. These grants do not grant the shared directory as a whole
-  or socket access for pushes.
+  or socket access for pushes. So on Linux a `git commit` in a linked
+  worktree can print `Unable to create '…/packed-refs.lock': Permission
+  denied`: Git asks for that lock in the shared directory while it cleans up
+  its merge state. When the command exits 0, the commit succeeded and there is
+  nothing to redo.
   Linux has two limits. Below Landlock ABI 3 (before Linux 6.2) a confined
   call can still truncate a file outside those paths that the person may
   write. On every kernel it can still change the mode (`chmod`) of a file

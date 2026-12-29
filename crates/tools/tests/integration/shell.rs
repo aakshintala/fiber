@@ -3882,6 +3882,16 @@ fn a_confined_git_add_and_commit_succeed_in_a_checkout_and_a_worktree() {
             fakes::git::git(checkout, &["log", "--format=%s"]).contains(name),
             "the commit is in the {name}'s log"
         );
+        // `docs/sandbox.md`, "What it cannot do": the one refusal a worktree
+        // commit may print is for the shared `packed-refs.lock`.
+        assert!(
+            text(&committed)
+                .lines()
+                .filter(|line| line.contains("Permission denied"))
+                .all(|line| name == "worktree" && line.contains("/repo/.git/packed-refs.lock'")),
+            "a confined commit in a {name} prints no other refusal: {}",
+            text(&committed)
+        );
 
         let write = confined("echo x > /dev/urandom");
         assert!(write.error.is_some(), "a write to /dev/urandom is refused");
