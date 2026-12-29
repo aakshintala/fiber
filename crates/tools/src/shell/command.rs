@@ -716,15 +716,11 @@ fn build_inner(
                 }));
             }
             Ok(()) => {
-                // The active shared hold crosses keeper death
-                // (`docs/tools.md`, "The keeper"): the child inherits
-                // its own copy, so a recovery probe sees WouldBlock
-                // while the command lives. Hold-first: the take runs
-                // before prepare reads the baseline, so a recovery that
-                // won the race fails the spawn closed below instead of
-                // running unprotected.
-                let inherited = match baseline {
-                    Some(path) => Some(super::sandbox::protected::inherit_active(path).map_err(
+                // Hold-first: this take runs before prepare reads the
+                // baseline, so a recovery that won the race fails the spawn
+                // closed below instead of running unprotected.
+                let gate = match baseline {
+                    Some(path) => Some(super::sandbox::protected::gate_active(path).map_err(
                         |error| {
                             std::io::Error::other(SandboxApply {
                                 cause: error.to_string(),
@@ -734,7 +730,7 @@ fn build_inner(
                     None => None,
                 };
                 match super::sandbox::prepare(sandbox_settings, sandbox_workspace, baseline) {
-                    Ok(prepared) => Some((prepared, inherited)),
+                    Ok(prepared) => Some((prepared, gate)),
                     Err(cause) => {
                         return Err(std::io::Error::other(SandboxApply {
                             cause: cause.to_string(),
@@ -752,13 +748,36 @@ fn build_inner(
     // failure to tell an apply failure from an exec failure.
     #[cfg(target_os = "linux")]
     let mut sentinel_parent: Option<std::os::unix::net::UnixStream> = None;
+    // Held from the child's hold being opened until the parent's copy of it
+    // is closed, so no other child copies it.
     #[cfg(target_os = "linux")]
-    if let Some((prepared, inherited)) = prepared {
+    let mut spawn_lock = None;
+    #[cfg(not(target_os = "linux"))]
+    let spawn_lock = None;
+    // Kept until the confined child holds the active lock itself.
+    #[cfg(target_os = "linux")]
+    let mut _gate = None;
+    #[cfg(target_os = "linux")]
+    if let Some((prepared, gate)) = prepared {
+        _gate = gate;
         let (parent, child) = support::spawn::socket_pair()?;
         set_cloexec(&parent)?;
         set_cloexec(&child)?;
         sentinel_parent = Some(parent);
         let mut policy = prepared;
+        // The active shared hold crosses keeper death (`docs/tools.md`,
+        // "The keeper"): the child inherits it, so a recovery probe sees
+        // WouldBlock while the command lives. Taken after the socket pair,
+        // whose creation takes the spawn lock itself.
+        spawn_lock = baseline.map(|_| support::spawn::hold());
+        let inherited = baseline
+            .map(super::sandbox::protected::inherit_active)
+            .transpose()
+            .map_err(|error| {
+                std::io::Error::other(SandboxApply {
+                    cause: error.to_string(),
+                })
+            })?;
         #[allow(
             unsafe_code,
             reason = "installs the prepared Linux policy between fork and exec"
@@ -791,13 +810,21 @@ fn build_inner(
             });
         }
     }
-    let (child, listing) = match support::group::spawn(&mut cmd) {
+    // Either way `cmd` is dropped here. The parent drops every write end, or
+    // every secondary, so EOF arrives when the last holder exits. The
+    // pre_exec closure owns the sentinel's child stream, so it closes before
+    // the sentinel is read below.
+    let spawned = match spawn_lock {
+        Some(held) => support::group::spawn_last(held, cmd),
+        None => {
+            let spawned = support::group::spawn(&mut cmd);
+            drop(cmd);
+            spawned
+        }
+    };
+    let (child, listing) = match spawned {
         Ok(started) => started,
         Err(error) => {
-            // Drop the parent-held pre_exec closure before waiting for the
-            // sentinel. It owns the child stream; without closing that peer,
-            // a failed write would leave the reader waiting forever.
-            drop(cmd);
             #[cfg(target_os = "linux")]
             if let Some(parent) = sentinel_parent
                 && let Some(marker) = read_sentinel(parent)
@@ -807,9 +834,6 @@ fn build_inner(
             return Err(error.into());
         }
     };
-    // The parent drops every write end, or every secondary, so EOF arrives
-    // when the last holder exits.
-    drop(cmd);
 
     Ok((child, listing, streams))
 }

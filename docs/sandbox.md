@@ -262,12 +262,13 @@ non-blocking, so a call ending under the baseline lock cannot deadlock a
 call starting under the active lock. A recovery releases its active-lock probe
 before the baseline lock, so a call queued on the baseline lock never finds
 the probe held and reads the baseline the recovery just removed as a live
-call's. Active-lock probes at start, recovery and end also hold the process
-spawn lock: the baseline lock alone cannot exclude an unrelated child fork
-that temporarily copies an active descriptor. Linux spawns use fork and an
-exec-status pipe so the spawn lock covers that child's close-on-exec cleanup,
-not just the early return of the posix_spawn fast path. The inherited active
-hold deliberately kept by a confined child still counts as a live call.
+call's. A child that an unrelated spawn forks shares the lock on every
+descriptor open at that moment, and Linux may release its copy after that
+spawn has returned. So Fiber unlocks each of its own holds and probes before
+closing it, which releases the lock for every copy at once. The one hold
+Fiber never unlocks is the one a confined child inherits: Fiber opens it,
+starts the child and closes its own copy under the process spawn lock, so no
+other child copies it. That inherited hold still counts as a live call.
 Evidence: [call-open lock races](../research/sandbox/call-open-locks.md).
 
 The supervisor restores paths after collecting the call's final output,

@@ -22,7 +22,8 @@
 //! lock for the confined child to inherit, so the baseline stays fixed
 //! while any child of a dead keeper still runs. Every active probe is
 //! non-blocking, so an ending call waiting on the baseline lock cannot
-//! deadlock a beginning call.
+//! deadlock a beginning call. Fiber unlocks each of its own holds and probes
+//! before closing it ([`ActiveLock`]).
 //!
 //! A `call-open` file beside the baseline tells a dead call's baseline from
 //! a finished one's. A call that finds no holder writes it with the fresh
@@ -136,6 +137,36 @@ pub(crate) struct Begin {
     pub guard: Guard,
 }
 
+/// Fiber's own hold or probe of `active.lock`, never one a child is meant to
+/// keep. A `flock` belongs to the open file description, which every child
+/// forked while it is open shares until the kernel releases that child's copy,
+/// possibly after the child's exec-status pipe has closed. Closing Fiber's
+/// descriptor therefore need not release the lock. `LOCK_UN` releases it for
+/// every copy before it returns, so dropping this unlocks first.
+#[derive(Debug)]
+pub(crate) struct ActiveLock(File);
+
+impl ActiveLock {
+    fn open(path: &Path) -> io::Result<Self> {
+        baseline::open_lock(path).map(Self)
+    }
+}
+
+impl std::ops::Deref for ActiveLock {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for ActiveLock {
+    fn drop(&mut self) {
+        // A failed unlock leaves the close that follows to release the lock.
+        let _unlocked = self.0.unlock();
+    }
+}
+
 /// Owns the call's active shared lock until its end. Consumed exactly once:
 /// the foreground path and the background job's common finish path each
 /// take it once, and dropping it without finishing only releases the lock.
@@ -144,7 +175,7 @@ pub(crate) struct Guard {
     /// The project's state files.
     pub(crate) dir: baseline::StatePaths,
     /// The active lock, shared for the call's life.
-    active: File,
+    active: ActiveLock,
     /// What a stale baseline left behind, restored on the way in and
     /// reported with the call's own end. Never holds a failure: a failed
     /// restore refuses the call before this guard exists.
@@ -452,7 +483,7 @@ impl ProtectedPaths {
         baseline::create_dir(&dir.dir).map_err(setup)?;
         let baseline_file = baseline::open_lock(&dir.baseline_lock).map_err(setup)?;
         baseline_file.lock().map_err(setup)?;
-        let active_file = baseline::open_lock(&dir.active_lock).map_err(setup)?;
+        let active_file = ActiveLock::open(&dir.active_lock).map_err(setup)?;
         let probe = {
             let _no_child_forking = support::spawn::hold();
             active_file.try_lock()
@@ -905,7 +936,7 @@ impl Guard {
             restored,
             failed: end.failed,
         };
-        // Releasing the descriptor releases the shared active take.
+        // Dropping the hold unlocks the shared active take.
         drop(active);
         report
     }
@@ -971,13 +1002,13 @@ fn remove_call_open(dir: &baseline::StatePaths) -> io::Result<()> {
 /// another call is active and the mark stays for it. The probe is dropped
 /// before the caller releases the baseline lock.
 ///
-/// The probe runs under the spawn lock. A child another thread starts holds a
-/// copy of this call's descriptor until it execs, and a probe made then would
-/// read that copy as a live call and keep the mark for good.
-fn close_call(dir: &baseline::StatePaths, active: File) -> Result<(), String> {
+/// A child another thread starts may still hold a copy of this call's
+/// descriptor. Dropping `active` unlocks it for every copy, so the probe does
+/// not read that copy as a live call.
+fn close_call(dir: &baseline::StatePaths, active: ActiveLock) -> Result<(), String> {
     drop(active);
     let _no_child_forking = support::spawn::hold();
-    let probe = baseline::open_lock(&dir.active_lock).map_err(|source| source.to_string())?;
+    let probe = ActiveLock::open(&dir.active_lock).map_err(|source| source.to_string())?;
     match probe.try_lock() {
         Ok(()) => {
             remove_call_open(dir).map_err(|source| source.to_string())?;
@@ -1008,7 +1039,7 @@ fn recover(
 ) -> Result<Option<Report>, io::Error> {
     let baseline_file = baseline::open_lock(&dir.baseline_lock)?;
     baseline_file.lock()?;
-    let active_file = baseline::open_lock(&dir.active_lock)?;
+    let active_file = ActiveLock::open(&dir.active_lock)?;
     let probe = {
         let _no_child_forking = support::spawn::hold();
         active_file.try_lock()
@@ -1181,6 +1212,14 @@ fn finish_failure(cause: &str) -> Report {
     }
 }
 
+/// A shared hold that keeps the baseline fixed while a confined command is
+/// prepared and started. Fiber never hands it to a child, so it unlocks on
+/// drop.
+#[cfg(target_os = "linux")]
+pub(crate) fn gate_active(baseline: &Path) -> io::Result<ActiveLock> {
+    inherit_active(baseline).map(ActiveLock)
+}
+
 /// Opens a separate shared hold of the active lock for a confined child
 /// to inherit across exec (`docs/tools.md`, "The keeper"). The hold is a
 /// new open file description, so dropping the session guard or the
@@ -1188,8 +1227,12 @@ fn finish_failure(cause: &str) -> Report {
 /// exit releases it. It takes the shared lock without blocking: the caller
 /// holds the session guard across the spawn, so an unexpected exclusive
 /// holder is a setup error. The descriptor stays close-on-exec in the
-/// parent; the child clears that flag before the policy applies, so no
-/// unrelated spawn inherits it.
+/// parent; the child clears that flag before the policy applies.
+///
+/// This hold is never unlocked, so no other child may copy it: the caller
+/// takes [`support::spawn::hold`] before opening it and starts the confined
+/// child with [`support::group::spawn_last`], which closes the parent's copy
+/// before releasing the spawn lock.
 ///
 /// debt: a descendant that closes its inherited descriptors and outlives
 /// its group escapes this hold, a sighting of a protected path restored
@@ -1531,7 +1574,7 @@ mod deferred_tests {
                 in_repository: false,
             },
         };
-        let active = baseline::open_lock(&dir.active_lock).unwrap();
+        let active = ActiveLock::open(&dir.active_lock).unwrap();
         active.lock_shared().unwrap();
         mark_call_open(&dir).unwrap();
         let marker = call_open_marker(&dir);

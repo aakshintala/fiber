@@ -157,3 +157,35 @@ fn a_socket_pair_is_made_under_the_spawn_lock() {
 fn a_terminal_is_opened_under_the_spawn_lock() {
     waits_for_the_lock(super::openpt);
 }
+
+/// What a command owns, such as a hold for its child alone, is closed before
+/// another spawn can fork a copy of it.
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "a pre_exec closure is how a command owns a descriptor"
+)]
+fn a_last_spawn_drops_its_command_before_releasing_the_lock() {
+    struct Owned(mpsc::Sender<bool>);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            let held = matches!(SPAWNING.try_lock(), Err(TryLockError::WouldBlock));
+            let _sent = self.0.send(held);
+        }
+    }
+
+    let (dropped, was_held) = mpsc::channel();
+    let owned = Owned(dropped);
+    let mut command = Command::new("true");
+    // SAFETY: the closure does nothing in the child; it only owns `owned`.
+    unsafe {
+        command.pre_exec(move || {
+            let _keep = &owned;
+            Ok(())
+        });
+    }
+    let mut child = super::spawn_last(super::hold(), command).expect("the program starts");
+
+    assert_eq!(was_held.try_recv(), Ok(true));
+    assert!(child.wait().expect("the child is waited on").success());
+}

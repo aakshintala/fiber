@@ -77,3 +77,26 @@ Each sandbox group run executes 272 tests. All commands ran in a build slot.
 These are observed repetition counts, not a statistical proof that all future
 runs pass. They isolate the fork hook's effect without weakening assertions,
 retrying an assertion, or serializing the test runner.
+
+## Follow-up: exec-status EOF is not a release (ticket t-2975)
+
+The section above relies on the exec-status pipe's EOF to mean the child no
+longer holds the lock. Linux v6.12 does not guarantee that. Read from source,
+not reproduced:
+
+- `do_close_on_exec`
+  ([fs/file.c](https://github.com/torvalds/linux/blob/v6.12/fs/file.c))
+  closes descriptors in ascending order, and `fput`
+  ([fs/file_table.c](https://github.com/torvalds/linux/blob/v6.12/fs/file_table.c))
+  only queues a last reference's release with `task_work_add`.
+- `task_work_run`
+  ([kernel/task_work.c](https://github.com/torvalds/linux/blob/v6.12/kernel/task_work.c))
+  runs from the head of the list, where the newest entry is, so the pipe,
+  closed after `active.lock`, can be released before it.
+
+So a copy of a lock is never left to a child's exec to release. Fiber unlocks
+its own holds and probes: `flock(2)` releases a lock on an explicit `LOCK_UN`
+through any descriptor of the open file description
+([flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html)). The confined
+child's hold must not be unlocked, so it is opened, inherited and closed by the
+parent under the spawn lock, where no other child is forked.
