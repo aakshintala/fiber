@@ -17,7 +17,7 @@ use crate::keys::Key;
 
 /// The code an extension's status line stacks under. It is this terminal's
 /// own, never read off the wire and never drawn.
-const STATUS: &str = "extension_status";
+pub(crate) const STATUS: &str = "extension_status";
 
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;

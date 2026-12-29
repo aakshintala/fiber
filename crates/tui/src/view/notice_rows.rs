@@ -185,7 +185,11 @@ fn framed(app: &App, area: Rect) -> Option<(overlay::Overlay, Vec<crate::rows::J
             body.push(row);
             joins.push(join);
         }
-        format!("Notice · {}", code.name())
+        if code.name() == crate::app::STATUS {
+            "Notice".to_owned()
+        } else {
+            format!("Notice · {}", code.name())
+        }
     };
     Some((
         overlay::Overlay {
@@ -251,23 +255,25 @@ fn blank_row() -> Row {
 /// flush left. Each row carries its join, so the copy reads unwrapped.
 fn paragraph(code: &str, text: &str, room: usize) -> Vec<(Row, crate::rows::Join)> {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    wrap_joined_runs(
-        &[(format!("{code} · "), dim), (text.to_owned(), Style::new())],
-        room,
-    )
-    .into_iter()
-    .map(|(spans, join)| {
-        (
-            Row {
-                spans,
-                right: Vec::new(),
-                targets: Vec::new(),
-                barred: false,
-            },
-            join,
-        )
-    })
-    .collect()
+    let head = if code == crate::app::STATUS {
+        String::new()
+    } else {
+        format!("{code} · ")
+    };
+    wrap_joined_runs(&[(head, dim), (text.to_owned(), Style::new())], room)
+        .into_iter()
+        .map(|(spans, join)| {
+            (
+                Row {
+                    spans,
+                    right: Vec::new(),
+                    targets: Vec::new(),
+                    barred: false,
+                },
+                join,
+            )
+        })
+        .collect()
 }
 
 /// One notice's whole text as plain rows at most `room` columns wide,
@@ -406,11 +412,13 @@ fn wrap_joined_runs(
 
 /// Whether this built-in notice's plain text omits its warning prefix.
 fn plain_message(code: &contract::ErrorCode, text: &str) -> bool {
-    matches!(
-        code,
-        contract::ErrorCode::Workspace | contract::ErrorCode::StaleRequest
-    ) || (matches!(code, contract::ErrorCode::IoFailed)
-        && (text == crate::editor::NO_EDITOR || text == crate::paste_image::NO_CLIPBOARD))
+    code.name() == crate::app::STATUS
+        || matches!(
+            code,
+            contract::ErrorCode::Workspace | contract::ErrorCode::StaleRequest
+        )
+        || (matches!(code, contract::ErrorCode::IoFailed)
+            && (text == crate::editor::NO_EDITOR || text == crate::paste_image::NO_CLIPBOARD))
 }
 
 /// An ordinary notice's row `width` cells: "  ⚠ " and `code` in

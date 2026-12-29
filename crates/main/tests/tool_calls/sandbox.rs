@@ -2776,6 +2776,10 @@ fn startup_unavailable_session_then_enabled_says_so_once() {
         1,
         "startup says the line once: {startup_unavailable:?}"
     );
+    assert_eq!(
+        startup_unavailable[0]["payload"]["code"],
+        "sandbox_unavailable"
+    );
     let client = running.connect(&setup.socket(&id));
     send(
         &client,

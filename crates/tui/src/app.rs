@@ -40,6 +40,7 @@ use steering::Steering;
 #[cfg(test)]
 pub(crate) use notices::FADE;
 pub(crate) use notices::NoticeLine;
+pub(crate) use notices::STATUS;
 
 #[path = "notices.rs"]
 mod notices;

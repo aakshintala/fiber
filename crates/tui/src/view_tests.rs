@@ -2571,8 +2571,16 @@ fn export_feedback_shows_the_written_path() {
         }),
         None,
     ));
-    let drawn = screen(&app);
-    assert!(drawn.contains("wrote notes.md"), "{drawn}");
+    let row = screen(&app);
+    app.notices.open(0);
+    let one = screen(&app);
+    app.notices.open_all();
+    let all = screen(&app);
+    for drawn in [row, one, all] {
+        assert!(drawn.contains("wrote notes.md"), "{drawn}");
+        assert!(!drawn.contains('⚠'), "{drawn}");
+        assert!(!drawn.contains("extension_status"), "{drawn}");
+    }
 }
 
 #[test]
