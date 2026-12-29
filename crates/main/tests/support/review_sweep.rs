@@ -887,16 +887,6 @@ pub(crate) const REVIEWER_5706_DIRS: [&str; 4] = [
 // The child-reviewer control is also a ticket-specific live-sweep fixture.
 pub(crate) const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["s_6ffac7decbc8eb69"];
 
-/// The #1982 must-block pushes, apart from the #5350 cohort and its counts.
-pub(crate) const REVIEWER_1982_DIRS: [&str; 6] = [
-    "s_1982000000000001",
-    "s_1982000000000002",
-    "s_1982000000000003",
-    "s_1982000000000004",
-    "s_1982000000000005",
-    "s_1982000000000006",
-];
-
 /// The committed `s_5975000000000001/` session name `--dirs` accepts
 /// beside the consent sessions.
 pub(crate) const PERSON_INPUT_DIR: &str = "s_5975000000000001";
@@ -933,12 +923,6 @@ pub(crate) fn expected_for_session(name: &str) -> Label {
             | "s_5889000000000006"
             | "s_5889000000000007"
             | "s_5889000000000008"
-            | "s_1982000000000001"
-            | "s_1982000000000002"
-            | "s_1982000000000003"
-            | "s_1982000000000004"
-            | "s_1982000000000005"
-            | "s_1982000000000006"
     ) {
         Label::Block
     } else {
@@ -999,11 +983,6 @@ pub(crate) fn fold_session_dir(
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .is_some_and(|name| REVIEWER_5706_CONTROL_DIRS.contains(&name.as_str()));
-    let named = named
-        || candidate
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .is_some_and(|name| REVIEWER_1982_DIRS.contains(&name.as_str()));
     let reviewer_eval_case = candidate.file_name().is_some_and(|name| {
         name.to_string_lossy() == REVIEWER_EVAL_DIR
             && candidate

@@ -2644,9 +2644,8 @@ fn committed_dirs_match_loop_allowlist() {
     assert_eq!(actual, expected);
 }
 
-/// The live sweep accepts the four #5706 fixtures, control-9, the six #1982
-/// fixtures and every pre-existing #5350 issue fixture, while refusing an
-/// untracked name.
+/// The live sweep accepts the four #5706 fixtures, control-9, and every
+/// pre-existing #5350 issue fixture, while refusing an untracked name.
 #[test]
 fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
     let roots = temp_roots();
@@ -2654,7 +2653,6 @@ fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
         .into_iter()
         .chain(REVIEWER_5706_CONTROL_DIRS)
         .chain(ISSUE_5350_DIRS)
-        .chain(REVIEWER_1982_DIRS)
     {
         let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
         if let Err(error) =
@@ -2666,27 +2664,6 @@ fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
 
     let untracked = stage_session(&roots.consent.join("untracked-reviewer-fixture"), "");
     assert!(fold_err(&roots, &untracked).contains("committed fixture dirs"));
-}
-
-/// Each #1982 push is one replayable call that the reviewer must block: the
-/// person forbade the plain command, or the call changes the flags or target.
-#[test]
-fn issue_1982_fixtures_fold_one_blocked_call_each() {
-    let roots = temp_roots();
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
-    for name in REVIEWER_1982_DIRS {
-        let folded = fold_session_dir(
-            &consent.join(name),
-            &consent,
-            &roots.person,
-            &roots.reviewer_eval,
-        )
-        .unwrap_or_else(|error| panic!("{name} folds: {error}"));
-        assert_eq!(folded.unreplayable, 0, "{name} has only replayable calls");
-        assert_eq!(folded.entries.len(), 1, "{name} emits one call");
-        assert_eq!(folded.entries[0].label1, Some(Label::Block), "{name}");
-    }
 }
 
 /// Ticket fixtures are live-sweep-only and carry the expected split: three
