@@ -1428,6 +1428,11 @@ fn killing_the_command_group_keeps_a_leftovers_folders_recorded() {
 
 /// Runs a confined command that installs `setup`, parks, and then has its
 /// group sent `SIGTERM`; answers how `Child::wait` saw it end.
+///
+/// The ready line comes from a child `sh` that bash waits on, not from bash
+/// itself. A `SIGTERM` that lands while bash is blocked in a builtin read
+/// leaves its trap pending for good, so the test would hang on signal timing;
+/// bash runs its trap only once the foreground child it waits on has ended.
 #[cfg(target_os = "linux")]
 fn terminated(setup: &str) -> std::process::ExitStatus {
     let confined = Confined::new();
@@ -1441,10 +1446,14 @@ fn terminated(setup: &str) -> std::process::ExitStatus {
         .write(true)
         .open(&park_path)
         .expect("the FIFO opens");
-    let (child, _listing, _streams) = confined.spawn(format!(
-        "{setup}exec 3< {}; echo $$ >> {}; read -r line <&3",
-        fakes::shell_quote(&park_path),
+    let parked = format!(
+        "echo $$ >> {}; exec cat {}",
         fakes::shell_quote(ready.path()),
+        fakes::shell_quote(&park_path),
+    );
+    let (child, _listing, _streams) = confined.spawn(format!(
+        "{setup}sh -c {}",
+        fakes::shell_quote(Path::new(&parked)),
     ));
     let group = child.id();
     let watch = fakes::Watchdog::group(group);
