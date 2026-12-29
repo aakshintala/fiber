@@ -154,7 +154,7 @@ fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 }
 
 /// Whether `fiber extension remove` goes ahead: in a terminal it lists what it will
-/// delete, the extensions and their data and settings, and asks; without a
+/// delete, the extensions, their data and settings and their `enabled` keys, and asks; without a
 /// terminal it refuses unless `yes` is true (`docs/state.md`, "What each part
 /// holds").
 pub(crate) fn remove_approved(
@@ -179,6 +179,12 @@ pub(crate) fn remove_approved(
     }
     for path in data {
         text.push_str(&format!("Delete {}\n", path.display()));
+    }
+    for name in names {
+        let key = config::short_name(name);
+        text.push_str(&format!(
+            "Delete extensions.\"{key}\".enabled from every config.json\n"
+        ));
     }
     text.push_str("Go ahead? [y/N] ");
     out.write_all(text.as_bytes())
