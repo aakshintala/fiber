@@ -1068,10 +1068,6 @@ impl Renderer for Composite {
         }
         key_winner(self, ctx, key)?.action
     }
-    fn run_key(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> tui::ext::KeyOutcome {
-        legacy_key_outcome(self.run_key_result(ctx, key, person_bound))
-    }
-
     fn run_key_result(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
         let Some(session_id) = ctx.session_id.as_ref() else {
             return HandlerResult::Handled(false);
@@ -1135,15 +1131,6 @@ impl Renderer for Composite {
             }
         }
     }
-    fn on_key(
-        &self,
-        ctx: &SessionCtx,
-        slot: &str,
-        input: tui::ext::FocusedInput<'_>,
-    ) -> tui::ext::KeyOutcome {
-        legacy_key_outcome(self.on_key_result(ctx, slot, input))
-    }
-
     fn on_key_result(
         &self,
         ctx: &SessionCtx,
@@ -1206,10 +1193,6 @@ impl Renderer for Composite {
             }
         }
     }
-    fn on_click(&self, ctx: &SessionCtx, slot: &str, id: &str) -> tui::ext::KeyOutcome {
-        legacy_key_outcome(self.on_click_result(ctx, slot, id))
-    }
-
     fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
         // The winner and compatibility gate are the drawable path's:
         // a suppressed or absent slot keeps the built-in, and an inert
@@ -1324,14 +1307,6 @@ impl Renderer for Composite {
         }
         out
     }
-    fn run_tui_command(&self, ctx: &SessionCtx, name: &str, args: &str) -> tui::ext::KeyOutcome {
-        if self.run_tui_command_inner(ctx, name, args).is_some() {
-            tui::ext::KeyOutcome::Handled
-        } else {
-            tui::ext::KeyOutcome::NotHandled
-        }
-    }
-
     fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
         match self.run_tui_command_inner(ctx, name, args) {
             Some((extension, result)) => terminal_handler_result(&extension, result),
@@ -1352,14 +1327,6 @@ fn terminal_handler_result(extension: &str, result: extensions::TuiHandlerResult
         extensions::TuiHandlerResult::Close => HandlerResult::Close {
             extension: extension.to_owned(),
         },
-    }
-}
-
-fn legacy_key_outcome(result: HandlerResult) -> tui::ext::KeyOutcome {
-    if matches!(result, HandlerResult::Handled(true)) {
-        tui::ext::KeyOutcome::Handled
-    } else {
-        tui::ext::KeyOutcome::NotHandled
     }
 }
 
