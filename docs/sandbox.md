@@ -174,7 +174,9 @@ process the command leaves behind stays its descendant, whatever that process
 does with its process group or descriptors. A leftover, including one
 surviving keeper death, therefore keeps the old baseline and its folders in
 use until it exits. The guardian leads no group the command is in, and the
-shell's `$$` is not its process group's id. Below Landlock ABI 6 a confined
+shell's `$$` is not its process group's id. The recorded pid is a relay that
+ignores a signal sent to it alone, so any other sender must signal the group
+(`kill -- -<pid>`). Below Landlock ABI 6 a confined
 process can signal the guardian, which ends this tracking for the leftovers
 that also closed their inherited hold. Approved Fiber writes keep the list. A baseline without
 this optional field retains full restoration. macOS is unchanged; these

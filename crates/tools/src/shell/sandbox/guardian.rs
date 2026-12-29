@@ -41,6 +41,10 @@ pub(crate) fn stand_guard(hold: RawFd) -> io::Result<()> {
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    // An ignored SIGCHLD would reap the shell before the guardian reads how it
+    // ended.
+    // SAFETY: a disposition that installs no handler.
+    unsafe { libc::signal(libc::SIGCHLD, libc::SIG_DFL) };
     // The shell forks before `setsid`, so it stays in the caller's group.
     match fork()? {
         0 => Ok(()),
@@ -122,15 +126,19 @@ fn relay(read: RawFd) -> ! {
 #[allow(unsafe_code, reason = "system calls in the unexec'd child")]
 fn watch(shell: libc::pid_t, hold: RawFd, write: RawFd) -> ! {
     block_signals();
-    // SAFETY: a new session and a disposition that installs no handler. The
-    // guardian leaves the caller's group, so a group stop does not end it.
-    unsafe {
-        libc::setsid();
-        libc::signal(libc::SIGCHLD, libc::SIG_DFL);
-    }
+    // SAFETY: a new session, with no arguments. The guardian leaves the
+    // caller's group, so a group stop does not end it.
+    unsafe { libc::setsid() };
     close_all_but(hold, write);
-    let mut status = 0;
-    while reap(&mut status, 0) != shell {}
+    // Every signal is blocked, so no wait is interrupted: an error is final,
+    // and the shell then reads as killed.
+    let status = std::iter::from_fn(|| {
+        let mut status = 0;
+        let pid = reap(&mut status, 0);
+        pid.is_positive().then_some((pid, status))
+    })
+    .find(|(pid, _)| *pid == shell)
+    .map_or(libc::SIGKILL, |(_, status)| status);
     let mut other = 0;
     let left = loop {
         match reap(&mut other, libc::WNOHANG).cmp(&0) {

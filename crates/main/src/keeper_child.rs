@@ -603,7 +603,8 @@ impl Runtime {
         };
         let pgid = child.id();
         let Some(start_time) = support::group::start_time(pgid) else {
-            let _kill = child.kill();
+            // The group: a confined child is a relay above the command.
+            let _kill = support::group::signal(pgid, Signal::KILL);
             let _wait = child.wait();
             support::group::live().unlist(listing);
             return self.send(FromKeeper::Failed {

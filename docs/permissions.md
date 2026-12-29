@@ -189,7 +189,8 @@ These fast paths do not reach a reviewer or a person:
 
 The shell accepts no-effect fast-path kills only for those bare builtin forms.
 Wrapped or path-qualified commands, foreign or mixed targets, and unparsed
-forms stay reviewed. Fiber checks each target's process group and leader
+forms stay reviewed. An owned `kill <pid>` signals the job's whole process
+group, as `kill -- -<pid>` does. Fiber checks each target's process group and leader
 start time when it declares the fast path, then rechecks just before each
 signal. A changed or unreadable identity stays reviewed. If an identity
 changes between declaration and execution, Fiber refuses to signal. A retry

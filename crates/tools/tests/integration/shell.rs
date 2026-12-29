@@ -4973,6 +4973,60 @@ fn kill_fast_path_stops_a_live_detached_process_through_the_tool() {
     watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn kill_fast_path_stops_a_confined_background_job_whose_leader_is_a_relay() {
+    let dir = fakes::TempDir::new("fiber-shell-kill-confined-e2e");
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    fakes::git::git(&workspace, &["init", "-q"]);
+    let (home, sandbox) = sandbox_settings_for_integration();
+    let (protection, _) = tools::ProtectedPaths::open(
+        home.fiber_home(),
+        &workspace,
+        "git",
+        tools::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("the project baseline opens");
+    let jobs = FakeJobs::new(dir.path());
+    let shell = Arc::new(
+        Shell::new(workspace, FakeClock::new())
+            .with_jobs(jobs.clone())
+            .with_sandbox(Arc::new(Mutex::new(sandbox)))
+            .with_protection(protection),
+    );
+    let mut launch = args("exec sleep 60");
+    launch.insert("run_in_background".into(), json!(true));
+    assert!(
+        shell.effects(&launch).unwrap().declared.confined,
+        "the test needs a confined call"
+    );
+    let recorder = Arc::new(Recorder::default());
+    let output = run_on(&shell, launch, &recorder);
+    assert!(output.error.is_none(), "{}", text(&output));
+    let pid = started(&output)
+        .pgid
+        .expect("the leader identity is recorded");
+    let watchdog = Watchdog::group(pid);
+
+    let killed = run_on(&shell, args(&format!("kill {pid}")), &recorder);
+    assert!(killed.error.is_none(), "{}", text(&killed));
+    assert!(fakes::group_empties(
+        pid,
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
+    let ended = jobs
+        .ended(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN))
+        .expect("the job reports the signal");
+    assert_eq!(ended.status, Outcome::Failed);
+    assert_eq!(
+        ended.process.and_then(|process| process.signal),
+        Some("SIGTERM".into())
+    );
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+}
+
 #[test]
 fn a_prepared_owned_kill_fails_closed_when_its_leader_is_gone() {
     let dir = fakes::TempDir::new("fiber-shell-stale-kill-e2e");

@@ -5,8 +5,8 @@ use rustix::process::Signal;
 
 use super::syntax::Stage;
 
-/// One parsed target. `group` selects `kill(-pgid, signal)` instead of
-/// `kill(pid, signal)`.
+/// One parsed target. `group` records the `-<pgid>` form; an owned target's
+/// group is signalled either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Target {
     /// The process or process group id.
