@@ -6,10 +6,11 @@
 )]
 
 use super::{
-    FromSessionAttribution, FromSessionRefusal, from_session_message, unreadable_target_message,
+    Attribution, FromSessionAttribution, FromSessionRefusal, RefusalTarget, SessionRequest,
+    from_session_message, from_session_refusal, unreadable_target_message,
 };
 use crate::SessionId;
-use support::peer::Pid;
+use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
 
 const TARGET: &str = "s_fedcba9876543210";
 
@@ -96,5 +97,65 @@ fn unreadable_target_refusal_names_the_target_and_command() {
     assert_eq!(
         unreadable_target_message(&target(), "steer"),
         format!("Session `{TARGET}`'s process could not be read, so `steer` is refused.")
+    );
+}
+
+/// The target 100 under keeper 90, under process 80, under PID 1.
+struct KeptTarget;
+
+impl ProcessRead for KeptTarget {
+    fn current_euid(&self) -> Result<EffectiveUid, ReadError> {
+        Ok(EffectiveUid(501))
+    }
+
+    fn euid(&self, _pid: Pid) -> Result<EffectiveUid, ReadError> {
+        Ok(EffectiveUid(501))
+    }
+
+    fn parent(&self, pid: Pid) -> Result<Pid, ReadError> {
+        Ok(Pid(match pid.0 {
+            100 => 90,
+            90 => 80,
+            1 => 0,
+            _ => 1,
+        }))
+    }
+
+    fn argv(&self, pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
+        let exe: &[u8] = if pid.0 == 90 { b"fiber-keeper" } else { b"sh" };
+        Ok(vec![exe.to_vec()])
+    }
+}
+
+#[test]
+fn an_incomplete_walk_is_refused_even_when_the_lifeline_names_the_peer() {
+    let attribution = Attribution::Incomplete {
+        peer_pid: Some(Pid(50)),
+        pid: Some(Pid(40)),
+        peer_error: None,
+        walk: None,
+    };
+    let lifeline = || Some(50);
+    let refused = from_session_refusal(
+        SessionRequest {
+            attribution: &attribution,
+            approval_reply: false,
+            command: Some("steer"),
+            session: &target(),
+            target: Some(RefusalTarget {
+                pid: Pid(100),
+                boundary: None,
+            }),
+            handover_caller: false,
+            lifeline: Some(&lifeline),
+        },
+        &KeptTarget,
+        &support::clock::System,
+    );
+    assert_eq!(
+        refused.as_deref(),
+        Some(
+            "The process walk from this connection is incomplete at unreadable pid `40`, so `steer` is refused."
+        )
     );
 }

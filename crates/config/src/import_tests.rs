@@ -297,9 +297,18 @@ fn the_offer_shows_until_a_receipt_lands() {
     let fixture = Fixture::new();
     let home = fixture.home();
     ::support::private_fs::create_private_dir(&home).unwrap();
-    assert!(import_pending(&home));
+    let person = home.join("person");
+    assert!(
+        !import_pending(&home, Some(&person)),
+        "no source directory, nothing to offer"
+    );
+    std::fs::create_dir_all(person.join(".claude")).unwrap();
+    assert!(import_pending(&home, Some(&person)));
     fixture.run(ImportSource::Codex).unwrap();
-    assert!(!import_pending(&home), "one receipt stills the offer");
+    assert!(
+        !import_pending(&home, Some(&person)),
+        "one receipt stills the offer"
+    );
 }
 
 #[test]
@@ -836,4 +845,23 @@ fn a_template_named_like_a_skill_from_the_same_run_is_left_behind() {
     );
     assert_eq!(std::fs::read(target.join("SKILL.md")).unwrap(), SKILL);
     assert!(!fixture.home().join("skills").exists());
+}
+
+#[test]
+fn a_claude_type_that_agrees_with_the_entry_is_imported() {
+    let fixture = Fixture::new();
+    fixture.write_source(
+        "settings.json",
+        r#"{"mcpServers": {
+            "web": {"type": "http", "url": "https://mcp.example.com/x"},
+            "local": {"type": "stdio", "command": "serve"},
+            "old": {"type": "sse", "url": "https://mcp.example.com/sse"},
+            "mixed": {"type": "http", "command": "serve"}
+        }}"#
+        .as_bytes(),
+    );
+    let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+    assert_eq!(report.imported.mcp_servers, ["local", "web"]);
+    let left: Vec<_> = report.left_behind.iter().map(|l| l.item.as_str()).collect();
+    assert_eq!(left, ["server mixed", "server old"]);
 }

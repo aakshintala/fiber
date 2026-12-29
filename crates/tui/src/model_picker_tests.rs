@@ -2759,3 +2759,31 @@ fn move_row_zero_with_no_focus_moves_nothing() {
     picker.move_row(0);
     assert!(picker.focus().is_none());
 }
+
+#[test]
+fn a_known_row_comes_before_a_new_row_of_the_same_bare_id() {
+    let new = |reference: &str| ModelEntry {
+        is_new: true,
+        ..entry(reference, &[], None, None)
+    };
+    let picker = open_over(vec![
+        new("openai/gpt-5.4-mini-2026-03-17"),
+        new("openai/other-2026-03-17"),
+        entry("openai/gpt-5.4-mini", &[], None, None),
+    ]);
+    let view = view_of(&picker);
+    let ids: Vec<&str> = view
+        .sections
+        .iter()
+        .flat_map(|section| &section.models)
+        .map(|row| row.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "other-2026-03-17",
+            "gpt-5.4-mini",
+            "gpt-5.4-mini-2026-03-17"
+        ]
+    );
+}

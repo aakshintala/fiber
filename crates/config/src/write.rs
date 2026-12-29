@@ -75,6 +75,7 @@ pub fn set(
             why: refused_why(&segments, &source),
         });
     }
+    refuse_unknown_action(&segments, &value)?;
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
     // Equivalent names may hold disjoint leaves, never the same leaf twice.
@@ -85,6 +86,25 @@ pub fn set(
     path::set(&mut root, &resolved, value);
     write_root(&file, &root)?;
     Ok(file)
+}
+
+/// Refuses a `keys` write naming an action the terminal does not have,
+/// whether the key names it (`keys.send`) or the value does (`keys`).
+fn refuse_unknown_action(segments: &[String], value: &Value) -> Result<(), ConfigError> {
+    let named: Vec<&String> = match (segments, value) {
+        ([root, action, ..], _) if root == "keys" => vec![action],
+        ([root], Value::Object(actions)) if root == "keys" => actions.keys().collect(),
+        _ => Vec::new(),
+    };
+    match named
+        .into_iter()
+        .find(|action| !contract::settings::KEY_ACTIONS.contains(&action.as_str()))
+    {
+        Some(action) => Err(ConfigError::UnknownAction {
+            action: action.clone(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Why an extension-settings write is refused: one static reason per

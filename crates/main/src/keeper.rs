@@ -324,7 +324,7 @@ impl Host {
         let added_env = vec![("FIBER_HOME".to_owned(), home.clone().into_os_string())];
         Self::new_adding(
             Arc::new(move || {
-                let (stream, child_end) = UnixStream::pair()?;
+                let (stream, child_end) = support::spawn::socket_pair()?;
                 let mut command = Command::new(&keeper);
                 command
                     .arg(&id.0)

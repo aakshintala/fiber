@@ -1229,10 +1229,7 @@ fn grouped_notice(all: &[Envelope]) -> &Envelope {
         "a group across extensions names none"
     );
     let message = notices[0].payload["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("2 hooks failed: extension fiber.test/a failed softly\n"),
-        "{message}"
-    );
+    assert!(message.starts_with("2 hooks failed:\n- "), "{message}");
     assert!(
         message.contains("extension fiber.test/a failed softly (extension `fiber.test/a`)"),
         "{message}"

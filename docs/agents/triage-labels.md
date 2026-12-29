@@ -29,4 +29,8 @@ Every new ticket gets three things when it is filed:
 - one `area:` label, naming the `docs/<area>.md` page the ticket implements;
 - one milestone.
 
+A flaky-test ticket takes the `upkeep` milestone, which holds no release, never
+a release's milestone. A product bug that a flaky test exposes gets its own
+ticket in the release's milestone.
+
 For the current names, run `gh label list --limit 1000` (the `area:` labels) and read the repo's open milestones with `gh api --paginate repos/:owner/:repo/milestones`. Both limits are needed: `gh label list` and the milestones API return only one page (30 items) by default. This page does not copy either list, so it does not go stale when one changes.

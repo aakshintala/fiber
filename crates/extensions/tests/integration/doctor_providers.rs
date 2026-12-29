@@ -64,17 +64,6 @@ fn a_provider_script_does_not_register_without_running_it() {
     assert!(!providers.could_register("fake"));
 }
 
-#[test]
-fn a_process_only_package_does_not_register_without_running_it() {
-    let setup = Setup::new();
-    let mut listed = manifest("acme");
-    listed["process"] = json!({"program": "run", "exit_timeout_ms": 0});
-    installed(&setup, "acme", listed);
-    let providers = loaded(&setup);
-    assert_eq!(providers.names().collect::<Vec<_>>(), ["fake"]);
-    assert!(!providers.could_register("fake"));
-}
-
 /// Only the provider part ignores `enabled`: a disabled data-only
 /// package's file still registers, so whether its models show depends on
 /// its credentials.
@@ -204,20 +193,15 @@ fn a_provider_script_may_register_its_named_provider() {
 }
 
 #[test]
-fn a_process_only_package_supplies_no_lua_registration() {
+fn a_package_with_no_lua_supplies_no_registration() {
     let setup = Setup::new();
     let mut listed = manifest("acme");
     if let Some(into) = listed.as_object_mut() {
-        into.insert(
-            "process".to_owned(),
-            json!({"program": "run", "exit_timeout_ms": 0}),
-        );
         into.insert(
             "providers".to_owned(),
             json!({"fake": ["http://127.0.0.1:1/v1"]}),
         );
     }
-    // No `init.lua`: process-only, with no Lua that could register.
     let source = setup.source("acme", &listed, &[]);
     install(&setup.home(), &source, "0.1.0").unwrap();
     let providers = loaded(&setup);

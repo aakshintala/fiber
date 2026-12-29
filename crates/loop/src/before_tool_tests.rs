@@ -983,10 +983,7 @@ fn two_notices_from_one_stage_group_by_code() {
     assert_eq!(notices[0].payload["code"], "hook_failed");
     assert_eq!(notices[0].payload.get("extension"), None);
     let message = notices[0].payload["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("2 hooks failed: extension fiber.test/a failed softly\n"),
-        "{message}"
-    );
+    assert!(message.starts_with("2 hooks failed:\n- "), "{message}");
     assert!(
         message.contains("extension fiber.test/a failed softly (extension `fiber.test/a`)"),
         "{message}"

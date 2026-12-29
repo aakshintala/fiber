@@ -948,7 +948,8 @@ impl App {
     pub(crate) fn tail_due(&mut self) -> Option<SessionId> {
         let attached = self.session().cloned();
         let session = self.home.subs.tail_due(attached.as_ref())?;
-        self.overlay = crate::app::overlay::Overlay::Reading(crate::app::overlay::Tail::new());
+        self.overlay =
+            crate::app::overlay::Overlay::Reading(crate::app::chain::ChainRun::gapless());
         Some(session)
     }
 

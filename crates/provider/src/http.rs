@@ -15,6 +15,7 @@ use contract::clock::Clock;
 use contract::diag::Timing;
 use contract::signing::{SignRequest, Signer};
 use serde_json::Value;
+use support::counted::Counted;
 use ureq::unversioned::resolver::DefaultResolver;
 
 use crate::Error;
@@ -106,10 +107,7 @@ pub(crate) enum Via {
     /// No proxy, whatever the environment names.
     Direct,
     /// One named proxy value.
-    #[allow(
-        dead_code,
-        reason = "only tests name an explicit proxy; production reads the environment"
-    )]
+    #[cfg(test)]
     Through(ureq::Proxy),
 }
 
@@ -135,7 +133,7 @@ impl Route {
 /// reports. `route` chooses the
 /// proxy and the socket limits: `Via::Environment` reads
 /// `ureq::Proxy::try_from_env()` at the call, so tests pass an explicit
-/// [`Via::Through`] value instead.
+/// `Via::Through` value instead. Unobserved: see [`send_signed`].
 pub(crate) fn post_signed(
     url: &str,
     headers: &[(String, String)],
@@ -145,14 +143,9 @@ pub(crate) fn post_signed(
     cancel: &Arc<Cancel>,
     secrets: &mut Secrets,
 ) -> Result<(impl Read + use<>, Option<bool>, Option<String>), Error> {
-    let signed = prepare(url, headers, body, signer, cancel, secrets)?;
-    let (result, _) = send(url, headers, &signed, body, route, cancel, None);
-    let response = result?;
-    let (status, should_retry, request_id) = head(&response);
-    if !(200..300).contains(&status) {
-        return Err(status_error(response, url, should_retry, status, secrets));
-    }
-    Ok((response.into_body().into_reader(), should_retry, request_id))
+    send_signed(url, headers, body, signer, route, cancel, secrets, None)
+        .map(|sent| (sent.stream, sent.should_retry, sent.request_id))
+        .map_err(|failed| failed.error)
 }
 
 /// Signs the request and checks every header that will be sent: the fixed
@@ -228,6 +221,7 @@ fn send(
     let proxy = match &route.via {
         Via::Environment => ureq::Proxy::try_from_env(),
         Via::Direct => None,
+        #[cfg(test)]
         Via::Through(proxy) => Some(proxy.clone()),
     };
     let config = net::config()
@@ -284,12 +278,13 @@ fn with_host(url: &str, message: String) -> String {
 }
 
 /// What one observed send stamps and times: the clock with the optional
-/// connector timing. Grouped, so the shared send keeps one observation
-/// input beside the call's own.
-struct SendObservation<'a> {
-    clock: &'a Arc<dyn Clock>,
-    timing: Option<&'a Timing>,
+/// connector timing. Grouped, so the send keeps one observation input
+/// beside the call's own.
+pub(crate) struct SendObservation<'a> {
+    pub(crate) clock: &'a Arc<dyn Clock>,
+    pub(crate) timing: Option<&'a Timing>,
 }
+
 /// A response's status with its `x-should-retry` header and AWS's
 /// `x-amzn-requestid`, kept only when it is not empty, read once
 /// the status line and headers have arrived. A protocol that takes the
@@ -308,8 +303,7 @@ fn head(response: &ureq::http::Response<ureq::Body>) -> (u16, Option<bool>, Opti
 
 /// One non-2xx response's header fields: the parsed `retry-after` wait,
 /// whether the header was present at all, the `date` value, and the
-/// exception AWS names in `x-amzn-errortype`. Both send paths read them the
-/// same way, so they share this parsing.
+/// exception AWS names in `x-amzn-errortype`.
 struct StatusMeta {
     retry_after: Option<f64>,
     has_retry_after: bool,
@@ -351,9 +345,7 @@ fn status_meta(headers: &ureq::http::HeaderMap) -> StatusMeta {
 
 /// The failure a non-2xx status reports for `body`: the status with the
 /// `retry-after` wait, falling back to the usage-limit body's reset when
-/// the reply carried no `retry-after` header. Both send paths share this
-/// fallback, so an observed failure matches the ordinary one field for
-/// field.
+/// the reply carried no `retry-after` header.
 fn status_failure(
     status: u16,
     body: String,
@@ -386,76 +378,11 @@ fn status_failure(
     }
 }
 
-/// The failure a non-2xx status reports, reading the error body exactly as
-/// the ordinary path does: the same bounded lossy read, the same stalled
-/// timeout, the same empty fallback and the same `retry-after` wait.
-fn status_error(
-    response: ureq::http::Response<ureq::Body>,
-    url: &str,
-    should_retry: Option<bool>,
-    status: u16,
-    secrets: &Secrets,
-) -> Error {
-    let meta = status_meta(response.headers());
-    // A stalled error body reports `timeout`; `Stalled` keeps the response
-    // shape and the `x-should-retry` veto. Any other read failure keeps
-    // today's empty body and the status's code.
-    let body = match response.into_body().read_to_string() {
-        Ok(body) => body,
-        Err(error) => {
-            if net::timed_out(&error) {
-                return Error::Stalled {
-                    message: error.to_string(),
-                    should_retry,
-                };
-            }
-            String::new()
-        }
-    };
-    status_failure(status, body, should_retry, url, &meta, secrets)
-}
-
-/// The body limit the observed error read shares with the ordinary one:
-/// ureq's own default for `read_to_string`, so an oversized error body
-/// fails the same way on both paths.
+/// The limit on an error body: ureq's own default for `read_to_string`.
 const ERROR_BODY_LIMIT: u64 = 10 * 1024 * 1024;
 
-/// Counts the body bytes read through it, saturating: the observed path's
-/// `response_bytes`. A plain pass-through otherwise: reads, errors and
-/// EOF behave exactly as the inner reader's do.
-#[derive(Debug, Default)]
-pub(crate) struct CountingReader<R> {
-    inner: R,
-    count: u64,
-}
-
-impl<R> CountingReader<R> {
-    pub(crate) fn new(inner: R) -> Self {
-        Self { inner, count: 0 }
-    }
-
-    /// The bytes read so far.
-    pub(crate) fn count(&self) -> u64 {
-        self.count
-    }
-
-    /// Adds `n` more bytes read, saturating at `u64::MAX`.
-    pub(crate) fn add(&mut self, n: u64) {
-        self.count = self.count.saturating_add(n);
-    }
-}
-
-impl<R: Read> Read for CountingReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.add(n as u64);
-        Ok(n)
-    }
-}
-
-/// One sent request's milestones: what the observed path stamps around the
-/// ordinary send. `start` is the send stamp, `headers_at` when the status
-/// line and headers had been read.
+/// One sent request's milestones when it failed. `start` is the send stamp,
+/// `headers_at` when the status line and headers had been read.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Dispatched {
     pub(crate) start: Instant,
@@ -464,43 +391,45 @@ pub(crate) struct Dispatched {
     pub(crate) bytes_read: u64,
 }
 
-/// What the observed send reports on failure: the error the ordinary path
-/// reports, with the milestones when the request was sent. `sent` is `None`
-/// when the request never reached the network: a pre-send cancel, a
-/// signing failure or a refused header.
+/// A failed send: its error, with the milestones when an observed request
+/// was sent. `sent` is `None` for an unobserved send, and when the request
+/// never reached the network: a pre-send cancel, a signing failure or a
+/// refused header.
 #[derive(Debug)]
-pub(crate) struct ObservedFailure {
+pub(crate) struct SendFailure {
     pub(crate) error: Error,
     pub(crate) sent: Option<Dispatched>,
 }
 
-/// What the observed send reports on success: the counted body with the
-/// response's `x-should-retry` and `x-amzn-requestid` headers and the send
-/// milestones.
-pub(crate) struct ObservedSend {
-    pub(crate) stream: CountingReader<ureq::BodyReader<'static>>,
-    pub(crate) should_retry: Option<bool>,
-    pub(crate) request_id: Option<String>,
-    pub(crate) status: u16,
+/// An observed successful send's milestones.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stamps {
     pub(crate) start: Instant,
     pub(crate) headers_at: Instant,
+    pub(crate) status: u16,
 }
 
-/// As [`post_signed`], stamping the send and counting the body for one
-/// observed call. Success carries the counted stream; a failure after the
-/// send carries what the headers said with the bytes read so far; a
-/// failure before the send carries no milestones and writes no line.
-/// Every `Error` matches what [`post_signed`] reports for the same
-/// outcome, including the error body.
+/// A successful send: the counted body with the response's `x-should-retry`
+/// and `x-amzn-requestid` headers, and the milestones when observed.
+pub(crate) struct Sent {
+    pub(crate) stream: Counted<ureq::BodyReader<'static>>,
+    pub(crate) should_retry: Option<bool>,
+    pub(crate) request_id: Option<String>,
+    pub(crate) stamps: Option<Stamps>,
+}
+
+/// As [`post_signed`], stamping the send when `observe` is given. Without it
+/// no clock is read. A failure after an observed send carries what the
+/// headers said with the bytes read so far.
 #[allow(
     clippy::too_many_arguments,
-    reason = "one send with its observation inputs: the call's own plus the writer, clock and attempt"
+    reason = "one send with its observation beside the call's own inputs"
 )]
 #[allow(
     clippy::result_large_err,
     reason = "the failure carries the call's error beside the send's milestones, once per call"
 )]
-pub(crate) fn post_signed_observed(
+pub(crate) fn send_signed(
     url: &str,
     headers: &[(String, String)],
     body: &[u8],
@@ -508,83 +437,76 @@ pub(crate) fn post_signed_observed(
     route: &Route,
     cancel: &Arc<Cancel>,
     secrets: &mut Secrets,
-    clock: &Arc<dyn Clock>,
-    timing: Option<&Timing>,
-) -> Result<ObservedSend, ObservedFailure> {
-    let failed = |error: Error| ObservedFailure { error, sent: None };
-    let signed = prepare(url, headers, body, signer, cancel, secrets).map_err(failed)?;
-    let observe = SendObservation { clock, timing };
-    let (result, start) = send(url, headers, &signed, body, route, cancel, Some(&observe));
-    // `send` stamps only when handed a clock, so this is always set here.
-    let start = start.unwrap_or_else(|| clock.now());
+    observe: Option<&SendObservation<'_>>,
+) -> Result<Sent, SendFailure> {
+    let signed = prepare(url, headers, body, signer, cancel, secrets)
+        .map_err(|error| SendFailure { error, sent: None })?;
+    let (result, start) = send(url, headers, &signed, body, route, cancel, observe);
     // A failed send after the stamp still reports it, with the response
     // fields omitted: the request went out but no response came.
-    let response = result.map_err(|error| ObservedFailure {
+    let response = result.map_err(|error| SendFailure {
         error,
-        sent: Some(Dispatched {
+        sent: start.map(|start| Dispatched {
             start,
             headers_at: None,
             status: None,
             bytes_read: 0,
         }),
     })?;
-    let headers_at = clock.now();
+    // `send` stamps only when handed a clock, so both are set or neither.
+    let stamped = observe
+        .zip(start)
+        .map(|(observe, start)| (start, observe.clock.now()));
     let (status, should_retry, request_id) = head(&response);
+    let stamps = stamped.map(|(start, headers_at)| Stamps {
+        start,
+        headers_at,
+        status,
+    });
     if !(200..300).contains(&status) {
-        return Err(observed_status_error(
+        return Err(status_error(
             response,
             url,
             should_retry,
             status,
             secrets,
-            start,
-            headers_at,
+            stamps,
         ));
     }
-    Ok(ObservedSend {
-        stream: CountingReader::new(response.into_body().into_reader()),
+    Ok(Sent {
+        stream: Counted::new(response.into_body().into_reader()),
         should_retry,
         request_id,
-        status,
-        start,
-        headers_at,
+        stamps,
     })
 }
 
-/// As [`status_error`], counting the error body through the same bounded
-/// read: the counter sits under ureq's lossy buffering, so the body
-/// matches the ordinary path's byte for byte while the counter holds the
-/// transfer-decoded bytes actually read, including a partial body when
-/// the read fails.
-fn observed_status_error(
+/// The failure a non-2xx status reports, after a bounded read of the error
+/// body. The counter sits under the lossy decoding, so it holds the
+/// transfer-decoded bytes actually read, including a partial body when the
+/// read fails.
+fn status_error(
     response: ureq::http::Response<ureq::Body>,
     url: &str,
     should_retry: Option<bool>,
     status: u16,
     secrets: &Secrets,
-    start: Instant,
-    headers_at: Instant,
-) -> ObservedFailure {
+    stamps: Option<Stamps>,
+) -> SendFailure {
     let sent = |bytes_read: u64| {
-        Some(Dispatched {
-            start,
-            headers_at: Some(headers_at),
+        stamps.map(|stamps| Dispatched {
+            start: stamps.start,
+            headers_at: Some(stamps.headers_at),
             status: Some(status),
             bytes_read,
         })
     };
     let meta = status_meta(response.headers());
-    // Whether the body decodes lossy: ureq applies its lossy reader only
-    // to `text/*` responses, so the recorded body matches the ordinary
-    // path's byte for byte only under the same condition.
+    // Only `text/*` bodies decode lossy, as ureq's `read_to_string` does.
     let is_text = is_text_body(response.headers());
-    // The same bounded read the ordinary path makes, counted beneath
-    // ureq's lossy buffering: the counter wraps the transfer-decoded
-    // reader without the lossy layer, whose 8-byte prefetch would swallow
-    // a short body into its buffer before a stall, and the bytes decode
-    // afterwards, so the body still matches byte for byte while the count
-    // holds what was actually read.
-    let mut counted = CountingReader::new(
+    // Read without ureq's lossy layer, whose 8-byte prefetch would swallow
+    // a short body into its buffer before a stall; the bytes decode after.
+    let mut counted = Counted::new(
         response
             .into_body()
             .into_with_config()
@@ -594,24 +516,35 @@ fn observed_status_error(
     let mut raw = Vec::new();
     let body = match counted.read_to_end(&mut raw) {
         Ok(_) => decode_error_body(&raw, is_text),
+        // A stalled error body reports `timeout`; `Stalled` keeps the
+        // response shape and the `x-should-retry` veto. Any other read
+        // failure keeps an empty body and the status's code.
         Err(error) => {
-            let bytes_read = counted.count();
-            if read_timed_out(&error) {
-                return ObservedFailure {
+            let unobserved = stamps.is_none();
+            let io_message = error.to_string();
+            let error = ureq::Error::from(error);
+            if net::timed_out(&error) {
+                // The unobserved message is ureq's, the observed one the
+                // read's own.
+                let message = if unobserved {
+                    error.to_string()
+                } else {
+                    io_message
+                };
+                return SendFailure {
                     error: Error::Stalled {
-                        message: error.to_string(),
+                        message,
                         should_retry,
                     },
-                    sent: sent(bytes_read),
+                    sent: sent(counted.consumed()),
                 };
             }
             String::new()
         }
     };
-    let bytes_read = counted.count();
-    ObservedFailure {
+    SendFailure {
         error: status_failure(status, body, should_retry, url, &meta, secrets),
-        sent: sent(bytes_read),
+        sent: sent(counted.consumed()),
     }
 }
 
@@ -674,20 +607,6 @@ fn lossy_question(raw: &[u8]) -> String {
         }
     }
     out
-}
-
-/// Whether a body read through the counted reader failed on a timeout: the
-/// same failures [`net::timed_out`] names, recovered from the I/O error.
-/// A ureq timeout arrives wrapped as the error's payload; a socket read
-/// that waited out its bound arrives with the timed-out kind.
-fn read_timed_out(error: &io::Error) -> bool {
-    if error.kind() == io::ErrorKind::TimedOut {
-        return true;
-    }
-    error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
-        .is_some_and(net::timed_out)
 }
 
 /// The recorded `host` and `path` for `url`: the authority without

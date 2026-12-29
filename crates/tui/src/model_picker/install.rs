@@ -83,6 +83,8 @@ pub(crate) struct Installs {
     entries: Vec<(String, Progress)>,
     /// The outcome lines of this open.
     outcomes: Vec<Outcome>,
+    /// Whether an install from the picker has succeeded.
+    installed: bool,
     /// The job the loop has not picked up yet.
     pending: Option<InstallStart>,
     /// The not-installed row the person moved onto, by name.
@@ -112,6 +114,11 @@ impl Installs {
             .iter()
             .find(|(name, _)| name == provider)
             .map(|(_, progress)| progress)
+    }
+
+    /// Whether an install from the picker has succeeded, in any open.
+    pub(crate) fn installed(&self) -> bool {
+        self.installed
     }
 
     /// The outcome lines this open draws.
@@ -162,6 +169,7 @@ impl Installs {
         match result {
             Ok(done) => {
                 self.entries.remove(at);
+                self.installed = true;
                 let login: Vec<LoginNeed> = done
                     .login
                     .into_iter()

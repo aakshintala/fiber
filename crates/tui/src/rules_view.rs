@@ -27,6 +27,9 @@ enum Item {
     Heading(RulesScope),
     /// One rule: its section and its index in that section's rows.
     Rule(RulesScope, usize),
+    /// A line of a section's file that is not a rule, by its index in
+    /// the section's `bad`.
+    Bad(RulesScope, usize),
     /// The note in place of a section's rules.
     Note(RulesScope),
     /// The blank row between the sections.
@@ -37,7 +40,10 @@ impl Item {
     /// The section the row belongs to.
     fn scope(self) -> Option<RulesScope> {
         match self {
-            Item::Heading(scope) | Item::Rule(scope, _) | Item::Note(scope) => Some(scope),
+            Item::Heading(scope)
+            | Item::Rule(scope, _)
+            | Item::Bad(scope, _)
+            | Item::Note(scope) => Some(scope),
             Item::Blank => None,
         }
     }
@@ -45,7 +51,7 @@ impl Item {
     /// Whether the row takes a key: a rule revokes, and a rule or a note
     /// opens its section's file with Ctrl+G.
     fn takes(self) -> bool {
-        matches!(self, Item::Rule(..) | Item::Note(_))
+        matches!(self, Item::Rule(..) | Item::Bad(..) | Item::Note(_))
     }
 }
 
@@ -306,6 +312,17 @@ impl Rules {
                     None => vec![("No rules.".to_owned(), None, Ink::Muted)],
                 }
             }
+            Item::Bad(scope, index) => {
+                let line = self
+                    .section(scope)
+                    .and_then(|section| section.bad.get(index));
+                line.map_or_else(Vec::new, |line| {
+                    let said = format!(
+                        "Line {line} is not a valid rule, so calls are denied until it is fixed."
+                    );
+                    vec![(said, None, Ink::Role(Role::Error))]
+                })
+            }
             Item::Note(scope) => vec![(note(self.section(scope)), None, Ink::Muted)],
             Item::Blank => Vec::new(),
         }
@@ -351,8 +368,10 @@ fn build(sections: Option<&(RulesSection, RulesSection)>) -> Vec<Item> {
                     items.push(Item::Rule(scope, index));
                 }
             }
+            Ok(_) if !section.bad.is_empty() => {}
             _ => items.push(Item::Note(scope)),
         }
+        items.extend((0..section.bad.len()).map(|index| Item::Bad(scope, index)));
     }
     items
 }

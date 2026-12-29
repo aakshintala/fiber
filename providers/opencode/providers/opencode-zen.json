@@ -559,6 +559,33 @@
         "cache_key_header": "x-opencode-session",
         "max_tokens": true
       },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.012,
+        "input": 0.6,
+        "output": 2.4
+      },
+      "id": "deepseek-v4.1-flash-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 384000,
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "off",
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
       "context_window": 200000,
       "cost": {
         "cache_read": 0,
@@ -605,6 +632,27 @@
         "high",
         "max"
       ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 262144,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "flint-v1.1-free",
+      "input": [
+        "text"
+      ],
+      "max_output_tokens": 262144,
+      "name": "Flint 1.1 Free",
+      "protocol": "openai-completions",
+      "thinking_levels": []
     },
     {
       "base_url": "https://opencode.ai/zen/v1",
@@ -813,6 +861,33 @@
     {
       "base_url": "https://opencode.ai/zen/v1",
       "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.075,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "id": "gemini-helium",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Gemini Helium",
+      "protocol": "google-generative-ai",
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
         "cache_key_header": "x-opencode-session",
         "max_tokens": true
       },
@@ -835,6 +910,31 @@
         "medium",
         "high",
         "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.52,
+        "input": 2.8,
+        "output": 8.8
+      },
+      "id": "glm-5.3-fast",
+      "input": [
+        "text"
+      ],
+      "max_output_tokens": 131072,
+      "name": "GLM-5.3 Fast",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "low",
+        "high",
         "max"
       ]
     },
@@ -1769,6 +1869,31 @@
       },
       "context_window": 1048576,
       "cost": {
+        "cache_read": 0.042,
+        "input": 0.834,
+        "output": 2.501
+      },
+      "id": "hy4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 65536,
+      "name": "Hy4",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "off",
+        "high"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1048576,
+      "cost": {
         "cache_read": 0.3,
         "cache_write": 3,
         "input": 3,
@@ -1781,6 +1906,33 @@
       ],
       "max_output_tokens": 1048576,
       "name": "Kimi K3",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.4,
+        "cache_write": 4,
+        "input": 4,
+        "output": 20
+      },
+      "id": "kimi-k3.1-pro-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 1048576,
+      "name": "Kimi K3.1 Pro Fast",
       "protocol": "openai-completions",
       "thinking_levels": [
         "low",
@@ -1879,6 +2031,35 @@
         "cache_key_header": "x-opencode-session",
         "max_tokens": true
       },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.015,
+        "cache_write": 0.15,
+        "input": 0.15,
+        "output": 0.6
+      },
+      "id": "minimax-m3.1-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 524288,
+      "name": "MiniMax M3.1 Flash",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
       "context_window": 524288,
       "cost": {
         "cache_read": 0.07,
@@ -1926,6 +2107,34 @@
       ],
       "max_output_tokens": 270000,
       "name": "Muse Ember 1.0",
+      "protocol": "openai-responses",
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.002,
+        "input": 0.07,
+        "output": 0.35
+      },
+      "id": "muse-ember-1.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 270000,
+      "name": "Muse Ember 1.1",
       "protocol": "openai-responses",
       "thinking_levels": [
         "minimal",
@@ -2046,6 +2255,28 @@
         "xhigh",
         "max"
       ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 262144,
+      "cost": {
+        "cache_read": 0.02,
+        "input": 0.15,
+        "output": 0.5
+      },
+      "id": "nemotron-3.5-super-vl",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 262144,
+      "name": "Nemotron 3.5 Super VL",
+      "protocol": "openai-completions",
+      "thinking_levels": []
     },
     {
       "base_url": "https://opencode.ai/zen/v1",
@@ -2188,6 +2419,84 @@
         "xhigh",
         "max"
       ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.014,
+        "cache_write": 0.113,
+        "input": 0.113,
+        "output": 0.382
+      },
+      "id": "qwen3.8-omni-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 131072,
+      "name": "Qwen3.8 Omni Flash",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "xhigh"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0.01,
+        "input": 0.1,
+        "output": 0.5
+      },
+      "id": "subq-savant-1.4",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.4",
+      "protocol": "openai-responses",
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session"
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0.01,
+        "input": 0.1,
+        "output": 0.5
+      },
+      "id": "subq-savant-1.5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.5",
+      "protocol": "openai-responses",
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -2249,10 +2558,16 @@
       "deepseek-v4.1-flash": [
         "compat"
       ],
+      "deepseek-v4.1-flash-fast": [
+        "compat"
+      ],
       "deepseek-v4.1-flash-free": [
         "compat"
       ],
       "deepseek-v4.1-flash-ultra-fast": [
+        "compat"
+      ],
+      "flint-v1.1-free": [
         "compat"
       ],
       "gemini-3.5-flash": [
@@ -2279,7 +2594,13 @@
       "gemini-4-hydrogen": [
         "compat"
       ],
+      "gemini-helium": [
+        "compat"
+      ],
       "glm-5.3": [
+        "compat"
+      ],
+      "glm-5.3-fast": [
         "compat"
       ],
       "glm-5.3-flash": [
@@ -2374,7 +2695,13 @@
       "grok-build-0.1": [
         "compat"
       ],
+      "hy4": [
+        "compat"
+      ],
       "kimi-k3": [
+        "compat"
+      ],
+      "kimi-k3.1-pro-fast": [
         "compat"
       ],
       "minimax-m2.5": [
@@ -2386,10 +2713,16 @@
       "minimax-m3": [
         "compat"
       ],
+      "minimax-m3.1-flash": [
+        "compat"
+      ],
       "mistral-large-4": [
         "compat"
       ],
       "muse-ember-1.0": [
+        "compat"
+      ],
+      "muse-ember-1.1": [
         "compat"
       ],
       "muse-ember-1.1-free": [
@@ -2402,6 +2735,9 @@
         "compat"
       ],
       "muse-wonder-1.0": [
+        "compat"
+      ],
+      "nemotron-3.5-super-vl": [
         "compat"
       ],
       "nemotron-3.5-super-vl-free": [
@@ -2417,6 +2753,15 @@
         "compat"
       ],
       "qwen3.8-max": [
+        "compat"
+      ],
+      "qwen3.8-omni-flash": [
+        "compat"
+      ],
+      "subq-savant-1.4": [
+        "compat"
+      ],
+      "subq-savant-1.5": [
         "compat"
       ]
     },

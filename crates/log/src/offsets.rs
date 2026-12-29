@@ -676,41 +676,7 @@ struct Finder<'f> {
 
 impl Finder<'_> {
     fn next_newline_end(&mut self) -> Option<u64> {
-        loop {
-            while self.at < self.len {
-                let byte = match self.buf.get(self.at) {
-                    Some(byte) => *byte,
-                    None => break,
-                };
-                self.at = self.at.saturating_add(1);
-                self.byte = self.byte.saturating_add(1);
-                if byte == b'\n' {
-                    return Some(self.byte);
-                }
-            }
-            self.at = 0;
-            match self.file.read(&mut self.buf) {
-                Ok(0) => {
-                    self.len = 0;
-                    self.short = Some(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the log ends short of its offset table",
-                    ));
-                    return None;
-                }
-                Ok(read) => {
-                    self.len = read;
-                    self.scanned = self
-                        .scanned
-                        .saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
-                }
-                Err(error) => {
-                    self.len = 0;
-                    self.short = Some(error);
-                    return None;
-                }
-            }
-        }
+        self.next_newline_end_bounded(u64::MAX)
     }
 
     /// The byte just past the next `\n`, stopping once the scan passes

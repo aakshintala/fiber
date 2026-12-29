@@ -500,7 +500,7 @@ fn a_cancelled_search_returns_none() {
 fn a_missing_base_is_an_error_row_reason() {
     let missing = Path::new("/no/such/base");
     match found(missing, "/no/such/", "", &Limits::SEARCH) {
-        Some(Err(reason)) => assert!(reason.contains("No such file or directory"), "{reason}"),
+        Some(Err(reason)) => assert_eq!(reason, "No such directory: /no/such/"),
         other => panic!("a missing base is an error, not {other:?}"),
     }
 }
@@ -514,7 +514,7 @@ fn a_file_as_base_is_an_error() {
         "",
         &Limits::SEARCH,
     ) {
-        Some(Err(reason)) => assert!(reason.contains("Not a directory"), "{reason}"),
+        Some(Err(reason)) => assert_eq!(reason, "Not a directory: ~/proj/plain.txt/"),
         other => panic!("a file base is an error, not {other:?}"),
     }
 }

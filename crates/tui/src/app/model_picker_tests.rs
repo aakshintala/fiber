@@ -343,9 +343,7 @@ fn catalogue_notices_group_by_code() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, "model_invalid");
     assert!(
-        rows[0]
-            .1
-            .starts_with("2 `model_invalid` notices: a first cached list is bad\n"),
+        rows[0].1.starts_with("2 `model_invalid` notices:\n"),
         "{}",
         rows[0].1
     );
@@ -6073,4 +6071,70 @@ fn start_writes_the_hand_built_wire_bytes() {
         line,
         r#"{"args":{"workspace":"/w"},"command":"start","id":"c_1"}"#
     );
+}
+
+/// A project's `thinking` shadows the level the picker saves to the global
+/// file, so the home chip keeps the project's (`docs/tui.md`, "Home").
+#[test]
+fn a_shadowed_save_leaves_the_home_chip_at_the_sessions_level() {
+    let thinking = crate::configure::SettingRow {
+        key: "thinking".to_owned(),
+        value: crate::configure::Shown::Value("\"high\"".to_owned()),
+        layer: "project".to_owned(),
+        file: None,
+        scope: crate::configure::WriteScope::Any { repo: true },
+        presentation: crate::configure::SettingPresentation {
+            tab: None,
+            label: String::new(),
+            description: String::new(),
+        },
+        control: crate::configure::SettingControl::Text,
+    };
+    let mut app = home();
+    let seam = Arc::new(crate::configure_fake::Fake::new(vec![thinking]));
+    app.set_configure(seam as Arc<dyn crate::Configure>);
+    app.on_models(Ok(three()));
+    app.home.launch.model = Some("acme/m1".to_owned());
+    assert_eq!(run_draft(&mut app, "/thinking low"), Effect::None);
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
+}
+
+/// A `:<level>` suffix on the model the session starts with outranks the
+/// level the picker saves (`docs/model-routing.md`, "Thinking").
+#[test]
+fn a_save_leaves_the_home_chip_at_the_model_suffix_level() {
+    let model = crate::configure::SettingRow {
+        key: "model".to_owned(),
+        value: crate::configure::Shown::Value("\"acme/m1:high\"".to_owned()),
+        layer: "-c".to_owned(),
+        file: None,
+        scope: crate::configure::WriteScope::Any { repo: true },
+        presentation: crate::configure::SettingPresentation {
+            tab: None,
+            label: String::new(),
+            description: String::new(),
+        },
+        control: crate::configure::SettingControl::Text,
+    };
+    let mut app = home();
+    let seam = Arc::new(crate::configure_fake::Fake::new(vec![model]));
+    app.set_configure(seam as Arc<dyn crate::Configure>);
+    app.on_models(Ok(three()));
+    app.home.launch.model = Some("acme/m1".to_owned());
+    assert_eq!(run_draft(&mut app, "/thinking low"), Effect::None);
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
+}
+
+/// A configured level the model does not take is ignored, so the chip
+/// names the model's default (`docs/model-routing.md`, "Thinking").
+#[test]
+fn an_unsupported_configured_level_shows_the_model_default() {
+    let mut app = home();
+    app.home.launch.model = Some("acme/m1".to_owned());
+    app.home.launch.thinking = Some("max".to_owned());
+    app.on_models(Ok(three()));
+    let chips = home_chips(&app);
+    assert!(chips.contains(&"[thinking: high]".to_owned()), "{chips:?}");
 }

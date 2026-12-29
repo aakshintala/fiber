@@ -796,6 +796,48 @@ fn identical_switch_pending_choices_stack_and_dismiss_singly() {
 }
 
 #[test]
+fn every_model_guessed_shows_and_fades() {
+    let t0 = fakes::clock::FakeClock::new().now();
+    // Two identical ones stack, each fading from when it showed.
+    let mut notices = stack(ErrorCode::ModelGuessed, &["guess", "guess"]);
+    notices.sweep(t0);
+    assert_eq!(texts(&notices.lines()), ["guess", "guess"]);
+    notices.sweep(at(t0, 10_000));
+    assert!(notices.lines().is_empty());
+    // A shown one never suppresses the next.
+    notices.push(ErrorCode::ModelGuessed, "guess".to_owned());
+    notices.sweep(at(t0, 11_000));
+    notices.sweep(at(t0, 20_999));
+    assert_eq!(texts(&notices.lines()), ["guess"]);
+    notices.sweep(at(t0, 21_000));
+    assert!(notices.lines().is_empty());
+}
+
+#[test]
+fn a_reopened_session_shows_its_model_guessed_notice_again() {
+    let guessed = |session: &str| {
+        let Line::Session(mut line) = notice(session, "guess") else {
+            panic!("a session line");
+        };
+        line.payload
+            .insert("code".to_owned(), "model_guessed".into());
+        Line::Session(line)
+    };
+    let t0 = fakes::clock::FakeClock::new().now();
+    let mut app = attached();
+    app.on_line(guessed(S_A));
+    app.notices.sweep(t0);
+    app.notices.sweep(at(t0, 10_000));
+    assert!(app.notices().is_empty());
+
+    // The same session, resumed in a new process.
+    app.attach(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()));
+    app.attach(contract::SessionId(S_A.to_owned()));
+    app.on_line(guessed(S_A));
+    assert_eq!(texts(&app.notices()), ["guess"]);
+}
+
+#[test]
 fn dismissing_an_absent_id_changes_nothing() {
     let mut notices = stack(ErrorCode::IoFailed, &["x"]);
     notices.open(0);

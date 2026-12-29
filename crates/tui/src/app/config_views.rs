@@ -222,7 +222,12 @@ impl App {
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
         let seam = self.configure_seam()?;
-        let workspace = self.view_workspace()?;
+        // Read at launch, before a remote terminal's link is up, so a
+        // workspace it cannot name yet is no failure to report.
+        let workspace = match self.workspace() {
+            Some(workspace) => workspace,
+            None => self.remote()?.global_parent().ok()?,
+        };
         seam.settings(&workspace, &self.launch_overrides)
             .ok()?
             .into_iter()

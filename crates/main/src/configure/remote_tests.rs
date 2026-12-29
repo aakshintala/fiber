@@ -97,7 +97,16 @@ fn seam_import_runs_the_shared_import_into_the_seam_home() {
 fn import_pending_reads_the_seam_homes_receipts() {
     let dirs = Dirs::new();
     let home = dirs.home();
-    let seam = Seam::new(home.clone());
+    let person = home.join("person");
+    fs::create_dir_all(&person).unwrap();
+    let mut seam = Seam::new(home.clone());
+    seam.person_home = Some(person.clone());
+    assert_eq!(
+        result(&seam, "import_pending", json!({})),
+        json!({"pending": false}),
+        "neither source directory exists, so there is nothing to offer"
+    );
+    fs::create_dir_all(person.join(".codex")).unwrap();
     assert_eq!(
         result(&seam, "import_pending", json!({})),
         json!({"pending": true})
@@ -1241,13 +1250,8 @@ fn remote_rules_report_rows_removals_and_parse_errors() {
         "invalid rule",
     );
     let rules = result(&seam, "rules", json!({"workspace":workspace}));
-    assert!(
-        rules["project"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("line 1")
-    );
-    assert!(rules["project"].get("rows").is_none());
+    assert_eq!(rules["project"]["bad"], json!([1]));
+    assert_eq!(rules["project"]["rows"], json!([]));
 }
 
 #[test]
