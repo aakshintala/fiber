@@ -1581,6 +1581,31 @@ mod deferred_tests {
         );
     }
 
+    /// A child that is finishing its exec can still hold a copy of an ended
+    /// call's lock. The copy here outlives the end, as such a child's would.
+    #[test]
+    fn a_copy_of_an_ended_calls_hold_is_not_a_live_call() {
+        let temp = fakes::TempDir::new("protected-end-copied-hold");
+        let home = temp.path().join("home");
+        let workspace = temp.path().join("workspace");
+        std::fs::create_dir(&workspace).expect("workspace created");
+        let clock = fakes::clock::FakeClock::new();
+        let bound = std::time::Duration::from_secs(5);
+        let handle = ProtectedPaths::deferred(&home, &workspace).expect("handle opens");
+        let guard = handle
+            .begin(&workspace, "git", bound, clock.as_ref())
+            .expect("the call begins")
+            .guard;
+        let marker = call_open_marker(&guard.dir);
+        assert!(marker.exists(), "the running call is marked");
+        let _copy = guard.active.try_clone().expect("the hold duplicates");
+
+        let report = guard.finish();
+
+        assert_eq!(report.failed, Vec::new());
+        assert!(!marker.exists(), "a copy of the lock is not a live call");
+    }
+
     #[test]
     fn open_or_defer_uses_existing_project_state() {
         let temp = fakes::TempDir::new("fiber-protected-existing-project-state");
