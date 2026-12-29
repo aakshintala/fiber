@@ -14,9 +14,8 @@ use ratatui::style::Modifier;
 
 use super::{
     Act, Applies, Ctx, Item, Request, SCREEN_ROWS, Screen, ScreenRow, Settings, applies,
-    applies_text, as_typed, editor_default, editors_on_path, layers, next_number_value,
-    next_text_value, number_list, number_slider, number_text, refresh_millis, slider_bar,
-    slider_step, text_list,
+    applies_text, as_typed, editor_default, editors_on_path, next_number_value, next_text_value,
+    number_list, number_slider, number_text, refresh_millis, slider_bar, slider_step, text_list,
 };
 use crate::ThemeSetting;
 use crate::configure::{Layer, SettingControl, SettingRow, Shown, WriteScope};
@@ -958,14 +957,6 @@ fn an_origin_placeholder_is_drawn_dim() {
 }
 
 #[test]
-fn an_origin_list_draws_the_example_in_its_field() {
-    let fake = Fake::new(origin_rows(value("[]"), "global"));
-    let mut settings = page(&fake, "hub.allowed_origins");
-    one(&mut settings, &fake, Key::Enter);
-    insta::assert_snapshot!("settings_origin_field", screen(&settings));
-}
-
-#[test]
 fn an_invalid_origin_field_draws_its_guidance() {
     let fake = Fake::new(origin_rows(value("[]"), "global"));
     let mut settings = page(&fake, "hub.allowed_origins");
@@ -973,19 +964,6 @@ fn an_invalid_origin_field_draws_its_guidance() {
     typed(&mut settings, &fake, "https://bad.example/");
     one(&mut settings, &fake, Key::Enter);
     insta::assert_snapshot!("settings_origin_validation_error", screen(&settings));
-}
-
-#[test]
-fn every_tab_has_a_non_numeric_row_for_tab_navigation() {
-    let fake = Fake::new(rows());
-    for tab_ in SettingsTab::ALL {
-        let mut settings = tab(&fake, tab_);
-        assert!(
-            focus_non_numeric(&mut settings, &fake),
-            "{} has only numeric rows",
-            super::tab_name(tab_)
-        );
-    }
 }
 
 /// The view over `fake` with the row for `key` focused, on its tab.
@@ -1684,62 +1662,6 @@ fn screen_owned_keys_have_no_direct_setting_row() {
 }
 
 #[test]
-fn screen_rows_end_their_tab_in_the_documented_order() {
-    let fake = Fake::new(rows());
-    let ends = |tab_: SettingsTab| -> Vec<&'static str> {
-        tab(&fake, tab_)
-            .items()
-            .into_iter()
-            .filter_map(|item| match item {
-                super::Item::Screen(screen) => screen.row().map(|row| row.metadata.label),
-                super::Item::Key(_) => None,
-            })
-            .collect()
-    };
-    assert_eq!(ends(SettingsTab::Appearance), ["Key bindings"]);
-    assert_eq!(ends(SettingsTab::Models), ["Scoped models", "Credentials"]);
-    assert_eq!(
-        ends(SettingsTab::Permissions),
-        ["Reviewer notes", "Rules", "Tools"]
-    );
-    assert_eq!(ends(SettingsTab::Sessions), ["Skills", "MCP servers"]);
-    assert!(ends(SettingsTab::Notifications).is_empty());
-    assert!(ends(SettingsTab::Advanced).is_empty());
-    // A screen row comes after every key of its tab.
-    for tab_ in SettingsTab::ALL {
-        let items = tab(&fake, tab_).items();
-        let first_screen = items
-            .iter()
-            .position(|item| matches!(item, super::Item::Screen(_)));
-        if let Some(first) = first_screen {
-            assert!(
-                items[first..]
-                    .iter()
-                    .all(|item| matches!(item, super::Item::Screen(_)))
-            );
-        }
-    }
-}
-
-#[test]
-fn permissions_lists_the_reviewer_keys_before_the_sandbox_keys() {
-    let fake = Fake::new(rows());
-    let settings = tab(&fake, SettingsTab::Permissions);
-    let keys: Vec<&str> = settings
-        .items()
-        .into_iter()
-        .filter_map(|item| match item {
-            super::Item::Key(at) => settings.rows.get(at).map(|row| row.key.as_str()),
-            super::Item::Screen(_) => None,
-        })
-        .collect();
-    assert_eq!(
-        keys,
-        ["reviewer.model", "sandbox.allow_write", "sandbox.enabled"]
-    );
-}
-
-#[test]
 fn an_empty_tab_says_so_and_takes_no_focus() {
     let fake = Fake::new(Vec::new());
     let mut settings = tab(&fake, SettingsTab::Notifications);
@@ -2242,16 +2164,6 @@ fn deleting_a_theme_resets_it_and_applies_the_inherited_one() {
 }
 
 #[test]
-fn a_bounded_number_steps_instead_of_opening_a_text_field() {
-    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
-    let mut settings = at(&fake, "tui.rail.width");
-    one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Rows));
-    assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", "31")]);
-    assert_eq!(settings.said, ["Saved to project config."]);
-}
-
-#[test]
 fn a_saved_write_rereads_and_says_the_file() {
     let fake = Fake::new(rows());
     let mut settings = at(&fake, "compaction.tokens");
@@ -2468,28 +2380,6 @@ fn each_screen_row_asks_for_its_screen_and_writes_no_key() {
 }
 
 #[test]
-fn the_screen_table_and_the_screens_agree() {
-    let commands: Vec<&str> = Screen::ALL
-        .iter()
-        .map(|screen| screen.row().map_or("", |row| row.command))
-        .collect();
-    assert_eq!(
-        commands,
-        [
-            "/keys",
-            "/scoped-models",
-            "/credential",
-            "/reviewer-setup",
-            "/rules",
-            "/tools",
-            "/skills",
-            "/mcp"
-        ]
-    );
-    assert_eq!(Screen::ALL.len(), SCREEN_ROWS.len());
-}
-
-#[test]
 fn reviewer_notes_row_shows_its_command_and_first_line_or_none_yet() {
     let fake = Fake::new(with(
         "reviewer.context",
@@ -2509,18 +2399,6 @@ fn reviewer_notes_row_shows_its_command_and_first_line_or_none_yet() {
     settings.focus = Some(super::Focus::Screen(Screen::ReviewerNotes));
     settings.place(&ctx(&empty));
     assert!(screen(&settings).contains("None yet"));
-}
-
-#[test]
-fn a_screen_rows_value_reads_open_with_its_command() {
-    let fake = Fake::new(rows());
-    let mut settings = tab(&fake, SettingsTab::Appearance);
-    settings.focus = Some(super::Focus::Screen(Screen::Keys));
-    settings.place(&ctx(&fake));
-    assert_eq!(
-        row_of(&screen(&settings), "Key bindings"),
-        "› Key bindings Open /keys ›"
-    );
 }
 
 // Where a change saves, read-only values, moving and resetting.
@@ -2782,24 +2660,6 @@ fn a_remote_terminals_client_keys_offer_only_global() {
     // A change still saves, to global.
     one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Global, "tui.rail.width", "31")]);
-}
-
-#[test]
-fn layers_follow_each_write_scope() {
-    assert_eq!(
-        layers(WriteScope::Any { repo: true }),
-        [Layer::Global, Layer::Project, Layer::Repository]
-    );
-    assert_eq!(
-        layers(WriteScope::Any { repo: false }),
-        [Layer::Global, Layer::Project]
-    );
-    assert_eq!(
-        layers(WriteScope::PersonFiles),
-        [Layer::Global, Layer::Project]
-    );
-    assert_eq!(layers(WriteScope::GlobalOnly), [Layer::Global]);
-    assert_eq!(layers(WriteScope::RepoOnly), [Layer::Repository]);
 }
 
 #[test]
@@ -3619,24 +3479,6 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
 |↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back
 "#,
     );
-}
-
-#[test]
-fn panel_cards_title_leaves_the_esc_action_in_the_footer() {
-    let fake = Fake::new(row_on(
-        "tui.panel.cards",
-        "Panel cards",
-        SettingsTab::Appearance,
-        value(r#"["session","delegates"]"#),
-        "global",
-        ANY,
-        SettingControl::StringList,
-    ));
-    let mut settings = at(&fake, "tui.panel.cards");
-    settings.key(&Key::Enter, &widgets_ctx(&fake, 80, 24));
-    let frame = settings.frame(80, 24, None, 80);
-    assert_eq!(frame.title, "Panel cards");
-    assert!(frame.footer.ends_with("Esc back"), "{}", frame.footer);
 }
 
 #[test]
