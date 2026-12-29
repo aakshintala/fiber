@@ -223,7 +223,7 @@ impl Setup {
     /// As [`start_with_images`], with a caller-given `within` for the
     /// guard; the default stays [`WITHIN`].
     #[track_caller]
-    pub(crate) fn start_with_images_within(
+    fn start_with_images_within(
         &self,
         specs: Vec<ServerSpec>,
         images: std::sync::Arc<FakeImages>,

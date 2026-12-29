@@ -457,7 +457,7 @@ fn ticked<T>(
 ) -> impl Fn(&mpsc::Receiver<T>) -> Result<T, mpsc::RecvTimeoutError> {
     move |result| {
         loop {
-            match fakes::Deadline::after(POLL).recv(result) {
+            match fakes::Deadline::after(Duration::from_millis(10)).recv(result) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 answered => return answered,
             }
@@ -484,7 +484,7 @@ fn hold_slices<T>(ticks: &mpsc::Sender<()>, returned: &mpsc::Receiver<T>) {
                 polls.next().is_some(),
                 "the stall bound never passed {HOLD_SLICES} slices"
             );
-            match fakes::Deadline::after(POLL).recv(returned) {
+            match fakes::Deadline::after(Duration::from_millis(10)).recv(returned) {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     panic!("the approval failed while held")
@@ -508,7 +508,7 @@ fn assert_spanned_bound() {
 
 /// Receives within the polls' span.
 fn recv_paced<T>(rx: &mpsc::Receiver<T>, waited_for: &str) -> T {
-    fakes::Deadline::after(POLL * POLLS).recv_or_fail(rx, waited_for)
+    fakes::Deadline::after(Duration::from_secs(30)).recv_or_fail(rx, waited_for)
 }
 
 #[test]

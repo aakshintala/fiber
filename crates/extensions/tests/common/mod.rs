@@ -642,7 +642,7 @@ pub(crate) fn on_worker_within<T: Send + 'static>(
     operation: impl FnOnce() -> T + Send + 'static,
 ) -> T {
     on_worker_sliced(bound, waited_for, operation, |result| {
-        Deadline::after(ROUND).recv(result)
+        Deadline::after(Duration::from_millis(200)).recv(result)
     })
 }
 

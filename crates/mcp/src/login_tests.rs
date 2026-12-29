@@ -2009,7 +2009,7 @@ fn a_slow_drip_does_not_stop_the_900s_deadline() {
         // Keep dripping until the login answers, far inside the silent
         // bound, so only the deadline can end the head read. A reader
         // that ignores it would take over a minute to fill the head.
-        let answered = fakes::Deadline::after(WITHIN);
+        let answered = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let result = loop {
             // A closed connection refuses the write: the login is over.
             let _written = drip.write_all(b"G");
