@@ -304,6 +304,7 @@ pub(crate) fn session_forked(
             how: r#loop::Continuation::Fork { parent, name },
         }),
         context.reads,
+        None,
         false,
         inherited,
     ) {
@@ -499,6 +500,7 @@ pub(crate) fn session_rewound(
             },
         }),
         context.reads,
+        None,
         false,
         Vec::new(),
     ) {
@@ -615,6 +617,7 @@ fn session_moved(
             },
         }),
         context.reads,
+        None,
         false,
         Vec::new(),
     ) {

@@ -217,7 +217,7 @@ pub enum Error {
     },
     /// The manifest's `fiber` is newer than the running Fiber.
     #[error(
-        "`{name}` needs Fiber {needs} or later, and this is Fiber {running}. Run `fiber upgrade`."
+        "`{name}` needs Fiber {needs} or later, and this is Fiber {running} (extension_incompatible). Run `fiber upgrade`."
     )]
     NeedsNewerFiber {
         /// The extension.
@@ -228,7 +228,9 @@ pub enum Error {
         running: String,
     },
     /// The manifest's `api` is not this Fiber's.
-    #[error("`{name}` was written for extension API {api}, and this Fiber speaks API {API}.")]
+    #[error(
+        "`{name}` was written for extension API {api}, and this Fiber speaks API {API} (extension_incompatible)."
+    )]
     ApiVersion {
         /// The extension.
         name: String,

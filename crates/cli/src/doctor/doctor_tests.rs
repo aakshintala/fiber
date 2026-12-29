@@ -1003,6 +1003,18 @@ fn a_running_hub_names_the_login_shell_and_its_variables() {
 }
 
 #[test]
+fn a_hub_environment_without_a_path_says_it_is_not_set() {
+    let setup = ready_home();
+    let mut variables = login_shell();
+    variables.path = String::new();
+    let env = env_of(&[("FIBER_TEST_FAKE_KEY", "k")]);
+    let report = setup.report_value_with(&env, running(Ok(variables.clone())));
+    assert!(report.hub.path.is_empty(), "{:?}", report.hub.path);
+    let (_, out, _) = setup.report_with(&env, running(Ok(variables)));
+    assert!(out.contains("hub PATH: not set\n"), "{out}");
+}
+
+#[test]
 fn an_inherited_hub_environment_says_the_capture_failed() {
     let setup = ready_home();
     let variables = contract::events::Variables {

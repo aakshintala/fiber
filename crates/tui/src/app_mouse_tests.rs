@@ -6,7 +6,7 @@ use super::super::{App, Effect};
 use crate::app::panel::Spot;
 use crate::app::testkit::{self, SESSION, attached};
 use crate::ext::tests::{SlotRenderer, SlotScript};
-use crate::ext::{Decision, KeyOutcome, Renderer, SessionCtx};
+use crate::ext::{Decision, HandlerResult, Renderer, SessionCtx};
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::mouse::{Pointer, Target as Hit, TargetId};
 use contract::SessionId;
@@ -57,16 +57,16 @@ impl Renderer for Clicked {
         }
     }
 
-    fn on_click(&self, ctx: &SessionCtx, slot: &str, id: &str) -> KeyOutcome {
+    fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
         self.calls.borrow_mut().push((
             ctx.session_id.clone().map(|id| id.0),
             slot.to_owned(),
             id.to_owned(),
         ));
         if self.handled.get() {
-            KeyOutcome::Handled
+            HandlerResult::Handled(true)
         } else {
-            KeyOutcome::NotHandled
+            HandlerResult::Handled(false)
         }
     }
 

@@ -1,14 +1,16 @@
 //! What the reviewer is shown (`docs/permissions.md`, "What it is shown"):
-//! each person's message, each tool call, the branch a `delegate_finished`
-//! line reports, and the reply each person message answers, nothing else. A
+//! each person's message, each tool call, the files a successful call changed,
+//! the branch a `delegate_finished` line reports, and the reply each person
+//! message answers, nothing else. A
 //! person's answer to a question counts as a person message, and the
 //! question it answers is the reply.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use contract::events::{
-    Answer, Event, FormAnswer, InputItem, Interaction, InteractionRequested, KeptMessage,
-    MessageOutcome, Outcome, ResolvedBy, TurnOutcome, TurnStarted,
+    Answer, CallStatus, Event, FileChange, FormAnswer, InputItem, Interaction,
+    InteractionRequested, KeptMessage, MessageOutcome, Outcome, ResolvedBy, TurnOutcome,
+    TurnStarted,
 };
 use contract::provider::Input;
 use contract::shapes::{ContentPart, Origin};
@@ -21,7 +23,7 @@ use serde_json::Value;
 /// the renderer below is the only writer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
-    /// The agent's tool call, by its action.
+    /// The agent's tool call, or a call's success, by its action.
     Call(ActionId),
     /// The branch a finished delegate reports, by its job. Held beside the
     /// calls, it is dropped at a compaction, and it is never the call
@@ -160,6 +162,29 @@ pub fn render_tool_call_text(name: &str, arguments: &Value) -> String {
     format!("Tool call: {rendered}")
 }
 
+/// Adds the line saying the call `action` succeeded, naming the files its
+/// completion reports changed; a call that changed none adds nothing. The
+/// paths come from the completion, not the shown arguments, which a
+/// `before_tool` hook may have rewritten. It goes at the end, so what the
+/// reviewer was already sent stays a prefix, but before a held reply, which
+/// stays the tail for the person's next message.
+fn push_success(reviewed: &mut Vec<Reviewed>, action: &ActionId, changes: &[FileChange]) {
+    if changes.is_empty() {
+        return;
+    }
+    let paths: Vec<&str> = changes.iter().map(|change| change.path.as_str()).collect();
+    let paths = serde_json::to_string(&paths).unwrap_or_default();
+    let held_reply = reviewed.pop_if(|item| matches!(item.shown, Shown::Reply(_)));
+    reviewed.push(Reviewed {
+        shown: Shown::Call(action.clone()),
+        input: Input::User {
+            text: format!("Tool call succeeded: {{\"changed\":{paths}}}"),
+            images: Vec::new(),
+        },
+    });
+    reviewed.extend(held_reply);
+}
+
 /// Renders the line a finished delegate's reported branch shows the
 /// reviewer (`docs/permissions.md`, "What it is shown"): the branch alone.
 pub(super) fn render_delegate_finished_text(branch: &str) -> String {
@@ -171,8 +196,9 @@ pub(super) fn render_delegate_finished_text(branch: &str) -> String {
 }
 
 /// Adds what `event` puts in what the reviewer is shown: each person's
-/// message, each tool call, the branch a `delegate_finished` line reports,
-/// and the reply each person message answers, nothing else. `seq` is the durable line's
+/// message, each tool call, the files a successful call changed, the branch a
+/// `delegate_finished` line reports, and the reply each person message
+/// answers, nothing else. `seq` is the durable line's
 /// own `seq`: a person message with none is skipped, so every person item
 /// carries the identity a later `reviewer_kept` names. The reply a person
 /// message answers is the agent's text directly before it, marked as the
@@ -326,7 +352,18 @@ pub fn render_reviewed(
         Event::AssistantMessageStarted(_) | Event::AssistantMessageDelta(_) => {}
         Event::ToolCallArgumentsDelta(_) | Event::ReasoningStarted(_) => {}
         Event::ReasoningDelta(_) | Event::ReasoningCompleted(_) | Event::ToolCallStarted(_) => {}
-        Event::ToolCallDelta(_) | Event::ToolCallCompleted(_) | Event::PermissionRequested(_) => {}
+        Event::ToolCallDelta(_) | Event::PermissionRequested(_) => {}
+        // Only what a successful call changed is added, never its output: the
+        // restore exception needs a change that happened
+        // (`docs/permissions.md`, "What it is shown").
+        Event::ToolCallCompleted(done) => {
+            if done.status == CallStatus::Completed
+                && let Some(action) = action
+                && let Some(changes) = &done.changes
+            {
+                push_success(reviewed, action, changes);
+            }
+        }
         Event::InteractionRequested(requested) => {
             // Every request stages, whoever raised it and whatever it
             // asks: the resolve carries no prompt, so the staged entry is

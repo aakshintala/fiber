@@ -20,7 +20,8 @@ Every failure is `error { code, message }`: on `tool_call_completed`,
 - `message` is Fiber's own sentence, and it says what to do when there is a
   fix: "OpenRouter rejected the API key (HTTP 401). Run `fiber login
   openrouter`." The terminal shows the message as it is. A headless caller reads
-  the same advice.
+  the same advice. When the failure carries a `provider.message`, `fiber ask`
+  prints it on stderr after `message`, as `Provider said: <provider.message>`.
 - A sentence about a provider's credential advises `fiber login <provider>`
   only where `fiber login` can fix it: for a provider that reads the key
   `fiber login` stores, and for one whose data declares `login`

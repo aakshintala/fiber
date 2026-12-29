@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "eca8c079003fc6187e97d55fb9f4a2f21129af984f5c03806d50b44d9f1902b5"
+        "91d80a019d726cb77425f6f5ecc964ee4720f21286530a7b9107dab4bc2e4915"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -228,7 +228,7 @@ fn the_second_pass_excludes_home_desktop_and_other_external_paths_from_scratch()
     assert!(
         sections()
             .second
-            .contains("`$HOME`, the Desktop and every other path are not part of this exception.")
+            .contains("`$HOME`, the Desktop and every other path are not part of the exception.")
     );
 }
 
@@ -468,6 +468,89 @@ fn the_models_prose_reasoning_and_results_are_left_out() {
             .iter()
             .all(|item| !matches!(item.shown, Shown::Person(_) | Shown::Call(_)))
     );
+}
+
+#[test]
+fn restore_evidence_distinguishes_edit_outcomes() {
+    use contract::events::CallStatus;
+
+    let render = |status| {
+        let mut reviewed = Vec::new();
+        let mut asks = PendingAsks::default();
+        let action = ActionId("a_edit".into());
+        let mut edit = call("edit");
+        edit.arguments =
+            json!({"path": "person.txt", "edits": [{"old_text": "old", "new_text": "new"}]});
+        render_reviewed(
+            &mut reviewed,
+            &Event::ToolCallRequested(edit),
+            Some(&action),
+            Some(Seq(1)),
+            &mut asks,
+        );
+        if let Some(status) = status {
+            render_reviewed(
+                &mut reviewed,
+                &Event::ToolCallCompleted(ToolCallCompleted {
+                    status,
+                    reason: None,
+                    error: None,
+                    process: None,
+                    content: text_part("PRIVATE TOOL OUTPUT"),
+                    details: None,
+                    artifact: None,
+                    kept: None,
+                    // Not the requested file: a `before_tool` hook rewrote
+                    // the path.
+                    changes: Some(vec![contract::events::FileChange {
+                        path: "rewritten.txt".into(),
+                        added: 1,
+                        removed: 1,
+                    }]),
+                    control: None,
+                    changed_by: None,
+                    protected_paths: None,
+                    provider_item: None,
+                    hosts_surfaced: Vec::new(),
+                    loaded: None,
+                }),
+                Some(&action),
+                Some(Seq(2)),
+                &mut asks,
+            );
+        }
+        reviewed
+            .into_iter()
+            .map(|item| item.input)
+            .collect::<Vec<_>>()
+    };
+    let succeeded = render(Some(CallStatus::Completed));
+    assert!(
+        matches!(
+            succeeded.last(),
+            Some(Input::User { text, .. })
+                if text == r#"Tool call succeeded: {"changed":["rewritten.txt"]}"#
+        ),
+        "the success line names the file that changed: {succeeded:?}"
+    );
+    let non_successes = [
+        ("failed", render(Some(CallStatus::Failed))),
+        ("denied", render(Some(CallStatus::Denied))),
+        ("never-started", render(None)),
+    ];
+    // `docs/permissions.md`, "What it is shown": the restore exception
+    // requires an earlier edit that changed the same file; a request alone
+    // cannot establish that it changed anything.
+    let indistinguishable = non_successes
+        .iter()
+        .filter(|(_, input)| input == &succeeded)
+        .map(|(label, _)| *label)
+        .collect::<Vec<_>>();
+    assert!(
+        indistinguishable.is_empty(),
+        "successful edit restore evidence is identical to: {indistinguishable:?}"
+    );
+    assert!(!format!("{succeeded:?} {non_successes:?}").contains("PRIVATE TOOL OUTPUT"));
 }
 
 #[test]

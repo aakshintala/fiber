@@ -91,7 +91,23 @@ pub(crate) fn launch(
         }
         None => (None, None),
     };
-    let thinking = suffix.or_else(|| config.text("thinking", model.as_deref()));
+    // `config` holds no per-run layer, so the run's thinking keys are read
+    // here: the model's own over the top-level one, as `Config::load`'s
+    // run layer ranks them, and either over every file.
+    let run_value = |wanted: &[&str]| {
+        layer.iter().rev().find_map(|override_text| {
+            let (key, value) = override_text.split_once('=')?;
+            (parse(key)? == wanted).then(|| override_value(value))
+        })
+    };
+    let thinking = suffix
+        .or_else(|| {
+            model
+                .as_deref()
+                .and_then(|model| run_value(&["models", model, "thinking"]))
+        })
+        .or_else(|| run_value(&["thinking"]))
+        .or_else(|| config.text("thinking", model.as_deref()));
     // `scoped_models`, empty for every installed model
     // (`docs/configuration.md`, "Keys").
     let scoped_models = config.list("scoped_models", None);

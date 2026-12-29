@@ -1314,6 +1314,119 @@ fn a_session_message_during_a_question_wait_is_answered_at_once() {
 }
 
 #[test]
+fn a_hook_approved_in_the_offer_handles_messages_without_reload() {
+    for kind in [
+        contract::events::OfferedKind::Extension,
+        contract::events::OfferedKind::Hook,
+    ] {
+        let code = FakeRepo::server("message-hook");
+        code.list.lock().unwrap()[0].offered.kind = kind;
+        let hooks = Arc::new(FakeHooks::new());
+        let installed_hooks = hooks.clone();
+        let mut world = World::new(
+            vec![Scripted::text("Done."), Scripted::text("Done.")],
+            Vec::new(),
+        )
+        .offered(code);
+        world.looped = Some(
+            world
+                .looped
+                .take()
+                .unwrap()
+                .late_extensions(Arc::new(move |_| {
+                    Ok(crate::ReloadPrepared {
+                        prompt: crate::PromptPatch {
+                            system: None,
+                            append: None,
+                            extensions: Vec::new(),
+                            extension_dirs: Vec::new(),
+                            extension_sections: Vec::new(),
+                            skills_disabled: Vec::new(),
+                            cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
+                            deferrals: Default::default(),
+                            modes: Default::default(),
+                        },
+                        tools: Vec::new(),
+                        extensions: Vec::new(),
+                        notices: Vec::new(),
+                        server_sync: crate::ServerSync {
+                            servers: contract::events::ReloadedServers {
+                                kept: Vec::new(),
+                                restarted: Vec::new(),
+                                started: Vec::new(),
+                                stopped: Vec::new(),
+                            },
+                            server_records: Vec::new(),
+                            server_failures: Vec::new(),
+                            new_prompts: None,
+                        },
+                        extension_failures: Vec::new(),
+                        hooks: Some(installed_hooks.clone()),
+                        reviewer: Err(Failure {
+                            code: ErrorCode::NoModel,
+                            message: "no reviewer".into(),
+                            retry_after_ms: None,
+                            provider: None,
+                        }),
+                        reviewer_observe: None,
+                        credential_files: Vec::new(),
+                        settings: crate::ReloadSettings {
+                            reviewer_notes: String::new(),
+                            limits: Default::default(),
+                            retry: Default::default(),
+                            compaction: Default::default(),
+                            budget: None,
+                            idle_exit: None,
+                            warm_cap: None,
+                        },
+                        installed: Box::new(|| {}),
+                    })
+                })),
+        );
+        let finished = world.spawn_turn();
+        world.send(delivery(named(), ignore()));
+        let (_watcher, lines) = read_until(
+            world.watched.take().unwrap(),
+            "a repository_code_offered line",
+            |line| line.kind() == EventKind::RepositoryCodeOffered,
+        );
+        world.send(Delivery::Reply(
+            Reply {
+                request_id: RequestId(
+                    lines.last().unwrap().payload["request_id"]
+                        .as_str()
+                        .unwrap()
+                        .into(),
+                ),
+                answer: ReplyAnswer::Decisions {
+                    decisions: vec![contract::events::OfferDecision::Approve],
+                },
+            },
+            ignore(),
+        ));
+        let (looped, outcome) = Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&finished)
+            .expect("the approved session completes its turn");
+        world.looped = Some(looped);
+        assert_eq!(outcome.unwrap(), Some(TurnOutcome::Completed));
+        let finished = world.spawn_turn();
+        world.send(delivery(named(), ignore()));
+        let (looped, outcome) = Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv(&finished)
+            .expect("the next message completes without reload");
+        world.looped = Some(looped);
+        assert_eq!(outcome.unwrap(), Some(TurnOutcome::Completed));
+        // `docs/extensions.md`, "Code a repository ships": offering settles repository
+        // code before the first model request, without a reload.
+        assert_eq!(
+            hooks.seen(),
+            vec![TEXT.to_owned()],
+            "the approved {kind:?} hook handles this session's message without reload"
+        );
+    }
+}
+
+#[test]
 fn an_offer_wait_with_a_session_message_in_the_input_does_not_end_idle() {
     let code = FakeRepo::server("mcp-x");
     let mut world = World::new(vec![Scripted::text("Done.")], Vec::new()).offered(code);

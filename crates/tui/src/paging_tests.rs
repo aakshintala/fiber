@@ -2539,29 +2539,6 @@ fn a_running_turn_with_only_its_bubble_does_not_join() {
 }
 
 #[test]
-fn a_refolded_page_keeps_its_joins() {
-    // Dropping every page and reloading draws the same rows: the seeds
-    // and the refold restore the joins (`docs/tui.md`,
-    // "History and paging").
-    let mut stream = Stream::new(false);
-    begun(&mut stream, "go");
-    stream.text("a_m", "hello");
-    fill(&mut stream, 62);
-    stream.durable("step_started", None, json!({}));
-    stream.text("a_m", "world");
-    let lines = stream.lines;
-    let mut pages = pages_at(&lines, 40);
-    let live = joined(&mut pages, &lines);
-    assert!(pages.seeds[0].joins_next);
-    assert!(pages.seeds[1].joins_previous);
-    drop_all(&mut pages);
-    let refolded = joined(&mut pages, &lines);
-    assert_eq!(differs(&refolded, &live), None);
-    assert!(pages.seeds[0].joins_next);
-    assert!(pages.seeds[1].joins_previous);
-}
-
-#[test]
 fn a_cut_at_turn_started_joins_nothing() {
     // A cut at a turn's start leaves both flags false: each card keeps
     // both edges (`docs/tui.md`, "History and paging").

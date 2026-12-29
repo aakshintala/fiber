@@ -95,6 +95,7 @@ pub(crate) fn session_continues(
         None,
         None,
         reads,
+        None,
         supervised,
         Vec::new(),
     ) {

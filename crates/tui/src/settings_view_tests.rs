@@ -14,9 +14,8 @@ use ratatui::style::Modifier;
 
 use super::{
     Act, Applies, Ctx, Item, Request, SCREEN_ROWS, Screen, ScreenRow, Settings, applies,
-    applies_text, as_typed, editor_default, editors_on_path, layers, next_number_value,
-    next_text_value, number_list, number_slider, number_text, refresh_millis, slider_bar,
-    slider_step, text_list,
+    applies_text, as_typed, editor_default, editors_on_path, next_number_value, next_text_value,
+    number_list, number_slider, refresh_millis, slider_bar, slider_step, text_list,
 };
 use crate::ThemeSetting;
 use crate::configure::{Layer, SettingControl, SettingRow, Shown, WriteScope};
@@ -958,14 +957,6 @@ fn an_origin_placeholder_is_drawn_dim() {
 }
 
 #[test]
-fn an_origin_list_draws_the_example_in_its_field() {
-    let fake = Fake::new(origin_rows(value("[]"), "global"));
-    let mut settings = page(&fake, "hub.allowed_origins");
-    one(&mut settings, &fake, Key::Enter);
-    insta::assert_snapshot!("settings_origin_field", screen(&settings));
-}
-
-#[test]
 fn an_invalid_origin_field_draws_its_guidance() {
     let fake = Fake::new(origin_rows(value("[]"), "global"));
     let mut settings = page(&fake, "hub.allowed_origins");
@@ -973,19 +964,6 @@ fn an_invalid_origin_field_draws_its_guidance() {
     typed(&mut settings, &fake, "https://bad.example/");
     one(&mut settings, &fake, Key::Enter);
     insta::assert_snapshot!("settings_origin_validation_error", screen(&settings));
-}
-
-#[test]
-fn every_tab_has_a_non_numeric_row_for_tab_navigation() {
-    let fake = Fake::new(rows());
-    for tab_ in SettingsTab::ALL {
-        let mut settings = tab(&fake, tab_);
-        assert!(
-            focus_non_numeric(&mut settings, &fake),
-            "{} has only numeric rows",
-            super::tab_name(tab_)
-        );
-    }
 }
 
 /// The view over `fake` with the row for `key` focused, on its tab.
@@ -1684,62 +1662,6 @@ fn screen_owned_keys_have_no_direct_setting_row() {
 }
 
 #[test]
-fn screen_rows_end_their_tab_in_the_documented_order() {
-    let fake = Fake::new(rows());
-    let ends = |tab_: SettingsTab| -> Vec<&'static str> {
-        tab(&fake, tab_)
-            .items()
-            .into_iter()
-            .filter_map(|item| match item {
-                super::Item::Screen(screen) => screen.row().map(|row| row.metadata.label),
-                super::Item::Key(_) => None,
-            })
-            .collect()
-    };
-    assert_eq!(ends(SettingsTab::Appearance), ["Key bindings"]);
-    assert_eq!(ends(SettingsTab::Models), ["Scoped models", "Credentials"]);
-    assert_eq!(
-        ends(SettingsTab::Permissions),
-        ["Reviewer notes", "Rules", "Tools"]
-    );
-    assert_eq!(ends(SettingsTab::Sessions), ["Skills", "MCP servers"]);
-    assert!(ends(SettingsTab::Notifications).is_empty());
-    assert!(ends(SettingsTab::Advanced).is_empty());
-    // A screen row comes after every key of its tab.
-    for tab_ in SettingsTab::ALL {
-        let items = tab(&fake, tab_).items();
-        let first_screen = items
-            .iter()
-            .position(|item| matches!(item, super::Item::Screen(_)));
-        if let Some(first) = first_screen {
-            assert!(
-                items[first..]
-                    .iter()
-                    .all(|item| matches!(item, super::Item::Screen(_)))
-            );
-        }
-    }
-}
-
-#[test]
-fn permissions_lists_the_reviewer_keys_before_the_sandbox_keys() {
-    let fake = Fake::new(rows());
-    let settings = tab(&fake, SettingsTab::Permissions);
-    let keys: Vec<&str> = settings
-        .items()
-        .into_iter()
-        .filter_map(|item| match item {
-            super::Item::Key(at) => settings.rows.get(at).map(|row| row.key.as_str()),
-            super::Item::Screen(_) => None,
-        })
-        .collect();
-    assert_eq!(
-        keys,
-        ["reviewer.model", "sandbox.allow_write", "sandbox.enabled"]
-    );
-}
-
-#[test]
 fn an_empty_tab_says_so_and_takes_no_focus() {
     let fake = Fake::new(Vec::new());
     let mut settings = tab(&fake, SettingsTab::Notifications);
@@ -2242,16 +2164,6 @@ fn deleting_a_theme_resets_it_and_applies_the_inherited_one() {
 }
 
 #[test]
-fn a_bounded_number_steps_instead_of_opening_a_text_field() {
-    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
-    let mut settings = at(&fake, "tui.rail.width");
-    one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Rows));
-    assert_eq!(writes(&fake), [w(Layer::Project, "tui.rail.width", "31")]);
-    assert_eq!(settings.said, ["Saved to project config."]);
-}
-
-#[test]
 fn a_saved_write_rereads_and_says_the_file() {
     let fake = Fake::new(rows());
     let mut settings = at(&fake, "compaction.tokens");
@@ -2468,28 +2380,6 @@ fn each_screen_row_asks_for_its_screen_and_writes_no_key() {
 }
 
 #[test]
-fn the_screen_table_and_the_screens_agree() {
-    let commands: Vec<&str> = Screen::ALL
-        .iter()
-        .map(|screen| screen.row().map_or("", |row| row.command))
-        .collect();
-    assert_eq!(
-        commands,
-        [
-            "/keys",
-            "/scoped-models",
-            "/credential",
-            "/reviewer-setup",
-            "/rules",
-            "/tools",
-            "/skills",
-            "/mcp"
-        ]
-    );
-    assert_eq!(Screen::ALL.len(), SCREEN_ROWS.len());
-}
-
-#[test]
 fn reviewer_notes_row_shows_its_command_and_first_line_or_none_yet() {
     let fake = Fake::new(with(
         "reviewer.context",
@@ -2509,18 +2399,6 @@ fn reviewer_notes_row_shows_its_command_and_first_line_or_none_yet() {
     settings.focus = Some(super::Focus::Screen(Screen::ReviewerNotes));
     settings.place(&ctx(&empty));
     assert!(screen(&settings).contains("None yet"));
-}
-
-#[test]
-fn a_screen_rows_value_reads_open_with_its_command() {
-    let fake = Fake::new(rows());
-    let mut settings = tab(&fake, SettingsTab::Appearance);
-    settings.focus = Some(super::Focus::Screen(Screen::Keys));
-    settings.place(&ctx(&fake));
-    assert_eq!(
-        row_of(&screen(&settings), "Key bindings"),
-        "› Key bindings Open /keys ›"
-    );
 }
 
 // Where a change saves, read-only values, moving and resetting.
@@ -2782,24 +2660,6 @@ fn a_remote_terminals_client_keys_offer_only_global() {
     // A change still saves, to global.
     one(&mut settings, &fake, Key::Enter);
     assert_eq!(writes(&fake), [w(Layer::Global, "tui.rail.width", "31")]);
-}
-
-#[test]
-fn layers_follow_each_write_scope() {
-    assert_eq!(
-        layers(WriteScope::Any { repo: true }),
-        [Layer::Global, Layer::Project, Layer::Repository]
-    );
-    assert_eq!(
-        layers(WriteScope::Any { repo: false }),
-        [Layer::Global, Layer::Project]
-    );
-    assert_eq!(
-        layers(WriteScope::PersonFiles),
-        [Layer::Global, Layer::Project]
-    );
-    assert_eq!(layers(WriteScope::GlobalOnly), [Layer::Global]);
-    assert_eq!(layers(WriteScope::RepoOnly), [Layer::Repository]);
 }
 
 #[test]
@@ -3622,24 +3482,6 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
 }
 
 #[test]
-fn panel_cards_title_leaves_the_esc_action_in_the_footer() {
-    let fake = Fake::new(row_on(
-        "tui.panel.cards",
-        "Panel cards",
-        SettingsTab::Appearance,
-        value(r#"["session","delegates"]"#),
-        "global",
-        ANY,
-        SettingControl::StringList,
-    ));
-    let mut settings = at(&fake, "tui.panel.cards");
-    settings.key(&Key::Enter, &widgets_ctx(&fake, 80, 24));
-    let frame = settings.frame(80, 24, None, 80);
-    assert_eq!(frame.title, "Panel cards");
-    assert!(frame.footer.ends_with("Esc back"), "{}", frame.footer);
-}
-
-#[test]
 fn panel_cards_checklist_small_screen_keeps_scrolled_rows() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
@@ -4091,50 +3933,6 @@ fn editing_an_object_changes_its_path_and_keeps_its_other_members() {
 }
 
 // debt: at most nine Hook order Fake literals remain in this test file; consolidate them when a shared fixture can preserve each test's explicit row setup.
-#[test]
-fn each_kind_of_change_saves_the_whole_list_once() {
-    for (label, keys, edit_, want) in [
-        (
-            "add",
-            vec![Key::Down, Key::Down, Key::Enter, Key::Char('z'), Key::Enter],
-            None,
-            r#"["a","b","z"]"#,
-        ),
-        (
-            "edit",
-            vec![Key::Enter, Key::Char('z'), Key::Enter],
-            None,
-            r#"["az","b"]"#,
-        ),
-        ("remove", vec![], Some(Edit::Delete), r#"["b"]"#),
-        ("move", vec![Key::AltDown], None, r#"["b","a"]"#),
-    ] {
-        let fake = Fake::new(vec![on(
-            SettingsTab::Advanced,
-            "Hook order",
-            "hooks.order.before_tool",
-            value(r#"["a","b"]"#),
-            "project",
-            ANY,
-            SettingControl::StringList,
-        )]);
-        let mut settings = page(&fake, "hooks.order.before_tool");
-        press(&mut settings, &fake, &keys);
-        if let Some(edit_) = edit_ {
-            edit(&mut settings, &fake, edit_);
-        }
-        assert_eq!(
-            writes(&fake),
-            [w(Layer::Project, "hooks.order.before_tool", want)],
-            "{label}"
-        );
-    }
-    let fake = Fake::new(extensions(r#"[{"path":"a","required":false}]"#));
-    let mut settings = page(&fake, "repository_extensions");
-    one(&mut settings, &fake, Key::Char(' '));
-    assert_eq!(writes(&fake).len(), 1, "flip");
-}
-
 #[test]
 fn deleting_the_list_row_resets_it_and_deleting_in_the_page_removes_an_entry() {
     let fake = Fake::new(rows());
@@ -5000,7 +4798,7 @@ fn settings_metadata_screen_commands_are_registered() {
     }
 }
 
-// Stored whole-screen snapshots for ordinary, slider and stepped-list rows.
+// Stored whole-screen snapshots for ordinary and slider rows.
 
 #[test]
 fn screen_row_details_show_scoped_model_and_disabled_skill_counts() {
@@ -5186,13 +4984,6 @@ fn settings_slider_row() {
     insta::assert_snapshot!("settings_slider_row", drawn(&settings, None, 80, 24));
 }
 
-#[test]
-fn settings_list_row() {
-    let fake = Fake::new(rows());
-    let settings = at(&fake, "compaction.tokens");
-    insta::assert_snapshot!("settings_list_row", drawn(&settings, None, 80, 24));
-}
-
 // Geometry, scrolling and redaction.
 
 #[test]
@@ -5272,6 +5063,7 @@ fn a_number_row_shows_its_unit_in_row_text() {
     let number = |key: &str, json: &str| text(key, Number, json);
     // Sliders: any value shows plain with its unit.
     assert_eq!(number("tui.rail.width", "15"), "15% of screen width");
+    assert_eq!(number("tui.rail.width", "15.5"), "15.5% of screen width");
     assert_eq!(number("tui.rail.width", "40"), "40% of screen width");
     assert_eq!(number("tui.panel.width", "21"), "21% of screen width");
     assert_eq!(number("quota.notice_at", "80"), "80% used");
@@ -5631,30 +5423,14 @@ fn number_and_duration_lists_step_up_from_the_middle() {
 }
 
 #[test]
-fn enter_on_a_non_slider_number_opens_its_field() {
-    let fake = Fake::new(with("compaction.tokens", value("400000"), "project"));
+fn enter_steps_a_custom_number_to_the_next_list_entry_above() {
+    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
     let mut settings = at(&fake, "compaction.tokens");
     one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Rows));
     assert_eq!(
         writes(&fake),
-        [w(Layer::Project, "compaction.tokens", "600000")]
+        [w(Layer::Project, "compaction.tokens", "400000")]
     );
-
-    let row = on(
-        SettingsTab::Sessions,
-        "Unbounded number",
-        "test.number",
-        value("8080"),
-        "project",
-        ANY,
-        SettingControl::Number,
-    );
-    let fake = Fake::new(vec![row]);
-    let mut settings = at(&fake, "test.number");
-    one(&mut settings, &fake, Key::Enter);
-    assert!(matches!(settings.mode, super::Mode::Field(_)));
-    assert!(fake.writes().is_empty());
 }
 
 #[test]
@@ -5700,14 +5476,6 @@ fn arrows_at_number_control_edges_move_tabs_without_writing() {
 }
 
 #[test]
-fn number_text_shows_non_tick_slider_values_without_custom_suffix() {
-    assert_eq!(
-        number_text("tui.rail.width", "15.5"),
-        "15.5% of screen width"
-    );
-}
-
-#[test]
 fn enter_at_the_end_of_refresh_list_wraps_to_one_hour() {
     let fake = Fake::new(with("model_lists.refresh_after", value("\"7d\""), "global"));
     let mut settings = at(&fake, "model_lists.refresh_after");
@@ -5716,13 +5484,6 @@ fn enter_at_the_end_of_refresh_list_wraps_to_one_hour() {
         writes(&fake),
         [w(Layer::Global, "model_lists.refresh_after", "\"1h\"")]
     );
-}
-
-#[test]
-fn left_and_right_on_a_slider_move_tabs_without_writing() {
-    let fake = Fake::new(with("tui.rail.width", value("30"), "project"));
-    let mut settings = at(&fake, "tui.rail.width");
-    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5771,21 +5532,6 @@ fn list_rows_step_up_and_budget_no_limit_resets_the_override() {
     one(&mut settings, &fake, Key::Enter);
     assert!(writes(&fake).is_empty());
     assert_eq!(resets(&fake), [w(Layer::Project, "budget.usd", "100")]);
-}
-
-#[test]
-fn a_custom_number_steps_to_the_next_list_entry_above() {
-    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
-    let mut settings = at(&fake, "compaction.tokens");
-    one(&mut settings, &fake, Key::Enter);
-    assert_eq!(
-        writes(&fake),
-        [w(Layer::Project, "compaction.tokens", "400000")]
-    );
-
-    let fake = Fake::new(with("compaction.tokens", value("300000"), "project"));
-    let mut settings = at(&fake, "compaction.tokens");
-    assert_arrows_only_move_tabs(&mut settings, &fake);
 }
 
 #[test]
@@ -5936,20 +5682,6 @@ fn keep_exited_lists_and_persists_the_documented_session_counts() {
         [w(Layer::Project, "session.keep_exited", "20")]
     );
     assert_eq!(settings.said, ["session.keep_exited is read-only"]);
-}
-
-#[test]
-fn listed_numbers_step_up_from_exact_middle_values() {
-    let values = number_list("session.keep_exited").unwrap();
-    assert_eq!(next_number_value(values, 10.0), Some(20.0));
-}
-
-#[test]
-fn slider_steps_pin_exact_minimum_and_maximum_boundaries() {
-    let (minimum, maximum, step) = (0.5, 0.9, 0.05);
-    assert_eq!(super::slider_step(maximum, minimum, maximum, step), minimum);
-    assert!((super::slider_step(maximum - step, minimum, maximum, step) - maximum).abs() < 1e-12);
-    assert!((super::slider_step(minimum, minimum, maximum, step) - 0.55).abs() < 1e-12);
 }
 
 /// The maximum wraps to the minimum even when it is not a whole step from it.

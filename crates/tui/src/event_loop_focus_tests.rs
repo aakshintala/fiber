@@ -4,7 +4,7 @@
 use super::Input;
 use super::tests::{feed, new_loop};
 use crate::ext::{
-    Decision, FocusedInput, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx,
+    Decision, FocusedInput, HandlerResult, Input as RendererInput, RawSpan, Renderer, SessionCtx,
     SessionVersion,
 };
 use crate::keys::Key;
@@ -210,7 +210,12 @@ impl Renderer for Counting {
             .push(ctx.session_id.as_ref().map(|id| id.0.clone()));
     }
 
-    fn on_key(&self, _ctx: &SessionCtx, slot: &str, input: FocusedInput<'_>) -> KeyOutcome {
+    fn on_key_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        input: FocusedInput<'_>,
+    ) -> HandlerResult {
         let (kind, value) = match input {
             FocusedInput::Key(key) => ("key", key),
             FocusedInput::Text(text) => ("text", text),
@@ -220,9 +225,9 @@ impl Renderer for Counting {
             .borrow_mut()
             .push((slot.to_owned(), kind.to_owned(), value.to_owned()));
         if self.handled.get() {
-            KeyOutcome::Handled
+            HandlerResult::Handled(true)
         } else {
-            KeyOutcome::NotHandled
+            HandlerResult::Handled(false)
         }
     }
 

@@ -1400,8 +1400,11 @@ script short:
   refuse: `before_message`, `before_tool` and `before_model_call`.
 
 Any other exit, exit 2 at a point that cannot refuse, a signal or a timeout is
-a failure, which the entry's `on_failure` decides. A failure is never a pass,
-so a `blocking` guard fails closed. A watcher's answer is ignored.
+a failure, which the entry's `on_failure` decides. The failure names the entry;
+for a nonzero exit it includes at most the first 1024 bytes of standard error.
+A failure is never a pass, so a `blocking` guard fails closed. A watcher's
+answer is ignored. `fiber models` and `fiber config get` do not print hook
+registration notices.
 
 The extension registers its entries in name order, so declared hooks at the
 same point and phase run in name order. `hooks.order` places the `hooks`
@@ -1950,7 +1953,7 @@ for 300 seconds, fails with `fetch_failed`.
 |---|---|
 | `fiber extension install <name>` | Installs an extension and its dependencies. If any part fails, nothing is installed. |
 | `fiber extension update [<name>]` | Moves one extension, or every installed extension when no name is given, to its newest version and re-resolves dependencies. A version updated by name stays a minimum, and a dependency moved by updating everything keeps a floor (see [Versions](#versions)). It never touches a repository's extension. |
-| `fiber extension remove [--yes] <name>` | Removes an extension, and any dependency nothing else uses. In a terminal it lists the extension, its data and settings, then asks; without a terminal it refuses unless `--yes` is given. It fails with `extension_not_installed` when no directory exists under the name, and deletes nothing. |
+| `fiber extension remove [--yes] <name>` | Removes an extension, and any dependency nothing else uses. In a terminal it lists the extension, its data, settings and `extensions."<name>".enabled` key, then asks; without a terminal it refuses unless `--yes` is given. It fails with `extension_not_installed` when no directory exists under the name, and deletes nothing. |
 | `fiber extension reinstall <name>` | Removes an extension and installs it again. When its install record can be read, it installs the recorded source at the recorded commit. When the extension is damaged, it installs `<name>` as given, a short name or a git address. |
 | `fiber extension list` | Lists installed extensions with their versions and commits, and each repository extension with its project, its path in the repository and the content it loads. |
 | `fiber approve [--yes]` | Shows everything the current repository declares and approves it ("Code a repository ships"). |
@@ -1960,8 +1963,8 @@ An install from a git address needs a version tag (see [Versions](#versions)).
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in
 [What an install shows](#what-an-install-shows), and on update it adds the
-diff since the installed version. `remove` lists the extension, its data and
-settings, then asks before deleting. Without a terminal, `install` and `update`
+diff since the installed version. `remove` lists the extension, its data,
+settings and `extensions."<name>".enabled` key, then asks before deleting. Without a terminal, `install` and `update`
 go ahead without asking, so scripts can set up a machine; `remove` refuses
 unless `--yes` is given.
 Choosing a provider in the terminal's model picker installs it without
@@ -2102,6 +2105,8 @@ session, or never. The offer is its own event pair, `repository_code_offered`
 and `repository_code_resolved`, never an interaction a model or an extension
 raises (`docs/events.md`, "Repository code"). Any client may answer, local or
 remote, and the first answer wins (`docs/invocation.md`, "Replying").
+An approved hook starts in the session that approved it, with no reload: it is
+loaded before that first request, so a `session_start` hook runs there.
 
 Whether the session waits depends on whether a client that can answer is
 connected, not on how the session started. A client that can answer is a
@@ -2223,8 +2228,8 @@ extension the command installs for the first time, its dependencies included,
 it writes `false` globally and `true` for the project. For one already
 installed, it writes only the project's `true`, so it never turns off an
 extension that is on elsewhere. It writes the keys before it installs, so a
-failed install leaves nothing loading outside the project. A plain `install`,
-`update` or `remove` never writes or clears the key;
+failed install leaves nothing loading outside the project. A plain `install` or
+`update` never writes or clears the key, and `remove` clears it in every layer;
 `fiber config set extensions."<name>".enabled true` enables a scoped extension
 everywhere.
 
