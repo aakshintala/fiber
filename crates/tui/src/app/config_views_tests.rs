@@ -2959,6 +2959,18 @@ fn labels_answer() -> serde_json::Value {
 }
 
 #[test]
+fn prompt_waits_for_credential_labels_before_starting_a_turn() {
+    let mut app = connected(fake());
+    let _id = credential_ask(&mut app);
+    app.on_edit(Edit::Paste("after account switch".to_owned()));
+    let lines = sent(app.on_key(Key::Enter, now()));
+    assert!(
+        lines.iter().all(|line| line["command"] != "prompt"),
+        "a prompt must not start before the requested credential switch is sent: {lines:?}"
+    );
+}
+
+#[test]
 fn credential_switch_answer_settles_its_tag() {
     use crate::app::Waiting;
     let mut app = connected(fake());
