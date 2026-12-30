@@ -326,27 +326,23 @@ impl State {
             .iter()
             .filter(|line| line.turn_id.as_ref() == Some(turn))
         {
-            match line.kind() {
-                EventKind::StepStarted => {
-                    if !std::mem::take(&mut self.tool_ran) {
-                        self.tools_in_a_row = 0;
-                    }
-                    self.step_ran = false;
+            let kind = line.kind();
+            if kind == EventKind::StepStarted {
+                if !std::mem::take(&mut self.tool_ran) {
+                    self.tools_in_a_row = 0;
                 }
-                EventKind::CompactionStarted => {
-                    started = true;
-                    self.step_ran = true;
+                self.step_ran = false;
+            } else if kind == EventKind::CompactionStarted {
+                started = true;
+                self.step_ran = true;
+            } else if kind == EventKind::CompactionCompleted {
+                let completed =
+                    line.payload.get("outcome").and_then(|v| v.as_str()) == Some("completed");
+                if !std::mem::take(&mut started) && completed {
+                    self.tools_in_a_row += 1;
+                    self.tool_ran = true;
                 }
-                EventKind::CompactionCompleted => {
-                    let completed =
-                        line.payload.get("outcome").and_then(|v| v.as_str()) == Some("completed");
-                    if !std::mem::take(&mut started) && completed {
-                        self.tools_in_a_row += 1;
-                        self.tool_ran = true;
-                    }
-                    self.step_ran = true;
-                }
-                _ => {}
+                self.step_ran = true;
             }
         }
     }
