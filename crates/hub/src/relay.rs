@@ -331,6 +331,15 @@ fn resumes_closed(stripped: &Map<String, Value>) -> bool {
     }
 }
 
+/// Wakes the hub's waiters on drop.
+struct WakeOnDrop<'a>(&'a Hub);
+
+impl Drop for WakeOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.tick.wake();
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the command, its session, the hub, the client and the relays are one hand-off"
@@ -649,6 +658,9 @@ pub(crate) fn route(
     // check below sees its entry) or sees the mark and refuses its
     // exclusive attach, so none publishes between the check and this
     // opener's attach.
+    // Declared before the `Opening` guard, so dropped after it: a sessions
+    // stop may be waiting for this route.
+    let _woken = WakeOnDrop(hub);
     let (kept, _opening) = {
         let mut held = lock(relays);
         (

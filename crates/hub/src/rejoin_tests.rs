@@ -621,11 +621,11 @@ fn live_pairs(conns: &Connections) -> Vec<(u64, Arc<Mutex<Relays>>)> {
     let mut inner = lock(&conns.inner);
     inner
         .conns
-        .retain(|(_, writer, relays)| writer.upgrade().is_some() && relays.upgrade().is_some());
+        .retain(|(_, writer, relays, _)| writer.upgrade().is_some() && relays.upgrade().is_some());
     inner
         .conns
         .iter()
-        .filter_map(|(id, _, relays)| relays.upgrade().map(|relays| (*id, relays)))
+        .filter_map(|(id, _, relays, _)| relays.upgrade().map(|relays| (*id, relays)))
         .collect()
 }
 

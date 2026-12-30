@@ -2092,7 +2092,7 @@ fn serve_stopped_session(stream: UnixStream, relay: &mpsc::Sender<UnixStream>, e
         "ts": 2, "schema_version": 1, "payload": {}});
     writeln!(relayed, "{exited}").unwrap();
     fs::remove_file(socket).unwrap();
-    relayed.shutdown(std::net::Shutdown::Both).unwrap();
+    relayed.shutdown(std::net::Shutdown::Write).unwrap();
     writer.shutdown(std::net::Shutdown::Both).unwrap();
 }
 
@@ -2108,42 +2108,64 @@ enum Seen {
     Line(Option<Value>),
 }
 
-/// A client attached to a session learns that the session exited before a
-/// `stop` with `sessions` closes its connection, even when the relay is
-/// still forwarding when the stop is answered. Without it the terminal
-/// takes the stop for a dropped connection and starts the hub again.
-#[test]
-fn a_sessions_stop_relays_the_exit_before_closing_the_client() {
-    let temp = Temp::new();
-    let clock = fakes::clock::FakeClock::new();
-    let (hub, _got, done) = serve_with_hub(&temp, IDLE, Arc::clone(&clock));
-    await_idle_park(&clock, clock.origin(), "at start");
+/// Where a test holds the relay of the stopped session.
+#[derive(Clone, Copy)]
+enum RelayHeld {
+    /// Its thread has read the exit and not yet forwarded it.
+    Forwarding,
+    /// Its route has connected and not yet published it.
+    Opening,
+}
+
+/// Serves [`STOPPED_SESSION`] in `temp`. The first connection is the
+/// client's relay: its far end is kept open and answers nothing. The
+/// later ones are [`serve_stopped_session`]'s, which writes the exit to
+/// the first.
+fn stopped_session(temp: &Temp) {
     let socket = temp.dir.join("run").join(STOPPED_SESSION);
     let listener = UnixListener::bind(&socket).unwrap();
     let (relay_tx, relay_rx) = mpsc::channel();
     let ends = Arc::new((socket, std::sync::Mutex::new(relay_rx)));
     thread::spawn(move || {
+        let mut kept = None;
         for stream in listener.incoming().map_while(Result::ok) {
+            if kept.is_none() {
+                kept = Some(stream.try_clone().unwrap());
+                relay_tx.send(stream).unwrap();
+                continue;
+            }
             let (relay, ends) = (relay_tx.clone(), Arc::clone(&ends));
             thread::spawn(move || serve_stopped_session(stream, &relay, &ends));
         }
     });
-    let mut attached = connect(&temp);
-    attached.send(&json!({"id": "c_sub", "session_id": STOPPED_SESSION,
-        "command": "subscribe", "args": {"level": "full"}}));
-    let ack = attached.next("the subscribe").expect("an answer");
-    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+}
 
-    // The relay reads the exit and is held before it forwards it.
+/// A client subscribed to the stopped session, its relay held at `held`,
+/// sees the exit before the close, however long after the stop the relay
+/// goes on. Without it the terminal takes the stop for a dropped
+/// connection and starts the hub again.
+fn exit_reaches_a_client_whose_relay_is(held_at: RelayHeld) {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, _got, done) = serve_with_hub(&temp, IDLE, Arc::clone(&clock));
+    await_idle_park(&clock, clock.origin(), "at start");
+    stopped_session(&temp);
     let (release, held) = mpsc::channel::<()>();
-    *hub.after_replay_filter.lock().unwrap() = Some(Box::new(move |_, _| {
-        held.recv().unwrap_or(());
-    }));
+    let hold = move || held.recv().unwrap_or(());
+    match held_at {
+        RelayHeld::Forwarding => {
+            *hub.after_replay_filter.lock().unwrap() = Some(Box::new(move |_, _| hold()));
+        }
+        RelayHeld::Opening => *hub.after_connect.lock().unwrap() = Some(Box::new(hold)),
+    }
     let (seen_tx, seen) = mpsc::channel();
     let waiting = seen_tx.clone();
     *hub.on_relay_drain_wait.lock().unwrap() = Some(Box::new(move || {
         waiting.send(Seen::Waiting).unwrap_or(());
     }));
+    let mut attached = connect(&temp);
+    attached.send(&json!({"id": "c_sub", "session_id": STOPPED_SESSION,
+        "command": "subscribe", "args": {"level": "full"}}));
     thread::spawn(move || {
         loop {
             let line = attached.next("the exit or the close");
@@ -2166,12 +2188,99 @@ fn a_sessions_stop_relays_the_exit_before_closing_the_client() {
         matches!(first, Seen::Waiting),
         "the hub waits for the held relay: {first:?}"
     );
+    // Long past the bound for a client that has stopped reading: this one
+    // has not, so the hub still waits.
+    let late = Duration::from_secs(30);
+    clock.advance(late);
+    assert!(
+        clock.await_parked(
+            clock.origin() + late + Duration::from_secs(2),
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ),
+        "the hub waits on for a client that reads"
+    );
     release.send(()).unwrap();
     let relayed = next("the relayed exit");
     assert!(
         matches!(&relayed, Seen::Line(Some(line)) if line["kind"] == "fiber_exited"),
         "{relayed:?}"
     );
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("the hub stops"),
+        143
+    );
+}
+
+#[test]
+fn a_sessions_stop_relays_the_exit_before_closing_the_client() {
+    exit_reaches_a_client_whose_relay_is(RelayHeld::Forwarding);
+}
+
+#[test]
+fn a_sessions_stop_waits_for_a_route_still_opening() {
+    exit_reaches_a_client_whose_relay_is(RelayHeld::Opening);
+}
+
+/// A client that has stopped reading holds a sessions stop only for the
+/// bound.
+#[test]
+fn a_sessions_stop_gives_up_on_a_client_that_stopped_reading() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, _got, done) = serve_with_hub(&temp, IDLE, Arc::clone(&clock));
+    await_idle_park(&clock, clock.origin(), "at start");
+    let socket = temp.dir.join("run").join(STOPPED_SESSION);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (relay_tx, relay_rx) = mpsc::channel::<UnixStream>();
+    thread::spawn(move || {
+        let (mut relay, _) = listener.accept().unwrap();
+        // More than the client's socket holds: the relay blocks on it.
+        let line = json!({"kind": "note", "session_id": STOPPED_SESSION,
+            "payload": {"text": "x".repeat(4 << 20)}});
+        writeln!(relay, "{line}").unwrap();
+        relay_tx.send(relay).unwrap();
+        let socket = Arc::new(socket);
+        for stream in listener.incoming().map_while(Result::ok) {
+            let socket = Arc::clone(&socket);
+            thread::spawn(move || {
+                let mut writer = stream.try_clone().unwrap();
+                let mut lines = BufReader::new(stream).lines().map_while(Result::ok);
+                for line in lines.by_ref().take(2) {
+                    let command: Value = serde_json::from_str(&line).unwrap();
+                    let ack = json!({"kind": "command_accepted", "ts": 1,
+                        "schema_version": 1, "payload": {"command_id": command["id"]}});
+                    writeln!(writer, "{ack}").unwrap();
+                }
+                fs::remove_file(&*socket).unwrap_or(());
+                writer.shutdown(std::net::Shutdown::Both).unwrap_or(());
+            });
+        }
+    });
+    let mut attached = connect(&temp);
+    attached.send(&json!({"id": "c_sub", "session_id": STOPPED_SESSION,
+        "command": "subscribe", "args": {"level": "full"}}));
+    let _relay = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&relay_rx)
+        .expect("the hub reads the whole line");
+    // Wait for the client's socket to fill behind it.
+    let filled = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
+    while hub.rejoins.relaying(&|_| true, false) {
+        assert!(!filled.left().is_zero(), "the client's socket never filled");
+        thread::yield_now();
+    }
+    let mut asker = connect(&temp);
+    asker.send(&json!({"id": "c_stop", "command": "stop", "args": {"sessions": true}}));
+    let bound = Duration::from_secs(2);
+    assert!(
+        clock.await_parked(
+            clock.origin() + bound,
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ),
+        "the hub waits up to the bound"
+    );
+    clock.advance(bound);
     assert_eq!(
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&done)

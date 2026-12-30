@@ -816,6 +816,80 @@ fn a_websocket_sessions_stop_answers_the_count_before_the_close() {
     await_zero(&hub);
 }
 
+/// A websocket attached to a session and sending the `stop` itself reads
+/// the session's exit before its answer closes it, even when the relay is
+/// still forwarding.
+#[test]
+fn a_websocket_sessions_stop_relays_the_askers_exit_before_the_answer() {
+    const SID: &str = "s_0123456789abcdef";
+    let temp = Temp::new();
+    let clock = FakeClock::new();
+    let run = temp.dir.join("run");
+    support::private_fs::create_private_dir(&run).unwrap();
+    let socket = run.join(SID);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (port, hub, _got, done) = serve_with_port(&temp, Vec::new(), Arc::clone(&clock));
+    pair_device(&temp.dir, "phone", "t0k3n");
+    let client = helloed(port, None);
+    let accepted = authenticate(&client, "c1", "t0k3n");
+    assert_eq!(accepted["kind"], "command_accepted");
+    thread::Builder::new()
+        .name("hub-test-scripted-session".to_owned())
+        .spawn(move || {
+            // Answers each of `commands` lines from `stream`.
+            let answer = |stream: &UnixStream, commands: usize| {
+                let mut read = BufReader::new(stream.try_clone().unwrap());
+                let mut write = stream.try_clone().unwrap();
+                for _ in 0..commands {
+                    let mut line = String::new();
+                    read.read_line(&mut line).unwrap();
+                    let command: Value = serde_json::from_str(&line).unwrap();
+                    let ack = json!({"kind": "command_accepted", "ts": 0,
+                        "schema_version": 1, "payload": {"command_id": command["id"]}});
+                    writeln!(write, "{ack}").unwrap();
+                }
+            };
+            let (mut relay, _) = listener.accept().unwrap();
+            answer(&relay, 1);
+            let (stop, _) = listener.accept().unwrap();
+            answer(&stop, 2);
+            let exited = json!({"kind": "fiber_exited", "session_id": SID, "seq": 1,
+                "ts": 2, "schema_version": 1, "payload": {}});
+            writeln!(relay, "{exited}").unwrap();
+            std::fs::remove_file(socket).unwrap();
+            relay.shutdown(Shutdown::Both).unwrap_or(());
+            stop.shutdown(Shutdown::Both).unwrap_or(());
+        })
+        .unwrap();
+    client.text(&format!(
+        r#"{{"id":"c_sub","session_id":"{SID}","command":"subscribe","args":{{"level":"full"}}}}"#
+    ));
+    assert_eq!(
+        text_of(&client, "the subscribe")["kind"],
+        "command_accepted"
+    );
+
+    // The relay reads the exit and is held until the stop waits for it.
+    let (release, held) = mpsc::channel::<()>();
+    *hub.after_replay_filter.lock().unwrap() = Some(Box::new(move |_, _| {
+        held.recv().unwrap_or(());
+    }));
+    *hub.on_relay_drain_wait.lock().unwrap() = Some(Box::new(move || {
+        release.send(()).unwrap_or(());
+    }));
+    client.text(r#"{"id":"c_stop","command":"stop","args":{"sessions":true}}"#);
+    assert_eq!(text_of(&client, "the exit")["kind"], "fiber_exited");
+    let ack = text_of(&client, "the stop acknowledgement");
+    assert_eq!(ack["payload"]["command_id"], "c_stop");
+    assert_eq!(client.next("the close"), Item::Close(1000, String::new()));
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("the hub stops"),
+        143
+    );
+}
+
 /// A `stop` with `sessions` over a websocket interrupted mid-scan tells
 /// the asker what is still running: one live session through a scripted
 /// socket answers both lines but never closes, so the signal lands while
