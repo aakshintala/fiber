@@ -3852,3 +3852,25 @@ fn restored_block_parent_only_escalation_counts_zero() {
     );
     assert_eq!(folded.session_blocks, 0);
 }
+
+#[test]
+fn forked_keeps_a_thinking_level_set_since_the_last_build() {
+    let (_home, sessions) = sessions("forked-thinking");
+    write_log(
+        &sessions,
+        A,
+        &[
+            envelope(A, 0, None, None, &started("/w", None)),
+            envelope(A, 1, None, None, &built(None)),
+            envelope(
+                A,
+                2,
+                None,
+                None,
+                &changed("fake/model-1", "fake/model-1", Some("high")),
+            ),
+        ],
+    );
+    let folded = forked(&sessions.join(A), Seq(2)).unwrap();
+    assert_eq!(folded.thinking.as_deref(), Some("high"));
+}
