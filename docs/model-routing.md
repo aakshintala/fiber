@@ -44,6 +44,14 @@ With `gpt-6-luna` the endpoint accepted
 `parallel_tool_calls`, `tool_choice` and `text.verbosity`. It rejected
 `temperature` with status 400, and a `service_tier` of `flex` or `auto`.
 
+The ChatGPT/codex endpoint sends a reply in one burst, not gradually. Measured
+on 30 December 2026 with `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-terra` and
+`gpt-6.2-sol`, one reply of about 900 words each: the connection carried only
+41 bytes every 5 s for 21 to 24 s, then the reply's 242 to 385 KB, and Fiber's
+text deltas followed in the same window. Fiber shows Codex text when it
+arrives. Whether a different request would make the endpoint stream was not
+tested.
+
 `openai-responses` maps a failed reply whose `error.code` or `error.type` is
 `usage_limit_reached` or `usage_not_included` to `quota_exceeded`, on any
 endpoint and whatever the HTTP status, and never retries it. No other vendor
