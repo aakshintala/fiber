@@ -7012,6 +7012,15 @@ fn typing_over_the_import_offer_reaches_the_prompt() {
 }
 
 #[test]
+fn a_paste_over_the_import_offer_reaches_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    app.set_import_offer(true);
+    app.on_edit(Edit::Paste("step 1".to_owned()));
+    assert_eq!(app.input().expand(), "step 1");
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
@@ -7054,7 +7063,7 @@ fn the_offer_press_before_the_link_holds_until_hello() {
 }
 
 #[test]
-fn the_offer_swallows_enter_arrows_and_other_keys() {
+fn the_offer_swallows_enter_and_arrows() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
         *pending = true;
@@ -7063,13 +7072,7 @@ fn the_offer_swallows_enter_arrows_and_other_keys() {
     resolve(&mut app, &seam);
     let _ = linked(&mut app);
     let now = fakes::clock::FakeClock::new().now();
-    for key in [
-        Key::Enter,
-        Key::Up,
-        Key::Down,
-        Key::Char('3'),
-        Key::Char('a'),
-    ] {
+    for key in [Key::Enter, Key::Up, Key::Down] {
         assert!(
             matches!(app.on_key(key.clone(), now), Effect::None),
             "{key:?} is swallowed"

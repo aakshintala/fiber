@@ -1864,7 +1864,8 @@ impl App {
         if self.hooks_offer_open() {
             return Some(Effect::None);
         }
-        if self.import_offer_open() {
+        // The import offer takes every edit but a paste, which is typing.
+        if self.import_offer_open() && !matches!(edit, Edit::Paste(_)) {
             return Some(Effect::None);
         }
         if !self.on_home() {
