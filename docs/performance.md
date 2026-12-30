@@ -328,10 +328,12 @@ between internal draw completion and the external PTY reader's observation.
 The paging jig's `hub_replay`, `parse`, `fold` and frame timings remain
 comparators, not summands.
 
-The harness also runs each timing workload, each busy workload and the
-streaming workload once more, in a home of its own whose `diagnostics.level`
-is `"debug"`, on the head binary and only with `--only all`. It does not
-rerun the fsyncs pass, and this run is never a timing or memory sample. It records, per workload, the run's
+The harness also runs the terminal attach workload again, in a home of its
+own whose `diagnostics.level` is `"debug"`, on the head binary and only with
+`--only all`; this is what a push repeats. `--debug-all` instead repeats each
+timing workload, each busy workload and the streaming workload, for example
+`cargo run -p bench --example bench -- --fiber <path> --out <file> --debug-all`.
+Neither reruns the fsyncs pass, and this run is never a timing or memory sample. It records, per workload, the run's
 wall-clock time, each `op_timing` operation in the run's `logs/` files with its
 count and total `ms`, and `http_request`'s count and total `total_ms`
 (`docs/state.md`), as `op_breakdown`. The `bench-report`

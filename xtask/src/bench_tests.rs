@@ -6433,7 +6433,7 @@ fn the_debug_run_section_lists_each_operation_next_to_its_workload() {
         Some(&base()),
         Event::PullRequest,
     );
-    assert!(out.comment.contains("### Debug run\n\nEach timing and busy workload ran once more at `diagnostics.level: \"debug\"`; never a sample, never gated (`docs/performance.md`, \"Measuring\").\n"), "{}", out.comment);
+    assert!(out.comment.contains("### Debug run\n\nEach workload listed below ran again at `diagnostics.level: \"debug\"`; never a sample, never gated (`docs/performance.md`, \"Measuring\").\n"), "{}", out.comment);
     assert!(
         out.comment.contains(
             "| Workload | Run ms | Operation | Count | Total ms |\n|---|---|---|---|---|\n"
