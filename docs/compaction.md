@@ -111,6 +111,15 @@ note. The `compact` tool's result has empty `content` and carries only
 `control.compact`. The model never reads that result, because its context
 restarts from the note.
 
+A turn runs at most 5 tool-started compactions in consecutive steps, so a model
+that only compacts cannot keep a turn going forever. A step in which no
+tool-started compaction completes ends the count, as does a new turn. Automatic,
+person and overflow compactions neither count nor are limited. When the next
+step's tools ask for a sixth, it does not run: their results stay ordinary
+results, Fiber makes no further model request, and the turn completes `failed`
+with `compacted_too_often`, without asking any questions the step set. The
+refused compaction does not run later. The number is picked, not measured.
+
 ## What the model sees after a compaction
 
 In order:

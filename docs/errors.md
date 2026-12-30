@@ -330,6 +330,8 @@ result. `turn_completed` is `failed`, with `error` set to the cause, on:
 - `output_truncated`: a second reply in a row cut off by the output-token limit
   (`docs/loop.md`, "A reply cut off by the output limit")
 - `paused_too_long`: a reply still paused after 5 continuations in a row (`docs/loop.md`, "A reply paused by a hosted tool")
+- `compacted_too_often`: tools asked for a sixth compaction in a row
+  (`docs/compaction.md`, "A tool")
 - `budget_exceeded`: the session reached `budget.usd`, or a `before_model_call`
   hook refused the request (`docs/loop.md`, "Spending budget")
 
@@ -350,6 +352,7 @@ the lines that carry it.
 | `cache_rebuild` | notice | the terminal rebuilt its completion cache after a model or credential switch (`docs/tui.md`, "Notices") | event |
 | `cancelled` | driver command | a `cancel` stopped a `shell` before its command started (`docs/invocation.md`, "Driver commands") | — |
 | `closing` | exit, tool call, extension call, driver command, notice, hub command | `session_message` named a session that was sent `close` (`docs/tools.md`, "Messaging other sessions"), or `state.set`, `state.unset` or `host.drive` ran once the session closed its extension state, just before `fiber_exited` (`docs/extensions.md`, "When a session ends"), or a driver command after `close` (`docs/invocation.md`, "Driver commands"), or the session `fiber ask` attached to ended before its turn completed, or `host.delegate` ran while its entry script runs, before the session's loop wired its inbox, after the session's end began stopping its jobs, or after its extension was stopped (`docs/extensions.md`, "Host calls") | event |
+| `compacted_too_often` | turn | tools asked for a sixth compaction in consecutive steps; send a new message to continue | — |
 | `config_invalid` | exit, extension call, notice, driver command (`rewind`), hub command | a configuration or script file is invalid, or an MCP server declares both `command` and `url` or has a user name or password in its `url`, or `hub.default` names a missing entry or a stored hub address is invalid; or a hub configuration view cannot load its configuration | event |
 | `connection_failed` | exit, extension call, model call, tool call, turn, notice, driver command (`rewind`), hub command | a model-call connection failed at DNS, refusal, reset, drop or another transport failure without a more specific code; or a listed hub connection failed outside a TLS failure, timeout or HTTP-status refusal; or `web_fetch` could not reach the host outside a TLS failure, which is `tls_failed`, or `fiber mcp login` could not reach the server or its authorization server at any login step (probe, discovery, registration or token exchange), outside a TLS failure, which is `tls_failed`, or the terminal lost its hub connection; or a device login on the hub could not reach its token endpoint, or an extension call's `host.oauth.refresh` could not reach the token endpoint outside a TLS failure, which is `tls_failed` | condition |
 | `context_overflow` | model call, turn | the request does not fit the context window | — |

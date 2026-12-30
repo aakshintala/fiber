@@ -5512,3 +5512,57 @@ fn a_failed_tool_compaction_with_questions_writes_the_taken_lines() {
     );
     drop(tool);
 }
+
+#[test]
+fn a_sixth_tool_compaction_in_a_row_fails_the_turn() {
+    let mut script: Vec<Scripted> = (0..7).map(|_| calling(&["wrapup"], 500)).collect();
+    script.push(said("Done.", 50));
+    let mut session = tool_session(script, vec![wrapping("wrapup", "Tool note.")]);
+
+    let (_, lines) = run(&mut session, "hi");
+
+    assert_eq!(of_kind(&lines, "compaction_completed").len(), 5);
+    let last = lines.last().unwrap();
+    assert_eq!(last.payload["outcome"], "failed", "{:?}", last.payload);
+    assert_eq!(last.payload["error"]["code"], "compacted_too_often");
+    assert_eq!(session.requests().len(), 6);
+
+    // The next turn counts from none and does not run the refused one.
+    let (outcome, lines) = run(&mut session, "again");
+
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(of_kind(&lines, "compaction_completed").len(), 1);
+}
+
+#[test]
+fn a_step_without_a_tool_compaction_resets_the_count() {
+    let mut script: Vec<Scripted> = (0..5).map(|_| calling(&["wrapup"], 500)).collect();
+    script.push(calling(&["look"], 500));
+    script.extend((0..5).map(|_| calling(&["wrapup"], 500)));
+    script.push(said("Done.", 50));
+    let tools = vec![
+        wrapping("wrapup", "Tool note."),
+        Arc::new(TestTool::reads("look", "Seen.")),
+    ];
+    let mut session = tool_session(script, tools);
+
+    let (outcome, lines) = run(&mut session, "hi");
+
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(of_kind(&lines, "compaction_completed").len(), 10);
+}
+
+#[test]
+fn a_resume_after_the_refusal_does_not_run_the_refused_compaction() {
+    let mut script: Vec<Scripted> = (0..6).map(|_| calling(&["wrapup"], 500)).collect();
+    script.push(said("Done.", 50));
+    let mut session = tool_session(script, vec![wrapping("wrapup", "Tool note.")]);
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+
+    session.resume(vec![wrapping("wrapup", "Tool note.")]);
+    let (outcome, lines) = run(&mut session, "again");
+
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "compaction_completed").is_empty());
+}
