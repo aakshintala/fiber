@@ -27,7 +27,9 @@ pub(crate) use plan::{
     MutantPlanInput, plan_with_budget_breach_body, plan_with_changed_paths,
     plan_with_selftest_inputs,
 };
-pub(crate) use plan::{base_rows_skipped, plan, shard_timeout_minutes, ten_turns_runs, verdict};
+pub(crate) use plan::{
+    base_rows_skipped, plan, shard_timeout_minutes, ten_turns_runs, test_legs, verdict,
+};
 #[cfg(test)]
 pub(crate) use reuse::CommitSha;
 pub(crate) use reuse::MatchedReuse;
