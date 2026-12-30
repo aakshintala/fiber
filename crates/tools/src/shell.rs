@@ -55,7 +55,11 @@ pub(crate) mod guard;
 mod home;
 mod kill;
 mod matches;
+mod restore_paths;
 mod syntax;
+
+#[cfg(test)]
+mod restore_paths_tests;
 mod wrap;
 
 mod sed;
@@ -490,6 +494,17 @@ impl Shell {
 }
 
 impl Tool for Shell {
+    fn restore_paths(&self, arguments: &Map<String, Value>) -> Vec<PathBuf> {
+        let Some(command) = arguments.get("command").and_then(Value::as_str) else {
+            return Vec::new();
+        };
+        let directory = arguments
+            .get("workdir")
+            .and_then(Value::as_str)
+            .map_or_else(|| self.workspace.clone(), |path| self.workspace.join(path));
+        restore_paths::named(command, &directory)
+    }
+
     fn definition(&self) -> ToolDefinition {
         // The session sandbox state qualifies the definition: only an
         // enabled and available sandbox adds the confinement sentence, so
