@@ -414,19 +414,20 @@ on one machine in three runs on 2026-12-29 and 30. Without `main`, splitting
 saves under a minute, so one machine runs them. `cargo xtask plan` decides,
 and lists the matrix legs in `test_legs`.
 
-Each of the two machines builds the tests itself: it runs
-`scripts/check --archive`, then `--partition` from its own archive. Downloading
-one machine's build would need a third macOS job ahead of both, or would make
-the second part wait for the first machine's build and the transfer. Building
-costs the second machine's runner time, which is free on a public repository,
-and one macOS slot. For scale, a cold build of the workspace's test targets
-took 183 to 194 s on one developer's Apple Silicon Mac
-(`research/build-settings/README.md`, "macOS follow-up"); the build step on the
-CI runner is not measured. The leak probe and the `alloc-stats` and `dhat-heap` runs
-happen on the first part only. `test_macos_merge`, on Linux, joins the two
-parts with `scripts/partition-results merge`, which fails on a missing part or
-a test run twice or not at all, and joins their lists of tests that passed on
-retry into the `flaky-tests-macos-26` artifact.
+Each of the two machines builds the tests itself: it runs `scripts/check
+--archive`, then `--partition` from its own archive. Downloading one machine's
+build would need a third macOS job ahead of both, or would make the second
+part wait for the first machine's build and the transfer. Building costs the
+second machine's runner time, which is free on a public repository, and one
+macOS slot. On the CI runner, four pushes to `main` on 2026-12-29 and 30 (runs
+52690468501, 52662774597, 52626653316 and 52651095941) spent 532, 886, 535 and
+518 s in "Build the whole workspace" and 63, 10, 359 and 72 s building the
+tests, so the second machine repeats about 10 to 15 minutes of building. The
+leak probe and the `alloc-stats` and `dhat-heap` runs happen on the first part
+only. `test_macos_merge`, on Linux, joins the two parts with
+`scripts/partition-results merge`, which fails on a missing part or a test run
+twice or not at all, and joins their lists of tests that passed on retry into
+the `flaky-tests-macos-26` artifact.
 
 The Linux archive artifact is already zstd-compressed, so upload compression is
 disabled. Each part downloads it, and the collector downloads it for ignored
