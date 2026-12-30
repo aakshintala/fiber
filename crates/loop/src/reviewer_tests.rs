@@ -4328,7 +4328,12 @@ mod supervised {
                 script.push(fakes::Scripted::failed(contract::shapes::Failure {
                     code: contract::ErrorCode::ContextOverflow,
                     message: "provider input exceeds context".into(),
-                    provider: None,
+                    provider: Some(contract::shapes::ProviderFailure {
+                        name: "fake".into(),
+                        status: Some(400),
+                        code: None,
+                        message: "context overflow".into(),
+                    }),
                     retry_after_ms: None,
                 }));
                 let reviewer = session.reviewer(script);
