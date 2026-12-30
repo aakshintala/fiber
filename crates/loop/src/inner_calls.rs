@@ -440,14 +440,20 @@ impl crate::Loop {
             let _permission = self
                 .diag
                 .timed_tool(contract::diag::Op::ToolPermission, &call.name);
-            crate::permission::inner_verdict(
+            let verdict = crate::permission::inner_verdict(
                 &call.name,
                 &prepared.effects,
                 &self.rules.read(),
                 &self.workspace,
                 &self.credentials,
                 &self.credential_files,
-            )
+            );
+            if matches!(verdict, crate::permission::Verdict::Deny { .. }) {
+                verdict
+            } else {
+                self.restore_verdict(&call.name, &prepared)
+                    .unwrap_or(verdict)
+            }
         };
         if let crate::permission::Verdict::Deny { by, reason, why } = verdict {
             let message = format!("{why} It did not run.");

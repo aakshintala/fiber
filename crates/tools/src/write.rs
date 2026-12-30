@@ -40,6 +40,13 @@ impl Write {
 }
 
 impl Tool for Write {
+    fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "write".to_owned(),

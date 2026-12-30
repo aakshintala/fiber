@@ -1376,6 +1376,46 @@ fn install_from_a_path_without_a_terminal_installs_and_names_it() {
 }
 
 #[test]
+fn install_of_a_process_manifest_without_init_lua_says_it_does_nothing() {
+    let setup = Setup::new();
+    let mut manifest = manifest(NAME_A);
+    manifest["process"] = serde_json::json!({"program": "bin/x"});
+    let source = setup.source("aaa", &manifest, &[]);
+    // An empty content directory holds nothing to load.
+    for dir in ["skills", "prompts", "themes", "tui"] {
+        fs::create_dir_all(source.join(dir)).unwrap();
+    }
+    let mut unread = Unread;
+    let (err, _) = run_install(
+        &setup.home(),
+        Request::Path(source),
+        &Origin::github(),
+        false,
+        &mut unread,
+    );
+    assert!(err.contains("do nothing"), "{err}");
+}
+
+#[test]
+fn install_of_a_process_manifest_whose_install_step_writes_init_lua_is_not_called_idle() {
+    let setup = Setup::new();
+    let mut manifest = manifest(NAME_A);
+    manifest["process"] = serde_json::json!({"program": "bin/x"});
+    manifest["install"] = serde_json::json!(["sh", "-c", ": > init.lua"]);
+    let source = setup.source("aaa", &manifest, &[]);
+    let mut unread = Unread;
+    let (err, got) = run_install(
+        &setup.home(),
+        Request::Path(source),
+        &Origin::github(),
+        false,
+        &mut unread,
+    );
+    assert_eq!(got.unwrap(), 0, "{err}");
+    assert!(!err.contains("do nothing"), "{err}");
+}
+
+#[test]
 fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
     let setup = Setup::new();
     let source = setup.source(

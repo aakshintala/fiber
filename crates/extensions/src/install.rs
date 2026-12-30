@@ -196,7 +196,7 @@ impl Drop for Scratch {
 #[derive(Clone)]
 pub(crate) struct Paths {
     pub(crate) fresh: PathBuf,
-    target: PathBuf,
+    pub(crate) target: PathBuf,
     old: PathBuf,
 }
 

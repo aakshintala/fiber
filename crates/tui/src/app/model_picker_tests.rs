@@ -2731,6 +2731,9 @@ fn thinking_app(model: &str, thinking: Option<&str>) -> (App, Arc<crate::configu
 #[test]
 fn thinking_high_acts_as_the_chip() {
     let (mut app, seam) = thinking_app("acme/m1", Some("high"));
+    // Home names the same model at the level of an earlier start.
+    app.home.launch.model = Some("acme/m1".to_owned());
+    app.home.launch.thinking = Some("low".to_owned());
     let line = sent(run_draft(&mut app, "/thinking high"));
     assert_eq!(line["command"], json!("model"));
     assert_eq!(
@@ -2749,6 +2752,7 @@ fn thinking_high_acts_as_the_chip() {
             .collect::<Vec<_>>(),
         [("models.\"acme/m1\".thinking".to_owned(), "high".to_owned())]
     );
+    assert_eq!(app.home.launch.thinking.as_deref(), Some("high"));
 }
 
 #[test]
