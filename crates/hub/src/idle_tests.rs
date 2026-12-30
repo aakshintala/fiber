@@ -2120,24 +2120,28 @@ enum RelayHeld {
 /// Serves [`STOPPED_SESSION`] in `temp`. The first connection is the
 /// client's relay: its far end is kept open and answers nothing. The
 /// later ones are [`serve_stopped_session`]'s, which writes the exit to
-/// the first.
-fn stopped_session(temp: &Temp) {
+/// the first. Signals once the first is accepted: a stop sent before that
+/// could take its place.
+fn stopped_session(temp: &Temp) -> mpsc::Receiver<()> {
     let socket = temp.dir.join("run").join(STOPPED_SESSION);
     let listener = UnixListener::bind(&socket).unwrap();
     let (relay_tx, relay_rx) = mpsc::channel();
     let ends = Arc::new((socket, std::sync::Mutex::new(relay_rx)));
+    let (accepted_tx, accepted) = mpsc::channel();
     thread::spawn(move || {
         let mut kept = None;
         for stream in listener.incoming().map_while(Result::ok) {
             if kept.is_none() {
                 kept = Some(stream.try_clone().unwrap());
                 relay_tx.send(stream).unwrap();
+                accepted_tx.send(()).unwrap_or(());
                 continue;
             }
             let (relay, ends) = (relay_tx.clone(), Arc::clone(&ends));
             thread::spawn(move || serve_stopped_session(stream, &relay, &ends));
         }
     });
+    accepted
 }
 
 /// A client subscribed to the stopped session, its relay held at `held`,
@@ -2149,7 +2153,7 @@ fn exit_reaches_a_client_whose_relay_is(held_at: RelayHeld) {
     let clock = fakes::clock::FakeClock::new();
     let (hub, _got, done) = serve_with_hub(&temp, IDLE, Arc::clone(&clock));
     await_idle_park(&clock, clock.origin(), "at start");
-    stopped_session(&temp);
+    let relay_accepted = stopped_session(&temp);
     let (release, held) = mpsc::channel::<()>();
     let hold = move || held.recv().unwrap_or(());
     match held_at {
@@ -2180,6 +2184,9 @@ fn exit_reaches_a_client_whose_relay_is(held_at: RelayHeld) {
             .recv(&seen)
             .unwrap_or_else(|_| panic!("{what}"))
     };
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&relay_accepted)
+        .expect("the client's relay reaches the session");
     let mut asker = connect(&temp);
     asker.send(&json!({"id": "c_stop", "command": "stop", "args": {"sessions": true}}));
 
