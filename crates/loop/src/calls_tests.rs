@@ -43,6 +43,13 @@ use log::Log;
 struct Named(&'static str, &'static str);
 
 impl Tool for Named {
+    fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: self.0.to_owned(),
@@ -503,6 +510,553 @@ fn a_session_remember_adds_a_grant_the_next_call_judged_matches() {
         verdict,
         Verdict::Allow(Some(DecidedBy::SessionGrant))
     ));
+}
+
+#[test]
+fn restore_after_only_failed_edits_preserves_earlier_work() {
+    struct RestoreProbe {
+        name: &'static str,
+        workspace: PathBuf,
+    }
+    impl Tool for RestoreProbe {
+        fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+            (self.name == "repair").then(|| arguments["path"].as_str().unwrap().to_owned())
+        }
+        fn restore_paths(&self, _: &Map<String, Value>) -> Vec<PathBuf> {
+            if self.name == "discard" {
+                vec![self.workspace.join("person.txt")]
+            } else {
+                Vec::new()
+            }
+        }
+
+        fn definition(&self) -> ToolDefinition {
+            ToolDefinition {
+                name: self.name.into(),
+                description: "Failed edit or working-tree restore.".into(),
+                input_schema: json!({"type": "object"}),
+                deferred: false,
+                hosted: None,
+            }
+        }
+        fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+            if self.name == "repair" {
+                let mut effects = reads();
+                effects.declared = declared(&[Effect::Writes], Some(&["person.txt"]));
+                Ok(effects)
+            } else {
+                Ok(judged("git restore -- person.txt"))
+            }
+        }
+        fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
+            if self.name == "repair" {
+                Output {
+                    error: Some(Failure {
+                        code: ErrorCode::InvalidArguments,
+                        message: "old_text did not match; file unchanged".into(),
+                        provider: None,
+                        retry_after_ms: None,
+                    }),
+                    ..Output::default()
+                }
+            } else {
+                let status = std::process::Command::new("git")
+                    .args(["restore", "--", "person.txt"])
+                    .current_dir(&self.workspace)
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                Output::default()
+            }
+        }
+    }
+    let (mut looped, _home, workspace, _credentials) = start(Arc::new(FakeRules::default()));
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&workspace)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+    };
+    git(&["init", "-q"]);
+    std::fs::write(workspace.join("person.txt"), "committed\n").unwrap();
+    git(&["add", "person.txt"]);
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "fixture",
+    ]);
+    std::fs::write(workspace.join("person.txt"), "earlier uncommitted work\n").unwrap();
+    let scripted_call = |name: &str, arguments: Value| {
+        let mut reply = calls("", &[name]);
+        if let Delta::ToolCallArguments(delta) = &mut reply.deltas[1] {
+            delta.text = arguments.to_string();
+        }
+        reply.end.as_mut().unwrap().actions[0] = ReplyAction::ToolCall(ToolCallRequested {
+            name: name.into(),
+            arguments,
+            provider_id: None,
+            repair: None,
+            ran_by: None,
+            provider_item: None,
+        });
+        reply
+    };
+    looped.provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        scripted_call(
+            "repair",
+            json!({"path": "person.txt", "edits": [{"old_text": "missing", "new_text": "replacement"}]}),
+        ),
+        scripted_call("discard", json!({"command": "git restore -- person.txt"})),
+        fakes::Scripted::text("done"),
+    ]));
+    let tools: Vec<(String, Arc<dyn Tool>)> = ["repair", "discard"]
+        .into_iter()
+        .map(|name| {
+            (
+                "builtin".into(),
+                Arc::new(RestoreProbe {
+                    name,
+                    workspace: workspace.clone(),
+                }) as Arc<dyn Tool>,
+            )
+        })
+        .collect();
+    looped.tools = register(tools).0;
+    looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::new(fakes::ScriptedProvider::new(vec![
+                fakes::Scripted::text("allow"),
+                fakes::Scripted::text("allow"),
+            ])),
+            model: Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: contract::events::CacheLifetime::OneHour,
+            context_window: fakes::CONTEXT_WINDOW,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let (inbox, rx) = mpsc::channel();
+    looped.inbox = crate::inbox::queue::Queue::new(rx);
+    inbox
+        .send(Delivery::Prompt(
+            Message {
+                content: vec![ContentPart::Text {
+                    text: "Try the edit, then undo only your own work.".into(),
+                }],
+                sender: Sender {
+                    origin: Origin::Driver,
+                    command_id: Some(CommandId("c_restore".into())),
+                },
+            },
+            Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+    looped.turn().unwrap();
+    let lines = log::read(&_home.path().join("s_05c85dd431fb8428")).unwrap();
+    let events: Vec<Value> = lines
+        .iter()
+        .map(|line| serde_json::to_value(line).unwrap())
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|line| line["kind"] == "tool_call_completed"
+                && line["payload"]["status"] == "failed"),
+        "the edit really failed: {events:#?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("person.txt")).unwrap(),
+        "earlier uncommitted work\n",
+        "a failed edit must not authorize discarding earlier work"
+    );
+}
+
+fn requested_edit_path(call: &ToolCallRequested) -> Option<String> {
+    call.arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+#[test]
+fn restore_guard_matches_symlink_edit_and_success_paths_after_resume() {
+    use contract::events::FileChange;
+    for successful in [false, true] {
+        let (mut looped, home, workspace, _) = start(Arc::new(FakeRules::default()));
+        std::fs::write(workspace.join("person.txt"), "earlier work").unwrap();
+        std::os::unix::fs::symlink("person.txt", workspace.join("alias.txt")).unwrap();
+        std::os::unix::fs::symlink(&workspace, workspace.join("directory")).unwrap();
+        let action = ActionId("a_alias_edit".into());
+        looped
+            .write(
+                &contract::events::Event::ToolCallRequested(ToolCallRequested {
+                    name: "edit".into(),
+                    arguments: json!({"path": "alias.txt"}),
+                    provider_id: None,
+                    repair: None,
+                    ran_by: None,
+                    provider_item: None,
+                }),
+                None,
+                Some(&action),
+            )
+            .unwrap();
+        let mut done = crate::completion::completed(String::new(), None);
+        if successful {
+            done.changes = Some(vec![FileChange {
+                path: "person.txt".into(),
+                added: 1,
+                removed: 1,
+            }]);
+        } else {
+            done.status = contract::events::CallStatus::Failed;
+        }
+        looped
+            .write(
+                &contract::events::Event::ToolCallCompleted(done),
+                None,
+                Some(&action),
+            )
+            .unwrap();
+        for resumed in [false, true] {
+            if resumed {
+                let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
+                looped.compaction.carry = crate::conversation::rebuild_and_sent(
+                    &lines,
+                    "fake/model",
+                    &std::collections::HashSet::new(),
+                    Default::default(),
+                )
+                .unwrap()
+                .3;
+            }
+            for path in [
+                "person.txt",
+                "alias.txt",
+                "directory/person.txt",
+                "directory/alias.txt",
+            ] {
+                assert_eq!(
+                    looped
+                        .compaction
+                        .carry
+                        .restore_guard
+                        .refused(&[workspace.join(path)], &workspace, requested_edit_path,)
+                        .is_some(),
+                    !successful,
+                    "success={successful}, resumed={resumed}: {path}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn restore_guard_uses_durable_edit_evidence_across_resume() {
+    use contract::events::{CallStatus, Event, FileChange};
+
+    // Lost work has many command and outcome cases; exercise admission without
+    // spawning a shell for every spelling. The regression above runs real git.
+    for tool in ["edit", "write"] {
+        for outcome in [
+            None,
+            Some(CallStatus::Failed),
+            Some(CallStatus::Denied),
+            Some(CallStatus::Completed),
+        ] {
+            let (mut looped, home, workspace, _) = start(Arc::new(FakeRules::default()));
+            let action = ActionId("a_edit_evidence".into());
+            looped
+                .write(
+                    &Event::ToolCallRequested(ToolCallRequested {
+                        name: tool.into(),
+                        arguments: json!({"path": "person.txt"}),
+                        provider_id: None,
+                        repair: None,
+                        ran_by: None,
+                        provider_item: None,
+                    }),
+                    None,
+                    Some(&action),
+                )
+                .unwrap();
+            if let Some(status) = outcome {
+                let mut done = crate::completion::completed(String::new(), None);
+                done.status = status;
+                // A failed completion must not count even if it carries changes.
+                done.changes = Some(vec![FileChange {
+                    path: "person.txt".into(),
+                    added: 1,
+                    removed: 1,
+                }]);
+                looped
+                    .write(&Event::ToolCallCompleted(done), None, Some(&action))
+                    .unwrap();
+            }
+            // A later failed edit must not erase an earlier success line.
+            let later = ActionId("a_later_failed_edit".into());
+            looped
+                .write(
+                    &Event::ToolCallRequested(ToolCallRequested {
+                        name: tool.into(),
+                        arguments: json!({"path": "person.txt"}),
+                        provider_id: None,
+                        repair: None,
+                        ran_by: None,
+                        provider_item: None,
+                    }),
+                    None,
+                    Some(&later),
+                )
+                .unwrap();
+            let mut failed = crate::completion::completed(String::new(), None);
+            failed.status = CallStatus::Failed;
+            looped
+                .write(&Event::ToolCallCompleted(failed), None, Some(&later))
+                .unwrap();
+            let targets = [("person.txt", true), ("other.txt", false), (".", false)];
+            for resumed in [false, true] {
+                if resumed {
+                    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
+                    let (_, _, _, carry) = crate::conversation::rebuild_and_sent(
+                        &lines,
+                        "fake/model",
+                        &std::collections::HashSet::new(),
+                        Default::default(),
+                    )
+                    .unwrap();
+                    looped.compaction.carry = carry;
+                    // Reviewer text is not the source of the guard's evidence.
+                    looped.reviewed.clear();
+                }
+                for (path, destructive) in targets {
+                    let expected = destructive && outcome != Some(CallStatus::Completed);
+                    let refused = looped.compaction.carry.restore_guard.refused(
+                        &[workspace.join(path)],
+                        &workspace,
+                        requested_edit_path,
+                    );
+                    assert_eq!(
+                        refused.is_some(),
+                        expected,
+                        "{tool}: {outcome:?}, resumed={resumed}: {path}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn restore_guard_compaction_and_no_change_success_do_not_invent_edit_evidence() {
+    use contract::events::{CompactionCompleted, Event};
+    let (mut looped, _home, workspace, _) = start(Arc::new(FakeRules::default()));
+    assert_eq!(
+        looped.compaction.carry.restore_guard.refused(
+            &[workspace.join("person.txt")],
+            &workspace,
+            requested_edit_path
+        ),
+        None
+    );
+    let action = ActionId("a_no_change".into());
+    looped
+        .write(
+            &Event::ToolCallRequested(ToolCallRequested {
+                name: "edit".into(),
+                arguments: json!({"path": "person.txt"}),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            }),
+            None,
+            Some(&action),
+        )
+        .unwrap();
+    looped
+        .write(
+            &Event::ToolCallCompleted(crate::completion::completed(String::new(), None)),
+            None,
+            Some(&action),
+        )
+        .unwrap();
+    assert!(
+        looped
+            .compaction
+            .carry
+            .restore_guard
+            .refused(
+                &[workspace.join("person.txt")],
+                &workspace,
+                requested_edit_path
+            )
+            .is_some()
+    );
+    for outcome in [Outcome::Failed, Outcome::Completed] {
+        looped
+            .write(
+                &Event::CompactionCompleted(CompactionCompleted {
+                    outcome,
+                    error: None,
+                    note: None,
+                    tokens_before: 1000,
+                    instructions: None,
+                }),
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            looped
+                .compaction
+                .carry
+                .restore_guard
+                .refused(
+                    &[workspace.join("person.txt")],
+                    &workspace,
+                    requested_edit_path
+                )
+                .is_some(),
+            outcome == Outcome::Failed
+        );
+    }
+}
+
+#[test]
+fn codemode_inner_restore_cannot_discard_work_after_a_failed_edit() {
+    use contract::events::{CallStatus, Event};
+    struct CodeMode;
+    impl Tool for CodeMode {
+        fn definition(&self) -> ToolDefinition {
+            ToolDefinition {
+                name: "codemode".into(),
+                description: "Code mode host seam.".into(),
+                input_schema: json!({"type": "object"}),
+                deferred: false,
+                hosted: None,
+            }
+        }
+        fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+            Ok(reads())
+        }
+        fn run(
+            &self,
+            _: &Map<String, Value>,
+            _: &dyn Cancel,
+            _: &dyn contract::emit::Emit,
+        ) -> Output {
+            unreachable!()
+        }
+        fn run_with_effects(
+            &self,
+            _: &Map<String, Value>,
+            _: &Effects,
+            _: &dyn Cancel,
+            _: &dyn contract::emit::Emit,
+            ask: &dyn contract::tool::Ask,
+        ) -> Output {
+            // The seam used by host.tool in a codemode script, not a model call.
+            let done = ask
+                .inner_calls()
+                .unwrap()
+                .run(
+                    "codemode",
+                    "shell",
+                    json!({"command": "git restore -- person.txt"}),
+                )
+                .unwrap();
+            assert_eq!(done.status, CallStatus::Denied);
+            assert!(format!("{:?}", done.content).contains("no success line"));
+            Output::default()
+        }
+    }
+    struct Shell(PathBuf);
+    impl Tool for Shell {
+        fn restore_paths(&self, _: &Map<String, Value>) -> Vec<PathBuf> {
+            vec![self.0.join("person.txt")]
+        }
+        fn definition(&self) -> ToolDefinition {
+            ToolDefinition {
+                name: "shell".into(),
+                description: "Must never run.".into(),
+                input_schema: json!({"type": "object"}),
+                deferred: false,
+                hosted: None,
+            }
+        }
+        fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+            Ok(judged("git restore -- person.txt"))
+        }
+        fn run(
+            &self,
+            _: &Map<String, Value>,
+            _: &dyn Cancel,
+            _: &dyn contract::emit::Emit,
+        ) -> Output {
+            panic!("inner restore discarded earlier work")
+        }
+    }
+    let (mut looped, _home, workspace, _) = start(Arc::new(FakeRules::default()));
+    looped
+        .write(
+            &Event::ToolCallRequested(ToolCallRequested {
+                name: "edit".into(),
+                arguments: json!({"path": "person.txt"}),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            }),
+            None,
+            Some(&ActionId("a_failed_edit".into())),
+        )
+        .unwrap();
+    looped.tools = register(vec![
+        ("builtin".into(), Arc::new(CodeMode) as Arc<dyn Tool>),
+        (
+            "builtin".into(),
+            Arc::new(Shell(workspace)) as Arc<dyn Tool>,
+        ),
+        (
+            "builtin".into(),
+            Arc::new(Named("edit", "Edit declaration.")) as Arc<dyn Tool>,
+        ),
+    ])
+    .0;
+    looped.provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        calls("", &["codemode"]),
+        fakes::Scripted::text("done"),
+    ]));
+    let (inbox, rx) = mpsc::channel();
+    looped.inbox = crate::inbox::queue::Queue::new(rx);
+    inbox
+        .send(Delivery::Prompt(
+            Message {
+                content: vec![ContentPart::Text {
+                    text: "Run the script.".into(),
+                }],
+                sender: Sender {
+                    origin: Origin::Driver,
+                    command_id: Some(CommandId("c_code_restore".into())),
+                },
+            },
+            Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+    looped.turn().unwrap();
 }
 
 #[test]

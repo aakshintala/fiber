@@ -3617,3 +3617,37 @@ fn scope_mode_with_session_only_stays_two_rows() {
         "the heading, two plain rows and two scope rows"
     );
 }
+
+#[test]
+fn a_logged_out_row_too_long_for_80_columns_ends_in_an_ellipsis() {
+    // `docs/tui.md`, "Swapped views": cut long values with "…".
+    let view = PickerView {
+        filter: String::new(),
+        count: String::new(),
+        toggle: None,
+        buttons_at: 0,
+        sections: Vec::new(),
+        no_match: false,
+        status: Vec::new(),
+        footer: Vec::new(),
+        refresh: true,
+        spinner: String::new(),
+        focused: None,
+        top: 0,
+        logged_out: vec![LoggedOutRow {
+            at: 0,
+            provider: "bedrock".to_owned(),
+            hits: vec![false; 7],
+            hint: Some(format!(
+                "{} ~/.aws/sso/cache",
+                "AWS_ACCESS_KEY_ID, ".repeat(5)
+            )),
+        }],
+        installs: Vec::new(),
+        outcomes: Vec::new(),
+    };
+    let text = picker_screen(&view, 80, 24);
+    let (_, line) = find_row(&text, "bedrock");
+    let drawn = line.trim_end_matches([' ', '│']);
+    assert!(drawn.ends_with('…'), "{line:?}");
+}

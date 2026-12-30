@@ -4,10 +4,11 @@
 //! self-check that failed, as one result file for
 //! `cargo xtask bench-report` to judge. It measures; it judges nothing.
 //!
-//! `bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] [--idle-secs 10] [--only all|timing|wheel|stream] [--paging <jig>] [--skip-ten-turns] [--skip-rows <names>] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]`
+//! `bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] [--idle-secs 10] [--only all|timing|wheel|stream] [--paging <jig>] [--skip-ten-turns] [--skip-rows <names>] [--debug-all] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]`
 //! (`--paging` names the `tui` crate's `paging` jig; without it that workload
 //! does not run; `--timing-runs` defaults to the `--runs` value;
-//! `--skip-rows` is a comma-joined list of timing workloads to leave out)
+//! `--skip-rows` is a comma-joined list of timing workloads to leave out;
+//! `--debug-all` widens the debug pass past the attach workload)
 //! exits 0 once the file is written (a failed workload is recorded in it),
 //! 2 on a usage error or a host other than Linux, and 1 when the file
 //! cannot be written. With `--base-fiber` the harness measures the head
@@ -51,7 +52,7 @@ use serde_json::{Value, json};
 
 const USAGE: &str = "usage: bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] \
      [--idle-secs 10] [--only all|timing|wheel|stream] [--paging <jig>] [--skip-ten-turns] \
-     [--skip-rows <names>] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]";
+     [--skip-rows <names>] [--debug-all] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]";
 
 /// The result file's format, which `cargo xtask bench-report` checks.
 const SCHEMA: u32 = 1;
@@ -111,6 +112,9 @@ struct Args {
     /// are skipped, so the judge reports them instead of failing the
     /// missing metrics.
     skip_rows: Vec<String>,
+    /// The debug pass repeats every timing, busy and streaming workload,
+    /// not only the attach workload.
+    debug_all: bool,
     /// The base side of a paired pull-request run: its binary, its
     /// result file, and its `paging` jig, if the base built one.
     base: Option<Base>,
@@ -121,11 +125,16 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut base_fiber, mut base_out, mut base_paging) = (None, None, None);
     let (mut runs, mut timing_runs, mut idle_secs, mut only) = (5, None, 10, Only::All);
     let mut skip_ten_turns = false;
+    let mut debug_all = false;
     let mut skip_rows = Vec::new();
     while let Some(flag) = args.next() {
         // A switch, never a value: the selection left the workload out.
         if flag == "--skip-ten-turns" {
             skip_ten_turns = true;
+            continue;
+        }
+        if flag == "--debug-all" {
+            debug_all = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -193,6 +202,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
         paging,
         skip_ten_turns,
         skip_rows,
+        debug_all,
         base,
     })
 }
@@ -352,6 +362,7 @@ fn sides(args: &Args) -> (Args, Option<Args>) {
             paging: paging.clone(),
             skip_ten_turns,
             skip_rows,
+            debug_all: args.debug_all,
             base: None,
         }
     };

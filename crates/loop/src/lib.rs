@@ -75,6 +75,7 @@ mod quota_notice;
 mod read_stat;
 mod reload;
 mod render_loaded;
+mod restore_guard;
 mod resume;
 mod retry;
 mod reviewer;

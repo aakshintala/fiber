@@ -126,6 +126,29 @@ A `before_tool` hook runs first. It may refuse a call or rewrite its
 arguments, and a rewritten call is classified again before this order judges
 it. A hook can never approve a call (`docs/extensions.md`, "Hooks").
 
+Before any permission allow, Fiber also refuses a shell `git restore` or
+`git checkout` that explicitly names a file and would overwrite its working-tree
+contents when that file has shown `write` or `edit` calls since the last
+completed compaction but none has a success line naming that file. A failed,
+denied, unfinished, or successful-but-unchanged edit does not provide a success
+line. The guard reads durable session events, including inner calls and replay
+on resume, not the text sent to the reviewer. It applies even when a rule,
+a person, a disabled reviewer or the reviewer would otherwise allow the call.
+The refusal tells the agent to read the file and inspect earlier uncommitted
+work before discarding anything. Tools declare attempted edit paths and named
+working-tree restore paths; the shell alone interprets command text. The loop
+matches those declarations against the session's requested calls and successful
+file-change paths, resolving existing symlinks for all three. A symlink alias
+therefore neither bypasses a refusal nor hides a successful edit.
+
+This includes file arguments with or without `--`, options and a source commit.
+A `git restore --staged` without `--worktree` is judged as before. A file with
+any successful shown edit that changed it, or with no shown edit at all, is
+also judged as before. This is a narrow guard, not general protection against
+losing uncommitted work: a folder or `.` instead of the file's name, `git stash`,
+and other commands that discard changes are not caught. It does not interpret
+shell variables or generated path names.
+
 1. **The credential deny**: a call whose paths touch Fiber home's
    `credentials/` is refused. See [Credentials](#credentials).
 2. **A standing deny** matching this call: refused. No model call, no question.
@@ -157,8 +180,9 @@ An extension's **inner call**, a tool it runs with `host.tool` while its own
 tool call or command runs, is admitted by that outer call
 (`docs/extensions.md`, "Running a tool"). The outer call goes through this
 order like any other. The inner call passes the `before_tool` hook and steps 1
-and 2 only: the credential deny and the person's standing denies still refuse
-it, since a deny must hold whatever path a call takes. Steps 3 to 7 do not
+and 2 and the named-file restore guard: the credential deny, the person's
+standing denies and the restore guard still refuse it, since a deny must hold
+whatever path a call takes. Steps 3 to 7 do not
 apply. An inner call is never reviewed, raises no question, and counts toward
 no block budget.
 
@@ -946,7 +970,8 @@ hook rewrote the call, it also carries the rewritten `arguments` with
 `changed_by`, so the person judges the call that will run.
 
 `permission_resolved` carries the decision, the reason, and what decided it:
-the credential deny, a human, a standing rule, a session grant, the reviewer,
+the credential deny, the named-file restore guard (`restore_guard`), a human,
+a standing rule, a session grant, the reviewer,
 or `reviewer_disabled` when reviewer fallback allowed the call without a model
 review. A reviewer decision also carries the reviewer's model and which
 stage decided. The `permission_resolved` lines for one reply are written in
