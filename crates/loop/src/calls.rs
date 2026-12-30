@@ -684,14 +684,46 @@ impl Loop {
         self.judge_call_with_person_approval(tool, effects, false)
     }
 
-    /// Judges the prepared call with its exact tool declaration. The ordinary
-    /// path keeps the existing permission judge; only a mandatory person ask
-    /// uses the stricter evaluator.
+    /// Refuses a named restore using durable edit evidence, including inner
+    /// calls and approvals that were suspended by an older build.
+    pub(crate) fn restore_verdict(&self, tool: &str, prepared: &Prepared) -> Option<Verdict> {
+        if tool == contract::tool::COMMAND_RUNNER
+            && let Some(command) = prepared.arguments.get("command").and_then(Value::as_str)
+        {
+            let workspace = Path::new(&self.workspace);
+            let directory = prepared
+                .arguments
+                .get("workdir")
+                .and_then(Value::as_str)
+                .map_or_else(|| workspace.to_path_buf(), |path| workspace.join(path));
+            if let Some(path) = self
+                .compaction
+                .carry
+                .restore_guard
+                .refused(command, &directory, workspace)
+            {
+                return Some(Verdict::Deny {
+                    by: DecidedBy::RestoreGuard,
+                    reason: "restore_after_failed_edits",
+                    why: format!(
+                        "Refused working-tree restore of {path}: its shown write and edit calls since the last compaction have no success line. Read the file and inspect its earlier uncommitted work before discarding anything."
+                    ),
+                });
+            }
+        }
+        None
+    }
+
     fn judge_prepared_call(&self, tool: &str, prepared: &Prepared) -> Verdict {
-        if prepared.tool.requires_person_approval(&prepared.arguments) {
+        let verdict = if prepared.tool.requires_person_approval(&prepared.arguments) {
             self.judge_call_with_person_approval(tool, &prepared.effects, true)
         } else {
             self.judge_call(tool, &prepared.effects)
+        };
+        if matches!(verdict, Verdict::Deny { .. }) {
+            verdict
+        } else {
+            self.restore_verdict(tool, prepared).unwrap_or(verdict)
         }
     }
 

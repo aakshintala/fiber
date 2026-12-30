@@ -1024,8 +1024,8 @@ impl Loop {
         }
     }
 
-    /// The finishing turn for a prepared approval: the credential deny
-    /// judges the prepared call, the request is raised again, and the
+    /// The finishing turn for a prepared approval: the restore guard and credential deny
+    /// judge the prepared call, the request is raised again, and the
     /// answer completes the batch. `allow` is the prepared call an answer
     /// allows, or the check's failure for a call that no longer checks.
     /// `request` is the recorded one for an unchecked call and the rebuilt
@@ -1049,20 +1049,30 @@ impl Loop {
         // Armed with the refusal: the calls after it run cancellably, as
         // after the re-raise below. A shutdown before it writes nothing
         // more, so the next resume refuses again.
-        let effects = match &allow {
-            Ok(prepared) => Some(prepared.effects.clone()),
-            // A call that no longer checks has no effects to deny.
-            Err(_) => None,
-        };
-        if let Some(effects) = effects
-            && let Some(why) = crate::permission::credential_why(
-                &effects.declared,
-                &effects.deny_paths,
+        let refusal = match &allow {
+            Ok(prepared) => crate::permission::credential_why(
+                &prepared.effects.declared,
+                &prepared.effects.deny_paths,
                 &self.workspace,
                 &self.credentials,
                 &self.credential_files,
             )
-        {
+            .map(|why| crate::permission::Verdict::Deny {
+                by: DecidedBy::CredentialDeny,
+                reason: "credentials",
+                why,
+            })
+            .or_else(|| {
+                suspended
+                    .batch
+                    .iter()
+                    .find(|(id, _)| *id == suspended.action)
+                    .and_then(|(_, call)| self.restore_verdict(&call.name, prepared))
+            }),
+            // A call that no longer checks has no effects to deny.
+            Err(_) => None,
+        };
+        if let Some(crate::permission::Verdict::Deny { by, reason, why }) = refusal {
             let text = format!("{why} It did not run.");
             let cancel = Arc::clone(&self.cancel);
             let refused = cancel.commit(Commit::Arm, || {
@@ -1072,7 +1082,7 @@ impl Loop {
                     crate::completion::resolved(
                         Some(request.request_id.clone()),
                         Decision::Deny,
-                        DecidedBy::CredentialDeny,
+                        by,
                         Some(why),
                         None,
                     ),
@@ -1086,7 +1096,7 @@ impl Loop {
             // re-checked into an allow. The resumed segment ends with
             // the refusal, before the batch runs.
             drop(suspended.permission.take());
-            let decision: Decided = Err(crate::completion::denied("credentials", text));
+            let decision: Decided = Err(crate::completion::denied(reason, text));
             let calls = crate::suspend::form_batch(
                 suspended.batch,
                 &suspended.action,

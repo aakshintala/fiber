@@ -2915,6 +2915,54 @@ fn a_resumed_credential_deny_refuses_in_its_segment() {
     assert!(resolved_bys(&world).contains(&("deny".to_owned(), "credential_deny".to_owned())));
 }
 
+// A pending approval from an older build must meet the new restore guard
+// on resume, before either a person's answer or headless cancellation.
+#[test]
+fn a_resumed_restore_approval_preserves_failed_edit_evidence() {
+    let tool = Arc::new(ProbeTool::executes("shell", "git restore -- person.txt"));
+    let (mut world, rules) = Arrangement::new()
+        .tool(Arc::clone(&tool))
+        .script(vec![tool_answer(
+            "shell",
+            json!({"command": "git restore -- person.txt"}),
+            0,
+        )])
+        .setup(|setup| {
+            setup.idle = Some(IDLE);
+        })
+        .build();
+    rules.set(ask_rule("shell", "git"));
+    let looped = world.looped.as_mut().unwrap();
+    let action = ActionId("a_failed_edit".into());
+    looped
+        .write(
+            &Event::ToolCallRequested(ToolCallRequested {
+                name: "edit".into(),
+                arguments: json!({"path": "person.txt"}),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            }),
+            None,
+            Some(&action),
+        )
+        .unwrap();
+    let mut failed = crate::completion::completed(String::new(), None);
+    failed.status = contract::events::CallStatus::Failed;
+    looped
+        .write(&Event::ToolCallCompleted(failed), None, Some(&action))
+        .unwrap();
+    // Simulate the old build that could suspend on this approval: the log
+    // retains evidence, but its live admission has no restore guard.
+    looped.compaction.carry.restore_guard = Default::default();
+    let request = suspend_on_approval(&mut world);
+    exit_and_resume(&mut world, &request, vec![text_answer("Done.", 0)]);
+    assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
+    assert_eq!(tool.ran(), 0, "the resumed restore never ran");
+    assert!(resolved_bys(&world).contains(&("deny".to_owned(), "restore_guard".to_owned())));
+}
+
 // A cancel while the resumed approval waits ends it with its record.
 #[test]
 fn a_resumed_cancel_ends_its_segment_cancelled() {
