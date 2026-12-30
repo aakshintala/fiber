@@ -2188,13 +2188,15 @@ fn exit_reaches_a_client_whose_relay_is(held_at: RelayHeld) {
         matches!(first, Seen::Waiting),
         "the hub waits for the held relay: {first:?}"
     );
-    // Long past the bound for a client that has stopped reading: this one
-    // has not, so the hub still waits.
-    let late = Duration::from_secs(30);
-    clock.advance(late);
+    // Past the bound for a client that has stopped reading: this one has
+    // not, so the hub still waits.
+    let bound = Duration::from_secs(2);
+    clock
+        .advance_when_parked_in(bound, fakes::MUST_SUCCEED_WITHIN)
+        .expect("the hub waits up to the bound");
     assert!(
         clock.await_parked(
-            clock.origin() + late + Duration::from_secs(2),
+            clock.origin() + bound * 2,
             Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         ),
         "the hub waits on for a client that reads"
@@ -2272,15 +2274,9 @@ fn a_sessions_stop_gives_up_on_a_client_that_stopped_reading() {
     }
     let mut asker = connect(&temp);
     asker.send(&json!({"id": "c_stop", "command": "stop", "args": {"sessions": true}}));
-    let bound = Duration::from_secs(2);
-    assert!(
-        clock.await_parked(
-            clock.origin() + bound,
-            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        ),
-        "the hub waits up to the bound"
-    );
-    clock.advance(bound);
+    clock
+        .advance_when_parked_in(Duration::from_secs(2), fakes::MUST_SUCCEED_WITHIN)
+        .expect("the hub waits up to the bound");
     assert_eq!(
         Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv(&done)
