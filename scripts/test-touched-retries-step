@@ -118,4 +118,27 @@ archive_case 'xtask' 'xtask@0.0.0'
 grep -Fxq 'cargo nextest archive -p main --test integration --archive-file ./hub-tests.tar.zst' "$tmp/trace" || fail "narrow archive omitted the ignored service test"
 ! grep -q '^test-leak-probe ' "$tmp/trace" || fail "narrow archive ran an unselected probe"
 
-echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed'
+# The push backstop splits the macOS checks between the test leg and
+# platform_checks_macos; every other leg and event runs them all in one call.
+awk '
+  index($0, "- name: scripts/check, the per-platform checks") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml | sed 's/\${{ matrix\.runner }}/$MATRIX_RUNNER/g' >"$tmp/archive/platform.sh"
+[ -s "$tmp/archive/platform.sh" ] || fail "platform check step not found"
+platform_case() {
+  : >"$tmp/trace"
+  (cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main GITHUB_EVENT_NAME="$1" RUNNER_OS="$2" MATRIX_RUNNER="$3" \
+    bash -eo pipefail platform.sh)
+  grep -Fxq "check --base main $4" "$tmp/trace" || fail "$1 on $3: expected $4, got $(cat "$tmp/trace")"
+}
+platform_case push macOS macos-26 --platform-tests-only
+platform_case push Linux ubuntu-24.04-arm --platform-only
+platform_case pull_request macOS macos-26 --platform-only
+
+echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed'

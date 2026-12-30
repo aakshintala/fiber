@@ -48,8 +48,10 @@ in `.cargo/config.toml`: `musl-gcc`, `-C link-self-contained=no` and
 the binary is a static PIE, launches it, and runs the paging jig. This
 pull-request check does not replace the release and nightly launch checks in
 `release.yml`.
-Each macOS job holds one macOS slot against the 5-slot cap while it runs; no
-macOS job is split or added by Linux test partitioning. The scripts job is
+Each macOS job holds one macOS slot against the 5-slot cap while it runs. No
+macOS job is split or added by Linux test partitioning. A push to `main` holds
+one more macOS slot than its macOS test leg: `platform_checks_macos` runs
+beside it ("The backstop on `main`"). The scripts job is
 selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
 a break or budget breach may exempt its bug-red legs only with an unfenced
@@ -309,7 +311,16 @@ or a rename that changes no line, selects no macOS tests. The path trigger is
 there because Git worktree code behaves differently on macOS without saying
 `target_os`; it does not select `clippy_macos`. The pull request runs only that
 macOS arm64 combination, while the backstop runs both test legs. `test_linux`
-runs the original, unsplit platform checks on the backstop too.
+runs the original, unsplit platform checks on the backstop too, as does the
+Linux arm64 leg of `test`. On the backstop the macOS checks are split over two
+jobs. The macOS leg of `test` runs `scripts/check --platform-tests-only`:
+nextest, the leak probe and its own leak scan, after the workspace build.
+`platform_checks_macos` runs `scripts/check --platform-checks-only` beside it:
+script self-tests, clippy, extension cases, doc tests, its own leak scan and
+the release publish reachability check. It has a 60-minute limit, generous
+until it has twenty runs of history. It is in `ci`'s `needs`, so its failure
+fails the run, and `journey` and `cache_prune` need it as they need `test`. A
+pull request's macOS leg is not split.
 The unsplit platform check:
 
 - first checks free space in the scratch directory and on the `target`
@@ -360,7 +371,7 @@ self-tests"). Before it, the job runs
 the session-search lockfile self-test finds its registry index; the job restores
 no Cargo cache. This is the same entry point that
 `scripts/check` uses for its script self-tests. The job triggers only on pull
-requests, never on the backstop; the backstop already runs the macOS test leg.
+requests, never on the backstop; there `platform_checks_macos` runs them.
 The job holds one macOS slot while it runs.
 
 The debug profile sets `panic = "abort"`, as the release profile does, so
@@ -389,7 +400,9 @@ as an artifact; a missing file fails closed there too.
 machines, from one build. Pull requests use these modes; backstops keep the
 single-machine run. `scripts/check` with none of them still runs everything
 in one command. `--platform-checks-only` runs the platform checks without
-nextest or its leak probe, for the parallel `platform_checks` job.
+nextest or its leak probe, for the parallel `platform_checks` and
+`platform_checks_macos` jobs. `--platform-tests-only` runs the other half,
+nextest and the leak probe, for the macOS leg of `test` on the backstop.
 
 The archive artifact is already zstd-compressed, so upload compression is
 disabled. Each part downloads it, and the collector downloads it for ignored
