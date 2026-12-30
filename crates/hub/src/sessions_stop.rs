@@ -156,9 +156,9 @@ const RELAY_DRAIN_WITHIN: Duration = Duration::from_secs(2);
 /// however late its relay runs; one that has stopped reading only for
 /// [`RELAY_DRAIN_WITHIN`]. Ends at once on the stop.
 pub(crate) fn drain_relays(hub: &Hub, confirmed: &[SessionId]) {
-    let run = hub.home.join("run");
     let stopped = |session: &str| {
-        confirmed.iter().any(|id| id.as_str() == session) || !run.join(session).exists()
+        confirmed.iter().any(|id| id.as_str() == session)
+            || list(hub).is_ok_and(|live| !live.iter().any(|id| id.as_str() == session))
     };
     let mut end = hub.clock.now() + RELAY_DRAIN_WITHIN;
     let mut stalled = true;
