@@ -2501,3 +2501,21 @@ fn a_declared_variable_that_is_unset_is_no_credential_to_blame() {
         "{e:?}"
     );
 }
+
+#[test]
+fn a_configured_default_replaces_the_providers_own_source_even_when_it_holds_no_key() {
+    let setup = Setup::new();
+    setup.install("acme", None, Some(json!({"env": "OWN_KEY"})));
+    fs::write(
+        setup.home().join("config.json"),
+        r#"{"providers": {"acme": {"credentials": {
+            "default": {"env": "FIBER_TEST_NEVER_SET"}
+        }}}}"#,
+    )
+    .unwrap();
+    let e = failed(setup.logout(Some("acme")).0);
+    assert!(
+        matches!(e, CliError::NoStoredCredential { ref name } if name == "acme"),
+        "{e:?}"
+    );
+}
