@@ -1630,3 +1630,53 @@ fn stop_keepers_leaves_a_wedged_keeper_unconfirmed_past_the_bound() {
     // Still running: its socket accepts, as a wedged keeper's does.
     assert!(UnixStream::connect(temp.run(&wedged)).is_ok());
 }
+
+/// Whether [`drain_relays`] waits for a relay still opening to `session`.
+/// The first wait ends it through a stop, so the answer needs no time.
+fn drain_waits_for(temp: &Temp, session: &SessionId, confirmed: &[SessionId]) -> bool {
+    let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
+    let relays = Arc::new(Mutex::new(crate::relay::Relays::default()));
+    let (socket, _client) = UnixStream::pair().unwrap();
+    let writer = Arc::new(Mutex::new(socket));
+    hub.rejoins.register(1, &writer, &relays);
+    let _opening = crate::rejoin::Opening::mark(&mut lock(&relays), &relays, session.as_str());
+    let (tx, rx) = mpsc::channel();
+    let waiting = tx.clone();
+    *lock(&hub.on_relay_drain_wait) = Some(Box::new(move || {
+        waiting.send(true).unwrap();
+    }));
+    let draining = (Arc::clone(&hub), confirmed.to_vec());
+    thread::spawn(move || {
+        drain_relays(&draining.0, &draining.1);
+        tx.send(false).unwrap_or(());
+    });
+    let waited = Deadline::after(DEADLINE).recv_or_fail(&rx, "the drain");
+    hub.request_stop();
+    hub.tick.wake();
+    waited
+}
+
+/// A session whose close was confirmed is waited for even while its socket
+/// is still listed.
+#[test]
+fn a_drain_waits_for_a_confirmed_session_still_listed() {
+    let temp = Temp::new("ss-drain-confirmed");
+    let session = SessionId::parse(testkit::id(1).as_str()).unwrap();
+    fs::write(temp.run(&session), "").unwrap();
+    assert!(drain_waits_for(
+        &temp,
+        &session,
+        std::slice::from_ref(&session)
+    ));
+}
+
+/// A session that exited without a confirmed close is waited for once its
+/// socket is gone, though another session is still listed.
+#[test]
+fn a_drain_waits_for_an_unconfirmed_session_whose_socket_is_gone() {
+    let temp = Temp::new("ss-drain-gone");
+    let session = SessionId::parse(testkit::id(1).as_str()).unwrap();
+    let other = SessionId::parse(testkit::id(2).as_str()).unwrap();
+    fs::write(temp.run(&other), "").unwrap();
+    assert!(drain_waits_for(&temp, &session, &[]));
+}
