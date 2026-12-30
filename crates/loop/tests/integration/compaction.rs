@@ -5551,3 +5551,18 @@ fn a_step_without_a_tool_compaction_resets_the_count() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(of_kind(&lines, "compaction_completed").len(), 10);
 }
+
+#[test]
+fn a_resume_after_the_refusal_does_not_run_the_refused_compaction() {
+    let mut script: Vec<Scripted> = (0..6).map(|_| calling(&["wrapup"], 500)).collect();
+    script.push(said("Done.", 50));
+    let mut session = tool_session(script, vec![wrapping("wrapup", "Tool note.")]);
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+
+    session.resume(vec![wrapping("wrapup", "Tool note.")]);
+    let (outcome, lines) = run(&mut session, "again");
+
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert!(of_kind(&lines, "compaction_completed").is_empty());
+}

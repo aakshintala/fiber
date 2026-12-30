@@ -35,8 +35,8 @@ use std::sync::mpsc;
 
 use contract::clock::Clock;
 use contract::events::{
-    DecidedBy, Decision, Grant, PermissionResolved, ReviewerRef, SessionStarted, UsageRecorded,
-    Variables, VariablesSource,
+    CompactionCompleted, DecidedBy, Decision, Grant, Note, Outcome, PermissionResolved,
+    ReviewerRef, SessionStarted, UsageRecorded, Variables, VariablesSource,
 };
 use contract::inbox::Delivery;
 use contract::provider::Provider;
@@ -7957,4 +7957,91 @@ fn a_resume_with_web_search_off_leaves_out_past_hosted_search_blocks() {
             .count();
         assert_eq!(blocks, if on { 2 } else { 0 }, "on {on}");
     }
+}
+
+/// A turn whose five steps each ran a tool's compaction, suspended in a
+/// sixth step that asks for another; with `automatic`, the sixth step
+/// compacted automatically first.
+fn suspended_after_five_tool_compactions(automatic: bool) -> History {
+    use contract::events::{CompactionStarted, CompactionTrigger};
+
+    let compacted = |note: &str| {
+        Event::CompactionCompleted(CompactionCompleted {
+            outcome: Outcome::Completed,
+            error: None,
+            note: Some(Note::Hook {
+                note_text: note.into(),
+                extension: "notes".into(),
+            }),
+            tokens_before: 10,
+            instructions: None,
+        })
+    };
+    let mut history = History::new(vec![Scripted::text("Hello.")]);
+    history.write(user_turn("one"), None);
+    for _ in 0..5 {
+        history.write(Event::StepStarted(Empty {}), None);
+        history.write(compacted("tool"), None);
+    }
+    history.write(Event::StepStarted(Empty {}), None);
+    if automatic {
+        history.write(
+            Event::CompactionStarted(CompactionStarted {
+                trigger: CompactionTrigger::Auto,
+            }),
+            None,
+        );
+        history.write(compacted("auto"), None);
+    }
+    history.write(message_started(), Some("a_0"));
+    history.write(requested("read", "Paris"), Some("a_1"));
+    history.write(requested("wrapup", "Paris"), Some("a_2"));
+    history.write(standing_request("r_9"), Some("a_1"));
+    history.write(fiber_started(), None);
+    history.write(fiber_exited(Some("r_9")), None);
+    history.freeze();
+    history
+}
+
+/// Resumes `history`, allows the pending call and finishes its turn.
+fn finish_compacting(history: &mut History) -> contract::events::TurnOutcome {
+    let mut wrapup = support::TestTool::reads("wrapup", "");
+    wrapup.output.content = Vec::new();
+    wrapup.output.control = Some(contract::events::Control {
+        compact: Some("the note".into()),
+        ..Default::default()
+    });
+    let wrapup = Arc::new(wrapup);
+    let looped = history.resume(tools_of(&[&reads("read"), &wrapup]));
+    let (delivery, _) = reply_delivery("r_9", Decision::Allow);
+    let inbox = history.inbox_tx.clone();
+    let replied = on_reraise(history, move || inbox.send(delivery).unwrap());
+    let outcome = history.step(looped).1.unwrap();
+    replied.join().unwrap();
+    outcome
+}
+
+#[test]
+fn a_resumed_turn_keeps_its_count_of_tool_compactions() {
+    let mut history = suspended_after_five_tool_compactions(false);
+
+    let outcome = finish_compacting(&mut history);
+
+    assert_eq!(outcome, contract::events::TurnOutcome::Failed);
+    assert!(new_of(&history, "compaction_completed").is_empty());
+    assert_eq!(
+        new_of(&history, "turn_completed")[0].payload["error"]["code"],
+        "compacted_too_often"
+    );
+    assert!(history.provider.requests().is_empty());
+}
+
+#[test]
+fn a_resumed_step_that_already_compacted_is_not_refused() {
+    let mut history = suspended_after_five_tool_compactions(true);
+
+    let outcome = finish_compacting(&mut history);
+
+    assert_eq!(outcome, contract::events::TurnOutcome::Completed);
+    assert!(new_of(&history, "compaction_completed").is_empty());
 }

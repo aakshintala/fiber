@@ -483,6 +483,11 @@ impl Loop {
         // writes none. A log with none gets one at its first turn.
         // A completed compaction starts a new context, which needs a new
         // opening message: one the crash cut off is written at the next turn.
+        let suspended_turn = halted.as_ref().map(|halted| halted.turn.clone());
+        let mut counted = Vec::new();
+        if suspended_turn.is_some() {
+            counted.clone_from(&lines);
+        }
         let mut opened = false;
         for line in &lines {
             if line.kind() == EventKind::OpeningMessage {
@@ -544,6 +549,9 @@ impl Loop {
                 mode: crate::Mode::of(is_delegate, supervised),
             },
         )?;
+        if let Some(turn) = &suspended_turn {
+            resumed.compaction.resume_turn(&counted, turn);
+        }
         resumed.preamble_baseline = preamble_baseline;
         resumed.kept = kept;
         let (settled, backfill) = {

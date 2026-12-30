@@ -8,14 +8,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contract::events::{
-    BackgroundTail, CompactionTrigger, ContextNudged, Event, Notice, Outcome, SkillLoad, SkillSent,
-    SkillsResent, ToolCallRequested, TurnCompleted, TurnOutcome, group_notices, grouped_lead,
+    BackgroundTail, CompactionTrigger, ContextNudged, Event, EventKind, Notice, Outcome, SkillLoad,
+    SkillSent, SkillsResent, ToolCallRequested, TurnCompleted, TurnOutcome, group_notices,
+    grouped_lead,
 };
 use contract::provider::{Input, ModelRequest};
 use contract::shapes::{DeclaredEffects, Effect, Failure, Tokens};
 use contract::skills::{SkillRead, Skills};
 use contract::tool::Effects;
-use contract::{ActionId, ErrorCode, Seq, TurnId};
+use contract::{ActionId, Envelope, ErrorCode, Seq, TurnId};
 
 use crate::{Error, Loop, Step};
 
@@ -313,6 +314,41 @@ impl State {
         self.person_turn = person;
         self.tools_in_a_row = 0;
         self.tool_ran = false;
+    }
+
+    /// Restores what `turn` had counted before it was suspended, from its
+    /// logged lines: the steps in a row that ran a tool's compaction, and
+    /// whether its open step already compacted. A tool's compaction is a
+    /// completed one that no `compaction_started` opened.
+    pub(crate) fn resume_turn(&mut self, lines: &[Envelope], turn: &TurnId) {
+        let mut started = false;
+        for line in lines
+            .iter()
+            .filter(|line| line.turn_id.as_ref() == Some(turn))
+        {
+            match line.kind() {
+                EventKind::StepStarted => {
+                    if !std::mem::take(&mut self.tool_ran) {
+                        self.tools_in_a_row = 0;
+                    }
+                    self.step_ran = false;
+                }
+                EventKind::CompactionStarted => {
+                    started = true;
+                    self.step_ran = true;
+                }
+                EventKind::CompactionCompleted => {
+                    let completed =
+                        line.payload.get("outcome").and_then(|v| v.as_str()) == Some("completed");
+                    if !std::mem::take(&mut started) && completed {
+                        self.tools_in_a_row += 1;
+                        self.tool_ran = true;
+                    }
+                    self.step_ran = true;
+                }
+                _ => {}
+            }
+        }
     }
 }
 
