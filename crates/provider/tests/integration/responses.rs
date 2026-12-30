@@ -16,16 +16,19 @@ use crate::large;
 use crate::probes;
 use crate::wire_tools;
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, LazyLock, mpsc};
+use std::thread;
 
 use contract::events::{CacheLifetime, ReasoningCompleted, TextDelta, ToolCallRequested};
 use contract::provider::ToolChoiceSupport;
 use contract::provider::{
-    CallError, Delta, Finish, Input, InputSize, ModelRequest, NO_MATCH, Provider, Reply,
+    CallError, Delta, Finish, Input, InputSize, ModelCall, ModelRequest, NO_MATCH, Provider, Reply,
     ReplyAction, ToolDefinition,
 };
 use contract::{ActionId, ErrorCode, GenerationId, ProviderCallId};
-use fakes::{ProviderServer, Response};
+use fakes::{Deadline, ProviderServer, Response};
 use provider::openai_completions::Completions;
 use provider::openai_responses::{Responses, decode};
 use provider::{Compat, Endpoint};
@@ -2909,4 +2912,77 @@ fn tool_choice_auto_none_and_required_stay_bare_strings() {
             "{choice}"
         );
     }
+}
+
+#[test]
+fn a_delta_reaches_the_sink_before_the_server_sends_the_next() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (go, held) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut request = BufReader::new(socket.try_clone().unwrap());
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            request.read_line(&mut line).unwrap();
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        request.read_exact(&mut vec![0; length]).unwrap();
+        let delta = |text| json!({"type": "response.output_text.delta", "delta": text});
+        // No length: the reply ends when the connection closes.
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n",
+            )
+            .unwrap();
+        socket.write_all(&stream(&[delta("first")])).unwrap();
+        // An error here is the test having failed and dropped its sender.
+        if held.recv().is_ok() {
+            let completed = json!({"type": "response.completed",
+                "response": {"status": "completed", "output": []}});
+            socket.write_all(&stream(&[delta("second")])).unwrap();
+            if held.recv().is_ok() {
+                socket.write_all(&stream(&[completed])).unwrap();
+            }
+        }
+    });
+    let endpoint = Endpoint {
+        base_url: url,
+        direct: true,
+        ..Endpoint::default()
+    };
+    let call = Responses::new(endpoint).request(&harness::request());
+    let (sink, deltas) = mpsc::channel();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let reply = call.run(&mut |delta| {
+            sink.send(delta).unwrap();
+        });
+        done.send(reply.map(|_| ())).unwrap();
+    });
+    let text = |text: &str| Delta::Text(TextDelta { text: text.into() });
+    let within = Deadline::after(harness::DEADLINE);
+    assert_eq!(
+        within
+            .recv(&deltas)
+            .expect("the first delta while the second is held"),
+        text("first")
+    );
+    go.send(()).unwrap();
+    let within = Deadline::after(harness::DEADLINE);
+    assert_eq!(
+        within
+            .recv(&deltas)
+            .expect("the second delta while completion is held"),
+        text("second")
+    );
+    go.send(()).unwrap();
+    let within = Deadline::after(harness::DEADLINE);
+    within.recv(&finished).expect("the call returns").unwrap();
 }

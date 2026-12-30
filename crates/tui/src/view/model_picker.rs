@@ -1226,8 +1226,9 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
         rows.push(buttons_row(view, refresh_at));
     }
     rows.extend(list);
-    // Only shorten the model id itself. Other metadata may be clipped by
-    // the frame, but an incomplete id must not look like a complete one.
+    // A model row only shortens the model id itself. Other metadata may be
+    // clipped by the frame, but an incomplete id must not look like a
+    // complete one. A logged-out row ends in "…" wherever it is cut.
     // The checklist (the view with no refresh button) puts its checkbox in
     // the first cell and the id in the second.
     let id_cell = usize::from(!view.refresh);
@@ -1242,7 +1243,14 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
         });
         let right = spans_width(&row.right);
         let room = inner.saturating_sub(right + usize::from(right > 0));
-        if id_end.is_some_and(|end| end > room) && room > 0 {
+        let logged_out = view.logged_out.iter().any(|logged_out| {
+            row.targets.iter().any(|(_, _, target)| {
+                matches!(target, TargetId::View(Spot::Row(at)) if *at == logged_out.at)
+            })
+        });
+        let cut_row =
+            id_end.is_some_and(|end| end > room) || (logged_out && spans_width(&row.spans) > room);
+        if cut_row && room > 0 {
             let mut remaining = room - 1;
             let mut kept = Vec::new();
             for span in &row.spans {

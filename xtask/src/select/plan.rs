@@ -284,6 +284,9 @@ pub(crate) fn plan(
         // code").
         ("test_linux", test),
         ("test", !pr && test),
+        // On the backstop the macOS leg of `test` runs only the tests; this
+        // job runs the rest of the macOS checks.
+        ("platform_checks_macos", !pr && test),
         ("mutants", shards > 0),
         // The collector and the Linux leg; the macOS leg is `bug_red_macos`.
         ("bug_red", pr && code && bug),

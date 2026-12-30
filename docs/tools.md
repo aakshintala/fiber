@@ -49,6 +49,12 @@ judged is `docs/permissions.md`; the events themselves are `docs/events.md`.
   search through its fixed backend does. A call that returns no list has
   unknown hosts. A `network` call whose hosts are all known in the session
   takes the fast path (`docs/permissions.md`, "Fast paths").
+- A tool may declare the file a call attempts to edit (`edit_path`), even if
+  execution fails, and the explicitly named working-tree files it restores
+  (`restore_paths`). The defaults declare neither. File tools declare edit
+  attempts; the shell declares restore targets from its own command syntax.
+  The loop matches these declarations with durable calls and successful change
+  paths, not with reviewer text (`docs/permissions.md`, "The order a call is judged in").
 - A call's result may list the hosts it surfaced (`hosts_surfaced`), such as
   the hosts of a search's result URLs. Those hosts become known in the
   session. Any tool may return either list, an MCP or extension tool included;

@@ -43,6 +43,13 @@ impl Edit {
 }
 
 impl Tool for Edit {
+    fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: "edit".to_owned(),
