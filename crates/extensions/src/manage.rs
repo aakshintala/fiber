@@ -105,6 +105,21 @@ impl Item {
     pub fn carries(&self) -> Vec<String> {
         carries(self.staged(), &self.manifest)
     }
+
+    /// Whether its manifest has a `process` key and it holds nothing Fiber
+    /// loads: no `init.lua`, provider, skill, prompt, theme, TUI script,
+    /// prompt file or opening files.
+    pub fn does_nothing(&self) -> bool {
+        let dir = self.staged();
+        self.manifest.process.is_some()
+            && !dir.join("init.lua").is_file()
+            && self.providers.is_empty()
+            && self.manifest.prompt.is_none()
+            && self.manifest.opening.is_none()
+            && !["skills", "prompts", "themes", "tui"]
+                .iter()
+                .any(|name| dir.join(name).is_dir())
+    }
 }
 
 /// What the package in `dir` carries, one line each, such as `skills: a, b`:

@@ -876,6 +876,14 @@ fn commit_plan_reporting(
             writeln!(err, "fiber: {notice}").unwrap_or(());
         }
     }
+    for item in plan.items().filter(|item| item.does_nothing()) {
+        writeln!(
+            err,
+            "fiber: {} will do nothing: Fiber does not run its `process` key, and it holds nothing else to load.",
+            item.name
+        )
+        .unwrap_or(());
+    }
     let summaries = summaries(&plan);
     // An empty plan has nothing to approve.
     if !summaries.is_empty() && !approve::install_approved(&summaries, terminal, input, err)? {
