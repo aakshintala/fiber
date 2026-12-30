@@ -419,7 +419,10 @@ Each of the two machines builds the tests itself: it runs
 one machine's build would need a third macOS job ahead of both, or would make
 the second part wait for the first machine's build and the transfer. Building
 costs the second machine's runner time, which is free on a public repository,
-and one macOS slot. The leak probe and the `alloc-stats` and `dhat-heap` runs
+and one macOS slot. For scale, a cold build of the workspace's test targets
+took 183 to 194 s on one developer's Apple Silicon Mac
+(`research/build-settings/README.md`, "macOS follow-up"); the build step on the
+CI runner is not measured. The leak probe and the `alloc-stats` and `dhat-heap` runs
 happen on the first part only. `test_macos_merge`, on Linux, joins the two
 parts with `scripts/partition-results merge`, which fails on a missing part or
 a test run twice or not at all, and joins their lists of tests that passed on
