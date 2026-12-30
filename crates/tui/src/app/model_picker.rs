@@ -583,8 +583,9 @@ impl App {
     }
 
     /// Folds a write the session's acceptance made into the picker's own
-    /// copies: the catalogue's configured level. The global `model` needs
-    /// no copy: the panel fold carries the session's own.
+    /// copies: the catalogue's configured level, and home's thinking chip
+    /// when it names that model. The global `model` needs no copy: the
+    /// panel fold carries the session's own.
     fn picker_accepted(&mut self, key: &str, text: &str) {
         let Some(reference) = key
             .strip_prefix("models.\"")
@@ -593,6 +594,10 @@ impl App {
             return;
         };
         self.picker_thinking_saved(reference, Some(text.to_owned()));
+        if self.home.launch.model.as_deref() == Some(reference) {
+            self.home.launch.thinking = Some(text.to_owned());
+            self.home_thinking_reread();
+        }
     }
 
     /// Folds a saved level into the catalogue and matching pending start.
