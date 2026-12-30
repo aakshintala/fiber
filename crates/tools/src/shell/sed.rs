@@ -158,10 +158,7 @@ fn command(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> bool {
         return false;
     }
     skip_blanks(chars);
-    if chars.next() != Some('p') {
-        return false;
-    }
-    true
+    chars.next() == Some('p')
 }
 
 /// One address. The boolean is whether it is a number of value zero.
