@@ -174,6 +174,26 @@ fn sections_put_the_launch_project_first_then_first_start_order() {
 }
 
 #[test]
+fn a_project_keeps_its_place_when_its_last_live_session_leaves() {
+    let mut sessions = Sessions::default();
+    for (id, project, started) in [("s_a", "first", 1), ("s_b", "first", 2), ("s_c", "second", 3)] {
+        sessions.status(section_row(id, project, started));
+    }
+    // "first" keeps an exited session once its live one is deleted.
+    sessions.left(&SessionId("s_a".into()), Left::Exited);
+    sessions.left(&SessionId("s_b".into()), Left::Exited);
+    sessions.remove(&SessionId("s_b".into()));
+    assert_eq!(
+        sessions
+            .sections(Some("absent"))
+            .iter()
+            .map(|s| s.project)
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+}
+
+#[test]
 fn an_exited_only_project_sorts_after_live_projects_by_earliest_started() {
     let mut sessions = Sessions::default();
     for (id, project, started) in [
