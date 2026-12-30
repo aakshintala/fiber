@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
 use contract::SessionId;
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use serde_json::{Map, Value};
 
 use crate::connection::{Hub, lock};
@@ -256,8 +257,15 @@ pub(crate) struct Connections {
 }
 
 /// One served connection as the sweep holds it: its number, its writer
-/// and its relays, the last two weakly so a gone connection drops out.
-type Held = (u64, Weak<Mutex<UnixStream>>, Weak<Mutex<Relays>>);
+/// and its relays, the last two weakly so a gone connection drops out, and
+/// a second handle on the writer's socket, to ask whether it still takes
+/// bytes while a relay blocked on it holds the writer.
+type Held = (
+    u64,
+    Weak<Mutex<UnixStream>>,
+    Weak<Mutex<Relays>>,
+    Option<Arc<UnixStream>>,
+);
 
 /// One live connection as the sweep holds it across the scan: its writer
 /// and its relays.
@@ -276,14 +284,47 @@ impl Connections {
         writer: &Arc<Mutex<UnixStream>>,
         relays: &Arc<Mutex<Relays>>,
     ) {
+        let socket = lock(writer).try_clone().ok().map(Arc::new);
         lock(&self.inner)
             .conns
-            .push((n, Arc::downgrade(writer), Arc::downgrade(relays)));
+            .push((n, Arc::downgrade(writer), Arc::downgrade(relays), socket));
     }
 
     pub(crate) fn unregister(&self, n: u64) {
-        lock(&self.inner).conns.retain(|(id, _, _)| *id != n);
+        lock(&self.inner).conns.retain(|(id, ..)| *id != n);
     }
+
+    /// Whether any connection still relays, or is opening a relay for, a
+    /// session `waits_for` names: what the session sent may not have reached
+    /// the client yet. With `stalled` false, a connection whose socket takes
+    /// no more bytes does not count.
+    pub(crate) fn relaying(&self, waits_for: &dyn Fn(&str) -> bool, stalled: bool) -> bool {
+        let held: Vec<_> = lock(&self.inner)
+            .conns
+            .iter()
+            .filter_map(|(_, _, relays, socket)| Some((relays.upgrade()?, socket.clone())))
+            .collect();
+        held.iter().any(|(relays, socket)| {
+            let relays = lock(relays);
+            let waiting = relays
+                .entries
+                .iter()
+                .map(|entry| &entry.session)
+                .chain(relays.rejoin.opening.keys())
+                .any(|session| waits_for(session));
+            waiting && (stalled || socket.as_deref().is_some_and(takes_bytes))
+        })
+    }
+}
+
+/// Whether a write to `socket` would be taken now: false once its reader has
+/// let the buffer fill.
+fn takes_bytes(socket: &UnixStream) -> bool {
+    let mut watched = [PollFd::new(socket, PollFlags::OUT)];
+    poll(&mut watched, Some(&Timespec::default())).is_ok()
+        && watched
+            .iter()
+            .any(|fd| fd.revents().contains(PollFlags::OUT))
 }
 
 /// Sets `hub.feed.on_scan`, holding the hub weakly; a dropped hub makes the hook a no-op.
@@ -313,7 +354,7 @@ fn sweep(hub: &Arc<Hub>, names: &BTreeSet<String>) {
         let mut inner = lock(&hub.rejoins.inner);
         let mut live = Vec::new();
         inner.conns.retain(
-            |(_, writer, relays)| match (writer.upgrade(), relays.upgrade()) {
+            |(_, writer, relays, _)| match (writer.upgrade(), relays.upgrade()) {
                 (Some(writer), Some(relays)) => {
                     live.push((writer, relays));
                     true

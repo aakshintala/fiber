@@ -144,6 +144,40 @@ pub(crate) fn run(hub: &Arc<Hub>) -> Outcome {
     finish(hub, first, second, &tally)
 }
 
+/// How long a sessions stop waits for a client that has stopped reading to
+/// take the stopped sessions' last lines.
+const RELAY_DRAIN_WITHIN: Duration = Duration::from_secs(2);
+
+/// Waits for the relays of every stopped session to forward what it sent:
+/// those in `confirmed`, and those whose socket is gone, so each relay
+/// reaches its end. The hub then exits and closes its clients: one closed
+/// before it read a session's `fiber_exited` takes the stop for a dropped
+/// connection and starts the hub again. A client that reads is waited for
+/// however late its relay runs; one that has stopped reading only for
+/// [`RELAY_DRAIN_WITHIN`]. Ends at once on the stop.
+pub(crate) fn drain_relays(hub: &Hub, confirmed: &[SessionId]) {
+    let stopped = |session: &str| {
+        confirmed.iter().any(|id| id.as_str() == session)
+            || list(hub).is_ok_and(|live| !live.iter().any(|id| id.as_str() == session))
+    };
+    let mut end = hub.clock.now() + RELAY_DRAIN_WITHIN;
+    let mut stalled = true;
+    hub.tick.wait_for(&*hub.clock, &mut |now| {
+        if now >= end {
+            stalled = false;
+            end = now + RELAY_DRAIN_WITHIN;
+        }
+        if hub.stop_requested() || !hub.rejoins.relaying(&stopped, stalled) {
+            return Wait::Done;
+        }
+        #[cfg(test)]
+        if let Some(hook) = lock(&hub.on_relay_drain_wait).take() {
+            hook();
+        }
+        Wait::Until(Some(end))
+    });
+}
+
 /// What stopping the named keepers found: every confirmed stop and
 /// every keeper neither confirmed nor skipped as gone, each in id
 /// order. Live sessions are reported apart: they were left running,

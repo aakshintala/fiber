@@ -221,6 +221,11 @@ pub(crate) struct Hub {
     /// threads apart under load.
     #[cfg(test)]
     pub(crate) on_inflight_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Tests only: fired when a sessions stop first waits for the relays of
+    /// the sessions it stopped, so a test can release a held relay once the
+    /// hub is waiting for it: no socket or clock shows that wait.
+    #[cfg(test)]
+    pub(crate) on_relay_drain_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Tests only: fired on the serving thread when the sessions-stop
     /// fan-out wait first parks with a session unconfirmed. It names the
     /// exact parked serving thread the test must release; the fake clock
@@ -492,6 +497,8 @@ impl Hub {
             on_inflight_wait: Mutex::new(None),
             #[cfg(test)]
             on_fanout_wait: Mutex::new(None),
+            #[cfg(test)]
+            on_relay_drain_wait: Mutex::new(None),
             #[cfg(test)]
             on_scan_listed: Mutex::new(None),
             #[cfg(test)]
@@ -1824,6 +1831,11 @@ fn on_stop(
         if let Some(hook) = lock(&hub.before_abort_answer).take() {
             hook();
         }
+    }
+    // Before the answer: a websocket's answer ends its connection, and the
+    // asker may be attached to a stopped session.
+    if let crate::sessions_stop::Outcome::Listed { confirmed, .. } = &outcome {
+        crate::sessions_stop::drain_relays(hub, confirmed);
     }
     match outcome {
         crate::sessions_stop::Outcome::ListFailed => {

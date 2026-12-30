@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use contract::clock::Wake;
 use contract::commands::SubscribeLevel;
 use contract::diag::DebugLog;
 use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
@@ -327,6 +328,15 @@ fn resumes_closed(stripped: &Map<String, Value>) -> bool {
         Some("prompt" | "rewind" | "change_workspace") => true,
         Some("subscribe") => subscribe_level(stripped) == Some(SubscribeLevel::Full),
         _ => false,
+    }
+}
+
+/// Wakes the hub's waiters on drop.
+struct WakeOnDrop<'a>(&'a Hub);
+
+impl Drop for WakeOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.tick.wake();
     }
 }
 
@@ -648,6 +658,9 @@ pub(crate) fn route(
     // check below sees its entry) or sees the mark and refuses its
     // exclusive attach, so none publishes between the check and this
     // opener's attach.
+    // Declared before the `Opening` guard, so dropped after it: a sessions
+    // stop may be waiting for this route.
+    let _woken = WakeOnDrop(hub);
     let (kept, _opening) = {
         let mut held = lock(relays);
         (
@@ -2258,6 +2271,8 @@ fn relay(
         exiting,
         client_gone,
     );
+    // The entry is gone: a sessions stop may be waiting for it.
+    hub.tick.wake();
     // This worker's outstanding replays complete here, before any
     // follow-on rewind work: a disconnect or EOF before acknowledgement
     // ends the timer instead of waiting for a healthy close. Each guard
