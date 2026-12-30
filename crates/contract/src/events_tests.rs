@@ -1662,6 +1662,7 @@ fn an_empty_options_list_reads_as_a_free_text_question_and_writes_without_the_ke
 fn decided_by_serializes_every_closed_value_and_rejects_unknowns() {
     let cases = [
         (DecidedBy::CredentialDeny, "credential_deny"),
+        (DecidedBy::RestoreGuard, "restore_guard"),
         (DecidedBy::Person, "person"),
         (DecidedBy::StandingRule, "standing_rule"),
         (DecidedBy::SessionGrant, "session_grant"),

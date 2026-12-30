@@ -98,6 +98,8 @@ pub(crate) struct Carry {
     /// keeps its own store, so a request staged for one list never feeds
     /// another's resolve.
     pub(crate) pending_asks: PendingAsks,
+    /// Durable edit evidence used before any permission allow.
+    pub(crate) restore_guard: crate::restore_guard::RestoreGuard,
     /// The number of person occurrences before this turn: its input is
     /// carried whole, so a kept message at or after it is not inserted
     /// again. A position, never a key: a fork's log counts `seq` from its
@@ -255,6 +257,7 @@ impl Carry {
             return;
         }
 
+        self.restore_guard.fold(event, action);
         if matches!(event, Event::TurnStarted(_)) {
             self.turn_from = self
                 .reviewed

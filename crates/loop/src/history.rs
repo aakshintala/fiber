@@ -678,18 +678,32 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
 
 /// Folds `dir`'s chain to `point`: the history of any session on the
 /// chain, the old session or an ancestor, continued from `point`. The
-/// model, credential and thinking are the parent's latest build at or
-/// before the point, when there is one (`docs/events.md`, "Rewind"): an
-/// explicitly chosen model or thinking level is kept even before the old
-/// session's first request.
+/// model and credential are the parent's latest build at or before the
+/// point, when there is one, and so is the thinking level unless a later
+/// `model_changed` kept that model and set another (`docs/events.md`,
+/// "Rewind"): an explicitly chosen model or thinking level is kept even
+/// before the old session's first request.
 pub fn forked(dir: &Path, point: Seq) -> Result<Resumed, Error> {
     let mut folded = fold(&log::history_to(dir, point)?)?;
     if let Some(built) = &folded.preamble {
+        folded.thinking = thinking_after(built, folded.settings.as_ref());
         folded.model = Some(built.model.clone());
         folded.credential.clone_from(&built.credential);
-        folded.thinking = built.thinking.clone();
     }
     Ok(folded)
+}
+
+/// The thinking level a continuation of `built` takes: the one `latest`,
+/// the log's last settings, set on the same model, else the build's. A
+/// level set for another model does not carry over to this one.
+pub(crate) fn thinking_after(
+    built: &contract::events::PreambleBuilt,
+    latest: Option<&ModelSettings>,
+) -> Option<String> {
+    match latest {
+        Some(latest) if latest.model == built.model => latest.thinking.clone(),
+        _ => built.thinking.clone(),
+    }
 }
 
 /// The window's lines across the chain: parent segments through

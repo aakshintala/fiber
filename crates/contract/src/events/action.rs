@@ -525,6 +525,8 @@ pub enum Decision {
 pub enum DecidedBy {
     /// The credential deny.
     CredentialDeny,
+    /// A named working-tree restore after only unsuccessful shown edits.
+    RestoreGuard,
     /// A person.
     Person,
     /// A standing rule.
