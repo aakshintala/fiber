@@ -2481,3 +2481,14 @@ fn login_names_no_omission_when_the_configuration_does_not_load() {
     fs::write(dir.join("config.json"), "{").unwrap();
     assert!(!names_omission(&loading()));
 }
+
+#[test]
+fn a_declared_variable_that_is_unset_is_no_credential_to_blame() {
+    let setup = Setup::new();
+    setup.install("acme", None, Some(json!({"env": "FIBER_TEST_NEVER_SET"})));
+    let e = failed(setup.logout_target(Some("acme"), LogoutTarget::All).0);
+    assert!(
+        matches!(e, CliError::NoStoredCredential { ref name } if name == "acme"),
+        "{e:?}"
+    );
+}
