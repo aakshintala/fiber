@@ -243,6 +243,8 @@ impl Setup {
             &self.home(),
             &self.providers(),
             &self.config(),
+            // Every variable is set but the one a test names as never set.
+            &|var| (var != "FIBER_TEST_NEVER_SET").then(|| "sk-env".into()),
             &mut err,
         );
         (result, String::from_utf8(err).unwrap())
@@ -824,8 +826,12 @@ fn a_key_from_the_environment_a_file_or_a_command_is_named_and_not_removed() {
             "acme's key comes from the environment variable ACME_KEY; fiber logout cannot remove it",
         ),
         (
-            json!({"file": "/etc/acme.key"}),
-            "acme's key comes from the file /etc/acme.key; fiber logout cannot remove it",
+            json!({"file": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")}),
+            concat!(
+                "acme's key comes from the file ",
+                env!("CARGO_MANIFEST_DIR"),
+                "/Cargo.toml; fiber logout cannot remove it"
+            ),
         ),
         (
             json!({"command": ["pass", "show", "sk-live-secret-arg"]}),

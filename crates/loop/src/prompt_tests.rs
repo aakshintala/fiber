@@ -481,10 +481,6 @@ fn definitions_notice_says_deferral_is_off_only_when_not_deferring() {
             .message
     };
     assert_eq!(message(true, true), on);
-    assert_eq!(
-        message(false, true),
-        format!("{on} Deferral is off for this model, so every tool is declared in full.")
-    );
     let no_advice = "Tool definitions declared in full are about 77 tokens, over 10% of the 100-token context window. Largest: big (310 bytes). Leave tools out with `tools.disabled` in an MCP server's or extension's configuration.";
     assert_eq!(
         message(true, false),
@@ -496,6 +492,7 @@ fn definitions_notice_says_deferral_is_off_only_when_not_deferring() {
         message(false, false),
         format!("{no_advice} Deferral is off for this model, so every tool is declared in full.")
     );
+    assert_eq!(message(false, true), message(false, false));
 }
 
 /// A test tool with a fixed definition and guidelines, for build tests.

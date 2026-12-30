@@ -2205,8 +2205,8 @@ context window, the preamble build is followed by a `notice` with code
 that disables tools. When deferral is off for the model (provider data that
 does not set `deferred_tools`, or a protocol that cannot defer; "Deferral is
 a property of the model"), the notice also says so: "Deferral is off for this
-model, so every tool is declared in full." With `tool_search` off, deferring
-has no effect, so the notice leaves out the advice to defer a tool; on a model
+model, so every tool is declared in full." There, and with `tool_search` off,
+deferring has no effect, so the notice leaves out the advice to defer a tool; on a model
 that defers, it says instead: "Deferral is off because `tool_search` is off,
 so every tool is declared in full." The session runs anyway.
 
