@@ -51,6 +51,18 @@ fn the_offer_imports_the_pressed_source_and_its_receipt_closes_it() {
     run.wait_screen_any("the first-run import offer on home", |grid| {
         grid.contents.contains("›") && grid.rows.iter().any(|row| row.contains("Import settings"))
     });
+    // A prompt typed over the offer is drawn in the box and imports
+    // nothing; erasing it brings the offer back.
+    let typed = run.write(b"step 1");
+    run.wait_screen(typed, "the typed prompt in the box", |grid| {
+        grid.rows.iter().any(|row| row.contains("step 1"))
+            && grid.rows.iter().all(|row| !row.contains("Import settings"))
+    });
+    assert!(!setup.home().join("import-claude-code.json").exists());
+    let erased = run.write(&[0x7f; 6]);
+    run.wait_screen(erased, "the offer back over the empty box", |grid| {
+        grid.rows.iter().any(|row| row.contains("Import settings"))
+    });
     // The key goes out with no session, once: the offer closes only
     // when the hub's import answer folds, so the close waits under
     // the run's deadline for the answer instead of pacing retries.

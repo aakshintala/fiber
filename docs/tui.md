@@ -88,7 +88,9 @@ items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
 overlay ("Look", "Overlays") and adds no notices. The offer waits until the
 input box is empty and home has no other question; keys typed into a nonempty
-box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+box stay there. Over an empty box, `1`, `2` and Esc answer the offer; any other
+typed character or a paste goes into the box, which puts the offer away until
+the box is empty again, so a `1` or `2` inside a prompt never imports. With an empty box, a `1` or `2` pressed before the hub connects
 still imports once it does, so an early answer is never lost. Esc puts the offer
 aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that

@@ -6792,6 +6792,54 @@ fn a_late_import_offer_leaves_a_typed_digit_in_the_prompt() {
 }
 
 #[test]
+fn typing_over_the_import_offer_reaches_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    let _ = linked(&mut app);
+    app.set_import_offer(true);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "step 1".chars() {
+        let effect = app.on_key(Key::Char(ch), now);
+        assert!(
+            matches!(effect, Effect::None),
+            "typed {ch:?} may not import: {effect:?}"
+        );
+    }
+    assert_eq!(app.input().expand(), "step 1");
+}
+
+#[test]
+fn a_paste_over_the_import_offer_reaches_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    app.set_import_offer(true);
+    app.on_edit(Edit::Paste("step 1".to_owned()));
+    assert_eq!(app.input().expand(), "step 1");
+}
+
+#[test]
+fn an_offer_arriving_over_a_focused_row_takes_typing_and_paste_into_the_prompt() {
+    let now = fakes::clock::FakeClock::new().now();
+    for paste in [false, true] {
+        let mut app = home_with(80, 24, launch());
+        two_rows(&mut app);
+        drawn(&mut app);
+        assert_eq!(app.on_key(Key::Up, now), Effect::None);
+        assert!(app.focused().is_some(), "a list row holds the focus");
+
+        app.set_import_offer(true);
+        if paste {
+            app.on_edit(Edit::Paste("job 1".to_owned()));
+        } else {
+            for ch in "job 1".chars() {
+                assert_eq!(app.on_key(Key::Char(ch), now), Effect::None, "{ch:?}");
+            }
+        }
+        assert_eq!(app.input().expand(), "job 1", "paste: {paste}");
+    }
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
@@ -6834,7 +6882,7 @@ fn the_offer_press_before_the_link_holds_until_hello() {
 }
 
 #[test]
-fn the_offer_swallows_enter_arrows_and_other_keys() {
+fn the_offer_swallows_enter_and_arrows() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
         *pending = true;
@@ -6843,13 +6891,7 @@ fn the_offer_swallows_enter_arrows_and_other_keys() {
     resolve(&mut app, &seam);
     let _ = linked(&mut app);
     let now = fakes::clock::FakeClock::new().now();
-    for key in [
-        Key::Enter,
-        Key::Up,
-        Key::Down,
-        Key::Char('3'),
-        Key::Char('a'),
-    ] {
+    for key in [Key::Enter, Key::Up, Key::Down] {
         assert!(
             matches!(app.on_key(key.clone(), now), Effect::None),
             "{key:?} is swallowed"
