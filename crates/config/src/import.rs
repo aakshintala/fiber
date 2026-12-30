@@ -134,10 +134,26 @@ pub struct ImportReport {
 struct Receipt {
     source: String,
     imported_at: u64,
-    #[serde(default)]
-    imported: Imported,
+    /// Every receipt Fiber writes has it; see [`Receipt::copied_nothing`].
+    imported: Option<Imported>,
     #[serde(default)]
     left_behind: Vec<LeftBehind>,
+}
+
+impl Receipt {
+    /// Whether the receipt lists nothing copied, as earlier builds wrote
+    /// for an empty run. Such a receipt does not complete an import.
+    fn copied_nothing(&self) -> bool {
+        self.imported.as_ref() == Some(&Imported::default())
+    }
+}
+
+/// Whether `home` holds a receipt for `source` that lists nothing copied.
+pub fn empty_receipt(home: &Path, source: ImportSource) -> bool {
+    std::fs::read(home.join(receipt_name(source)))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Receipt>(&bytes).ok())
+        .is_some_and(|receipt| receipt.copied_nothing())
 }
 
 /// Whether the first-run import offer shows: true when neither source
@@ -148,7 +164,7 @@ pub fn import_pending(home: &Path, person_home: Option<&Path>) -> bool {
     let sources = [ImportSource::ClaudeCode, ImportSource::Codex];
     !sources
         .iter()
-        .any(|source| home.join(receipt_name(*source)).is_file())
+        .any(|source| home.join(receipt_name(*source)).is_file() && !empty_receipt(home, *source))
         && person_home.is_some_and(|person| {
             sources
                 .iter()
@@ -193,8 +209,8 @@ pub fn import_source(
 }
 
 /// Reads a completed receipt: the report it holds when its source matches,
-/// `None` when there is none, it does not parse, or it names another
-/// source.
+/// `None` when there is none, it does not parse, it names another source
+/// or it lists nothing copied.
 fn read_receipt(file: &Path, source: ImportSource) -> Result<Option<ImportReport>, ConfigError> {
     let Some(bytes) = read_bytes(file)? else {
         return Ok(None);
@@ -203,9 +219,9 @@ fn read_receipt(file: &Path, source: ImportSource) -> Result<Option<ImportReport
         Ok(receipt) => receipt,
         Err(_) => return Ok(None),
     };
-    if receipt.source == source.name() {
+    if receipt.source == source.name() && !receipt.copied_nothing() {
         Ok(Some(ImportReport {
-            imported: receipt.imported,
+            imported: receipt.imported.unwrap_or_default(),
             left_behind: receipt.left_behind,
         }))
     } else {
@@ -1627,7 +1643,7 @@ fn write_receipt(
     let receipt = Receipt {
         source: source.name().to_owned(),
         imported_at,
-        imported: report.imported.clone(),
+        imported: Some(report.imported.clone()),
         left_behind: report.left_behind.clone(),
     };
     let mut text = serde_json::to_string_pretty(&receipt).map_err(|source| ConfigError::Io {
@@ -2206,6 +2222,41 @@ mod tests {
         fs::remove_dir_all(fixture.source()).unwrap();
         let second = fixture.run(ImportSource::ClaudeCode).unwrap();
         assert_eq!(second, ImportReport::default());
+    }
+
+    #[test]
+    fn a_run_that_left_everything_behind_writes_no_receipt_and_retries() {
+        let fixture = Fixture::new();
+        fixture.write_source("auth.json", "{}");
+        let first = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert!(!first.left_behind.is_empty());
+        assert!(!fixture.home().join("import-claude-code.json").exists());
+
+        fixture.write_source("CLAUDE.md", "Instructions.\n");
+        let second = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert_eq!(second.imported.instructions, ["CLAUDE.md"]);
+    }
+
+    #[test]
+    fn a_receipt_listing_nothing_copied_is_offered_and_runs_again() {
+        let fixture = Fixture::new();
+        claude_source(&fixture.source());
+        fixture.tmp.write(
+            "home/import-claude-code.json",
+            &json!({
+                "source": "claude-code",
+                "imported_at": 1,
+                "imported": {"skills": [], "commands": [], "instructions": [], "mcp_servers": []},
+                "left_behind": [],
+            })
+            .to_string(),
+        );
+        let person = fixture.tmp.path().join("person");
+        fs::create_dir_all(person.join(".claude")).unwrap();
+        assert!(import_pending(&fixture.home(), Some(&person)));
+        assert!(!import_completed(&fixture.home(), ImportSource::ClaudeCode).unwrap());
+        let report = fixture.run(ImportSource::ClaudeCode).unwrap();
+        assert_eq!(report.imported.skills, ["review"]);
     }
 
     #[test]

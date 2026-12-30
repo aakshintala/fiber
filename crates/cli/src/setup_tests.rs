@@ -270,6 +270,17 @@ fn completed_receipts_are_done_and_malformed_ones_are_offered() {
     )
     .unwrap();
     assert!(receipt_completed(&setup.home(), ImportSource::ClaudeCode));
+    fs::write(
+        setup.home().join("import-claude-code.json"),
+        json!({"source": "claude-code", "imported_at": 1, "imported": {}}).to_string(),
+    )
+    .unwrap();
+    assert!(!receipt_completed(&setup.home(), ImportSource::ClaudeCode));
+    fs::write(
+        setup.home().join("import-claude-code.json"),
+        json!({"source": "claude-code"}).to_string(),
+    )
+    .unwrap();
     assert!(!import_offered(
         &home_env,
         &setup.home(),

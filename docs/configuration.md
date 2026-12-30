@@ -826,7 +826,8 @@ receipt short-circuits the command for that source: with a completed
 receipt the command succeeds without reading the source at all. The receipt
 is written last, and only on full success by a run that copied something. A
 run that copied nothing, whether it found nothing or left everything behind,
-writes no receipt, so the next run reads the source again. If a run fails after copying some
+writes no receipt, so the next run reads the source again. A receipt already
+on disk that lists nothing copied is not completed either. If a run fails after copying some
 files but before writing its receipt, a retry leaves those files in place.
 Skills and commands are reported as already existing, and the retry completes
 the remaining import. Identical instruction files and MCP entries are skipped
