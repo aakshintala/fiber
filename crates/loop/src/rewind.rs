@@ -227,7 +227,11 @@ impl Loop {
                 .append(&Event::SessionNamed(named), None, None)?;
         }
         let mut folded = crate::resume::resumed(session.log.dir())?;
-        let logged = folded.preamble.clone();
+        // The logged build, at the thinking level set since it.
+        let mut logged = folded.preamble.clone();
+        if let Some(built) = logged.as_mut() {
+            built.thinking = crate::history::thinking_after(built, folded.settings.as_ref());
+        }
         // The new session owns none of the jobs the folded history holds:
         // a rewind stopped them, and a fork leaves them with its parent.
         // The compaction carry drops them too, so a compaction started in the new
