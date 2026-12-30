@@ -2062,3 +2062,120 @@ fn a_stop_store_waits_on_the_tick_hold() {
         Idle::Signal(signal_hook::consts::SIGTERM)
     ));
 }
+
+/// Answers one connection of the fake session below: its `subscribe`, then,
+/// on the stop's connection, its `close`, after which the session ends.
+fn serve_stopped_session(stream: UnixStream, relay: &mpsc::Sender<UnixStream>, ends: &Ends) {
+    let mut writer = stream.try_clone().unwrap();
+    let mut lines = BufReader::new(stream).lines();
+    let accept = |writer: &mut UnixStream, command: &Value| {
+        let ack = json!({"kind": "command_accepted", "ts": 1, "schema_version": 1,
+            "payload": {"command_id": command["id"]}});
+        writeln!(writer, "{ack}").unwrap();
+    };
+    let Some(Ok(line)) = lines.next() else {
+        return;
+    };
+    let subscribe: Value = serde_json::from_str(&line).unwrap();
+    accept(&mut writer, &subscribe);
+    if subscribe["args"]["level"] == "full" {
+        relay.send(writer).unwrap();
+        return;
+    }
+    let Some(Ok(line)) = lines.next() else {
+        return;
+    };
+    accept(&mut writer, &serde_json::from_str(&line).unwrap());
+    let (socket, relayed) = ends;
+    let mut relayed = relayed.lock().unwrap().recv().unwrap();
+    let exited = json!({"kind": "fiber_exited", "session_id": STOPPED_SESSION, "seq": 1,
+        "ts": 2, "schema_version": 1, "payload": {}});
+    writeln!(relayed, "{exited}").unwrap();
+    fs::remove_file(socket).unwrap();
+    relayed.shutdown(std::net::Shutdown::Both).unwrap();
+    writer.shutdown(std::net::Shutdown::Both).unwrap();
+}
+
+/// The fake session's socket path and its relayed connection.
+type Ends = (PathBuf, std::sync::Mutex<mpsc::Receiver<UnixStream>>);
+
+const STOPPED_SESSION: &str = "s_00000000000000aa";
+
+/// What the attached client, or the hub, did next.
+#[derive(Debug)]
+enum Seen {
+    Waiting,
+    Line(Option<Value>),
+}
+
+/// A client attached to a session learns that the session exited before a
+/// `stop` with `sessions` closes its connection, even when the relay is
+/// still forwarding when the stop is answered. Without it the terminal
+/// takes the stop for a dropped connection and starts the hub again.
+#[test]
+fn a_sessions_stop_relays_the_exit_before_closing_the_client() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let (hub, _got, done) = serve_with_hub(&temp, IDLE, Arc::clone(&clock));
+    await_idle_park(&clock, clock.origin(), "at start");
+    let socket = temp.dir.join("run").join(STOPPED_SESSION);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let (relay_tx, relay_rx) = mpsc::channel();
+    let ends = Arc::new((socket, std::sync::Mutex::new(relay_rx)));
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let (relay, ends) = (relay_tx.clone(), Arc::clone(&ends));
+            thread::spawn(move || serve_stopped_session(stream, &relay, &ends));
+        }
+    });
+    let mut attached = connect(&temp);
+    attached.send(&json!({"id": "c_sub", "session_id": STOPPED_SESSION,
+        "command": "subscribe", "args": {"level": "full"}}));
+    let ack = attached.next("the subscribe").expect("an answer");
+    assert_eq!(ack["kind"], "command_accepted", "{ack}");
+
+    // The relay reads the exit and is held before it forwards it.
+    let (release, held) = mpsc::channel::<()>();
+    *hub.after_replay_filter.lock().unwrap() = Some(Box::new(move |_, _| {
+        held.recv().unwrap_or(());
+    }));
+    let (seen_tx, seen) = mpsc::channel();
+    let waiting = seen_tx.clone();
+    *hub.on_relay_drain_wait.lock().unwrap() = Some(Box::new(move || {
+        waiting.send(Seen::Waiting).unwrap_or(());
+    }));
+    thread::spawn(move || {
+        loop {
+            let line = attached.next("the exit or the close");
+            let end = line.is_none();
+            if seen_tx.send(Seen::Line(line)).is_err() || end {
+                return;
+            }
+        }
+    });
+    let next = |what: &str| {
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&seen)
+            .unwrap_or_else(|_| panic!("{what}"))
+    };
+    let mut asker = connect(&temp);
+    asker.send(&json!({"id": "c_stop", "command": "stop", "args": {"sessions": true}}));
+
+    let first = next("the hub neither waits nor closes");
+    assert!(
+        matches!(first, Seen::Waiting),
+        "the hub waits for the held relay: {first:?}"
+    );
+    release.send(()).unwrap();
+    let relayed = next("the relayed exit");
+    assert!(
+        matches!(&relayed, Seen::Line(Some(line)) if line["kind"] == "fiber_exited"),
+        "{relayed:?}"
+    );
+    assert_eq!(
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv(&done)
+            .expect("the hub stops"),
+        143
+    );
+}
