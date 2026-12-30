@@ -1376,6 +1376,23 @@ fn install_from_a_path_without_a_terminal_installs_and_names_it() {
 }
 
 #[test]
+fn install_of_a_process_manifest_without_init_lua_says_it_does_nothing() {
+    let setup = Setup::new();
+    let mut manifest = manifest(NAME_A);
+    manifest["process"] = serde_json::json!({"program": "bin/x"});
+    let source = setup.source("aaa", &manifest, &[]);
+    let mut unread = Unread;
+    let (err, _) = run_install(
+        &setup.home(),
+        Request::Path(source),
+        &Origin::github(),
+        false,
+        &mut unread,
+    );
+    assert!(err.contains("do nothing"), "{err}");
+}
+
+#[test]
 fn install_in_a_terminal_shows_the_summary_and_installs_on_yes() {
     let setup = Setup::new();
     let source = setup.source(
