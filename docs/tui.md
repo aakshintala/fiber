@@ -94,7 +94,7 @@ aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer shows on each
 launch until an import completes, from the offer or from `fiber import`; that
-writes the receipt, and the offer never shows again.
+writes the receipt (a run that copied nothing writes none), and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
