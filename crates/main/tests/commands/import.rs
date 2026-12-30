@@ -37,20 +37,20 @@ fn import(setup: &Setup, args: &[&str]) -> Output {
 }
 
 /// An import that finds nothing still says so, on a first run and again
-/// once its receipt stands.
+/// on the next.
 #[test]
 fn an_empty_import_says_what_it_did() {
     for source in ["claude-code", "codex"] {
         let setup = Setup::new();
         // A receipt missing `imported_at` is not completed, so the first
-        // run imports, finds nothing and writes a whole one.
+        // run imports and finds nothing.
         fs::create_dir_all(setup.home()).unwrap();
         fs::write(
             setup.home().join(format!("import-{source}.json")),
             json!({ "source": source }).to_string(),
         )
         .unwrap();
-        for expected in ["nothing to import from", "already imported from"] {
+        for _ in 0..2 {
             let out = import(&setup, &["import", source]);
             assert_eq!(out.code, Some(0), "{}", out.stderr);
             let dir = if source == "codex" {
@@ -58,7 +58,12 @@ fn an_empty_import_says_what_it_did() {
             } else {
                 "~/.claude"
             };
-            assert_eq!(out.stdout, format!("{expected} {dir}\n"), "{}", out.stderr);
+            assert_eq!(
+                out.stdout,
+                format!("nothing to import from {dir}\n"),
+                "{}",
+                out.stderr
+            );
         }
     }
 }
@@ -491,9 +496,7 @@ fn identical_instructions_and_servers_are_absent_from_retry_report() {
     let run = import(&setup, &["import", "claude-code"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.stdout, "nothing to import from ~/.claude\n");
-    let imported = receipt(&setup.home(), "import-claude-code.json")["imported"].clone();
-    assert_eq!(imported["instructions"], json!([]));
-    assert_eq!(imported["mcp_servers"], json!([]));
+    assert!(!receipt_path.exists());
 }
 
 #[test]
@@ -568,7 +571,7 @@ fn missing_source_home_imports_nothing() {
     let run = import(&setup, &["import", "codex"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.stdout, "nothing to import from ~/.codex\n");
-    assert!(setup.home().join("import-codex.json").exists());
+    assert!(!setup.home().join("import-codex.json").exists());
 }
 
 /// What `fiber import codex` copies, an instruction file and a server

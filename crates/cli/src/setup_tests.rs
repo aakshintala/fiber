@@ -1255,6 +1255,7 @@ fn setup_import_flag_and_answers_run_and_report() {
     let setup = Setup::new();
     let person = setup.root.path().join("person");
     fs::create_dir_all(person.join(".claude")).unwrap();
+    fs::write(person.join(".claude/CLAUDE.md"), "Instructions.\n").unwrap();
     let output = spawn_child(
         &setup,
         "setup_import_flag_and_answers_run_and_report",
@@ -1282,11 +1283,11 @@ fn setup_import_flag_and_answers_run_and_report() {
         child_segment(&stderr, "### case terminal-no\n"),
         "Claude Code: already imported (done)\n"
     );
-    // Three results and nothing else: an empty source imports silently.
+    // Three results and nothing else.
     assert_eq!(child_codes(&stdout).len(), 3);
     assert!(
-        stdout.contains("nothing to import from ~/.claude"),
-        "an empty source says so: {stdout:?}"
+        stdout.contains("imported instruction CLAUDE.md"),
+        "the import says what it copied: {stdout:?}"
     );
     // The yes answer ran the import: the receipt landed.
     assert!(

@@ -167,7 +167,8 @@ pub fn import_completed(home: &Path, source: ImportSource) -> Result<bool, Confi
 /// reading `source_home` at all. Otherwise classifies every source
 /// item first — secrets and malformed entries are refused before any write
 /// — then writes one file at a time and the receipt last, only on full
-/// success. A write failure aborts with an error and no receipt for the
+/// success and only when the run copied something, so an empty run never
+/// blocks a later one. A write failure aborts with an error and no receipt for the
 /// source, so a retry completes what is missing. `clock` stamps the
 /// receipt.
 pub fn import_source(
@@ -185,7 +186,7 @@ pub fn import_source(
     let mut planned = classify(home, source_home, source, check)?;
     write_all(skills_dir, home, &mut planned)?;
     let report = planned.report();
-    if planned.receipt_eligible {
+    if planned.receipt_eligible && report.imported != Imported::default() {
         write_receipt(&receipt_file, source, clock, &report)?;
     }
     Ok(report)
@@ -2047,7 +2048,7 @@ mod tests {
         let fixture = Fixture::new();
         let report = fixture.run(ImportSource::Codex).unwrap();
         assert_eq!(report, ImportReport::default());
-        assert!(fixture.home().join("import-codex.json").exists());
+        assert!(!fixture.home().join("import-codex.json").exists());
     }
 
     #[test]
@@ -2295,6 +2296,8 @@ mod tests {
         ] {
             let fixture = Fixture::new();
             fixture.write_source("settings.json", body);
+            // Something to copy, so only the settings read decides the receipt.
+            fixture.write_source("CLAUDE.md", "Instructions.\n");
             let report = fixture.run(ImportSource::ClaudeCode).unwrap();
             assert!(report.imported.mcp_servers.is_empty(), "{body}");
             assert!(!reason_for(&report, item).is_empty(), "{body}");
@@ -2897,6 +2900,8 @@ mod tests {
             }})
             .to_string(),
         );
+        // Something to copy, so a receipt is written and searched too.
+        fixture.tmp.write("source/CLAUDE.md", "Instructions.\n");
         let report = fixture.run(ImportSource::ClaudeCode).unwrap();
         for left in &report.left_behind {
             assert!(!left.item.contains("sk-canary-3"), "{left:?}");
