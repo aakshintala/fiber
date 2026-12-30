@@ -304,6 +304,7 @@ fn the_offer_shows_until_a_receipt_lands() {
     );
     std::fs::create_dir_all(person.join(".claude")).unwrap();
     assert!(import_pending(&home, Some(&person)));
+    fixture.write_source("skills/review/SKILL.md", &skill_body(64));
     fixture.run(ImportSource::Codex).unwrap();
     assert!(
         !import_pending(&home, Some(&person)),

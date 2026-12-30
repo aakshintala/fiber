@@ -226,6 +226,17 @@ impl Recent {
         let Waiting::Recent(ask) = tag else {
             return None;
         };
+        if accepted
+            && let RecentAsk::Scoped(project)
+            | RecentAsk::Archived(project)
+            | RecentAsk::ArchivedPage(project) = ask
+            && let Some(at) = payload
+                .get("result")
+                .and_then(|result| result.get("first_started"))
+                .and_then(Value::as_u64)
+        {
+            sessions.note_first_start(project, at);
+        }
         let first = match ask {
             RecentAsk::Scoped(project) => {
                 let result = if accepted {

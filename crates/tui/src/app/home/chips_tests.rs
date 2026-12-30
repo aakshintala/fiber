@@ -738,8 +738,8 @@ fn arrows_from_a_cross_move_by_its_row() {
     drawn(&mut app);
     assert_eq!(app.on_key(Key::Up, testkit::now()), Effect::None);
     assert_eq!(app.on_key(Key::Up, testkit::now()), Effect::None);
-    // j steps onto the row's ✕, where ↓ moves by its row.
-    assert_eq!(app.on_key(Key::Char('j'), testkit::now()), Effect::None);
+    // On the row's ✕, ↓ moves by its row.
+    app.focus = Some(TargetId::Home(Spot::Stop(keys(&app)[0])));
     assert_eq!(
         app.focused(),
         Some(TargetId::Home(Spot::Stop(keys(&app)[0])))
@@ -749,7 +749,7 @@ fn arrows_from_a_cross_move_by_its_row() {
         app.focused(),
         Some(TargetId::Home(Spot::Entry(keys(&app)[1])))
     );
-    assert_eq!(app.on_key(Key::Char('j'), testkit::now()), Effect::None);
+    app.focus = Some(TargetId::Home(Spot::Stop(keys(&app)[1])));
     assert_eq!(
         app.focused(),
         Some(TargetId::Home(Spot::Stop(keys(&app)[1])))

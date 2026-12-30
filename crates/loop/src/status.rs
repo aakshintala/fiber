@@ -132,10 +132,8 @@ pub(crate) type Count = Box<dyn Fn() -> u32 + Send>;
 pub(crate) struct Fold {
     name: Option<String>,
     name_by: Option<NamedBy>,
-    /// The first prompt, once the first `turn_started` was seen.
+    /// The first driver prompt, once a turn carried one.
     first_prompt: Option<String>,
-    /// Whether a turn has started: only the first turn locks the name.
-    turn_seen: bool,
     workspace: String,
     project: String,
     /// The project's identity path, when the loop was told it.
@@ -223,7 +221,6 @@ impl Fold {
             name: None,
             name_by: None,
             first_prompt: None,
-            turn_seen: false,
             project,
             project_path: None,
             workspace,
@@ -437,21 +434,8 @@ impl Fold {
                     self.turns += 1;
                 }
                 if self.first_prompt.is_none() {
-                    if let Some(prompt) = clean_first_prompt(&started.input) {
-                        self.first_prompt = Some(prompt);
-                    } else if !self.turn_seen
-                        && !started
-                            .input
-                            .iter()
-                            .any(|item| matches!(item, InputItem::Message { .. }))
-                    {
-                        // A first turn with no message at all leaves no
-                        // name to fall back on; a turn of others'
-                        // messages waits for a driver prompt.
-                        self.first_prompt = Some(String::new());
-                    }
+                    self.first_prompt = clean_first_prompt(&started.input);
                 }
-                self.turn_seen = true;
                 self.turn_running = true;
                 self.retrying = false;
                 // A new turn is a new request: no output yet.
@@ -839,9 +823,8 @@ fn is_output_delta(kind: EventKind) -> bool {
 }
 
 /// The first cleaned driver prompt in `dir`, using the same selection as
-/// the status fold. An initial turn with no message has no prompt to name.
+/// the status fold.
 pub(crate) fn first_prompt(dir: &Path) -> Option<String> {
-    let mut turn_seen = false;
     for line in log::read(dir).ok()? {
         if line.kind() != EventKind::TurnStarted {
             continue;
@@ -851,15 +834,6 @@ pub(crate) fn first_prompt(dir: &Path) -> Option<String> {
         if let Some(prompt) = clean_first_prompt(&started.input) {
             return Some(prompt);
         }
-        if !turn_seen
-            && !started
-                .input
-                .iter()
-                .any(|item| matches!(item, InputItem::Message { .. }))
-        {
-            return Some(String::new());
-        }
-        turn_seen = true;
     }
     None
 }

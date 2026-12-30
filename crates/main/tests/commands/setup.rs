@@ -292,8 +292,10 @@ fn one_flag_per_step_applies_every_answer() {
         json!({"unrelated": "kept"}).to_string(),
     )
     .unwrap();
-    // The source directory exists, as the import offer requires.
+    // The source directory exists, as the import offer requires, and
+    // holds something to copy.
     fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
+    fs::write(setup.root.path().join(".claude/CLAUDE.md"), "Notes.\n").unwrap();
     let path = stub_managers(&setup);
 
     let run = setup.run_setup(
@@ -623,6 +625,7 @@ fn the_terminal_run_asks_each_question_with_the_current_answers_preselected() {
     )
     .unwrap();
     fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
+    fs::write(setup.root.path().join(".claude/CLAUDE.md"), "Notes.\n").unwrap();
 
     // Skip the providers, import Claude's configuration, keep the model
     // and thinking, install the completions, skip the hub.

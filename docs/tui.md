@@ -94,7 +94,7 @@ aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer shows on each
 launch until an import completes, from the offer or from `fiber import`; that
-writes the receipt, and the offer never shows again.
+writes the receipt (a run that copied nothing writes none), and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -172,7 +172,10 @@ model picker, the thinking chip opens it at the model's thinking chips, and the
 reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
-and so does Backspace on a chip; Backspace on a row acts as "The session
+`j`, `k` and `y` included, so of the unmodified keys only ↑ and ↓ move between
+rows (Shift+↓ and Shift+↑ still move between projects, "Bindings") and `y`
+copies no row, and no key steps onto a row's ✕ (Backspace and Delete on the row
+act instead); and so does Backspace on a chip; Backspace on a row acts as "The session
 list" says. A focused chip is drawn as a hovered one ("Mouse and hover").
 
 The first frame draws at once. The session list fills in when the hub's feed
@@ -275,7 +278,8 @@ aside; other footer labels are keyboard hints.
 ### The session list
 
 Home lists every project, in the rail's order: the launch project first, then
-the others in the order their first session started. Each project is a
+the others in the order their first session started, counting sessions on
+pages not yet loaded (`first_started`, `docs/invocation.md`, "The hub"). Each project is a
 section, and the sections scroll when they outgrow the screen. When the
 list is one row tall, it shows the focused row's first line.
 
@@ -1805,6 +1809,8 @@ so a stalled hub can't freeze the screen or input.
   throughout, the dot and the +/− counts included. Replies carry the full text
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
+  Some providers, such as Codex, send the reply at once at the end, so it
+  appears all at once (`docs/model-routing.md`, "Protocols and providers").
   Text streamed before Esc interrupts the turn remains in the transcript and can
   be reached by scrolling or PageUp, until the session is reopened
   (`docs/events.md`). The conversation follows new output and

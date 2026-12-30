@@ -366,7 +366,7 @@ impl Lines<'_, '_> {
                 .and_then(Value::as_str)
                 .map(str::to_owned);
         } else if kind == contract::events::EventKind::TurnStarted && self.first_prompt.is_none() {
-            self.first_prompt = Some(first_prompt(payload));
+            self.first_prompt = first_prompt(payload);
         }
         // A search never returns `session_search`'s own calls or their
         // results (`docs/tools.md`, "Searching past sessions"): a request
