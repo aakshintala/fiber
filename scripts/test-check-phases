@@ -102,6 +102,16 @@ called 'fiber extension test extensions/hooks'
 called 'cargo test --doc -p log@0.0.0'
 ! grep -Eq '^cargo nextest|^leak-probe' "$CARGO_TRACE" || fail "parallel checks ran nextest or its probe"
 
+# The other half, for the macOS push leg: tests and leak probe, nothing that
+# --platform-checks-only already ran.
+run --platform-tests-only
+[ "$code" -eq 0 ] || fail "tests-only run exited $code"
+tests='selection,test build,test run,leak probe,leak scan'
+[ "$(timed)" = "$tests" ] || fail "tests-only run timed: $(timed)"
+called "cargo nextest run --no-run --cargo-quiet $specs"
+called "leak-probe $specs"
+! grep -Eq '^cargo (clippy|test --doc)|^fiber extension' "$CARGO_TRACE" || fail "tests-only run repeated the checks"
+
 # Without main selected nothing else builds the binaries a session case needs.
 WITHOUT_MAIN=1 run
 [ "$code" -eq 0 ] || fail "run without main exited $code"

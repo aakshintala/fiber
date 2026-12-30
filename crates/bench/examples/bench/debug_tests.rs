@@ -252,13 +252,16 @@ fn tally_notes_a_log_that_could_not_be_read() {
     );
 }
 
-/// Each timing workload, each busy workload and the streaming workload
-/// runs once (`docs/performance.md`, "Measuring"); `fsyncs`, idle and
-/// resume workloads never do. Compared as sets: the doc promises no
+/// By default only the attach workload runs again; with `--debug-all` each
+/// timing workload, each busy workload and the streaming workload does
+/// (`docs/performance.md`, "Measuring"), and `fsyncs`, idle and resume
+/// workloads never do. Compared as sets: the doc promises no
 /// order.
 #[test]
-fn debug_workloads_are_the_timing_busy_and_streaming_workloads() {
-    let got = names(&debug_workloads(&args(&["--paging", "j"])));
+fn debug_workloads_are_attach_alone_unless_debug_all() {
+    let default = names(&debug_workloads(&args(&["--paging", "j"])));
+    assert_eq!(default, ["terminal attach"]);
+    let got = names(&debug_workloads(&args(&["--paging", "j", "--debug-all"])));
     let mut want = vec![
         "session start",
         "terminal first frame",
@@ -290,6 +293,7 @@ fn debug_workloads_without_ten_turns_when_skipped() {
         "--paging",
         "j",
         "--skip-ten-turns",
+        "--debug-all",
     ])));
     assert!(!names.contains(&"10 busy turns"), "{names:?}");
     assert!(names.contains(&"busy turn"), "{names:?}");
@@ -297,7 +301,7 @@ fn debug_workloads_without_ten_turns_when_skipped() {
 
 #[test]
 fn debug_workloads_without_paging_when_no_jig() {
-    let names = names(&debug_workloads(&args(&[])));
+    let names = names(&debug_workloads(&args(&["--debug-all"])));
     assert!(!names.contains(&"paging"), "{names:?}");
     assert!(names.contains(&"session_list"), "{names:?}");
 }
@@ -335,6 +339,7 @@ fn debug_pass_tallies_a_child_homes_diagnostic_log() {
         "--skip-ten-turns",
         "--skip-rows",
         &skip_rows,
+        "--debug-all",
     ]);
     let workloads = debug_workloads(&args);
     assert_eq!(
@@ -374,7 +379,7 @@ fn debug_pass_tallies_a_child_homes_diagnostic_log() {
 
 #[test]
 fn debug_pass_notes_an_error_and_never_fails_the_run() {
-    let mut head = Pass::new(Side::Head, args(&["--paging", "j"]));
+    let mut head = Pass::new(Side::Head, args(&["--paging", "j", "--debug-all"]));
     debug_pass(&mut head, |workload| {
         if workload.name == "busy turn" {
             run(
