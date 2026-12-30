@@ -1805,6 +1805,8 @@ so a stalled hub can't freeze the screen or input.
   throughout, the dot and the +/− counts included. Replies carry the full text
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
+  Some providers, such as Codex, send the reply at once at the end, so it
+  appears all at once (`docs/model-routing.md`, "Protocols and providers").
   Text streamed before Esc interrupts the turn remains in the transcript and can
   be reached by scrolling or PageUp, until the session is reopened
   (`docs/events.md`). The conversation follows new output and
