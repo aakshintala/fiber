@@ -170,7 +170,8 @@ impl App {
     /// The import offer's keys: `1` imports from Claude Code, `2`
     /// from Codex and Esc dismisses for the run. Ctrl+C passes through
     /// to quit, and any other character passes through to the box, which
-    /// puts the offer away while it holds text. Every other key is
+    /// puts the offer away while it holds text; a focused row or chip
+    /// gives up its focus first, so none takes it. Every other key is
     /// swallowed, Enter included.
     fn import_key(&mut self, key: &Key) -> Option<Effect> {
         match key {
@@ -180,7 +181,11 @@ impl App {
                 self.close_import_prompt();
                 Some(Effect::None)
             }
-            Key::CtrlC | Key::Char(_) => None,
+            Key::Char(_) => {
+                self.focus = None;
+                None
+            }
+            Key::CtrlC => None,
             Key::Backspace
             | Key::Enter
             | Key::PageUp

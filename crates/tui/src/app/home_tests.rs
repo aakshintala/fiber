@@ -7021,6 +7021,28 @@ fn a_paste_over_the_import_offer_reaches_the_prompt() {
 }
 
 #[test]
+fn an_offer_arriving_over_a_focused_row_takes_typing_and_paste_into_the_prompt() {
+    let now = fakes::clock::FakeClock::new().now();
+    for paste in [false, true] {
+        let mut app = home_with(80, 24, launch());
+        two_rows(&mut app);
+        drawn(&mut app);
+        assert_eq!(app.on_key(Key::Up, now), Effect::None);
+        assert!(app.focused().is_some(), "a list row holds the focus");
+
+        app.set_import_offer(true);
+        if paste {
+            app.on_edit(Edit::Paste("job 1".to_owned()));
+        } else {
+            for ch in "job 1".chars() {
+                assert_eq!(app.on_key(Key::Char(ch), now), Effect::None, "{ch:?}");
+            }
+        }
+        assert_eq!(app.input().expand(), "job 1", "paste: {paste}");
+    }
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {

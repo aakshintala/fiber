@@ -170,3 +170,27 @@ fn feedback_overlay_copies_an_issue_link_carrying_the_description() {
         }),
     );
 }
+
+/// A prompt typed over the first-run import offer is sent as typed: its
+/// digit does not import.
+#[test]
+fn a_prompt_typed_over_the_import_offer_is_sent_and_imports_nothing() {
+    run_journey(
+        "a_prompt_typed_over_the_import_offer_is_sent_and_imports_nothing",
+        std::panic::AssertUnwindSafe(|| {
+            let setup = Setup::new();
+            let server = ProviderServer::start([reply("Stepped.")]).unwrap();
+            provider_full(&setup, &json!({}), &server, &json!({}));
+            setup.seed_claude_dir();
+            let mut run = Run::spawn_journey(&setup, 120, 32, &journey_bin(), &[], &ENV);
+            run.wait_screen_any("the import offer", |screen| {
+                shows(screen, "Import settings")
+            });
+            let typed = run.write(b"step 1");
+            run.wait_screen(typed, "the typed prompt", |screen| shows(screen, "step 1"));
+            turn(&mut run, "", "Stepped.");
+            assert!(!setup.home().join("import-claude-code.json").exists());
+            quit_journey(run);
+        }),
+    );
+}
