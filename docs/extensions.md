@@ -353,8 +353,7 @@ json.decode(str [, { lenient }]) / json.encode(value)   -- JSON, host-provided (
   It starts nothing, raises no review and writes no line. A name no such tool
   has raises `unknown_tool`; a `name` that is not a string raises a string.
   It works inside a running tool call only: the entry script, a command, a
-  hook, a watcher and a timer get `not_available`. A process extension has no
-  such call.
+  hook, a watcher and a timer get `not_available`.
 - **`host.delegate`** takes the arguments the model's delegate tool takes and
   starts a job the session owns, with the same limits and the same stop
   (`docs/delegates.md`). `job_started` names the extension. The delegate's
@@ -1382,7 +1381,7 @@ session's workspace, in its own process group, with the session's
 environment. The command's program resolves as follows: a bare name on
 `PATH`, a path containing `/` against the workspace (the command's working
 directory), an absolute path as written. The package-relative rule is for
-`host.exec` and `process.program` only. It runs once for each time its hook point or event comes round.
+`host.exec` only. It runs once for each time its hook point or event comes round.
 
 **What the command reads.** Standard input carries one JSON line: the table
 a Lua hook's `run` is given at that point ('What a hook is given and returns'),
@@ -1821,13 +1820,12 @@ together.
   `api` is Fiber's own. Otherwise the extension is not loaded, and a `notice`
   with the code `extension_incompatible` names it and both numbers. `fiber
   extension install` refuses it with the same code.
-- **Two exceptions keep it.** Taking out the terminal's slots for what Fiber
+- **One exception keeps it.** Taking out the terminal's slots for what Fiber
   draws itself, with their inputs and functions, keeps the number, because TUI
   extensions are a preview ("Commands and screens"). A TUI script that
   registers a removed slot does not load, as with an unknown slot name; its
-  package's session half still does. Taking out process extensions, which ran
-  an extension as a separate program, keeps the number too, because no
-  extension used one. Every other removal or rename raises the number.
+  package's session half still does. Every other removal or rename raises the
+  number.
 
 The API starts at 1.
 
@@ -1959,6 +1957,11 @@ for 300 seconds, fails with `fetch_failed`.
 | `fiber approve [--yes]` | Shows everything the current repository declares and approves it ("Code a repository ships"). |
 
 An install from a git address needs a version tag (see [Versions](#versions)).
+
+Fiber does not read a manifest's `process` key. When a package has one and
+holds no `init.lua`, provider, skill, prompt, theme, TUI script, prompt file or
+opening files once installed, after any install step, `install` and `update`
+say it will do nothing. It stays installed.
 
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in

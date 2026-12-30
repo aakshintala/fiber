@@ -903,7 +903,20 @@ fn commit_plan_reporting(
             )?;
         }
     }
-    plan.commit().map(Some).map_err(CliError::from)
+    let checks: Vec<_> = plan
+        .items()
+        .filter_map(extensions::Item::process_check)
+        .collect();
+    let names = plan.commit()?;
+    for check in checks.iter().filter(|check| check.does_nothing()) {
+        writeln!(
+            err,
+            "fiber: {} will do nothing: Fiber does not run its `process` key, and it holds nothing else to load.",
+            check.name
+        )
+        .unwrap_or(());
+    }
+    Ok(Some(names))
 }
 
 #[cfg(test)]

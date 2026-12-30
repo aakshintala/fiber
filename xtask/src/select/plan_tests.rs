@@ -527,6 +527,7 @@ fn macos_jobs_are_off_for_non_pull_request_events() {
         );
         assert!(!plan.jobs["clippy_macos"]);
         assert!(!plan.jobs["scripts_self_test_macos"]);
+        assert!(plan.jobs["platform_checks_macos"]);
         assert_eq!(plan.jobs["test"], initial_test);
         assert_eq!(plan.test_runners, initial_test_runners);
         // (`docs/ci.md`, "Runners").
@@ -638,6 +639,8 @@ fn jobs(
         ("lint", lint),
         ("test_linux", test_linux),
         ("test", test),
+        // Selected with `test` on the backstop, which `release` marks.
+        ("platform_checks_macos", release && test),
         ("mutants", mutants),
         ("bug_red", bug_red),
         ("bug_red_macos", false),
