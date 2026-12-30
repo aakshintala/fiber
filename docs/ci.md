@@ -51,7 +51,8 @@ pull-request check does not replace the release and nightly launch checks in
 Each macOS job holds one macOS slot against the 5-slot cap while it runs. No
 macOS job is split or added by Linux test partitioning. A push to `main` holds
 one more macOS slot than its macOS test leg: `platform_checks_macos` runs
-beside it ("The backstop on `main`"). The scripts job is
+beside it ("The backstop on `main`"). A push that selects `main` holds a
+third, for the second part of the macOS tests ("Test partitions"). The scripts job is
 selected only for pull requests
 with a path under `scripts/`, never on the backstop. A pull request that fixes
 a break or budget breach may exempt its bug-red legs only with an unfenced
@@ -321,6 +322,8 @@ the release publish reachability check. Each of the two jobs scans for leaks
 because a scan covers only the processes of its own run. The new job has a
 60-minute limit, generous until it has twenty runs of history. It is in `ci`'s
 `needs`, so its failure fails the run. A pull request's macOS leg is not split.
+When the push selects `main`, the macOS leg of `test` is two machines instead
+("Test partitions").
 The unsplit platform check:
 
 - first checks free space in the scratch directory and on the `target`
@@ -397,14 +400,36 @@ as an artifact; a missing file fails closed there too.
 ### Test partitions
 
 `scripts/check` can run the selected tests as several partitions, on several
-machines, from one build. Pull requests use these modes; backstops keep the
+machines. Pull requests use these modes on Linux, from one build. A push to
+`main` uses them for the macOS tests (below); its other legs keep the
 single-machine run. `scripts/check` with none of them still runs everything
 in one command. `--platform-checks-only` runs the platform checks without
 nextest or its leak probe, for the parallel `platform_checks` and
 `platform_checks_macos` jobs. `--platform-tests-only` runs the other half,
 nextest and the leak probe, for the macOS leg of `test` on the backstop.
 
-The archive artifact is already zstd-compressed, so upload compression is
+A push splits the macOS tests in two when its selection includes `main`,
+whose binary-level tests are most of the run: it took 896, 1,181 and 1,189 s
+on one machine in three runs on 2026-12-29 and 30. Without `main`, splitting
+saves under a minute, so one machine runs them. `cargo xtask plan` decides,
+and lists the matrix legs in `test_legs`.
+
+Each of the two machines builds the tests itself: it runs `scripts/check
+--archive`, then `--partition` from its own archive. Downloading one machine's
+build would need a third macOS job ahead of both, or would make the second
+part wait for the first machine's build and the transfer. Building costs the
+second machine's runner time, which is free on a public repository, and one
+macOS slot. On the CI runner, four pushes to `main` on 2026-12-29 and 30 (runs
+52690468501, 52662774597, 52626653316 and 52651095941) spent 532, 886, 535 and
+518 s in "Build the whole workspace" and 63, 10, 359 and 72 s building the
+tests, so the second machine repeats about 10 to 15 minutes of building. The
+leak probe and the `alloc-stats` and `dhat-heap` runs happen on the first part
+only. `test_macos_merge`, on Linux, joins the two parts with
+`scripts/partition-results merge`, which fails on a missing part or a test run
+twice or not at all, and joins their lists of tests that passed on retry into
+the `flaky-tests-macos-26` artifact.
+
+The Linux archive artifact is already zstd-compressed, so upload compression is
 disabled. Each part downloads it, and the collector downloads it for ignored
 tests; its retention is one day. This trades one upload and three downloads
 against compiling the selected test binaries on each test machine. The

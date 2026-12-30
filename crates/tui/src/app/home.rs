@@ -1829,8 +1829,13 @@ impl App {
         if self.hooks_offer_open() {
             return Some(Effect::None);
         }
+        // The import offer takes every edit but a paste, which is typing
+        // and so takes the focus from a row or chip.
         if self.import_offer_open() {
-            return Some(Effect::None);
+            if !matches!(edit, Edit::Paste(_)) {
+                return Some(Effect::None);
+            }
+            self.focus = None;
         }
         if !self.on_home() {
             return None;

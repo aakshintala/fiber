@@ -141,6 +141,111 @@ platform_case push macOS macos-26 --platform-tests-only
 platform_case push Linux ubuntu-24.04-arm --platform-only
 platform_case pull_request macOS macos-26 --platform-only
 
+# One part of the split macOS push run builds its own archive and runs that
+# part; only the first runs the leak probe.
+split_case() {
+  : >"$tmp/trace"
+  (cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main GITHUB_EVENT_NAME=push RUNNER_OS=macOS MATRIX_RUNNER=macos-26 \
+    RUNNER_TEMP=. PART="$1" TOTAL=2 PACKAGE_SPECS=main@0.0.0 bash -eo pipefail platform.sh)
+  [ "$(cat "$tmp/trace")" = "$2" ] || fail "part $1: got $(cat "$tmp/trace")"
+}
+split_case 1 'check --base main --archive ./tests.tar.zst
+test-leak-probe -p main@0.0.0
+check --partition 1/2 --archive-file ./tests.tar.zst --results ./macos-parts'
+split_case 2 'check --base main --archive ./tests.tar.zst
+check --partition 2/2 --archive-file ./tests.tar.zst --results ./macos-parts'
+
+# The collector's list holds both parts' retried tests, and says it is
+# incomplete when a part's list is missing.
+awk '
+  index($0, "- name: Join the tests that passed on retry") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml >"$tmp/join.sh"
+[ -s "$tmp/join.sh" ] || fail "join step not found"
+# The lists travel as artifacts, so the names and paths come from the workflow:
+# each part's upload, the collector's downloads and upload, and flake_decide's
+# download. The test_linux job holds the steps the macOS parts share.
+artifact_steps() { # job, upload|download: one "name<TAB>path..." line per step
+  awk -v job="$1" -v kind="actions/$2-artifact@" '
+    function flush() { if (hit && name != "") print name paths; hit = 0; name = ""; paths = ""; block = 0 }
+    /^  [A-Za-z0-9_-]+:$/ { flush(); inside = ($0 == "  " job ":"); next }
+    !inside { next }
+    /^      - / { flush() }
+    index($0, kind) { hit = 1 }
+    block && /^            / { sub(/^ +/, ""); paths = paths "\t" $0; next }
+    { block = 0 }
+    /^          name: / { sub(/^ +name: /, ""); name = $0 }
+    /^          path: \|$/ { block = 1; next }
+    /^          path: / { sub(/^ +path: /, ""); paths = "\t" $0 }
+    END { flush() }
+  ' .github/workflows/ci.yml | grep '^flaky-tests-'
+}
+# The single-quoted texts are the workflow's own expressions, matched as written.
+# shellcheck disable=SC2016
+expand() { # text, runner temp, part
+  local s=$1
+  s=${s//'${{ runner.temp }}'/$2}
+  s=${s//'${{ matrix.runner }}'/macos-26}
+  s=${s//"\${{ matrix.part && format('-part-{0}', matrix.part) || '' }}"/-part-$3}
+  printf '%s' "$s"
+}
+upload() { # job, runner temp, part
+  local name paths path fields
+  while IFS=$'\t' read -r name paths; do
+    name=$(expand "$name" "$2" "$3")
+    mkdir -p "$tmp/store/$name"
+    IFS=$'\t' read -ra fields <<<"$paths"
+    for path in "${fields[@]}"; do
+      path=$(expand "$path" "$2" "$3")
+      if [ -d "$path" ]; then
+        cp "$path"/* "$tmp/store/$name/"
+      elif [ -f "$path" ]; then
+        cp "$path" "$tmp/store/$name/"
+      fi
+    done
+  done < <(artifact_steps "$1" upload)
+}
+download() { # job, runner temp, artifact name pattern
+  local name path
+  while IFS=$'\t' read -r name path; do
+    # Unquoted on purpose: the third argument is a pattern.
+    # shellcheck disable=SC2053
+    [[ $name == $3 ]] || continue
+    path=$(expand "$path" "$2" '')
+    mkdir -p "$path"
+    if [ -d "$tmp/store/$name" ]; then
+      cp "$tmp/store/$name"/* "$path/"
+    fi
+  done < <(artifact_steps "$1" download)
+}
+join_case() { # parts that uploaded, expected list, expected marker
+  local part
+  rm -rf "$tmp/store" "$tmp/runner"
+  for part in $1; do
+    mkdir -p "$tmp/runner/part$part/flaky"
+    echo "main::t part_$part" >"$tmp/runner/part$part/flaky/flaky-tests-macos-26.txt"
+    echo true >"$tmp/runner/part$part/flaky/collection-complete-macos-26.txt"
+    upload test_linux "$tmp/runner/part$part" "$part"
+  done
+  mkdir -p "$tmp/runner/merge"
+  download test_macos_merge "$tmp/runner/merge" '*'
+  RUNNER_TEMP="$tmp/runner/merge" bash -eo pipefail "$tmp/join.sh"
+  upload test_macos_merge "$tmp/runner/merge" ''
+  download flake_decide "$tmp/runner/decide" flaky-tests-macos-26
+  local got="$tmp/runner/decide/flaky"
+  [ "$(cat "$got/flaky-tests-macos-26.txt")" = "$2" ] || fail "joined list: $(cat "$got/flaky-tests-macos-26.txt")"
+  [ "$(cat "$got/collection-complete-macos-26.txt")" = "$3" ] || fail "joined marker is not $3"
+}
+join_case '1 2' 'main::t part_1
+main::t part_2' true
+join_case 1 'main::t part_1' false
+
 # The new job must be selected by its own plan entry and run the checks half,
 # or the push leg's --platform-tests-only drops them from every macOS job.
 awk '
@@ -154,4 +259,4 @@ sed -n 's/^        run: \(scripts\/check .*\)$/\1/p' "$tmp/job.yml" >"$tmp/archi
 (cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main bash -eo pipefail checks.sh)
 grep -Fxq 'check --base main --platform-checks-only' "$tmp/trace" || fail "checks job: got $(cat "$tmp/trace")"
 
-echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed; macOS checks job: 1 case passed'
+echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed; split macOS run: 2 cases passed; joined retries: 2 cases passed; macOS checks job: 1 case passed'

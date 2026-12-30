@@ -258,7 +258,11 @@ impl Loop {
         let preamble_changed = previous.is_some_and(|previous| {
             previous.system_prompt != system_prompt || previous.tools != tools
         });
-        crate::conversation::prune_for_preamble_change(&mut self.conversation, preamble_changed);
+        crate::conversation::prune_for_preamble_change(
+            &mut self.conversation,
+            preamble_changed,
+            self.compaction.measured.as_mut(),
+        );
         // The loop owns the effective budget; the builder leaves it
         // absent and every build passes through here.
         event.budget = self.budget;
