@@ -172,7 +172,10 @@ model picker, the thinking chip opens it at the model's thinking chips, and the
 reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
-and so does Backspace on a chip; Backspace on a row acts as "The session
+`j`, `k` and `y` included, so of the unmodified keys only ↑ and ↓ move between
+rows (Shift+↓ and Shift+↑ still move between projects, "Bindings") and `y`
+copies no row, and no key steps onto a row's ✕ (Backspace and Delete on the row
+act instead); and so does Backspace on a chip; Backspace on a row acts as "The session
 list" says. A focused chip is drawn as a hovered one ("Mouse and hover").
 
 The first frame draws at once. The session list fills in when the hub's feed

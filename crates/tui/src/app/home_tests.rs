@@ -2629,7 +2629,7 @@ fn up_on_a_home_with_nothing_open_focuses_the_last_row_and_esc_drops_it() {
 #[test]
 fn typing_into_the_empty_draft_inserts_text_with_rows_present() {
     // Printable keys reach the draft while the box has focus: only ↓
-    // enters the list, and j and k move only while it has focus.
+    // enters the list.
     for key in ['j', 'k', 'c', 'x'] {
         let mut app = home_with(80, 24, launch());
         two_rows(&mut app);
@@ -2712,127 +2712,19 @@ fn down_on_the_conversation_screen_is_unchanged() {
 }
 
 #[test]
-fn up_and_j_walk_the_row_stops() {
-    let mut app = home_with(80, 24, launch());
-    two_rows(&mut app);
-    drawn(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(keys(&app)[1])))
-    );
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(keys(&app)[0])))
-    );
-    // Every click target is a focus stop: the row's ✕ comes next.
-    assert_eq!(app.on_key(Key::Char('j'), now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Stop(keys(&app)[0])))
-    );
-    assert_eq!(app.on_key(Key::Char('j'), now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(keys(&app)[1])))
-    );
-}
-
-#[test]
-fn j_steps_onto_the_focused_exited_rows_cross() {
-    let mut app = home_with(80, 24, launch());
-    let (_, recent) = linked(&mut app);
-    let rows = [
-        exited_in("s_aaaaaaaaaaaaaaaa", "alpha", "/work/alpha", "alpha"),
-        exited_in("s_bbbbbbbbbbbbbbbb", "beta", "/work/beta", "beta"),
-        exited_in("s_cccccccccccccccc", "gamma", "/work/gamma", "gamma"),
-    ];
-    // The unscoped answer fans out one scoped ask of each kind per
-    // project; this test pins the exited asks.
-    let fanout: Vec<Value> = commands(app.on_line(accepted(&recent, json!({"sessions": rows}))))
-        .into_iter()
-        .filter(|line| !is_archived(line))
-        .collect();
-    // `docs/tui.md`, "The session list" (one ask in flight per project).
-    assert_eq!(fanout.len(), 3);
-    let (_, targets) = drawn_frame(&app);
-    let entries: Vec<u64> = targets
-        .iter()
-        .filter_map(|target| {
-            if let crate::mouse::TargetId::Home(Spot::Entry(key)) = target.id {
-                Some(key)
-            } else {
-                None
-            }
-        })
-        .collect();
-    // `docs/tui.md`, "The session list" (up to three exited rows draw).
-    assert_eq!(entries.len(), 3, "all three exited rows draw");
-    app.drawn(&targets);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(entries[2])))
-    );
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(entries[1])))
-    );
-    // An exited row draws its ✕, so j steps onto it instead of leaving
-    // the row.
-    assert_eq!(app.on_key(Key::Char('j'), now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Stop(entries[1])))
-    );
-}
-
-#[test]
-fn j_from_the_last_list_row_clears_focus_without_skipping() {
-    let mut app = home_with(80, 24, launch());
-    linked(&mut app);
-    for (session, name, workspace, project) in [
-        ("s_aaaaaaaaaaaaaaaa", "alpha", "/work/alpha", "alpha"),
-        ("s_bbbbbbbbbbbbbbbb", "beta", "/work/beta", "beta"),
-        ("s_cccccccccccccccc", "gamma", "/work/gamma", "gamma"),
-    ] {
-        app.on_line(live(
-            session,
-            name,
-            workspace,
-            project,
-            json!({"state": "idle"}),
-        ));
-        app.on_line(left(session, "crashed"));
+fn j_k_and_y_on_a_focused_row_type_into_the_entry_bar() {
+    for key in ['j', 'k', 'y'] {
+        let mut app = home_with(80, 24, launch());
+        two_rows(&mut app);
+        drawn(&mut app);
+        let now = fakes::clock::FakeClock::new().now();
+        assert_eq!(app.on_key(Key::Up, now), Effect::None);
+        assert!(app.focused().is_some(), "a row has focus");
+        assert_eq!(app.on_key(Key::Char(key), now), Effect::None);
+        assert_eq!(app.focused(), None, "{key} returns to the entry bar");
+        assert_eq!(app.input().expand(), key.to_string());
     }
-    let (_, targets) = drawn_frame(&app);
-    let mut entries: Vec<u64> = targets
-        .iter()
-        .filter_map(|target| {
-            if let crate::mouse::TargetId::Home(Spot::Entry(key)) = target.id {
-                Some(key)
-            } else {
-                None
-            }
-        })
-        .collect();
-    entries.dedup();
-    assert_eq!(entries.len(), 3, "all three crashed rows draw");
-    app.drawn(&targets);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(entries[2])))
-    );
-    assert_eq!(app.on_key(Key::Char('j'), now), Effect::None);
-    assert_eq!(app.focused(), None);
 }
-
 #[test]
 fn up_focuses_the_last_loaded_row_and_scrolls() {
     let mut app = home_with(80, 24, launch());
@@ -2949,26 +2841,6 @@ fn slash_resume_with_no_rows_leaves_the_box_focused() {
     assert!(app.on_home());
     drawn(&mut app);
     assert_eq!(app.focused(), None);
-}
-
-#[test]
-fn y_on_a_focused_row_copies_its_line() {
-    let mut app = home_with(80, 24, launch());
-    linked(&mut app);
-    app.on_line(live(
-        "s_aaaaaaaaaaaaaaaa",
-        "fix the parser",
-        "/w",
-        "-w",
-        json!({"state": "idle"}),
-    ));
-    drawn(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.on_key(Key::Char('y'), now),
-        Effect::Copy("✓  fix the parser".to_owned())
-    );
 }
 
 /// The chips home draws, as text left to right.
@@ -3633,59 +3505,6 @@ fn a_click_on_more_expands_the_same_project_only() {
             .collect::<Vec<_>>(),
         [second_hidden]
     );
-}
-
-#[test]
-fn y_on_more_copies_its_label() {
-    let mut app = home_with(80, 24, launch());
-    let (_, recent) = linked(&mut app);
-    answer_recent(
-        &mut app,
-        &recent,
-        &[
-            ("s_aaaaaaaaaaaaaaaa", "newest"),
-            ("s_bbbbbbbbbbbbbbbb", "second"),
-            ("s_cccccccccccccccc", "third"),
-            ("s_dddddddddddddddd", "fourth"),
-        ],
-    );
-    let key = more_key(&app, "-w").expect("the fourth row is hidden");
-    drawn(&mut app);
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::More(key)));
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(
-        app.on_key(Key::Char('y'), now),
-        Effect::Copy("… 1 more".to_owned())
-    );
-}
-
-#[test]
-fn y_on_more_copies_a_positive_count_but_not_zero() {
-    let mut app = home_with(80, 24, launch());
-    let (_, recent) = linked(&mut app);
-    answer_recent(
-        &mut app,
-        &recent,
-        &[
-            ("s_aaaaaaaaaaaaaaaa", "newest"),
-            ("s_bbbbbbbbbbbbbbbb", "second"),
-            ("s_cccccccccccccccc", "third"),
-            ("s_dddddddddddddddd", "fourth"),
-            ("s_eeeeeeeeeeeeeeee", "fifth"),
-        ],
-    );
-    let key = more_key(&app, "-w").expect("two rows are hidden");
-    drawn(&mut app);
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::More(key)));
-    let now = fakes::clock::FakeClock::new().now();
-    assert_eq!(
-        app.on_key(Key::Char('y'), now),
-        Effect::Copy("… 2 more".to_owned())
-    );
-
-    app.home.sessions.expand("-w");
-    app.focus = Some(crate::mouse::TargetId::Home(Spot::More(key)));
-    assert_eq!(app.on_key(Key::Char('y'), now), Effect::None);
 }
 
 #[test]
@@ -4774,28 +4593,6 @@ fn stop_on_a_key_with_no_row_does_nothing() {
         foot(&app),
         "Enter open · ↑↓ move · Shift+↑↓ project · F1 keys · Ctrl+C quit"
     );
-}
-
-#[test]
-fn y_on_a_focused_x_copies_nothing() {
-    let mut app = home_with(80, 24, launch());
-    two_rows(&mut app);
-    drawn(&mut app);
-    let now = fakes::clock::FakeClock::new().now();
-    // ↑ focuses the last row, then another ↑ reaches the first; j steps
-    // onto its ✕.
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(app.on_key(Key::Up, now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Entry(keys(&app)[0])))
-    );
-    assert_eq!(app.on_key(Key::Char('j'), now), Effect::None);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(Spot::Stop(keys(&app)[0])))
-    );
-    assert_eq!(app.on_key(Key::Char('y'), now), Effect::None);
 }
 
 #[test]
@@ -10006,6 +9803,47 @@ fn a_refused_archive_is_forgotten_while_another_still_waits() {
     app.on_line(forgot("session_archived", "s_aaaaaaaaaaaaaaaa", "-w"));
     drawn(&mut app);
     assert_eq!(app.focused(), None);
+}
+
+/// The draft's typed text.
+fn typed(app: &App) -> String {
+    app.draft
+        .content()
+        .into_iter()
+        .map(|part| match part {
+            contract::commands::SentPart::Text { text } => text,
+            contract::commands::SentPart::Image { .. } => String::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn home_keeps_typed_text_across_alt_0_and_row_focus() {
+    use crate::stroke::Stroke;
+    let mut app = home_with(80, 24, launch());
+    two_rows(&mut app);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let press = |app: &mut App, name: &str| {
+        app.on_press(Stroke::parse(name).unwrap(), now);
+    };
+    for name in ["a", "b"] {
+        press(&mut app, name);
+    }
+    press(&mut app, "alt+0");
+    let after_alt_0 = typed(&app);
+    press(&mut app, "ctrl+u");
+    press(&mut app, "up");
+    drawn(&mut app);
+    assert!(app.focused().is_some(), "a row has focus");
+    for name in ["k", "i", "t", "e"] {
+        press(&mut app, name);
+    }
+    assert_eq!(
+        (after_alt_0.as_str(), typed(&app).as_str()),
+        ("ab", "kite"),
+        "(draft after alt+0, draft after typing on a row)"
+    );
 }
 
 #[test]
