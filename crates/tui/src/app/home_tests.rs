@@ -6995,6 +6995,23 @@ fn a_late_import_offer_leaves_a_typed_digit_in_the_prompt() {
 }
 
 #[test]
+fn typing_over_the_import_offer_reaches_the_prompt() {
+    let seam = Arc::new(Fake::new(Vec::new()));
+    let mut app = offered(seam);
+    let _ = linked(&mut app);
+    app.set_import_offer(true);
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "step 1".chars() {
+        let effect = app.on_key(Key::Char(ch), now);
+        assert!(
+            matches!(effect, Effect::None),
+            "typed {ch:?} may not import: {effect:?}"
+        );
+    }
+    assert_eq!(app.input().expand(), "step 1");
+}
+
+#[test]
 fn the_offer_keys_send_the_named_source_with_no_session() {
     let seam = Arc::new(Fake::new(Vec::new()));
     if let Ok(mut pending) = seam.pending.lock() {
