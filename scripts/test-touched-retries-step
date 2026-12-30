@@ -141,6 +141,48 @@ platform_case push macOS macos-26 --platform-tests-only
 platform_case push Linux ubuntu-24.04-arm --platform-only
 platform_case pull_request macOS macos-26 --platform-only
 
+# One part of the split macOS push run builds its own archive and runs that
+# part; only the first runs the leak probe.
+split_case() {
+  : >"$tmp/trace"
+  (cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main GITHUB_EVENT_NAME=push RUNNER_OS=macOS MATRIX_RUNNER=macos-26 \
+    RUNNER_TEMP=. PART="$1" TOTAL=2 PACKAGE_SPECS=main@0.0.0 bash -eo pipefail platform.sh)
+  [ "$(cat "$tmp/trace")" = "$2" ] || fail "part $1: got $(cat "$tmp/trace")"
+}
+split_case 1 'check --base main --archive ./tests.tar.zst
+test-leak-probe -p main@0.0.0
+check --partition 1/2 --archive-file ./tests.tar.zst --results ./macos-parts'
+split_case 2 'check --base main --archive ./tests.tar.zst
+check --partition 2/2 --archive-file ./tests.tar.zst --results ./macos-parts'
+
+# The collector's list holds both parts' retried tests, and says it is
+# incomplete when a part's list is missing.
+awk '
+  index($0, "- name: Join the tests that passed on retry") { armed = 1; next }
+  armed && !started && $0 ~ /^ *run: \|$/ { started = 1; match($0, /[^ ]/); indent = RSTART - 1; next }
+  started {
+    if ($0 ~ /^ *$/) { print ""; next }
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    print
+  }
+' .github/workflows/ci.yml >"$tmp/join.sh"
+[ -s "$tmp/join.sh" ] || fail "join step not found"
+for part in 1 2; do
+  mkdir -p "$tmp/join/flaky-part-$part"
+  echo "main::t part_$part" >"$tmp/join/flaky-part-$part/flaky-tests-macos-26.txt"
+  echo true >"$tmp/join/flaky-part-$part/collection-complete-macos-26.txt"
+done
+join_case() {
+  RUNNER_TEMP="$tmp/join" bash -eo pipefail "$tmp/join.sh"
+  [ "$(cat "$tmp/join/flaky/flaky-tests-macos-26.txt")" = "$1" ] || fail "joined list: $(cat "$tmp/join/flaky/flaky-tests-macos-26.txt")"
+  [ "$(cat "$tmp/join/flaky/collection-complete-macos-26.txt")" = "$2" ] || fail "joined marker is not $2"
+}
+join_case 'main::t part_1
+main::t part_2' true
+rm -r "$tmp/join/flaky-part-2"
+join_case 'main::t part_1' false
+
 # The new job must be selected by its own plan entry and run the checks half,
 # or the push leg's --platform-tests-only drops them from every macOS job.
 awk '
@@ -154,4 +196,4 @@ sed -n 's/^        run: \(scripts\/check .*\)$/\1/p' "$tmp/job.yml" >"$tmp/archi
 (cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main bash -eo pipefail checks.sh)
 grep -Fxq 'check --base main --platform-checks-only' "$tmp/trace" || fail "checks job: got $(cat "$tmp/trace")"
 
-echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed; macOS checks job: 1 case passed'
+echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed; split macOS run: 2 cases passed; joined retries: 2 cases passed; macOS checks job: 1 case passed'

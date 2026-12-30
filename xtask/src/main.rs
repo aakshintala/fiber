@@ -362,6 +362,16 @@ fn run(args: &[String]) -> Result<bool, String> {
                         .map(|(k, v)| ((*k).to_owned(), Value::from(*v)))
                 ))
             );
+            let legs: Vec<Value> = select::test_legs(&plan)
+                .into_iter()
+                .map(|(runner, part)| match part {
+                    Some((part, total)) => {
+                        serde_json::json!({"runner": runner, "part": part, "total": total})
+                    }
+                    None => serde_json::json!({"runner": runner}),
+                })
+                .collect();
+            println!("test_legs={}", Value::from(legs));
             println!("test_runners={}", Value::from(plan.test_runners));
             println!("shards={}", Value::from(shards));
             println!("mutants={}", plan.shards > 0);

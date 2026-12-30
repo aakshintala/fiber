@@ -639,6 +639,8 @@ fn jobs(
         ("lint", lint),
         ("test_linux", test_linux),
         ("test", test),
+        // No case built here selects `main` on a push.
+        ("test_macos_merge", false),
         // Selected with `test` on the backstop, which `release` marks.
         ("platform_checks_macos", release && test),
         ("mutants", mutants),
@@ -2352,4 +2354,42 @@ fn a_selftest_input_with_no_crate_to_test_selects_lint() {
     assert!(!docs_plan("research/other/a.md", true));
     assert!(!docs_plan("crates/a/tests/b.md", true));
     assert!(!docs_plan("research/session-search/a.md", false));
+}
+
+#[test]
+fn the_macos_tests_split_only_on_a_push_that_selects_main() {
+    let cases = [
+        ("push", &["log", "main"][..], Some(2)),
+        ("push", &["log"][..], Some(1)),
+        ("pull_request", &["main"][..], None),
+    ];
+    for (event, packages, macos_legs) in cases {
+        let plan = plan(
+            "crates",
+            &strings(packages),
+            event,
+            false,
+            false,
+            MutantPlanInput {
+                labels: Vec::new(),
+                head_ref: String::new(),
+                count: 0,
+                reuse: None,
+            },
+        );
+        assert_eq!(
+            plan.jobs["test_macos_merge"],
+            macos_legs == Some(2),
+            "{event} {packages:?}"
+        );
+        // A pull request's legs come from its paths, added later.
+        let Some(count) = macos_legs else { continue };
+        let mut expected: Vec<TestLeg> = vec![("ubuntu-24.04-arm", None)];
+        if count == 2 {
+            expected.extend([("macos-26", Some((1, 2))), ("macos-26", Some((2, 2)))]);
+        } else {
+            expected.push(("macos-26", None));
+        }
+        assert_eq!(test_legs(&plan), expected, "{event} {packages:?}");
+    }
 }
