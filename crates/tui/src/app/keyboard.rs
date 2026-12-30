@@ -612,7 +612,9 @@ impl App {
         self.copied = false;
         self.focus = None;
         self.steering.clear(&mut self.draft);
-        let effect = if id == "go_home" {
+        let effect = if id == "go_home" && self.on_home() {
+            self.stay_home()
+        } else if id == "go_home" {
             self.leave_on_row()
         } else {
             self.leave()
