@@ -177,12 +177,12 @@ fn sixty_four_lines_of_1024_bytes_are_one_page() {
     let (_temp, path) = staged(&bytes);
     let found = page_at_path(&path, 0).unwrap();
     assert_eq!(found.next, None);
-    assert_eq!(found.text.len(), bytes.as_slice().len(), "page byte length");
+    assert_eq!(found.text.len(), bytes.len(), "page byte length");
     let first_diff = found
         .text
         .as_bytes()
         .iter()
-        .zip(bytes.as_slice().iter())
+        .zip(bytes.iter())
         .position(|(a, b)| a != b);
     assert_eq!(first_diff, None, "page first differing offset");
 }

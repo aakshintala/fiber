@@ -171,7 +171,7 @@ fn short(
             b'c' => options.count = true,
             b'w' => options.word = true,
             b'o' => options.only_matching = true,
-            b'A' | b'B' | b'C' => {
+            b'A'..=b'C' => {
                 let value = attached(rest, args, *flag)?;
                 rest = &[];
                 let count = super::decimal(&value).ok_or_else(|| {

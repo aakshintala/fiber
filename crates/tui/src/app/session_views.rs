@@ -373,17 +373,7 @@ impl App {
         let Some(status) = self.panel_state.status_for(session) else {
             return false;
         };
-        if status.git.is_none() {
-            return false;
-        }
-        #[cfg(test)]
-        {
-            true
-        }
-        #[cfg(not(test))]
-        {
-            support::git::git_available()
-        }
+        status.git.is_some() && (cfg!(test) || support::git::git_available())
     }
 
     #[cfg(test)]

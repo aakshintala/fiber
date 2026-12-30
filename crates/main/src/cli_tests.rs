@@ -228,7 +228,7 @@ fn the_menu_is_hand_grouped_and_names_every_visible_subcommand() {
     assert!(
         matches!(
             parsed,
-            Invocation::Run(Some(Commands::Help { ref command }), _) if command.as_slice().is_empty()
+            Invocation::Run(Some(Commands::Help { ref command }), _) if command.is_empty()
         ),
         "{parsed:?}"
     );

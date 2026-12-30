@@ -988,7 +988,7 @@ install smoke"), so that failure does not hide the night's journey issues.
 
 ## Toolchain
 
-`rust-toolchain.toml` pins the exact Rust version, 1.99.1. Local builds and
+`rust-toolchain.toml` pins the exact Rust version, 1.101.0. Local builds and
 CI read the same file, and it is the only version Fiber supports
 (`docs/dependencies.md`, "Toolchain").
 
