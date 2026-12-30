@@ -12,6 +12,18 @@ fn shell_declares_named_working_tree_restores() {
     let shell = Shell::new(workspace.path().to_path_buf(), FakeClock::new());
     for (command, paths) in [
         ("git restore -- person.txt", vec!["person.txt"]),
+        (
+            "git -c core.autocrlf=false restore -- person.txt",
+            vec!["person.txt"],
+        ),
+        ("git restore -- -person.txt", vec!["-person.txt"]),
+        (r"git restore -- person\ name.txt", vec!["person name.txt"]),
+        (
+            r"git restore -- 'person\name.txt'",
+            vec![r"person\name.txt"],
+        ),
+        ("git restore -- person.txt; printf done", vec!["person.txt"]),
+        ("git restore \\\n-- person.txt", vec!["person.txt"]),
         ("git restore person.txt", vec!["person.txt"]),
         ("git checkout -- person.txt", vec!["person.txt"]),
         ("git checkout person.txt", vec!["person.txt"]),
