@@ -676,14 +676,6 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
                 && line["payload"]["status"] == "failed"),
         "the edit really failed: {events:#?}"
     );
-    eprintln!(
-        "reviewer allowed restore: {}",
-        events
-            .iter()
-            .any(|line| line["kind"] == "permission_resolved"
-                && line["payload"]["decision"] == "allow"
-                && line["payload"]["decided_by"] == "reviewer")
-    );
     assert_eq!(
         std::fs::read_to_string(workspace.join("person.txt")).unwrap(),
         "earlier uncommitted work\n",
