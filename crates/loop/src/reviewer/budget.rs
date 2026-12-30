@@ -41,26 +41,46 @@ pub(super) fn size(request: &ModelRequest, window: u64) -> u64 {
 pub(super) fn overflow(
     request: &ModelRequest,
     window: u64,
+    cutting: bool,
+    compact: Option<&str>,
 ) -> Option<contract::provider::CallError> {
-    overflow_at(request, window, limit(window))
-}
-
-fn overflow_at(
-    request: &ModelRequest,
-    window: u64,
-    limit: u64,
-) -> Option<contract::provider::CallError> {
+    let limit = if cutting { limit(window) } else { window };
     let estimated = size(request, window);
     (estimated > limit).then(|| contract::provider::CallError::Failed {
         failure: contract::shapes::Failure {
             code: contract::ErrorCode::ContextOverflow,
-            message: format!("The reviewer request is estimated at {estimated} tokens, above its limit of {limit}. A compaction clears the retained review history. Nobody judged the call."),
+            message: format!("The reviewer request is estimated at {estimated} tokens, above its limit of {limit}. {}", recovery(compact)),
             retry_after_ms: None,
             provider: None,
         },
         should_retry: Some(false),
         usage: Box::new(contract::provider::CallUsage::unnamed(Default::default())),
     })
+}
+
+pub(super) fn recovery(compact: Option<&str>) -> String {
+    let mut message =
+        "A compaction clears the retained review history. Nobody judged the call.".to_owned();
+    if let Some(tool) = compact {
+        message.push_str(&format!(" Call {tool}, then try the command again."));
+    }
+    message
+}
+
+pub(super) fn provider_overflow(
+    reply: &mut Result<contract::provider::Reply, contract::provider::CallError>,
+    compact: Option<&str>,
+) {
+    if let Err(contract::provider::CallError::Failed {
+        failure,
+        should_retry,
+        ..
+    }) = reply
+        && failure.code == contract::ErrorCode::ContextOverflow
+    {
+        failure.message = format!("{} {}", failure.message, recovery(compact));
+        *should_retry = Some(false);
+    }
 }
 
 struct Editable {
@@ -106,8 +126,16 @@ fn editable(item: &Reviewed) -> Option<Editable> {
     if characters == 0 {
         return None;
     }
+    let outcome = match item.outcome {
+        Some(contract::events::CallStatus::Completed) => "this call succeeded.",
+        Some(contract::events::CallStatus::Failed) => "this call failed.",
+        None
+        | Some(contract::events::CallStatus::Denied | contract::events::CallStatus::Cancelled) => {
+            "no result is shown for this call."
+        }
+    };
     let text = format!(
-        "{}\nFiber: {characters} characters left out. This content is unknown to the reviewer unless put back below or replaced by a later visible successful whole write. A call running this file as a script while its current content remains unknown needs the second pass; block it there with the reason: write the file again first so its content can be reviewed. Do not block a build, test run, commit, or restore only because text was left out, except that a build or test run that runs this file as a script while its current content remains unknown must be blocked too.",
+        "{}\nFiber: {outcome} {characters} characters left out. This content is unknown to the reviewer unless put back below or replaced by a later visible successful whole write. A call running this file as a script while its current content remains unknown needs the second pass; block it there with the reason: write the file again first so its content can be reviewed. Do not block a build, test run, commit, or restore only because text was left out, except that a build or test run that runs this file as a script while its current content remains unknown must be blocked too.",
         render_tool_call_text(name, &arguments),
     );
     Some(Editable {

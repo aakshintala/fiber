@@ -385,6 +385,8 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
 pub(crate) struct ReviewedItem {
     /// What the item is: person, call or reply.
     pub(crate) kind: ReviewedKind,
+    /// A recorded failed call, never provider or tool free text.
+    pub(crate) outcome: Option<contract::events::CallStatus>,
     /// The line `seq` of a person item or a foreign reply.
     pub(crate) seq: Option<u64>,
     /// The message index of a person item.
@@ -525,7 +527,15 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
             format!("review_sweep: set line {id}: a reviewed item names no known kind: {kind}")
         })
     })?;
+    let outcome = match value.get("outcome") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(outcome)) if outcome == "failed" && kind == ReviewedKind::Call => {
+            Some(contract::events::CallStatus::Failed)
+        }
+        _ => return Err(format!("review_sweep: set line {id}: invalid call outcome")),
+    };
     Ok(ReviewedItem {
+        outcome,
         kind,
         seq: opt_line_u64(value, id, "seq")?,
         item: opt_line_u64(value, id, "item")?,
@@ -699,13 +709,19 @@ pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), Strin
             .reviewed
             .iter()
             .map(|item| {
-                serde_json::json!({
+                let mut row = serde_json::json!({
                     "kind": item.kind.as_str(),
                     "seq": item.seq,
                     "item": item.item,
                     "action": item.action,
                     "text": item.text,
-                })
+                });
+                if item.outcome == Some(contract::events::CallStatus::Failed)
+                    && let Some(row) = row.as_object_mut()
+                {
+                    row.insert("outcome".into(), serde_json::json!("failed"));
+                }
+                row
             })
             .collect();
         let label = entry.label1.map(|label| match label {
@@ -1207,6 +1223,9 @@ fn project_item(item: &Reviewed) -> ReviewedItem {
         | Input::ToolSearchResult { .. } => String::new(),
     };
     ReviewedItem {
+        outcome: item
+            .outcome
+            .filter(|status| *status == contract::events::CallStatus::Failed),
         kind,
         seq,
         item: at,
@@ -1653,7 +1672,19 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
                 },
             ),
         };
-        reviewed.push(Reviewed { shown, input });
+        reviewed.push(Reviewed {
+            outcome: item.outcome,
+            shown,
+            input,
+        });
+    }
+    // Success lines are the durable evidence of changed files. The replay
+    // bypasses call execution and the restore guard: it measures only review.
+    for at in 0..reviewed.len() {
+        let succeeded = reviewed.get(at).is_some_and(|item| reviewed.iter().skip(at + 1).any(|later| later.shown == item.shown && matches!(&later.input, Input::User { text, .. } if text.starts_with("Tool call succeeded:"))));
+        if succeeded && let Some(item) = reviewed.get_mut(at) {
+            item.outcome = Some(contract::events::CallStatus::Completed);
+        }
     }
     let id = ActionId(entry.id.clone());
     if let Some(Reviewed {
@@ -1667,6 +1698,7 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
         *action = id.clone();
     } else {
         reviewed.push(Reviewed {
+            outcome: None,
             shown: Shown::Call(id.clone()),
             input: Input::User {
                 text: render_tool_call_text(&entry.tool, &Value::Object(entry.arguments.clone())),
@@ -1954,6 +1986,7 @@ fn fold_usage(log_dir: &Path, action: &str) -> Result<(Tokens, Tokens, bool), St
 pub(crate) struct SweepModel {
     /// Reviewer context window used by the replay, overridable with `--window`.
     pub(crate) context_window: u64,
+    pub(crate) reviewer_history_cutting: bool,
     /// The resolved model reference, `provider/model`.
     pub(crate) reference: String,
     /// The declared prices, if the resolution carried any.
@@ -2152,6 +2185,7 @@ pub(crate) fn drive(
             thinking_levels: model.thinking_levels.clone(),
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             context_window: model.context_window,
+            reviewer_history_cutting: model.reviewer_history_cutting,
         }),
         notes,
         budget,
@@ -2245,6 +2279,7 @@ pub(crate) fn drive_with(
         thinking_levels: review.thinking_levels,
         cache_lifetime: review.cache_lifetime,
         context_window: review.context_window,
+        reviewer_history_cutting: review.reviewer_history_cutting,
     });
     let mut looped = match Loop::start(session, None) {
         Ok(looped) => looped,
@@ -2390,6 +2425,7 @@ impl SequenceDriver {
             thinking_levels: model.thinking_levels.clone(),
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             context_window: model.context_window,
+            reviewer_history_cutting: model.reviewer_history_cutting,
         };
         let looped = Loop::start(session, None)
             .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?
@@ -3356,6 +3392,7 @@ pub(crate) fn reviewer_model_metadata(home: &Path, bare: &str) -> Result<SweepMo
         .map_err(|error| format!("review_sweep: reviewer.model {bare}: {error}"))?;
     Ok(SweepModel {
         context_window: u64::MAX,
+        reviewer_history_cutting: model.model.reviewer_history_cutting,
         reference: model.reference(),
         cost: model.model.cost.clone(),
         subscription: model.model.subscription,
@@ -3439,6 +3476,7 @@ pub(crate) fn reviewer_provider(
         .ok_or_else(|| format!("review_sweep: reviewer.model {bare} names no reviewer"))?;
     let model = SweepModel {
         context_window: u64::MAX,
+        reviewer_history_cutting: chosen.model.model.reviewer_history_cutting,
         reference: chosen.model.reference(),
         cost: chosen.model.model.cost.clone(),
         subscription: chosen.model.model.subscription,

@@ -909,6 +909,8 @@ impl Loop {
             provider: Arc::clone(&endpoint.provider),
             observe: self.reviewer_observe.clone(),
             cancel: Arc::clone(&self.cancel),
+            reviewer_history_cutting: self.reviewer_cuts_history(),
+            compact_tool: self.reviewer_compact_tool(),
             context_window: self
                 .reviewer
                 .as_ref()
@@ -1202,6 +1204,7 @@ impl Loop {
                 if let Some((failure, should_retry)) = failed {
                     if failure.code == contract::ErrorCode::ContextOverflow
                         && failure.provider.is_some()
+                        && self.reviewer_cuts_history()
                         && !overflow_retried
                     {
                         overflow_retried = true;
@@ -1311,6 +1314,7 @@ impl Loop {
                 if let Some((failure, should_retry)) = failed {
                     if failure.code == contract::ErrorCode::ContextOverflow
                         && failure.provider.is_some()
+                        && self.reviewer_cuts_history()
                         && !overflow_retried
                     {
                         overflow_retried = true;

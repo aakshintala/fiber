@@ -828,6 +828,7 @@ fn build(mut opts: Build) -> World {
                     subscription: false,
                 },
                 cache_lifetime: CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: Vec::new(),
             }),

@@ -84,6 +84,7 @@ impl Providers {
             base_url: String::new(),
             compat: Map::new(),
             deferred_tools: false,
+            reviewer_history_cutting: false,
             extra_body: Map::new(),
             context_window: Some(SCRIPTED_CONTEXT_WINDOW),
             max_output_tokens: None,

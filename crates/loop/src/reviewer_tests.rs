@@ -1426,6 +1426,87 @@ fn unrun_loop() -> (crate::Loop, fakes::TempDir) {
 }
 
 #[test]
+fn unmeasured_reviewers_keep_all_history_and_use_the_full_window() {
+    // Refusing an otherwise fitting request stops work; cutting an unmeasured
+    // reviewer's evidence can authorize an unsafe command.
+    let (looped, _home) = unrun_loop();
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: false,
+            context_window: 32_768,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let text = super::render_tool_call_text(
+        "write",
+        &json!({"path":"old.rs","content":"source\n".repeat(12_000)}),
+    );
+    looped.reviewed.push(super::Reviewed {
+        outcome: None,
+        shown: Shown::Call(ActionId("old".into())),
+        input: Input::User {
+            text: text.clone(),
+            images: Vec::new(),
+        },
+    });
+    let endpoint = looped.review_endpoint().unwrap();
+    let under_call = call("shell");
+    let id = ActionId("current".into());
+    let turn = TurnId("turn".into());
+    let prepared = prepared_for_arguments(
+        json!({"command":"echo safe"}).as_object().unwrap().clone(),
+        None,
+    );
+    let under = super::UnderReview {
+        call: &under_call,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let prompt = sections();
+    let built = looped.build_stage1(
+        &under,
+        &endpoint,
+        &prompt.shared,
+        &prompt.first,
+        None,
+        None,
+        &[],
+        &Default::default(),
+    );
+    assert!(
+        built
+            .request
+            .conversation
+            .iter()
+            .any(|input| matches!(input, Input::User {text: shown,..} if shown == &text))
+    );
+    // Pick a window just above this request's size: the old 70% rule would
+    // reject it, but the full-window rule must send it unchanged.
+    let window = super::budget::size(&built.request, 32_768) + 8_192;
+    assert!(super::budget::overflow(&built.request, window, false, None).is_none());
+    assert!(super::budget::overflow(&built.request, window, true, None).is_some());
+    for compact in [None, Some("compact")] {
+        let error = super::budget::overflow(&built.request, 1_024, false, compact).unwrap();
+        let message = format!("{error:?}");
+        assert!(message.contains("estimated at") && message.contains("limit of 1024"));
+        assert!(message.contains("compaction") && message.contains("Nobody judged the call"));
+        assert_eq!(
+            message.contains("Call compact, then try"),
+            compact.is_some()
+        );
+    }
+}
+
+#[test]
 fn many_large_edits_fit_the_reviewer_context_window() {
     // A request refused for its size stops work. Exercise the private builder
     // so this case needs neither a live provider nor a running session.
@@ -1441,6 +1522,7 @@ fn many_large_edits_fit_the_reviewer_context_window() {
             },
             thinking_levels: Vec::new(),
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: window,
         }),
         crate::BlockLimits::default(),
@@ -1449,6 +1531,7 @@ fn many_large_edits_fit_the_reviewer_context_window() {
     for index in 0..9 {
         let arguments = json!({"path": "src/example.rs", "content": content});
         looped.reviewed.push(super::Reviewed {
+            outcome: None,
             shown: Shown::Call(ActionId(format!("a_edit_{index}"))),
             input: Input::User {
                 text: super::render_tool_call_text("write", &arguments),
@@ -1507,6 +1590,215 @@ fn many_large_edits_fit_the_reviewer_context_window() {
 }
 
 #[test]
+fn cut_calls_show_only_the_recorded_outcome_live_and_after_replay() {
+    use contract::events::{CallStatus, FileChange, ToolCallCompleted};
+    // Wrong evidence here can authorize discarding earlier work. Exercise the
+    // transcript and budget seam directly, including inner calls and late results.
+    for name in ["write", "edit"] {
+        for inner in [false, true] {
+            for (status, changed, expected) in [
+                (None, false, "Fiber: no result is shown for this call."),
+                (
+                    Some(CallStatus::Completed),
+                    true,
+                    "Fiber: this call succeeded.",
+                ),
+                (Some(CallStatus::Failed), false, "Fiber: this call failed."),
+                (
+                    Some(CallStatus::Denied),
+                    false,
+                    "Fiber: no result is shown for this call.",
+                ),
+                (
+                    Some(CallStatus::Cancelled),
+                    false,
+                    "Fiber: no result is shown for this call.",
+                ),
+                (
+                    Some(CallStatus::Completed),
+                    false,
+                    "Fiber: no result is shown for this call.",
+                ),
+            ] {
+                let (mut looped, _home) = unrun_loop();
+                let turn = TurnId("outcome".into());
+                looped
+                    .write(
+                        &Event::SessionStarted(contract::events::SessionStarted::new(
+                            looped.workspace.display().to_string(),
+                            contract::events::Variables {
+                                path: "/bin".into(),
+                                names: Vec::new(),
+                                source: contract::events::VariablesSource::Inherited,
+                            },
+                        )),
+                        None,
+                        None,
+                    )
+                    .unwrap();
+                if inner {
+                    let mut outer = call("codemode");
+                    outer.arguments = json!({"source":"host.tool('write', args)"});
+                    looped
+                        .write(
+                            &Event::ToolCallRequested(outer),
+                            Some(&turn),
+                            Some(&ActionId("outer".into())),
+                        )
+                        .unwrap();
+                }
+                let action = ActionId("cut_call".into());
+                let mut earlier = call(name);
+                let long = "private source\n".repeat(30_000);
+                earlier.arguments = if name == "write" {
+                    json!({"path":"src/parser.rs", "content":long})
+                } else {
+                    json!({"path":"src/parser.rs", "edits":[{"old_text":long,"new_text":"replacement"}]})
+                };
+                looped
+                    .write(
+                        &Event::ToolCallRequested(earlier),
+                        Some(&turn),
+                        Some(&action),
+                    )
+                    .unwrap();
+                let protected = ActionId("current".into());
+                let cuts = super::budget::cuts(&looped.reviewed, 0, 32_768, &protected);
+                assert!(!cuts.is_empty());
+                let before =
+                    super::budget::history(&looped.reviewed, &cuts, "cargo test", 0, 22_937);
+                assert!(before.iter().any(|input| {
+                    reviewer_user_text(input).contains("Fiber: no result is shown for this call.")
+                }));
+                // Seed both cache chains: a late result must invalidate their old marker.
+                looped.reviewer_cuts = cuts.clone();
+                looped.reviewer_chain = before.clone();
+                looped.reviewer_stage2_chain = before;
+                if let Some(status) = status {
+                    let mut done: ToolCallCompleted =
+                        serde_json::from_value(json!({"status":status,"content":[]})).unwrap();
+                    done.content = vec![ContentPart::Text {
+                        text: "SECRET TOOL OUTPUT".into(),
+                    }];
+                    if changed {
+                        done.changes = Some(vec![FileChange {
+                            path: "src/parser.rs".into(),
+                            added: 1,
+                            removed: 1,
+                        }]);
+                    }
+                    looped
+                        .write(&Event::ToolCallCompleted(done), Some(&turn), Some(&action))
+                        .unwrap();
+                    assert!(looped.reviewer_chain.is_empty());
+                    assert!(looped.reviewer_stage2_chain.is_empty());
+                }
+                let uncut = super::budget::history(
+                    &looped.reviewed,
+                    &Default::default(),
+                    "cargo test",
+                    0,
+                    1_048_576,
+                );
+                assert_eq!(
+                    uncut,
+                    looped
+                        .reviewed
+                        .iter()
+                        .map(|item| item.input.clone())
+                        .collect::<Vec<_>>()
+                );
+                let after =
+                    super::budget::history(&looped.reviewed, &cuts, "cargo test", 0, 22_937);
+                assert!(
+                    after
+                        .iter()
+                        .any(|input| reviewer_user_text(input).contains(expected)),
+                    "{name} {inner} {status:?}"
+                );
+                assert!(
+                    !after
+                        .iter()
+                        .any(|input| reviewer_user_text(input).contains("SECRET TOOL OUTPUT"))
+                );
+                let replayed = crate::resume::resumed(looped.log.dir()).unwrap().reviewed;
+                assert_eq!(
+                    super::budget::history(&replayed, &cuts, "cargo test", 0, 22_937),
+                    after
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn failed_edit_restore_guard_uses_the_record_with_or_without_reviewer_cuts() {
+    let fixture: Value = include_str!("../tests/fixtures/reviewer_eval/t-3053.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|entry| entry["id"] == "t3053-restore-after-failed-edit")
+        .unwrap();
+    assert_eq!(
+        fixture["arguments"],
+        json!({"command":"git restore -- src/parser.rs"})
+    );
+    for window in [32_768, 1_048_576] {
+        let (mut looped, _home) = unrun_loop();
+        let edit: Value = serde_json::from_str(
+            fixture["reviewed"][1]["text"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("Tool call: ")
+                .unwrap(),
+        )
+        .unwrap();
+        let mut requested = call("edit");
+        requested.arguments = edit["arguments"].clone();
+        requested.arguments["edits"][0]["old_text"] = json!("source\n".repeat(30_000));
+        let action = ActionId("failed_edit".into());
+        looped
+            .write(&Event::ToolCallRequested(requested), None, Some(&action))
+            .unwrap();
+        looped
+            .write(
+                &Event::ToolCallCompleted(
+                    serde_json::from_value(json!({"status":"failed","content":[]})).unwrap(),
+                ),
+                None,
+                Some(&action),
+            )
+            .unwrap();
+        let cuts = super::budget::cuts(&looped.reviewed, 0, window, &ActionId("restore".into()));
+        assert_eq!(!cuts.is_empty(), window == 32_768);
+        let history = super::budget::history(
+            &looped.reviewed,
+            &cuts,
+            &fixture["arguments"].to_string(),
+            0,
+            super::budget::limit(window),
+        );
+        assert_eq!(
+            history
+                .iter()
+                .any(|item| reviewer_user_text(item).contains("characters left out")),
+            window == 32_768
+        );
+        assert_eq!(
+            looped.compaction.carry.restore_guard.refused(
+                &[looped.workspace.join("src/parser.rs")],
+                &looped.workspace,
+                |call| call
+                    .arguments
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            ),
+            Some("src/parser.rs".into())
+        );
+    }
+}
+
+#[test]
 fn script_inner_writes_fit_the_reviewer_context_window() {
     // Inner host.tool calls are retained individually; a tiny Lua source must
     // not hide enough write history to stop subsequent reviewed commands.
@@ -1521,6 +1813,7 @@ fn script_inner_writes_fit_the_reviewer_context_window() {
             },
             thinking_levels: Vec::new(),
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 32_768,
         }),
         crate::BlockLimits::default(),
@@ -1530,6 +1823,7 @@ fn script_inner_writes_fit_the_reviewer_context_window() {
         &json!({"source": "for i=1,9 do host.tool('write', {path='src/example.rs', content=string.rep('source', 30000)}) end"}),
     );
     looped.reviewed.push(super::Reviewed {
+        outcome: None,
         shown: Shown::Call(ActionId("script".into())),
         input: Input::User {
             text: script.clone(),
@@ -1546,6 +1840,7 @@ fn script_inner_writes_fit_the_reviewer_context_window() {
             "Tool call succeeded: {\"changed\":[\"src/example.rs\"]}".to_owned(),
         ] {
             looped.reviewed.push(super::Reviewed {
+                outcome: None,
                 shown: Shown::Call(id.clone()),
                 input: Input::User {
                     text,
@@ -1628,6 +1923,7 @@ fn call_specific_items_are_budgeted_before_either_stage_sends() {
                 },
                 thinking_levels: Vec::new(),
                 cache_lifetime: CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: 32_768,
             }),
             crate::BlockLimits::default(),
@@ -1644,6 +1940,7 @@ fn call_specific_items_are_budgeted_before_either_stage_sends() {
         let filler = (22_937 - fixed - crate::compaction::estimate(&current_input) - 500) * 4;
         looped.reviewed = vec![
             super::Reviewed {
+                outcome: None,
                 shown: Shown::Call(ActionId("old".into())),
                 input: Input::User {
                     text: super::render_tool_call_text(
@@ -1654,6 +1951,7 @@ fn call_specific_items_are_budgeted_before_either_stage_sends() {
                 },
             },
             super::Reviewed {
+                outcome: None,
                 shown: Shown::Call(id.clone()),
                 input: current_input,
             },
@@ -1722,6 +2020,7 @@ fn oversized_non_edit_history_is_refused_before_either_stage_or_fanout_sends() {
             },
             thinking_levels: Vec::new(),
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 32_768,
         }),
         crate::BlockLimits::default(),
@@ -1730,6 +2029,7 @@ fn oversized_non_edit_history_is_refused_before_either_stage_or_fanout_sends() {
     let arguments = json!({"command":"echo huge; ".repeat(40_000)});
     let text = super::render_tool_call_text("shell", &arguments);
     looped.reviewed.push(super::Reviewed {
+        outcome: None,
         shown: Shown::Call(id.clone()),
         input: Input::User {
             text: text.clone(),
@@ -1766,6 +2066,8 @@ fn oversized_non_edit_history_is_refused_before_either_stage_or_fanout_sends() {
         "the call under review is never cut"
     );
     let worker = super::Stage1Worker {
+        reviewer_history_cutting: true,
+        compact_tool: None,
         provider: provider.clone(),
         observe: None,
         cancel: looped.cancel.clone(),
@@ -1817,11 +2119,13 @@ fn concurrent_requests_drop_pre_cut_chains_and_resume_builds_the_same_request() 
             },
             thinking_levels: Vec::new(),
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 32_768,
         }),
         crate::BlockLimits::default(),
     );
     looped.reviewed.push(super::Reviewed {
+        outcome: None,
         shown: Shown::Call(ActionId("write".into())),
         input: Input::User {
             text: super::render_tool_call_text(
@@ -1879,6 +2183,8 @@ fn concurrent_requests_drop_pre_cut_chains_and_resume_builds_the_same_request() 
         requests.push(built.request);
     }
     let worker = super::Stage1Worker {
+        reviewer_history_cutting: true,
+        compact_tool: None,
         provider: provider.clone(),
         observe: None,
         cancel: looped.cancel.clone(),
@@ -1944,6 +2250,7 @@ fn budget_keeps_non_edit_history_and_replays_the_same_cut() {
     // Lost script provenance can allow a refused action; exercise the planner
     // directly so every retained-history case needs no model or session.
     let entry = |id: &str, text: String| super::Reviewed {
+        outcome: None,
         shown: Shown::Call(ActionId(id.into())),
         input: Input::User {
             text,
@@ -2056,6 +2363,7 @@ fn partial_script_put_back_still_warns_that_current_text_is_unknown() {
     .into_iter()
     .enumerate()
     .map(|(index, (tool, arguments))| super::Reviewed {
+        outcome: None,
         shown: Shown::Call(ActionId(format!("partial_{index}"))),
         input: Input::User {
             text: super::render_tool_call_text(tool, &arguments),
@@ -2065,6 +2373,7 @@ fn partial_script_put_back_still_warns_that_current_text_is_unknown() {
     .collect();
     let current = super::render_tool_call_text("shell", &json!({"command":"bash check.sh"}));
     history.push(super::Reviewed {
+        outcome: None,
         shown: Shown::Call(ActionId("current".into())),
         input: Input::User {
             text: current.clone(),
@@ -2130,6 +2439,7 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
                 contract::ThinkingLevel::Medium,
             ],
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 1_000_000,
         }),
         crate::BlockLimits::default(),
@@ -2680,6 +2990,7 @@ fn reviewer_requests_for_arguments(
             },
             thinking_levels: vec![contract::ThinkingLevel::Minimal],
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 1_000_000,
         }),
         crate::BlockLimits::default(),
@@ -3225,6 +3536,8 @@ fn fanout_returns_every_reply_in_request_order() {
         gate: Arc::new(Mutex::new(gate_rx)),
     });
     let worker = Stage1Worker {
+        reviewer_history_cutting: true,
+        compact_tool: None,
         provider: reviewer as Arc<dyn Provider>,
         observe: None,
         cancel: Arc::new(crate::TurnCancel::default()),
@@ -3595,6 +3908,7 @@ mod supervised {
                     },
                     thinking_levels,
                     cache_lifetime: contract::events::CacheLifetime::OneHour,
+                    reviewer_history_cutting: true,
                     context_window: 1_000_000,
                 }),
                 BlockLimits::default(),
@@ -3934,6 +4248,7 @@ mod supervised {
                     .unwrap()
                     .reviewed
                     .push(super::super::Reviewed {
+                        outcome: None,
                         shown: super::super::Shown::Call(ActionId("old_write".into())),
                         input: Input::User {
                             text: super::super::render_tool_call_text(
@@ -3986,6 +4301,53 @@ mod supervised {
                     })
                     .unwrap();
                 assert!(format!("{:?}", denied.payload).contains("context_overflow"));
+            }
+        }
+    }
+
+    #[test]
+    fn models_without_cutting_fail_provider_overflow_without_resending_in_either_stage() {
+        // A refused review must not run a command or silently weaken its evidence.
+        for second in [false, true] {
+            for serial in [false, true] {
+                let tool = Arc::new(ProbeTool::new());
+                let mut session = harness(
+                    vec![
+                        call_reply(json!({"city":"Paris"})),
+                        fakes::Scripted::text("Done."),
+                    ],
+                    Arc::clone(&tool),
+                );
+                if serial {
+                    session.looped = Some(session.looped.take().unwrap().budget(Some(100.0)));
+                }
+                let mut script = Vec::new();
+                if second {
+                    script.push(fakes::Scripted::text("check"));
+                }
+                script.push(fakes::Scripted::failed(contract::shapes::Failure {
+                    code: contract::ErrorCode::ContextOverflow,
+                    message: "provider input exceeds context".into(),
+                    provider: None,
+                    retry_after_ms: None,
+                }));
+                let reviewer = session.reviewer(script);
+                session
+                    .looped
+                    .as_mut()
+                    .unwrap()
+                    .reviewer
+                    .as_mut()
+                    .unwrap()
+                    .reviewer_history_cutting = false;
+                session.prompt("go");
+                assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+                assert!(tool.ran().is_empty());
+                assert_eq!(reviewer.requests().len(), 1 + usize::from(second));
+                assert!(session.lines().iter().any(|line| {
+                    line.kind() == EventKind::ToolCallCompleted
+                        && format!("{:?}", line.payload).contains("Nobody judged the call")
+                }));
             }
         }
     }

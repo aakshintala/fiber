@@ -44,6 +44,8 @@ pub enum Shown {
 /// the renderer below is the only writer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reviewed {
+    /// The recorded call result, used only when its arguments are cut.
+    pub outcome: Option<CallStatus>,
     /// What this item is: a call, a person's message, or the reply it answers.
     pub shown: Shown,
     /// The item as the reviewer reads it.
@@ -176,6 +178,7 @@ fn push_success(reviewed: &mut Vec<Reviewed>, action: &ActionId, changes: &[File
     let paths = serde_json::to_string(&paths).unwrap_or_default();
     let held_reply = reviewed.pop_if(|item| matches!(item.shown, Shown::Reply(_)));
     reviewed.push(Reviewed {
+        outcome: None,
         shown: Shown::Call(action.clone()),
         input: Input::User {
             text: format!("Tool call succeeded: {{\"changed\":{paths}}}"),
@@ -298,6 +301,7 @@ pub fn render_reviewed(
                     None => call.arguments.clone(),
                 };
                 reviewed.push(Reviewed {
+                    outcome: None,
                     shown: Shown::Call(action.clone()),
                     input: Input::User {
                         text: render_tool_call_text(&call.name, &arguments),
@@ -357,6 +361,25 @@ pub fn render_reviewed(
         // restore exception needs a change that happened
         // (`docs/permissions.md`, "What it is shown").
         Event::ToolCallCompleted(done) => {
+            if let Some(action) = action {
+                for item in reviewed
+                    .iter_mut()
+                    .filter(|item| item.shown == Shown::Call(action.clone()))
+                {
+                    item.outcome = match done.status {
+                        CallStatus::Failed => Some(CallStatus::Failed),
+                        CallStatus::Completed
+                            if done
+                                .changes
+                                .as_ref()
+                                .is_some_and(|changes| !changes.is_empty()) =>
+                        {
+                            Some(CallStatus::Completed)
+                        }
+                        CallStatus::Completed | CallStatus::Denied | CallStatus::Cancelled => None,
+                    };
+                }
+            }
             if done.status == CallStatus::Completed
                 && let Some(action) = action
                 && let Some(changes) = &done.changes
@@ -439,6 +462,7 @@ pub fn render_reviewed(
                 asks.break_links();
                 for branch in branches {
                     reviewed.push(Reviewed {
+                        outcome: None,
                         shown: Shown::DelegateFinished(finished.job_id.clone()),
                         input: Input::User {
                             text: render_delegate_finished_text(branch),
@@ -539,6 +563,7 @@ fn reply_item(raw: &str) -> Reviewed {
 /// model text.
 fn reply_item_as(who: &str, raw: &str) -> Reviewed {
     Reviewed {
+        outcome: None,
         shown: Shown::Reply(raw.to_owned()),
         input: Input::User {
             text: format!("{who}: {}", reply(raw)),
@@ -636,6 +661,7 @@ fn person_answer(
     seq: Seq,
 ) -> Reviewed {
     Reviewed {
+        outcome: None,
         shown: Shown::Person(KeptMessage { seq, item: 0 }),
         input: Input::User {
             text: format!("{}: {}", person_header(git), answer_body(answer, staged)),
@@ -799,6 +825,7 @@ fn person(
     shown: Shown,
 ) -> Reviewed {
     Reviewed {
+        outcome: None,
         shown,
         input: Input::User {
             text: format!(

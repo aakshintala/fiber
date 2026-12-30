@@ -464,6 +464,7 @@ fn a_cancelled_review_completes_cancelled() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),

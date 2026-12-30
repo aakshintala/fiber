@@ -234,6 +234,7 @@ fn a_person_message_carries_its_line_and_its_index() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(kept(12, 1)),
             input: Input::User {
                 text: "The person: run the tests".into(),
@@ -291,6 +292,7 @@ fn a_steered_message_is_the_lines_only_item() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(kept(31, 0)),
             input: Input::User {
                 text: "The person: and the linter".into(),
@@ -341,6 +343,7 @@ fn a_call_is_shown_by_its_action() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Call(action),
             input: Input::User {
                 text: r#"Tool call: {"tool":"shell","arguments":{"city":"Paris"}}"#.into(),
@@ -460,6 +463,7 @@ fn reviewer_kept_leaves_the_named_message_word_for_word() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(kept(12, 0)),
             input: Input::User {
                 text: "The person: never push to main".into(),
@@ -703,6 +707,7 @@ fn a_completed_compaction_drops_earlier_calls_and_keeps_persons_word_for_word() 
         reviewed,
         vec![
             Reviewed {
+                outcome: None,
                 shown: Shown::Person(kept(12, 0)),
                 input: Input::User {
                     text: "The person: never push to main".into(),
@@ -710,6 +715,7 @@ fn a_completed_compaction_drops_earlier_calls_and_keeps_persons_word_for_word() 
                 },
             },
             Reviewed {
+                outcome: None,
                 shown: Shown::Person(kept(31, 0)),
                 input: Input::User {
                     text: "The person: say hi".into(),
@@ -851,6 +857,7 @@ fn reviewer_kept_after_a_completed_compaction_selects_the_kept_persons() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(kept(31, 0)),
             input: Input::User {
                 text: "The person: say hi".into(),
@@ -961,6 +968,7 @@ fn a_call_after_the_cut_stays_and_a_call_before_it_goes() {
         reviewed,
         vec![
             Reviewed {
+                outcome: None,
                 shown: Shown::Person(kept(12, 0)),
                 input: Input::User {
                     text: "The person: never push to main".into(),
@@ -968,6 +976,7 @@ fn a_call_after_the_cut_stays_and_a_call_before_it_goes() {
                 },
             },
             Reviewed {
+                outcome: None,
                 shown: Shown::Call(after),
                 input: Input::User {
                     text: r#"Tool call: {"tool":"shell","arguments":{"city":"Paris"}}"#.into(),
@@ -1184,6 +1193,7 @@ fn a_reply_then_a_person_message_keeps_the_pair() {
         reviewed,
         vec![
             Reviewed {
+                outcome: None,
                 shown: Shown::Reply("Delete the 3 stale branches?".into()),
                 input: Input::User {
                     text: "The agent: Delete the 3 stale branches?".into(),
@@ -1191,6 +1201,7 @@ fn a_reply_then_a_person_message_keeps_the_pair() {
                 },
             },
             Reviewed {
+                outcome: None,
                 shown: Shown::Person(kept(21, 0)),
                 input: Input::User {
                     text: "The person: yes".into(),
@@ -1327,6 +1338,7 @@ fn text_tool_call_text_person_shows_only_the_second_text() {
         reviewed,
         vec![
             Reviewed {
+                outcome: None,
                 shown: Shown::Call(ActionId("a_1".into())),
                 input: Input::User {
                     text: r#"Tool call: {"tool":"shell","arguments":{"city":"Paris"}}"#.into(),
@@ -1334,6 +1346,7 @@ fn text_tool_call_text_person_shows_only_the_second_text() {
                 },
             },
             Reviewed {
+                outcome: None,
                 shown: Shown::Reply("second".into()),
                 input: Input::User {
                     text: "The agent: second".into(),
@@ -1341,6 +1354,7 @@ fn text_tool_call_text_person_shows_only_the_second_text() {
                 },
             },
             Reviewed {
+                outcome: None,
                 shown: Shown::Person(kept(23, 0)),
                 input: Input::User {
                     text: "The person: yes".into(),
@@ -1371,6 +1385,7 @@ fn two_text_parts_join_with_a_newline() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Reply("line one\nline two".into()),
             input: Input::User {
                 text: "The agent: line one\nline two".into(),
@@ -1418,6 +1433,7 @@ fn an_empty_or_whitespace_part_adds_nothing() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::Reply("kept".into()),
             input: Input::User {
                 text: "The agent: kept".into(),
@@ -3079,6 +3095,7 @@ fn a_finish_shows_only_the_branch_it_reports() {
     assert_eq!(
         reviewed,
         vec![Reviewed {
+            outcome: None,
             shown: Shown::DelegateFinished(JobId("j_3".into())),
             input: Input::User {
                 text: r#"delegate_finished: {"branch":"fix/6222-x"}"#.into(),

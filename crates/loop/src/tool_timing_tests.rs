@@ -1495,6 +1495,7 @@ fn build(setup: &Setup, home: fakes::TempDir, script: Vec<Answer>) -> World {
                     subscription: false,
                 },
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: Vec::new(),
             }),
@@ -1992,6 +1993,7 @@ fn exit_and_resume(world: &mut World, request: &str, script: Vec<Answer>) {
                     subscription: false,
                 },
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: Vec::new(),
             }),
@@ -4058,6 +4060,7 @@ fn set_compaction_persons(world: &mut World, seq: contract::Seq, texts: &[&str])
         .iter()
         .enumerate()
         .map(|(index, text)| Reviewed {
+            outcome: None,
             shown: Shown::Person(contract::events::KeptMessage {
                 seq,
                 item: u64::try_from(index).unwrap(),

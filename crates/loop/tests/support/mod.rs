@@ -1757,6 +1757,7 @@ impl Session {
                     subscription: false,
                 },
                 cache_lifetime,
+                reviewer_history_cutting: true,
                 context_window,
                 thinking_levels,
             }),

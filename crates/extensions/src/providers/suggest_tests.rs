@@ -26,6 +26,7 @@ fn model(id: &str) -> ModelData {
         base_url: "http://127.0.0.1:9/v1".to_owned(),
         compat: Map::new(),
         deferred_tools: false,
+        reviewer_history_cutting: false,
         extra_body: Map::new(),
         context_window: Some(1000),
         max_output_tokens: None,

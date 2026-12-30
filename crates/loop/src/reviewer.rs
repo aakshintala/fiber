@@ -63,6 +63,8 @@ pub struct Reviewer {
     /// resolved for the reviewer's model (`docs/prompt-cache.md`, "Cache
     /// lifetime").
     pub cache_lifetime: CacheLifetime,
+    /// Whether this model declares measured reviewer history cutting.
+    pub reviewer_history_cutting: bool,
     /// The reviewer model's context window, in tokens.
     pub context_window: u64,
 }
@@ -524,6 +526,7 @@ impl Loop {
                 Err(CallError::Failed { failure, .. })
                     if failure.code == ErrorCode::ContextOverflow
                         && failure.provider.is_some()
+                        && self.reviewer_cuts_history()
                         && !overflow_retried =>
                 {
                     overflow_retried = true;
@@ -762,6 +765,38 @@ impl Loop {
         (budget::size(&request, window), window)
     }
 
+    pub(crate) fn reviewer_cuts_history(&self) -> bool {
+        self.reviewer
+            .as_ref()
+            .is_ok_and(|reviewer| reviewer.reviewer_history_cutting)
+    }
+
+    fn reviewer_limit(&self, window: u64) -> u64 {
+        if self.reviewer_cuts_history() {
+            budget::limit(window)
+        } else {
+            window
+        }
+    }
+
+    pub(crate) fn reviewer_compact_tool(&self) -> Option<String> {
+        let arguments = serde_json::Map::from_iter([(
+            "note".to_owned(),
+            serde_json::Value::String(String::new()),
+        )]);
+        self.tools.values().find_map(|(_, tool, definition)| {
+            if self
+                .preamble
+                .as_ref()
+                .is_some_and(|preamble| preamble.off.contains(&definition.name))
+            {
+                return None;
+            }
+            tool.compaction_note(&arguments)
+                .map(|_| definition.name.clone())
+        })
+    }
+
     pub(super) fn budgeted_history(
         &self,
         under: &UnderReview<'_>,
@@ -771,6 +806,9 @@ impl Loop {
         let (fixed, window) = self.reviewer_budget(endpoint);
         let end = cut_for(&self.reviewed, under.id);
         let retained = self.reviewed.get(..end).unwrap_or_default();
+        if !self.reviewer_cuts_history() {
+            return (retained.to_vec(), std::collections::BTreeSet::new());
+        }
         let extra = crate::compaction::estimate(&under_item(
             under.prepared,
             &under.call.name,
@@ -806,6 +844,7 @@ impl Loop {
             .into_iter()
             .enumerate()
             .map(|(at, input)| Reviewed {
+                outcome: None,
                 shown: retained
                     .get(at)
                     .map_or_else(|| Shown::Call(under.id.clone()), |item| item.shown.clone()),
@@ -1014,7 +1053,7 @@ impl Loop {
                 None,
                 Ask::Second,
             );
-            if budget::size(&request, window) > budget::limit(window) {
+            if budget::size(&request, window) > self.reviewer_limit(window) {
                 let (_, cuts) = self.budgeted_history(under, &endpoint, note);
                 self.reset_reviewer_chains();
                 self.reviewer_cuts = cuts;
@@ -1098,7 +1137,7 @@ impl Loop {
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
             Ask::First,
         );
-        if budget::size(&request, window) > budget::limit(window) && !chain.is_empty() {
+        if budget::size(&request, window) > self.reviewer_limit(window) && !chain.is_empty() {
             let item = under_item(
                 under.prepared,
                 &under.call.name,
@@ -1480,7 +1519,13 @@ impl Loop {
             .reviewer
             .as_ref()
             .map_or(u64::MAX, |reviewer| reviewer.context_window);
-        if let Some(error) = budget::overflow(&request, window) {
+        let compact = self.reviewer_compact_tool();
+        if let Some(error) = budget::overflow(
+            &request,
+            window,
+            self.reviewer_cuts_history(),
+            compact.as_deref(),
+        ) {
             return Err(error);
         }
         self.send_provider(endpoint, request)
@@ -1497,26 +1542,9 @@ impl Loop {
         endpoint: &ReviewEndpoint,
         request: ModelRequest,
     ) -> Result<Reply, CallError> {
-        let window = self
-            .reviewer
-            .as_ref()
-            .map_or(u64::MAX, |reviewer| reviewer.context_window);
         let call = start_review_call(&endpoint.provider, self.reviewer_observe.as_ref(), &request);
         let mut reply = crate::cancel::run_cancellable(&self.cancel, call, &mut |_| {});
-        if let Err(CallError::Failed {
-            failure,
-            should_retry,
-            ..
-        }) = &mut reply
-            && failure.code == ErrorCode::ContextOverflow
-        {
-            let estimated = budget::size(&request, window);
-            let limit = budget::limit(window);
-            failure.message = format!(
-                "The provider refused the reviewer request as context_overflow (estimated {estimated} tokens, limit {limit}). A compaction clears the retained review history. Nobody judged the call."
-            );
-            *should_retry = Some(false);
-        }
+        budget::provider_overflow(&mut reply, self.reviewer_compact_tool().as_deref());
         reply
     }
 
@@ -1746,6 +1774,8 @@ pub(crate) struct Stage1Worker {
     pub(crate) cancel: Arc<TurnCancel>,
     /// Context ceiling enforced before starting a provider call.
     pub(crate) context_window: u64,
+    pub(crate) reviewer_history_cutting: bool,
+    pub(crate) compact_tool: Option<String>,
 }
 
 /// Runs prebuilt first-stage requests, one thread each inside a
@@ -1760,14 +1790,21 @@ pub(crate) fn fanout_stage1(
 ) -> Vec<Result<Reply, CallError>> {
     let mut calls = Vec::with_capacity(requests.len());
     for request in requests {
-        calls.push(match budget::overflow(&request, worker.context_window) {
-            Some(error) => Err(error),
-            None => Ok(start_review_call(
-                &worker.provider,
-                worker.observe.as_ref(),
+        calls.push(
+            match budget::overflow(
                 &request,
-            )),
-        });
+                worker.context_window,
+                worker.reviewer_history_cutting,
+                worker.compact_tool.as_deref(),
+            ) {
+                Some(error) => Err(error),
+                None => Ok(start_review_call(
+                    &worker.provider,
+                    worker.observe.as_ref(),
+                    &request,
+                )),
+            },
+        );
     }
     thread::scope(|scope| {
         let mut handles = Vec::with_capacity(calls.len());
@@ -1779,7 +1816,12 @@ pub(crate) fn fanout_stage1(
                     reason = "the error is the reviewer call's, returned unchanged"
                 )]
                 move || match call {
-                    Ok(call) => crate::cancel::run_cancellable(&worker.cancel, call, &mut |_| {}),
+                    Ok(call) => {
+                        let mut reply =
+                            crate::cancel::run_cancellable(&worker.cancel, call, &mut |_| {});
+                        budget::provider_overflow(&mut reply, worker.compact_tool.as_deref());
+                        reply
+                    }
                     Err(error) => Err(error),
                 },
             ));
