@@ -38,6 +38,7 @@ fn the_defaults_are_five_runs_a_ten_second_window_and_every_workload() {
             paging: None,
             skip_ten_turns: false,
             skip_rows: Vec::new(),
+            debug_all: false,
             base: None,
         })
     );
@@ -57,6 +58,7 @@ fn every_flag_sets_its_value() {
             paging: None,
             skip_ten_turns: false,
             skip_rows: Vec::new(),
+            debug_all: false,
             base: None,
         })
     );
@@ -683,6 +685,7 @@ fn skip_rows_filters_the_head_and_the_base_lists() {
     }
     // Debug runs keep the selection: no skipped row gets a debug run, and
     // the busy workload still does.
+    head.args.debug_all = true;
     let debug = debug::debug_workloads(&head.args);
     assert!(
         !debug.iter().any(|workload| workload.name == "paging"),

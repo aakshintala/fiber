@@ -684,14 +684,43 @@ impl Loop {
         self.judge_call_with_person_approval(tool, effects, false)
     }
 
-    /// Judges the prepared call with its exact tool declaration. The ordinary
-    /// path keeps the existing permission judge; only a mandatory person ask
-    /// uses the stricter evaluator.
+    /// Refuses a named restore using durable edit evidence, including inner
+    /// calls and approvals that were suspended by an older build.
+    pub(crate) fn restore_verdict(&self, _tool: &str, prepared: &Prepared) -> Option<Verdict> {
+        let targets = prepared.tool.restore_paths(&prepared.arguments);
+        let workspace = Path::new(&self.workspace);
+        let path = self
+            .compaction
+            .carry
+            .restore_guard
+            .refused(&targets, workspace, |call| {
+                let (_, tool, _) = self.tools.get(&call.name)?;
+                let arguments = call
+                    .repair
+                    .as_ref()
+                    .map(|repair| &repair.repaired)
+                    .or_else(|| call.arguments.as_object())?;
+                tool.edit_path(arguments)
+            })?;
+        Some(Verdict::Deny {
+            by: DecidedBy::RestoreGuard,
+            reason: "restore_after_failed_edits",
+            why: format!(
+                "Refused working-tree restore of {path}: its shown write and edit calls since the last compaction have no success line. Read the file and inspect its earlier uncommitted work before discarding anything."
+            ),
+        })
+    }
+
     fn judge_prepared_call(&self, tool: &str, prepared: &Prepared) -> Verdict {
-        if prepared.tool.requires_person_approval(&prepared.arguments) {
+        let verdict = if prepared.tool.requires_person_approval(&prepared.arguments) {
             self.judge_call_with_person_approval(tool, &prepared.effects, true)
         } else {
             self.judge_call(tool, &prepared.effects)
+        };
+        if matches!(verdict, Verdict::Deny { .. }) {
+            verdict
+        } else {
+            self.restore_verdict(tool, prepared).unwrap_or(verdict)
         }
     }
 
