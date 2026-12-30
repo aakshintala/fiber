@@ -559,7 +559,7 @@ fn breakdown_lines(head: Option<&results::Results>) -> Vec<String> {
         String::new(),
         "### Debug run".to_owned(),
         String::new(),
-        "Each timing and busy workload ran once more at `diagnostics.level: \"debug\"`; never a sample, never gated (`docs/performance.md`, \"Measuring\").".to_owned(),
+        "The terminal attach workload, or with `--debug-all` each timing, busy and streaming workload, ran again at `diagnostics.level: \"debug\"`; never a sample, never gated (`docs/performance.md`, \"Measuring\").".to_owned(),
         String::new(),
     ];
     match breakdown_rows(metric) {
