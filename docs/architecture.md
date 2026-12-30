@@ -161,7 +161,11 @@ the child command (`crates/main/src/delegates.rs`).
 2. `loop` is the only module that decides what happens next.
 3. Only `log` opens the session directory, holds the lock, or mints `seq`.
 4. `loop` never names a tool, a vendor or a provider. It reasons about what a
-   tool is allowed to do, never about which tool it is. An audit of the
+   tool is allowed to do, never about which tool it is. The reviewer history
+   renderer is the exception: it recognises `write` and `edit` solely to omit
+   and restore their text under the budget rule in `docs/permissions.md`,
+   "What it is shown" (D-3053-2). It does not decide permission by tool name.
+   An audit of the
    archived Zig tree found about 211 string literals naming
    built-in tools inside `src/core/` production code, plus a core enum listing
    every built-in by name

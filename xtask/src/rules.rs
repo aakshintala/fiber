@@ -2396,6 +2396,17 @@ fn loop_sites_with_tokens(
             continue;
         };
         let mut context = function_context(tokens, i);
+        // D-3053-2 requires these two tools' text fields to be recognised
+        // only in the reviewer history renderer, never permission dispatch.
+        if file.path == "crates/loop/src/reviewer/budget.rs"
+            && matches!(
+                context.as_str(),
+                "fn editable" | "fn cuts_to" | "fn history"
+            )
+            && matches!(name, "write" | "edit")
+        {
+            continue;
+        }
         if let Some((function, reason)) = label_context(file, tokens, i, name) {
             let label = match (file.path.as_str(), name) {
                 ("crates/loop/src/opening.rs", "shell") => Some("environment-template"),

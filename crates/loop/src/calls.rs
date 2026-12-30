@@ -891,8 +891,10 @@ impl Loop {
         } else {
             Vec::new()
         };
+        let mut cuts = self.reviewer_cuts.clone();
+        let mut reset_chains = false;
         let mut requests = Vec::new();
-        let mut metas: Vec<(ReviewerUse, usize, Vec<contract::provider::Input>)> = Vec::new();
+        let mut metas = Vec::new();
         for entry in pending.iter() {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
                 continue;
@@ -914,24 +916,35 @@ impl Loop {
                 None,
                 sent,
                 &chain,
+                &cuts,
             );
+            reset_chains |= sent.is_some() && built.request.previous_end.is_none();
             sent = Some(built.cut);
             chain = built.request.conversation.to_vec();
-            metas.push((built.reviewer_use, built.cut, chain.clone()));
+            cuts = built.cuts;
+            metas.push((built.reviewer_use, built.cut, chain.clone(), cuts.clone()));
             requests.push(built.request);
         }
+        if cuts != self.reviewer_cuts || reset_chains {
+            self.reset_reviewer_chains();
+        }
+        self.reviewer_sent = sent;
+        self.reviewer_chain = chain;
+        self.reviewer_cuts = cuts;
         let replies = fanout_stage1(&worker, requests);
-        let mut made = metas
-            .into_iter()
-            .zip(replies)
-            .map(|((reviewer_use, cut, chain), reply)| StagedStage1 {
-                sent: vec![reply],
-                cancelled: false,
-                second: None,
-                reviewer_use,
-                chain,
-                cut,
-            });
+        let mut made =
+            metas
+                .into_iter()
+                .zip(replies)
+                .map(|((reviewer_use, cut, chain, cuts), reply)| StagedStage1 {
+                    sent: vec![reply],
+                    cancelled: false,
+                    second: None,
+                    reviewer_use,
+                    chain,
+                    cut,
+                    cuts,
+                });
         let mut staged: Vec<Option<StagedStage1>> = Vec::with_capacity(pending.len());
         for entry in pending.iter() {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
@@ -943,9 +956,9 @@ impl Loop {
         // Phase C1: pre-send every second stage the first stages asked
         // for, in request order. Phase C2 writes everything back.
         self.prefetch_seconds(&pending, &mut staged, &endpoint, &prompt, turn)?;
-        // Phase C2 writes everything back in request order, then commits the
-        // cursor and full chain for the last request in the batch once.
-        self.write_back(&mut pending, staged, sent, chain, &endpoint, turn)
+        // Phase C2 writes everything back in request order. Prefetch owns any
+        // newer cut or cache reset; write-back must not restore Phase B's prefix.
+        self.write_back(&mut pending, staged, &endpoint, turn)
     }
 
     /// Phase A of a concurrent batch: classifies every call in order and
@@ -1242,8 +1255,13 @@ impl Loop {
             // The first stage asked for more: pre-send the second stage,
             // retrying and re-asking at most once each as the first stage
             // does.
+            let first_stage = if self.budgeted_history(&under, endpoint, None).1 == staged.cuts {
+                staged.chain.as_slice()
+            } else {
+                &[]
+            };
             let mut second = StagedSecond {
-                sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, &under, None)],
+                sent: vec![self.send_stage2(endpoint, prompt, first_stage, &under, None)],
                 cancelled: false,
             };
             let mut retries = 0;
@@ -1342,15 +1360,13 @@ impl Loop {
     /// pre-sent stage-2 `usage_recorded` lines and `permission_resolved`.
     /// Escalations are answered here in order, and a grant or rule
     /// installed by an answer re-classifies the remaining calls under
-    /// fresh rules. The shared cursor commits past the whole batch once,
-    /// after write-back. `None` unwinds on an idle deadline, as the
+    /// fresh rules. Cache state belongs to prefetch, which may have cut again
+    /// after a provider overflow. `None` unwinds on an idle deadline, as the
     /// serial path does.
     fn write_back(
         &mut self,
         pending: &mut [PendingCall],
         staged: Vec<Option<StagedStage1>>,
-        sent: Option<usize>,
-        chain: Vec<contract::provider::Input>,
         endpoint: &ReviewEndpoint,
         turn: &TurnId,
     ) -> Result<Option<DecidedBatch>, Error> {
@@ -1413,16 +1429,11 @@ impl Loop {
             // written, including for calls already decided — but a
             // decision line already written stays.
             if self.idle_left {
-                self.reviewer_sent = sent;
-                self.reviewer_chain = chain;
                 return Ok(None);
             }
             self.rejudge_remaining(not_yet_applied(&mut *pending, index))?;
             index += 1;
         }
-        // One commit past the whole batch, after write-back.
-        self.reviewer_sent = sent;
-        self.reviewer_chain = chain;
         Ok(Some(decided))
     }
 

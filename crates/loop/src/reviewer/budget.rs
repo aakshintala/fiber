@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{Reviewed, Shown, render_tool_call_text};
 
 /// The second pass's allowance is reserved by both passes.
-pub(super) fn allowance(window: u64) -> u64 {
+fn allowance(window: u64) -> u64 {
     32_768.min(window / 8)
 }
 
@@ -45,7 +45,7 @@ pub(super) fn overflow(
     overflow_at(request, window, limit(window))
 }
 
-pub(super) fn overflow_at(
+fn overflow_at(
     request: &ModelRequest,
     window: u64,
     limit: u64,
@@ -272,12 +272,19 @@ pub(super) fn history(
         let warning_size = crate::compaction::estimate(&unknown);
         let mut complete = true;
         let mut restored_calls = 0;
-        for item in reviewed.iter().skip(start) {
+        for (at, item) in reviewed.iter().enumerate().skip(start) {
+            // Uncut calls are already visible. Copy only missing text; a
+            // failed attempt to duplicate visible text must not mark it unknown.
+            if !cut.contains(&at) {
+                continue;
+            }
             if let Some(part) = editable(item).filter(|part| part.path == entry.path) {
-                let candidate = format!(
-                    "{text}{}\n",
-                    render_tool_call_text(&part.name, &part.arguments)
+                let agent_call = render_tool_call_text(&part.name, &part.arguments).replacen(
+                    "Tool call: ",
+                    "Agent call: ",
+                    1,
                 );
+                let candidate = format!("{text}{agent_call}\n");
                 let restored = Input::User {
                     text: candidate.clone(),
                     images: Vec::new(),

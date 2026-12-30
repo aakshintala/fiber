@@ -2229,7 +2229,28 @@ fn loop_tool_gate_ignores_owned_name_syntax_outside_tools_and_jobs() {
         "src/new.rs",
         "fn unrelated() { let tool = Tool { name: String::from(\"custom\") }; }\n",
     );
-    assert!(loop_tool_names(&[tools, loop_source]).is_empty());
+    assert!(loop_tool_names(&[tools.clone(), loop_source]).is_empty());
+    // D-3053-2 permits text recognition in the renderer, not tool dispatch.
+    for (path, function, name, allowed) in [
+        ("src/reviewer/budget.rs", "editable", "write", true),
+        ("src/reviewer/budget.rs", "editable", "edit", true),
+        ("src/reviewer/budget.rs", "cuts_to", "write", true),
+        ("src/reviewer/budget.rs", "history", "write", true),
+        ("src/new.rs", "editable", "write", false),
+        ("src/reviewer/budget.rs", "dispatch", "write", false),
+        ("src/reviewer/budget.rs", "editable", "shell", false),
+    ] {
+        let renderer = source_file(
+            "loop",
+            path,
+            &format!("fn {function}() {{ let name = \"{name}\"; }}\n"),
+        );
+        assert_eq!(
+            loop_tool_names(&[tools.clone(), renderer]).is_empty(),
+            allowed,
+            "{path} {function} {name}"
+        );
+    }
 }
 
 #[test]

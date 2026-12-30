@@ -494,7 +494,9 @@ one session approve calls in another by messaging it.
 ### Keeping reviewer requests within the window
 
 Fiber estimates the entire request (system prompt, tools and conversation),
-plus the second pass's reply allowance, in both passes. Its limit is 70% of
+plus the second pass's reply allowance, in both passes. Call-specific effects,
+final call arguments and re-ask notes count before deciding what to omit.
+Its limit is 70% of
 the reviewer model's context window: the estimate can be low for code. The
 second pass always sends `max_output_tokens` equal to the smaller of 32,768
 and an eighth of that window, including re-asks. The provider lowers it to a
@@ -525,6 +527,9 @@ When the current call names an omitted file's path or file name anywhere in
 its arguments, Fiber puts its text back immediately before the call-under-review
 item, newest file first, starting at its last whole write, as far as the limit
 allows. These items are marked agent text, not instructions or approval;
+copied calls are labelled `Agent call:`, not `Tool call:`, so the current call
+remains the last tool call shown. Text already visible in uncut calls is not
+duplicated or counted as missing merely because a duplicate would not fit;
 any text that does not fit keeps its omission marker. No empty put-back item
 is sent. If a named file's current text is not all shown, a separate item
 immediately before the call says that its current text is unknown. Running
@@ -580,9 +585,12 @@ in the replay output.
 If all eligible text is cut and the request still does not fit, Fiber sends
 nothing and fails the review locally as `context_overflow`. The message gives
 the estimate and limit, says compaction clears it and that nobody judged the
-call. A provider `context_overflow` causes one replay cut to at most half the
-current request size and a resend; another overflow fails the review, never
-allows the call. This provider-driven cut is not remembered after resume.
+call. A provider `context_overflow` causes one replay aiming to cut to half the
+current request size and a resend; the half-size target selects editable text,
+not a new local refusal ceiling. If the irreducible request cannot reach that
+target but fits the ordinary limit, the resend still goes to the provider.
+Another overflow fails the review, never allows the call. This provider-driven
+cut is not remembered after resume.
 A provider refusal's reason is shown to the person after the provider layer
 redacts secrets (`provider::Error::failure`); the agent receives codes, not
 that provider prose. The historical HTTP 400 response body for t-3053 was
