@@ -2016,7 +2016,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     let long_reply = "x".repeat(5_000);
     let mut session = session(
         vec![
-            said(&long_reply, 10),
+            said(&long_reply, TRIGGER),
             Scripted::text("The note."),
             Scripted::text("Done."),
         ],
@@ -2033,14 +2033,151 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
 
     let lines = session.lines();
-    // `docs/compaction.md`, "Automatic": the resumed estimate is over the
-    // trigger, so the step compacts before its first request: the note
-    // request, then the step's request from the new context.
+    // `docs/compaction.md`, "Automatic": the resumed context, measured by the
+    // inherited reply, is at the trigger, so the step compacts before its
+    // first request: the note request, then the step's request from the new context.
     lines
         .iter()
         .rposition(|line| line.kind() == EventKind::CompactionStarted)
         .expect("the resumed turn compacts before its first request");
     assert_eq!(session.requests_since(previous_requests).len(), 2);
+}
+
+#[test]
+fn a_resume_after_a_compaction_does_not_take_the_size_from_before_it() {
+    let mut session = session(
+        vec![
+            said("Done.", 4_700),
+            said("The note.", 4_800),
+            Scripted::text("The second note."),
+        ],
+        CompactionSettings {
+            enabled: false,
+            ..settings()
+        },
+    );
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    session
+        .inbox
+        .send(support::compaction("c_first", None))
+        .unwrap();
+    session.turn();
+
+    session.resume(Vec::new());
+    session
+        .inbox
+        .send(support::compaction("c_second", None))
+        .unwrap();
+    session.turn();
+
+    let lines = log::read(&session.dir).unwrap();
+    let sizes: Vec<u64> = of_kind(&lines, "compaction_completed")
+        .iter()
+        .map(|line| line.payload["tokens_before"].as_u64().unwrap())
+        .collect();
+    // No reply has measured the context the first compaction started, so the
+    // second size is the estimate of the conversation alone.
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert!(sizes[1] < 4_700, "{sizes:?}");
+}
+
+/// A reply with reasoning, measured 100 tokens short of the trigger.
+fn reasoned_below_the_trigger() -> Scripted {
+    with_tokens(reasoning_reply("Think.", "Done."), TRIGGER - 100, 0)
+}
+
+#[test]
+fn a_message_after_reasoning_is_pruned_still_counts_toward_the_trigger() {
+    let mut session = session(
+        vec![
+            reasoned_below_the_trigger(),
+            Scripted::text("The note."),
+            Scripted::text("Done."),
+        ],
+        settings(),
+    );
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+
+    // Resuming with one more tool changes the preamble, which drops
+    // the reasoning. The 500-token message takes the context over.
+    session.resume(vec![
+        weather(),
+        Arc::new(TestTool::reads("get_time", "noon")),
+    ]);
+    let looped = session.looped.take().unwrap();
+    session.looped = Some(looped.compaction(settings()));
+    let (outcome, lines) = run(&mut session, &"x".repeat(2_000));
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    assert_eq!(of_kind(&lines, "compaction_completed").len(), 1);
+}
+
+#[test]
+fn a_resume_after_reasoning_is_pruned_counts_the_messages_since_the_reply() {
+    let off = CompactionSettings {
+        enabled: false,
+        ..settings()
+    };
+    let mut session = session(
+        vec![
+            reasoned_below_the_trigger(),
+            failed(ErrorCode::AuthenticationFailed),
+            Scripted::text("The note."),
+        ],
+        off,
+    );
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    session.resume(Vec::new());
+    let (outcome, _) = run(&mut session, &"x".repeat(2_000));
+    assert_eq!(outcome, Some(TurnOutcome::Failed));
+
+    session.resume(Vec::new());
+    session
+        .inbox
+        .send(support::compaction("c_now", None))
+        .unwrap();
+    session.turn();
+
+    let lines = log::read(&session.dir).unwrap();
+    let size = of_kind(&lines, "compaction_completed")[0].payload["tokens_before"]
+        .as_u64()
+        .unwrap();
+    // The reply's 900 and the message's 500.
+    assert!(size >= 1_400, "{size}");
+}
+
+#[test]
+fn a_resume_takes_the_latest_reply_that_reported_no_input() {
+    let mut session = session(
+        vec![
+            said("Done.", 4_700),
+            said("Again.", 0),
+            Scripted::text("The note."),
+        ],
+        CompactionSettings {
+            enabled: false,
+            ..settings()
+        },
+    );
+    for prompt in ["one", "two"] {
+        let (outcome, _) = run(&mut session, prompt);
+        assert_eq!(outcome, Some(TurnOutcome::Completed));
+    }
+    session.resume(Vec::new());
+    session
+        .inbox
+        .send(support::compaction("c_now", None))
+        .unwrap();
+    session.turn();
+
+    let lines = log::read(&session.dir).unwrap();
+    let size = of_kind(&lines, "compaction_completed")[0].payload["tokens_before"]
+        .as_u64()
+        .unwrap();
+    // As in the live loop, the second reply measured the context.
+    assert!(size < 4_700, "{size}");
 }
 
 #[test]
