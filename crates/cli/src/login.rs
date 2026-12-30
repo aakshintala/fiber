@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
 use config::{
-    Config, CredentialFile, CredentialLock, Login, ProviderData, Secret, Sources,
+    Config, CredentialFile, CredentialLock, CredentialSource, Login, ProviderData, Secret, Sources,
     credential_labels, delete_credential_held, read_credential, read_secret, set_global_if_unset,
     store_credential, store_secret,
 };
@@ -849,17 +849,31 @@ fn no_reviewer_set(err: &mut dyn Write, name: &str) -> Result<(), CliError> {
 }
 
 /// Where a provider's key comes from when nothing is stored: the first
-/// source configured for one of its labels, in label order, then the one its
-/// own data declares, described without its secret.
-fn declared_source(config: &Config, provider: &ProviderData) -> Option<String> {
-    let source = config
-        .credentials()
-        .credential_sources(&provider.name)
+/// source that holds one, configured for one of its labels in label order,
+/// then the one its own data declares for the label `default`, described
+/// without its secret. An unset or empty variable and a missing file hold no
+/// key; a command is never run, so it counts.
+fn declared_source(
+    config: &Config,
+    provider: &ProviderData,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<String> {
+    let configured = config.credentials().credential_sources(&provider.name);
+    let own = provider
+        .credential_from
+        .credential()
+        .filter(|_| configured.iter().all(|(label, _)| label != "default"))
+        .cloned();
+    configured
         .into_iter()
-        .next()
         .map(|(_, declared)| declared)
-        .or_else(|| provider.credential_from.credential().cloned())?;
-    Some(source.describe())
+        .chain(own)
+        .find(|source| match source {
+            CredentialSource::Env(var) => env(var).is_some_and(|value| !value.is_empty()),
+            CredentialSource::File(file) => file.is_file(),
+            CredentialSource::Command { .. } => true,
+        })
+        .map(|source| source.describe())
 }
 
 /// Deletes a stored label and clears the matching global selection under its lock.
@@ -887,6 +901,7 @@ pub(crate) fn logout(
     home: &Path,
     providers: &Providers,
     config: &Config,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
     err: &mut dyn Write,
 ) -> Result<(), CliError> {
     let Some(name) = provider else {
@@ -896,7 +911,7 @@ pub(crate) fn logout(
     let stored = stored_name(data);
     let labels = credential_labels(home, stored)?;
     if labels.is_empty() {
-        return Err(match declared_source(config, data) {
+        return Err(match declared_source(config, data, env) {
             Some(origin) => CliError::KeyFromElsewhere {
                 name: name.to_owned(),
                 origin,
@@ -1112,7 +1127,8 @@ pub fn run_logout(provider: Option<&str>, target: LogoutTarget<'_>) -> i32 {
             let (providers, config, notices) = logout_inventory(&home, workspace)?;
             let mut err = io::stderr();
             crate::config::print_notices(&mut err, &notices);
-            logout(provider, target, &home, &providers, &config, &mut err)
+            let env = |var: &str| std::env::var_os(var);
+            logout(provider, target, &home, &providers, &config, &env, &mut err)
         });
     finish(ran)
 }

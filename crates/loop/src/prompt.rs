@@ -833,7 +833,7 @@ pub(crate) fn definitions_notice(
         "Tool definitions declared in full are about {} tokens, over 10% of the {window}-token context window. Largest: {largest}. Leave tools out with `tools.disabled` in an MCP server's or extension's configuration",
         total / 4,
     );
-    message.push_str(if search_on {
+    message.push_str(if supported && search_on {
         ", or defer one with `tools.\"<name>\".deferred`."
     } else {
         "."

@@ -799,7 +799,13 @@ fn logout_prints_a_configuration_notice_and_keeps_its_status() {
 fn a_key_from_the_environment_is_named_and_the_exit_is_non_zero() {
     let setup = Setup::new_with_fl_root();
     setup.install_provider("acme", None, Some(json!({"env": "ACME_API_KEY"})));
-    let run = setup.login_run_with_input(&["logout", "acme"], "");
+    let mut command = setup.login_command(&["logout", "acme"]);
+    command
+        .env("ACME_API_KEY", KEY)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let run = setup.run_piped(&mut command, &["logout", "acme"], "");
     assert_eq!(run.code, Some(1));
     assert_eq!(
         run.stderr,

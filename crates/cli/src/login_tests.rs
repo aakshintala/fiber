@@ -243,6 +243,8 @@ impl Setup {
             &self.home(),
             &self.providers(),
             &self.config(),
+            // Every variable is set but the one a test names as never set.
+            &|var| (var != "FIBER_TEST_NEVER_SET").then(|| "sk-env".into()),
             &mut err,
         );
         (result, String::from_utf8(err).unwrap())
@@ -818,18 +820,25 @@ fn logout_without_a_provider_is_a_usage_error() {
 
 #[test]
 fn a_key_from_the_environment_a_file_or_a_command_is_named_and_not_removed() {
+    let elsewhere = fakes::TempDir::new("fiber-login-key-file");
+    let key_file = elsewhere.path().join("key");
+    fs::write(&key_file, KEY).unwrap();
     for (source, named) in [
         (
             json!({"env": "ACME_KEY"}),
-            "acme's key comes from the environment variable ACME_KEY; fiber logout cannot remove it",
+            "acme's key comes from the environment variable ACME_KEY; fiber logout cannot remove it"
+                .to_owned(),
         ),
         (
-            json!({"file": "/etc/acme.key"}),
-            "acme's key comes from the file /etc/acme.key; fiber logout cannot remove it",
+            json!({"file": key_file}),
+            format!(
+                "acme's key comes from the file {}; fiber logout cannot remove it",
+                key_file.display()
+            ),
         ),
         (
             json!({"command": ["pass", "show", "sk-live-secret-arg"]}),
-            "acme's key comes from the command pass; fiber logout cannot remove it",
+            "acme's key comes from the command pass; fiber logout cannot remove it".to_owned(),
         ),
     ] {
         let setup = Setup::new();
@@ -2480,4 +2489,33 @@ fn login_names_no_omission_when_the_configuration_does_not_load() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("config.json"), "{").unwrap();
     assert!(!names_omission(&loading()));
+}
+
+#[test]
+fn a_declared_variable_that_is_unset_is_no_credential_to_blame() {
+    let setup = Setup::new();
+    setup.install("acme", None, Some(json!({"env": "FIBER_TEST_NEVER_SET"})));
+    let e = failed(setup.logout_target(Some("acme"), LogoutTarget::All).0);
+    assert!(
+        matches!(e, CliError::NoStoredCredential { ref name } if name == "acme"),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn a_configured_default_replaces_the_providers_own_source_even_when_it_holds_no_key() {
+    let setup = Setup::new();
+    setup.install("acme", None, Some(json!({"env": "OWN_KEY"})));
+    fs::write(
+        setup.home().join("config.json"),
+        r#"{"providers": {"acme": {"credentials": {
+            "default": {"env": "FIBER_TEST_NEVER_SET"}
+        }}}}"#,
+    )
+    .unwrap();
+    let e = failed(setup.logout(Some("acme")).0);
+    assert!(
+        matches!(e, CliError::NoStoredCredential { ref name } if name == "acme"),
+        "{e:?}"
+    );
 }

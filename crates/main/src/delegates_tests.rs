@@ -462,6 +462,13 @@ fn a_bad_level_on_a_valid_model_names_its_levels_before_the_roles_and_references
     let levels =
         "The thinking level `medium` is not one model `fake/m` takes: it takes `low`, `high`.";
     assert_eq!(reason, levels);
+    let Err(two) = (resolve.lookup)("fiber:fake/m:high:low") else {
+        panic!("two levels resolve");
+    };
+    assert_eq!(
+        two,
+        "`fiber:fake/m:high:low` names two thinking levels, `high` and `low`; name one."
+    );
     let closest = (resolve.closest)(typed);
     assert_eq!(closest.len(), 3, "{closest:?}");
     assert!(
