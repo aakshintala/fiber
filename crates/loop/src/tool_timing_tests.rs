@@ -755,6 +755,25 @@ impl ProbeTool {
 }
 
 impl Tool for ProbeTool {
+    fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+        (self.name == "edit")
+            .then(|| {
+                arguments
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .flatten()
+    }
+
+    fn restore_paths(&self, arguments: &Map<String, Value>) -> Vec<std::path::PathBuf> {
+        if arguments.get("command").and_then(Value::as_str) == Some("git restore -- person.txt") {
+            vec![lock(&self.dir).as_ref().unwrap().join("person.txt")]
+        } else {
+            Vec::new()
+        }
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: self.name.clone(),
@@ -2921,7 +2940,7 @@ fn a_resumed_credential_deny_refuses_in_its_segment() {
 fn a_resumed_restore_approval_preserves_failed_edit_evidence() {
     let tool = Arc::new(ProbeTool::executes("shell", "git restore -- person.txt"));
     let (mut world, rules) = Arrangement::new()
-        .tool(Arc::clone(&tool))
+        .tools(vec![Arc::new(ProbeTool::reads("edit")), Arc::clone(&tool)])
         .script(vec![tool_answer(
             "shell",
             json!({"command": "git restore -- person.txt"}),

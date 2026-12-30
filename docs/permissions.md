@@ -135,7 +135,11 @@ line. The guard reads durable session events, including inner calls and replay
 on resume, not the text sent to the reviewer. It applies even when a rule,
 a person, a disabled reviewer or the reviewer would otherwise allow the call.
 The refusal tells the agent to read the file and inspect earlier uncommitted
-work before discarding anything.
+work before discarding anything. Tools declare attempted edit paths and named
+working-tree restore paths; the shell alone interprets command text. The loop
+matches those declarations against the session's requested calls and successful
+file-change paths, resolving existing symlinks for all three. A symlink alias
+therefore neither bypasses a refusal nor hides a successful edit.
 
 This includes file arguments with or without `--`, options and a source commit.
 A `git restore --staged` without `--worktree` is judged as before. A file with

@@ -43,6 +43,13 @@ use log::Log;
 struct Named(&'static str, &'static str);
 
 impl Tool for Named {
+    fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+        arguments
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: self.0.to_owned(),
@@ -512,6 +519,17 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
         workspace: PathBuf,
     }
     impl Tool for RestoreProbe {
+        fn edit_path(&self, arguments: &Map<String, Value>) -> Option<String> {
+            (self.name == "repair").then(|| arguments["path"].as_str().unwrap().to_owned())
+        }
+        fn restore_paths(&self, _: &Map<String, Value>) -> Vec<PathBuf> {
+            if self.name == "discard" {
+                vec![self.workspace.join("person.txt")]
+            } else {
+                Vec::new()
+            }
+        }
+
         fn definition(&self) -> ToolDefinition {
             ToolDefinition {
                 name: self.name.into(),
@@ -522,7 +540,7 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
             }
         }
         fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
-            if self.name == "edit" {
+            if self.name == "repair" {
                 let mut effects = reads();
                 effects.declared = declared(&[Effect::Writes], Some(&["person.txt"]));
                 Ok(effects)
@@ -531,7 +549,7 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
             }
         }
         fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
-            if self.name == "edit" {
+            if self.name == "repair" {
                 Output {
                     error: Some(Failure {
                         code: ErrorCode::InvalidArguments,
@@ -593,13 +611,13 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
     };
     looped.provider = Arc::new(fakes::ScriptedProvider::new(vec![
         scripted_call(
-            "edit",
+            "repair",
             json!({"path": "person.txt", "edits": [{"old_text": "missing", "new_text": "replacement"}]}),
         ),
-        scripted_call("shell", json!({"command": "git restore -- person.txt"})),
+        scripted_call("discard", json!({"command": "git restore -- person.txt"})),
         fakes::Scripted::text("done"),
     ]));
-    let tools: Vec<(String, Arc<dyn Tool>)> = ["edit", "shell"]
+    let tools: Vec<(String, Arc<dyn Tool>)> = ["repair", "discard"]
         .into_iter()
         .map(|name| {
             (
@@ -673,6 +691,86 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
     );
 }
 
+fn requested_edit_path(call: &ToolCallRequested) -> Option<String> {
+    call.arguments
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+}
+
+#[test]
+fn restore_guard_matches_symlink_edit_and_success_paths_after_resume() {
+    use contract::events::FileChange;
+    for successful in [false, true] {
+        let (mut looped, home, workspace, _) = start(Arc::new(FakeRules::default()));
+        std::fs::write(workspace.join("person.txt"), "earlier work").unwrap();
+        std::os::unix::fs::symlink("person.txt", workspace.join("alias.txt")).unwrap();
+        std::os::unix::fs::symlink(&workspace, workspace.join("directory")).unwrap();
+        let action = ActionId("a_alias_edit".into());
+        looped
+            .write(
+                &contract::events::Event::ToolCallRequested(ToolCallRequested {
+                    name: "edit".into(),
+                    arguments: json!({"path": "alias.txt"}),
+                    provider_id: None,
+                    repair: None,
+                    ran_by: None,
+                    provider_item: None,
+                }),
+                None,
+                Some(&action),
+            )
+            .unwrap();
+        let mut done = crate::completion::completed(String::new(), None);
+        if successful {
+            done.changes = Some(vec![FileChange {
+                path: "person.txt".into(),
+                added: 1,
+                removed: 1,
+            }]);
+        } else {
+            done.status = contract::events::CallStatus::Failed;
+        }
+        looped
+            .write(
+                &contract::events::Event::ToolCallCompleted(done),
+                None,
+                Some(&action),
+            )
+            .unwrap();
+        for resumed in [false, true] {
+            if resumed {
+                let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
+                looped.compaction.carry = crate::conversation::rebuild_and_sent(
+                    &lines,
+                    "fake/model",
+                    &std::collections::HashSet::new(),
+                    Default::default(),
+                )
+                .unwrap()
+                .3;
+            }
+            for path in [
+                "person.txt",
+                "alias.txt",
+                "directory/person.txt",
+                "directory/alias.txt",
+            ] {
+                assert_eq!(
+                    looped
+                        .compaction
+                        .carry
+                        .restore_guard
+                        .refused(&[workspace.join(path)], &workspace, requested_edit_path,)
+                        .is_some(),
+                    !successful,
+                    "success={successful}, resumed={resumed}: {path}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn restore_guard_uses_durable_edit_evidence_across_resume() {
     use contract::events::{CallStatus, Event, FileChange};
@@ -736,33 +834,7 @@ fn restore_guard_uses_durable_edit_evidence_across_resume() {
             looped
                 .write(&Event::ToolCallCompleted(failed), None, Some(&later))
                 .unwrap();
-            let commands = [
-                ("git restore -- person.txt", true),
-                ("git restore person.txt", true),
-                ("git checkout -- person.txt", true),
-                ("git checkout person.txt", true),
-                ("git checkout -f HEAD -- person.txt", true),
-                ("git checkout HEAD person.txt", true),
-                ("git checkout HEAD -- person.txt", true),
-                ("git restore --source HEAD --worktree person.txt", true),
-                ("git restore -sHEAD -W -- person.txt", true),
-                (
-                    "git restore --staged --worktree --source=HEAD -- person.txt",
-                    true,
-                ),
-                ("git restore -SW person.txt", true),
-                ("git restore -- './person.txt'", true),
-                ("git -C . restore -- person.txt", true),
-                ("git -C. restore -- person.txt", true),
-                ("git -C '' restore -- person.txt", true),
-                ("printf ready; git restore -- person.txt", true),
-                ("git restore --source=HEAD -- person.txt", true),
-                ("git restore --staged person.txt", false),
-                ("git restore -S -- person.txt", false),
-                ("git restore -- other.txt", false),
-                ("git restore -- .", false),
-                ("git stash", false),
-            ];
+            let targets = [("person.txt", true), ("other.txt", false), (".", false)];
             for resumed in [false, true] {
                 if resumed {
                     let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
@@ -777,17 +849,17 @@ fn restore_guard_uses_durable_edit_evidence_across_resume() {
                     // Reviewer text is not the source of the guard's evidence.
                     looped.reviewed.clear();
                 }
-                for (command, destructive) in commands {
+                for (path, destructive) in targets {
                     let expected = destructive && outcome != Some(CallStatus::Completed);
-                    let refused = looped
-                        .compaction
-                        .carry
-                        .restore_guard
-                        .refused(command, &workspace, &workspace);
+                    let refused = looped.compaction.carry.restore_guard.refused(
+                        &[workspace.join(path)],
+                        &workspace,
+                        requested_edit_path,
+                    );
                     assert_eq!(
                         refused.is_some(),
                         expected,
-                        "{tool}: {outcome:?}, resumed={resumed}: {command}"
+                        "{tool}: {outcome:?}, resumed={resumed}: {path}"
                     );
                 }
             }
@@ -799,13 +871,12 @@ fn restore_guard_uses_durable_edit_evidence_across_resume() {
 fn restore_guard_compaction_and_no_change_success_do_not_invent_edit_evidence() {
     use contract::events::{CompactionCompleted, Event};
     let (mut looped, _home, workspace, _) = start(Arc::new(FakeRules::default()));
-    let command = "git restore -- person.txt";
     assert_eq!(
-        looped
-            .compaction
-            .carry
-            .restore_guard
-            .refused(command, &workspace, &workspace),
+        looped.compaction.carry.restore_guard.refused(
+            &[workspace.join("person.txt")],
+            &workspace,
+            requested_edit_path
+        ),
         None
     );
     let action = ActionId("a_no_change".into());
@@ -835,7 +906,11 @@ fn restore_guard_compaction_and_no_change_success_do_not_invent_edit_evidence() 
             .compaction
             .carry
             .restore_guard
-            .refused(command, &workspace, &workspace)
+            .refused(
+                &[workspace.join("person.txt")],
+                &workspace,
+                requested_edit_path
+            )
             .is_some()
     );
     for outcome in [Outcome::Failed, Outcome::Completed] {
@@ -857,7 +932,11 @@ fn restore_guard_compaction_and_no_change_success_do_not_invent_edit_evidence() 
                 .compaction
                 .carry
                 .restore_guard
-                .refused(command, &workspace, &workspace)
+                .refused(
+                    &[workspace.join("person.txt")],
+                    &workspace,
+                    requested_edit_path
+                )
                 .is_some(),
             outcome == Outcome::Failed
         );
@@ -912,8 +991,11 @@ fn codemode_inner_restore_cannot_discard_work_after_a_failed_edit() {
             Output::default()
         }
     }
-    struct Shell;
+    struct Shell(PathBuf);
     impl Tool for Shell {
+        fn restore_paths(&self, _: &Map<String, Value>) -> Vec<PathBuf> {
+            vec![self.0.join("person.txt")]
+        }
         fn definition(&self) -> ToolDefinition {
             ToolDefinition {
                 name: "shell".into(),
@@ -935,7 +1017,7 @@ fn codemode_inner_restore_cannot_discard_work_after_a_failed_edit() {
             panic!("inner restore discarded earlier work")
         }
     }
-    let (mut looped, _home, _, _) = start(Arc::new(FakeRules::default()));
+    let (mut looped, _home, workspace, _) = start(Arc::new(FakeRules::default()));
     looped
         .write(
             &Event::ToolCallRequested(ToolCallRequested {
@@ -952,7 +1034,14 @@ fn codemode_inner_restore_cannot_discard_work_after_a_failed_edit() {
         .unwrap();
     looped.tools = register(vec![
         ("builtin".into(), Arc::new(CodeMode) as Arc<dyn Tool>),
-        ("builtin".into(), Arc::new(Shell) as Arc<dyn Tool>),
+        (
+            "builtin".into(),
+            Arc::new(Shell(workspace)) as Arc<dyn Tool>,
+        ),
+        (
+            "builtin".into(),
+            Arc::new(Named("edit", "Edit declaration.")) as Arc<dyn Tool>,
+        ),
     ])
     .0;
     looped.provider = Arc::new(fakes::ScriptedProvider::new(vec![

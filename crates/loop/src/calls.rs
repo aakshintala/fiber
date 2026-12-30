@@ -686,32 +686,29 @@ impl Loop {
 
     /// Refuses a named restore using durable edit evidence, including inner
     /// calls and approvals that were suspended by an older build.
-    pub(crate) fn restore_verdict(&self, tool: &str, prepared: &Prepared) -> Option<Verdict> {
-        if tool == contract::tool::COMMAND_RUNNER
-            && let Some(command) = prepared.arguments.get("command").and_then(Value::as_str)
-        {
-            let workspace = Path::new(&self.workspace);
-            let directory = prepared
-                .arguments
-                .get("workdir")
-                .and_then(Value::as_str)
-                .map_or_else(|| workspace.to_path_buf(), |path| workspace.join(path));
-            if let Some(path) = self
-                .compaction
-                .carry
-                .restore_guard
-                .refused(command, &directory, workspace)
-            {
-                return Some(Verdict::Deny {
-                    by: DecidedBy::RestoreGuard,
-                    reason: "restore_after_failed_edits",
-                    why: format!(
-                        "Refused working-tree restore of {path}: its shown write and edit calls since the last compaction have no success line. Read the file and inspect its earlier uncommitted work before discarding anything."
-                    ),
-                });
-            }
-        }
-        None
+    pub(crate) fn restore_verdict(&self, _tool: &str, prepared: &Prepared) -> Option<Verdict> {
+        let targets = prepared.tool.restore_paths(&prepared.arguments);
+        let workspace = Path::new(&self.workspace);
+        let path = self
+            .compaction
+            .carry
+            .restore_guard
+            .refused(&targets, workspace, |call| {
+                let (_, tool, _) = self.tools.get(&call.name)?;
+                let arguments = call
+                    .repair
+                    .as_ref()
+                    .map(|repair| &repair.repaired)
+                    .or_else(|| call.arguments.as_object())?;
+                tool.edit_path(arguments)
+            })?;
+        Some(Verdict::Deny {
+            by: DecidedBy::RestoreGuard,
+            reason: "restore_after_failed_edits",
+            why: format!(
+                "Refused working-tree restore of {path}: its shown write and edit calls since the last compaction have no success line. Read the file and inspect its earlier uncommitted work before discarding anything."
+            ),
+        })
     }
 
     fn judge_prepared_call(&self, tool: &str, prepared: &Prepared) -> Verdict {
