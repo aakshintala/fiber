@@ -1,6 +1,6 @@
-//! The debug pass (`docs/performance.md`, "Measuring"): each timing
-//! workload, each busy workload and the streaming workload run once more
-//! in a home whose `diagnostics.level` is `debug`, and the diagnostic-log
+//! The debug pass (`docs/performance.md`, "Measuring"): the attach
+//! workload, or with `--debug-all` each timing workload, each busy
+//! workload and the streaming workload, runs again in a home whose `diagnostics.level` is `debug`, and the diagnostic-log
 //! lines its homes wrote are tallied per operation. The pass is never a
 //! sample: its numbers are reported and never gated.
 
@@ -59,14 +59,19 @@ fn attach_spans(samples: idle::Samples) -> idle::Samples {
         .collect()
 }
 
-/// The workloads the debug pass repeats, in selection order: each timing
-/// workload, each busy workload and the streaming workload. `fsyncs` is
-/// not among them: it runs once, under strace, and rewrites `config.json`.
+/// The workloads the debug pass repeats, in selection order: the attach
+/// workload, whose spans the performance document uses, or with
+/// `--debug-all` each timing workload, each busy workload and the streaming
+/// workload. `fsyncs` is never among them: it runs once, under strace, and
+/// rewrites `config.json`.
 pub(crate) fn debug_workloads(args: &crate::Args) -> Vec<&'static idle::Workload> {
     crate::selected(args)
         .into_iter()
         .map(|(workload, _, _)| workload)
         .filter(|workload| {
+            if !args.debug_all {
+                return workload.name == crate::attach::SAMPLED[0].name;
+            }
             workload.timing
                 || busy::WORKLOADS
                     .iter()
