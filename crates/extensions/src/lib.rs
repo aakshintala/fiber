@@ -105,7 +105,7 @@ pub use lua_provider::{
     CredentialPair, LoggedIn, LoginMethod, LuaProvider, ModelsArg, Quota, QuotaEntry,
     REFRESH_BEFORE, StoredLogin, Window, WindowUse,
 };
-pub use manage::{Item, MovedTag, Plan, Request, plan, plan_with_release_commit};
+pub use manage::{Item, MovedTag, Plan, ProcessCheck, Request, plan, plan_with_release_commit};
 pub use oauth::{Browser, SystemBrowser};
 pub use prepare::{Observe, platform};
 pub use providers::{

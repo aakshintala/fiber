@@ -105,6 +105,50 @@ impl Item {
     pub fn carries(&self) -> Vec<String> {
         carries(self.staged(), &self.manifest)
     }
+
+    /// The check to run after the commit, for a package whose manifest has
+    /// a `process` key and whose files the commit puts in place.
+    pub fn process_check(&self) -> Option<ProcessCheck> {
+        (self.manifest.process.is_some() && !self.is_retained()).then(|| ProcessCheck {
+            name: self.name.clone(),
+            dir: self.paths.target.clone(),
+            declares: !self.providers.is_empty()
+                || self.manifest.prompt.is_some()
+                || self.manifest.opening.is_some(),
+        })
+    }
+}
+
+/// A package with a `process` key, to look at once it is installed.
+pub struct ProcessCheck {
+    /// Its name.
+    pub name: String,
+    dir: PathBuf,
+    declares: bool,
+}
+
+impl ProcessCheck {
+    /// Whether the installed package holds nothing Fiber loads: no
+    /// `init.lua`, provider, skill, prompt, theme, TUI script, prompt file
+    /// or opening files. Its install step has run by then.
+    pub fn does_nothing(&self) -> bool {
+        let holds = |sub: &str, wanted: fn(&Path) -> bool| {
+            fs::read_dir(self.dir.join(sub))
+                .is_ok_and(|entries| entries.flatten().any(|entry| wanted(&entry.path())))
+        };
+        let skill: fn(&Path) -> bool = |path| path.join("SKILL.md").is_file();
+        !self.declares
+            && !self.dir.join("init.lua").is_file()
+            && !self.dir.join("tui/init.lua").is_file()
+            && !holds("skills", skill)
+            && !holds("prompts", skill)
+            && !holds("themes", |path| {
+                path.extension().is_some_and(|ext| ext == "json")
+            })
+            && !holds("providers", |path| {
+                path.extension().is_some_and(|ext| ext == "lua")
+            })
+    }
 }
 
 /// What the package in `dir` carries, one line each, such as `skills: a, b`:
