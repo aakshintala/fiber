@@ -5512,3 +5512,17 @@ fn a_failed_tool_compaction_with_questions_writes_the_taken_lines() {
     );
     drop(tool);
 }
+
+#[test]
+fn a_sixth_tool_compaction_in_a_row_fails_the_turn() {
+    let mut script: Vec<Scripted> = (0..7).map(|_| calling(&["wrapup"], 500)).collect();
+    script.push(said("Done.", 50));
+    let mut session = tool_session(script, vec![wrapping("wrapup", "Tool note.")]);
+
+    let (_, lines) = run(&mut session, "hi");
+
+    assert_eq!(of_kind(&lines, "compaction_completed").len(), 5);
+    let last = lines.last().unwrap();
+    assert_eq!(last.payload["outcome"], "failed", "{:?}", last.payload);
+    assert_eq!(last.payload["error"]["code"], "compacted_too_often");
+}
