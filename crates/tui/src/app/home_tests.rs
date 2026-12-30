@@ -10007,3 +10007,44 @@ fn a_refused_archive_is_forgotten_while_another_still_waits() {
     drawn(&mut app);
     assert_eq!(app.focused(), None);
 }
+
+/// The draft's typed text.
+fn typed(app: &App) -> String {
+    app.draft
+        .content()
+        .into_iter()
+        .map(|part| match part {
+            contract::commands::SentPart::Text { text } => text,
+            contract::commands::SentPart::Image { .. } => String::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn home_keeps_typed_text_across_alt_0_and_row_focus() {
+    use crate::stroke::Stroke;
+    let mut app = home_with(80, 24, launch());
+    two_rows(&mut app);
+    drawn(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    let mut press = |app: &mut App, name: &str| {
+        app.on_press(Stroke::parse(name).unwrap(), now);
+    };
+    for name in ["a", "b"] {
+        press(&mut app, name);
+    }
+    press(&mut app, "alt+0");
+    let after_alt_0 = typed(&app);
+    press(&mut app, "ctrl+u");
+    press(&mut app, "up");
+    drawn(&mut app);
+    assert!(app.focused().is_some(), "a row has focus");
+    for name in ["k", "i", "t", "e"] {
+        press(&mut app, name);
+    }
+    assert_eq!(
+        (after_alt_0.as_str(), typed(&app).as_str()),
+        ("ab", "kite"),
+        "(draft after alt+0, draft after typing on a row)"
+    );
+}
