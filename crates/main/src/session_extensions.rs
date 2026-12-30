@@ -110,7 +110,7 @@ pub(crate) fn missing_hooks(
     if !matches!(state, extensions::HooksState::MissingBlocking { .. }) {
         return Ok(());
     }
-    // An unreadable list says nothing about what is installed.
+    // A list another process holds says nothing about what is installed.
     if let Some((code, message)) = extensions.inventory_failure() {
         return Err(failed(code, message));
     }
