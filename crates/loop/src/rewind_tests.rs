@@ -2051,7 +2051,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
     let (tx, rx) = std::sync::mpsc::channel();
     let _tx = tx;
     let rules: std::sync::Arc<dyn contract::rules::Rules> = std::sync::Arc::new(NoRules);
-    Loop::rewound(
+    let forked = Loop::rewound(
         crate::Session {
             log,
             provider: std::sync::Arc::new(fakes::ScriptedProvider::new(Vec::new())),
@@ -2093,6 +2093,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         },
     )
     .unwrap();
+    assert_eq!(forked.chosen, Some(contract::ThinkingLevel::High));
     let kinds: Vec<EventKind> = log::read(&dir)
         .unwrap()
         .iter()
