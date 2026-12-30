@@ -1960,8 +1960,8 @@ An install from a git address needs a version tag (see [Versions](#versions)).
 
 Fiber does not read a manifest's `process` key. When a package has one and
 holds no `init.lua`, provider, skill, prompt, theme, TUI script, prompt file or
-opening files, `install` and `update` say it will do nothing, and still install
-it.
+opening files once installed, after any install step, `install` and `update`
+say it will do nothing. It stays installed.
 
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in
