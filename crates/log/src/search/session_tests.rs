@@ -713,8 +713,8 @@ fn the_name_is_the_latest_named_else_the_first_prompt() {
     let found = run("needle", &fx.dir("s_80534a5aa724e3ef"));
     assert_eq!(found.hits[0].name, "one needle");
 
-    // A first turn with no message gives an empty name, never a later
-    // turn's.
+    // A first turn with no message, as after `/compact`, leaves the name
+    // to the next turn's.
     let third = fx.log("s_7b8539d67beca0e3");
     fx.add(
         &third,
@@ -723,7 +723,7 @@ fn the_name_is_the_latest_named_else_the_first_prompt() {
     );
     fx.add(&third, "turn_started", prompt("later needle"));
     let found = run("needle", &fx.dir("s_7b8539d67beca0e3"));
-    assert_eq!(found.hits[0].name, "");
+    assert_eq!(found.hits[0].name, "later needle");
 }
 
 #[test]

@@ -889,7 +889,7 @@ fn the_first_prompt_joins_its_text_parts_and_skips_other_items() {
 }
 
 #[test]
-fn a_first_turn_without_a_message_leaves_no_name_to_fall_back_on() {
+fn a_first_turn_without_a_message_leaves_the_name_to_the_first_prompt() {
     let mut w = world();
     w.start();
     w.feed(
@@ -899,7 +899,7 @@ fn a_first_turn_without_a_message_leaves_no_name_to_fall_back_on() {
     );
     w.finish();
     w.prompt("later");
-    assert_eq!(w.status().name, "");
+    assert_eq!(w.status().name, "later");
 }
 
 fn direct_prompt_log(name: &str) -> (fakes::TempDir, log::Log) {
@@ -926,10 +926,10 @@ fn append_prompt_turn(log: &log::Log, turn_id: &str, input: Vec<contract::events
 }
 
 #[test]
-fn a_direct_log_keeps_an_initial_empty_turn_as_an_empty_first_prompt() {
+fn a_direct_log_takes_no_first_prompt_from_an_empty_turn() {
     let (_root, log) = direct_prompt_log("status-first-prompt-empty");
     append_prompt_turn(&log, "t_1", Vec::new());
-    assert_eq!(super::first_prompt(log.dir()), Some(String::new()));
+    assert_eq!(super::first_prompt(log.dir()), None);
 }
 
 #[test]
@@ -955,33 +955,6 @@ fn a_direct_log_does_not_treat_a_non_driver_message_as_an_empty_first_prompt() {
             changed_by: None,
         }],
     );
-    assert_eq!(super::first_prompt(log.dir()), None);
-}
-
-#[test]
-fn a_direct_log_does_not_use_a_later_empty_turn_as_its_first_prompt() {
-    use contract::events::InputItem;
-    use contract::shapes::{ContentPart, Origin, Sender};
-
-    let (_root, log) = direct_prompt_log("status-first-prompt-later-empty");
-    append_prompt_turn(
-        &log,
-        "t_1",
-        vec![InputItem::Message {
-            content: vec![ContentPart::Text {
-                text: "extension context".into(),
-            }],
-            sender: Sender {
-                origin: Origin::Extension {
-                    extension: "test".into(),
-                },
-                command_id: None,
-            },
-            git: None,
-            changed_by: None,
-        }],
-    );
-    append_prompt_turn(&log, "t_2", Vec::new());
     assert_eq!(super::first_prompt(log.dir()), None);
 }
 

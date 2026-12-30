@@ -485,6 +485,14 @@ impl App {
         })
     }
 
+    /// `go_home` with home already on screen: the draft stays. An open
+    /// the launch still waits on is dropped, as leaving it does.
+    pub(in crate::app) fn stay_home(&mut self) -> Effect {
+        self.launch_left();
+        self.home.focus_list = None;
+        Effect::None
+    }
+
     /// Goes home on the attached session's row: `leave`, then focus
     /// that row once home draws, expanding its project when the row is
     /// an exited one hidden behind more. With no row for the session,

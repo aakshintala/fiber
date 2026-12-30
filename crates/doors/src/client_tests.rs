@@ -367,7 +367,7 @@ mod import_tests {
                 "{result}"
             );
             assert!(result["left_behind"].as_array().unwrap().is_empty());
-            assert!(home.join("import-codex.json").exists());
+            assert!(!home.join("import-codex.json").exists());
         });
     }
 

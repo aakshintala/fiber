@@ -408,14 +408,19 @@ fn a_session_that_exits_waiting_stays_in_the_feed() {
 fn a_session_whose_directory_is_gone_exited_and_leaves_nothing() {
     let temp = Temp::new();
     let (feed, clock) = new_feed(&temp.dir);
-    let id = id(1);
+    let id = temp.session(1, "p", "turn_completed");
+    let dir = feed.directory(&id).unwrap().1;
     let (session, line) = running(&temp, &id, "waiting");
     let mut sub = Sub::new(&feed);
     start(&feed, &clock);
     assert_keepers_empty(&mut sub);
     assert_eq!(sub.raw("the status"), line);
+    fs::remove_dir_all(dir).unwrap();
     session.kill();
     sub.left(&id, "exited");
+    let forgot = sub.next("session_deleted");
+    assert_eq!(forgot["kind"], "session_deleted", "{forgot}");
+    assert_eq!(forgot["payload"], json!({"session_id": id, "project": "p"}));
     assert_eq!(entry_of(&feed, &id), None);
     assert!(temp.rows().is_empty());
     stop_within(&feed);
@@ -1297,7 +1302,7 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         "ts": 1,
         "schema_version": contract::SCHEMA_VERSION,
         "seq": 1,
-        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "word ".repeat(1_000)}]}]}
+        "payload": {"input": [{"type": "message", "source": "driver", "content": [{"type": "text", "text": "word ".repeat(1_000)}]}]}
     });
     let turn_completed = json!({
         "kind": "turn_completed",

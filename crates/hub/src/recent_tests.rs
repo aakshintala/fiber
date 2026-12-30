@@ -1099,3 +1099,29 @@ fn a_held_index_sees_appended_rows_and_a_replaced_file() {
     std::fs::write(path(&temp.dir), format!("{line}\n")).unwrap();
     assert_eq!(ids(&index.rows()), [id(6)]);
 }
+
+#[test]
+fn a_scoped_answer_carries_the_projects_first_start_whatever_the_page_holds() {
+    let temp = Temp::new();
+    for (n, started, archived) in [(1, 3, true), (2, 7, false), (3, 5, false)] {
+        let mut row = temp.row(n, "p", Left::Exited, Some("idle"));
+        row.status.as_mut().unwrap().started = started;
+        row.archived = archived;
+        temp.append(&row);
+    }
+    let hub = crate::testkit::hub(
+        &temp.dir,
+        std::sync::Arc::new(crate::fake::FakeStarter::bind_and_hold(&temp.dir)),
+        fakes::clock::FakeClock::new(),
+    );
+    let ask = |args: serde_json::Value| {
+        crate::feed::recent_for_hub(&hub, args.as_object().unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    // The page past the last row is empty; the first session is archived.
+    let past = ask(serde_json::json!({"project": "p", "before": id(2)}));
+    assert_eq!(past["sessions"], serde_json::json!([]));
+    assert_eq!(past["first_started"], 3);
+    assert!(ask(serde_json::json!({})).get("first_started").is_none());
+}

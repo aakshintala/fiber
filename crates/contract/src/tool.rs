@@ -196,6 +196,20 @@ pub trait Tool: Send + Sync {
     /// `tool_error`, and it never runs.
     fn effects(&self, arguments: &Map<String, Value>) -> Result<Effects, EffectsError>;
 
+    /// The file a call attempts to edit, including when execution fails.
+    /// Paths are relative to the workspace unless absolute. The default
+    /// declares no file edit.
+    fn edit_path(&self, _arguments: &Map<String, Value>) -> Option<String> {
+        None
+    }
+
+    /// Explicitly named files whose working-tree contents this call restores.
+    /// The tool interprets its own arguments; the loop compares these paths
+    /// with durable edit evidence. The default declares no restores.
+    fn restore_paths(&self, _arguments: &Map<String, Value>) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+
     /// A person must approve this call. No automatic answer applies: not the
     /// fast path, a session grant, an allow rule, or the reviewer.
     /// The declaration can only make this call stricter: it cannot grant permission, bypass a check, or change another call.

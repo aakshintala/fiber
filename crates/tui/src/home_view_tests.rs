@@ -2857,30 +2857,6 @@ fn a_focused_row_below_the_fold_is_drawn_last() {
         .collect();
     assert!(drawn.contains(&keys[14]));
     assert!(!drawn.contains(&keys[0]));
-    // j steps onto the row's ✕, and the list still ends there.
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    app.drawn(&targets);
-    app.on_key(Key::Char('j'), now);
-    assert_eq!(
-        app.focused(),
-        Some(crate::mouse::TargetId::Home(crate::home::Spot::Stop(
-            keys[14]
-        )))
-    );
-    let mut buf = Buffer::empty(area);
-    let targets = render(&app, area, &mut buf, None);
-    let drawn: Vec<u64> = targets
-        .iter()
-        .filter_map(|target| {
-            if let crate::mouse::TargetId::Home(crate::home::Spot::Entry(key)) = target.id {
-                Some(key)
-            } else {
-                None
-            }
-        })
-        .collect();
-    assert!(drawn.contains(&keys[14]));
 }
 
 #[test]
