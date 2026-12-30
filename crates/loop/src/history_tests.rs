@@ -3874,3 +3874,26 @@ fn forked_keeps_a_thinking_level_set_since_the_last_build() {
     let folded = forked(&sessions.join(A), Seq(2)).unwrap();
     assert_eq!(folded.thinking.as_deref(), Some("high"));
 }
+
+#[test]
+fn forked_drops_a_thinking_level_set_for_another_model() {
+    let (_home, sessions) = sessions("forked-other-model");
+    write_log(
+        &sessions,
+        A,
+        &[
+            envelope(A, 0, None, None, &started("/w", None)),
+            envelope(A, 1, None, None, &built(None)),
+            envelope(
+                A,
+                2,
+                None,
+                None,
+                &changed("fake/model-1", "fake/model-2", Some("high")),
+            ),
+        ],
+    );
+    let folded = forked(&sessions.join(A), Seq(2)).unwrap();
+    assert_eq!(folded.model.as_deref(), Some("fake/model-1"));
+    assert_eq!(folded.thinking, None);
+}

@@ -1997,7 +1997,7 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         },
         after: ModelSettings {
             model: "fake/model-1".to_owned(),
-            thinking: None,
+            thinking: Some("high".to_owned()),
             cache_lifetime: CacheLifetime::OneHour,
             credential: Some("home".to_owned()),
         },
@@ -2122,6 +2122,9 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
     assert!(lines[0].payload.get("rewind").is_none());
     assert_eq!(lines[1].payload["name"], "fork of root");
     assert_eq!(lines[1].payload["by"], "fork");
+    // The level set after the build is kept; the label is the build's.
+    assert_eq!(lines[2].payload["thinking"], "high");
+    assert_eq!(lines[2].payload["credential"], "work");
 }
 
 /// The old log's last line for a rewound session: its kind with a payload.

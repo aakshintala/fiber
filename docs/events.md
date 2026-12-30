@@ -1117,7 +1117,8 @@ or `--credential` on a resume, is a `model_changed` whose `credential` differs.
 
 `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or
 `model_changed`, before the next model request. A fork or a rewind sends the
-latest `preamble_built` before its point. `preamble_built` with reason
+latest `preamble_built` before its point, with the thinking level of any later
+`model_changed` before the point that kept its model. `preamble_built` with reason
 `sandbox` follows a `/sandbox` toggle that changed the setting, with the
 shell tool's new description; a toggle that changes nothing builds nothing.
 
