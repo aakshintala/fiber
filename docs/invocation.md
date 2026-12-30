@@ -1213,7 +1213,10 @@ Every client reaches sessions through the hub, the local terminal included.
   the session exits. If it cannot connect, it does not pass the `close` on, and
   rejects it `io_failed`. When a session's
   socket closes, the hub sends `session_left` with `how`: `exited` when the
-  log ends in `fiber_exited`, `rewound` or `moved`, otherwise `crashed`. A process
+  log ends in `fiber_exited`, `rewound` or `moved`, otherwise `crashed`. A
+  session whose directory is gone, because it was never prompted, is `exited`,
+  and the hub follows with `session_deleted`, so no client lists a row that
+  cannot be opened. A process
   that died cannot add itself to `recent.jsonl`, so the hub appends the
   crashed session's row (`docs/state.md`). A crashed session stays in the
   feed, with its last `session_status`, until it is resumed or a client sends

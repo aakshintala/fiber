@@ -93,7 +93,9 @@ is about the hub or names its session in the payload:
   new feed subscriber: `payload` holds `keepers` (array of session ids, in id
   order), every keeper-held `run/` entry the hub's probe confirms, empty when
   none.
-- `session_deleted`, on the feed when a session is deleted: `payload` holds
+- `session_deleted`, on the feed when a session is deleted, and after the
+  `session_left` of a session that ended before its first prompt and so left
+  no directory: `payload` holds
   `session_id` (string) and `project` (string), the project's key, the name
   of its `projects/<key>/` directory. It carries no `seq`, and a new
   subscriber learns nothing about the deleted session.

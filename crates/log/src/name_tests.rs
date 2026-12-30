@@ -149,6 +149,24 @@ fn display_name_keeps_an_explicit_empty_name() {
             event("session_named", 2, json!({"name": "", "by": "person"})),
         ],
     );
+    // A turn without a message, as after `/compact`, names nothing.
+    plant(
+        home.path(),
+        "-b",
+        SENDER,
+        &[
+            event(
+                "turn_started",
+                0,
+                json!({"input": [{"type": "compaction"}]}),
+            ),
+            event("turn_started", 1, prompt("later prompt")),
+        ],
+    );
+    assert_eq!(
+        super::session_display_name(&display_dir(home.path(), "-b")),
+        Some("later prompt".to_owned())
+    );
     assert_eq!(
         super::session_display_name(&display_dir(home.path(), "-a")),
         Some(String::new())

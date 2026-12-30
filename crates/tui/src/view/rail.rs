@@ -44,7 +44,7 @@ pub(crate) struct Group<'a> {
 }
 
 /// The cards grouped by project: the launch project's group first, then
-/// each other project in the order its first card appears. The exited
+/// each other project in the order of `sections`. The exited
 /// count and first-exited key of each project come from `sections`,
 /// matched by project.
 pub(crate) fn groups<'a>(
@@ -58,6 +58,13 @@ pub(crate) fn groups<'a>(
             projects.push(card.project.as_str());
         }
     }
+    // Home's order, which holds when a project's first card leaves.
+    projects.sort_by_key(|project| {
+        sections
+            .iter()
+            .position(|section| section.project == *project)
+            .unwrap_or(sections.len())
+    });
     if let Some(at) = projects
         .iter()
         .position(|project| Some(*project) == launch_project)

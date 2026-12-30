@@ -1075,6 +1075,14 @@ impl Feed {
         if entry.is_some() || closing {
             let line = self.left_line(id, left);
             closers = state.fanout.broadcast(&line);
+            // A directory that is gone leaves nothing to resume: clients
+            // drop the row too.
+            if let Some((project, dir, _)) = &found
+                && !log::dir_exists(dir)
+            {
+                let line = self.forgot_line(id, project, Forgotten::Deleted);
+                closers.extend(state.fanout.broadcast(&line));
+            }
         }
         if let Some(Entry::Running(status) | Entry::Left(status, _)) = entry {
             let stays = match how {
