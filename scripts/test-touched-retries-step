@@ -141,4 +141,17 @@ platform_case push macOS macos-26 --platform-tests-only
 platform_case push Linux ubuntu-24.04-arm --platform-only
 platform_case pull_request macOS macos-26 --platform-only
 
-echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed'
+# The new job must be selected by its own plan entry and run the checks half,
+# or the push leg's --platform-tests-only drops them from every macOS job.
+awk '
+  /^  platform_checks_macos:$/ { inside = 1; next }
+  inside && /^  [^ #]/ { exit }
+  inside
+' .github/workflows/ci.yml >"$tmp/job.yml"
+grep -Fxq '    if: fromJSON(needs.select.outputs.jobs).platform_checks_macos' "$tmp/job.yml" || fail "checks job not selected by its plan entry"
+sed -n 's/^        run: \(scripts\/check .*\)$/\1/p' "$tmp/job.yml" >"$tmp/archive/checks.sh"
+: >"$tmp/trace"
+(cd "$tmp/archive" && TRACE="$tmp/trace" BASE=main bash -eo pipefail checks.sh)
+grep -Fxq 'check --base main --platform-checks-only' "$tmp/trace" || fail "checks job: got $(cat "$tmp/trace")"
+
+echo 'touched-retries workflow step: 4 cases passed; partition gate: 8 cases passed; archive: 2 cases passed; platform checks: 3 cases passed; macOS checks job: 1 case passed'

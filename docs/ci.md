@@ -317,10 +317,10 @@ jobs. The macOS leg of `test` runs `scripts/check --platform-tests-only`:
 nextest, the leak probe and its own leak scan, after the workspace build.
 `platform_checks_macos` runs `scripts/check --platform-checks-only` beside it:
 script self-tests, clippy, extension cases, doc tests, its own leak scan and
-the release publish reachability check. It has a 60-minute limit, generous
-until it has twenty runs of history. It is in `ci`'s `needs`, so its failure
-fails the run, and `journey` and `cache_prune` need it as they need `test`. A
-pull request's macOS leg is not split.
+the release publish reachability check. Each of the two jobs scans for leaks
+because a scan covers only the processes of its own run. The new job has a
+60-minute limit, generous until it has twenty runs of history. It is in `ci`'s
+`needs`, so its failure fails the run. A pull request's macOS leg is not split.
 The unsplit platform check:
 
 - first checks free space in the scratch directory and on the `target`

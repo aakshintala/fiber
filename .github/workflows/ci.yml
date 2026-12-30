@@ -2225,14 +2225,13 @@ jobs:
   # `ci`'s needs: a journey failure never blocks a merge.
   journey:
     name: Journey suite on the release binary
-    needs: [select, lint, test_linux, test, platform_checks_macos, release]
+    needs: [select, lint, test_linux, test, release]
     if: >-
       !cancelled()
       && github.event_name == 'push'
       && needs.lint.result == 'success'
       && needs.test_linux.result == 'success'
       && needs.test.result == 'success'
-      && needs.platform_checks_macos.result == 'success'
       && needs.release.result == 'success'
     runs-on: ubuntu-24.04
     # A new job, so no history yet: the bound is generous, covering a cold
@@ -2396,8 +2395,8 @@ jobs:
   # needs: a failed prune leaves the cache larger, and the next backstop retries.
   cache_prune:
     name: Prune the build cache
-    needs: [test_linux, test, platform_checks_macos, release]
-    if: always() && github.event_name == 'push' && needs.test_linux.result == 'success' && needs.test.result == 'success' && needs.platform_checks_macos.result == 'success' && needs.release.result == 'success'
+    needs: [test_linux, test, release]
+    if: always() && github.event_name == 'push' && needs.test_linux.result == 'success' && needs.test.result == 'success' && needs.release.result == 'success'
     runs-on: ubuntu-24.04
     # No build: it makes only git and gh calls.
     timeout-minutes: 5
