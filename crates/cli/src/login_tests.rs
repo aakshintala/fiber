@@ -820,22 +820,25 @@ fn logout_without_a_provider_is_a_usage_error() {
 
 #[test]
 fn a_key_from_the_environment_a_file_or_a_command_is_named_and_not_removed() {
+    let elsewhere = fakes::TempDir::new("fiber-login-key-file");
+    let key_file = elsewhere.path().join("key");
+    fs::write(&key_file, KEY).unwrap();
     for (source, named) in [
         (
             json!({"env": "ACME_KEY"}),
-            "acme's key comes from the environment variable ACME_KEY; fiber logout cannot remove it",
+            "acme's key comes from the environment variable ACME_KEY; fiber logout cannot remove it"
+                .to_owned(),
         ),
         (
-            json!({"file": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")}),
-            concat!(
-                "acme's key comes from the file ",
-                env!("CARGO_MANIFEST_DIR"),
-                "/Cargo.toml; fiber logout cannot remove it"
+            json!({"file": key_file}),
+            format!(
+                "acme's key comes from the file {}; fiber logout cannot remove it",
+                key_file.display()
             ),
         ),
         (
             json!({"command": ["pass", "show", "sk-live-secret-arg"]}),
-            "acme's key comes from the command pass; fiber logout cannot remove it",
+            "acme's key comes from the command pass; fiber logout cannot remove it".to_owned(),
         ),
     ] {
         let setup = Setup::new();

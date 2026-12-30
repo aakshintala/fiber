@@ -416,6 +416,10 @@ mod hooks_gate_tests {
         let extensions = session_extensions(&rig, &config);
         let failure = missing_hooks(&config, &extensions).unwrap_err();
         assert_eq!(failure.code, contract::ErrorCode::IoFailed, "{failure:?}");
+        assert_eq!(
+            failure.message,
+            "Another `fiber extension install`, `update` or `remove` is running. Run the command again when it ends."
+        );
     }
 
     #[test]
