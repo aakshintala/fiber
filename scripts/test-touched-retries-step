@@ -168,20 +168,83 @@ awk '
   }
 ' .github/workflows/ci.yml >"$tmp/join.sh"
 [ -s "$tmp/join.sh" ] || fail "join step not found"
-for part in 1 2; do
-  mkdir -p "$tmp/join/flaky-part-$part"
-  echo "main::t part_$part" >"$tmp/join/flaky-part-$part/flaky-tests-macos-26.txt"
-  echo true >"$tmp/join/flaky-part-$part/collection-complete-macos-26.txt"
-done
-join_case() {
-  RUNNER_TEMP="$tmp/join" bash -eo pipefail "$tmp/join.sh"
-  [ "$(cat "$tmp/join/flaky/flaky-tests-macos-26.txt")" = "$1" ] || fail "joined list: $(cat "$tmp/join/flaky/flaky-tests-macos-26.txt")"
-  [ "$(cat "$tmp/join/flaky/collection-complete-macos-26.txt")" = "$2" ] || fail "joined marker is not $2"
+# The lists travel as artifacts, so the names and paths come from the workflow:
+# each part's upload, the collector's downloads and upload, and flake_decide's
+# download. The test_linux job holds the steps the macOS parts share.
+artifact_steps() { # job, upload|download: one "name<TAB>path..." line per step
+  awk -v job="$1" -v kind="actions/$2-artifact@" '
+    function flush() { if (hit && name != "") print name paths; hit = 0; name = ""; paths = ""; block = 0 }
+    /^  [A-Za-z0-9_-]+:$/ { flush(); inside = ($0 == "  " job ":"); next }
+    !inside { next }
+    /^      - / { flush() }
+    index($0, kind) { hit = 1 }
+    block && /^            / { sub(/^ +/, ""); paths = paths "\t" $0; next }
+    { block = 0 }
+    /^          name: / { sub(/^ +name: /, ""); name = $0 }
+    /^          path: \|$/ { block = 1; next }
+    /^          path: / { sub(/^ +path: /, ""); paths = "\t" $0 }
+    END { flush() }
+  ' .github/workflows/ci.yml | grep '^flaky-tests-'
 }
-join_case 'main::t part_1
+# The single-quoted texts are the workflow's own expressions, matched as written.
+# shellcheck disable=SC2016
+expand() { # text, runner temp, part
+  local s=$1
+  s=${s//'${{ runner.temp }}'/$2}
+  s=${s//'${{ matrix.runner }}'/macos-26}
+  s=${s//"\${{ matrix.part && format('-part-{0}', matrix.part) || '' }}"/-part-$3}
+  printf '%s' "$s"
+}
+upload() { # job, runner temp, part
+  local name paths path fields
+  while IFS=$'\t' read -r name paths; do
+    name=$(expand "$name" "$2" "$3")
+    mkdir -p "$tmp/store/$name"
+    IFS=$'\t' read -ra fields <<<"$paths"
+    for path in "${fields[@]}"; do
+      path=$(expand "$path" "$2" "$3")
+      if [ -d "$path" ]; then
+        cp "$path"/* "$tmp/store/$name/"
+      elif [ -f "$path" ]; then
+        cp "$path" "$tmp/store/$name/"
+      fi
+    done
+  done < <(artifact_steps "$1" upload)
+}
+download() { # job, runner temp, artifact name pattern
+  local name path
+  while IFS=$'\t' read -r name path; do
+    # Unquoted on purpose: the third argument is a pattern.
+    # shellcheck disable=SC2053
+    [[ $name == $3 ]] || continue
+    path=$(expand "$path" "$2" '')
+    mkdir -p "$path"
+    if [ -d "$tmp/store/$name" ]; then
+      cp "$tmp/store/$name"/* "$path/"
+    fi
+  done < <(artifact_steps "$1" download)
+}
+join_case() { # parts that uploaded, expected list, expected marker
+  local part
+  rm -rf "$tmp/store" "$tmp/runner"
+  for part in $1; do
+    mkdir -p "$tmp/runner/part$part/flaky"
+    echo "main::t part_$part" >"$tmp/runner/part$part/flaky/flaky-tests-macos-26.txt"
+    echo true >"$tmp/runner/part$part/flaky/collection-complete-macos-26.txt"
+    upload test_linux "$tmp/runner/part$part" "$part"
+  done
+  mkdir -p "$tmp/runner/merge"
+  download test_macos_merge "$tmp/runner/merge" '*'
+  RUNNER_TEMP="$tmp/runner/merge" bash -eo pipefail "$tmp/join.sh"
+  upload test_macos_merge "$tmp/runner/merge" ''
+  download flake_decide "$tmp/runner/decide" flaky-tests-macos-26
+  local got="$tmp/runner/decide/flaky"
+  [ "$(cat "$got/flaky-tests-macos-26.txt")" = "$2" ] || fail "joined list: $(cat "$got/flaky-tests-macos-26.txt")"
+  [ "$(cat "$got/collection-complete-macos-26.txt")" = "$3" ] || fail "joined marker is not $3"
+}
+join_case '1 2' 'main::t part_1
 main::t part_2' true
-rm -r "$tmp/join/flaky-part-2"
-join_case 'main::t part_1' false
+join_case 1 'main::t part_1' false
 
 # The new job must be selected by its own plan entry and run the checks half,
 # or the push leg's --platform-tests-only drops them from every macOS job.
