@@ -1186,7 +1186,12 @@ impl Loop {
         request: ModelRequest,
         turn: &TurnId,
     ) -> Result<Result<Reply, CallError>, Error> {
-        let reply = self.send_only(endpoint, request);
+        let reply = match reviewer {
+            ReviewerUse::Compaction => self.send_provider(endpoint, request),
+            ReviewerUse::Stage1 { .. } | ReviewerUse::Stage2 { .. } => {
+                self.send_only(endpoint, request)
+            }
+        };
         self.record_review_usage(&reply, endpoint, reviewer, turn)?;
         Ok(reply)
     }
@@ -1478,6 +1483,24 @@ impl Loop {
         if let Some(error) = budget::overflow(&request, window) {
             return Err(error);
         }
+        self.send_provider(endpoint, request)
+    }
+
+    /// Sends to the provider after the caller's route-specific checks. Compaction
+    /// selection has its own kept-message cap, not the command-review budget.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the error is the reviewer call's, returned unchanged"
+    )]
+    fn send_provider(
+        &mut self,
+        endpoint: &ReviewEndpoint,
+        request: ModelRequest,
+    ) -> Result<Reply, CallError> {
+        let window = self
+            .reviewer
+            .as_ref()
+            .map_or(u64::MAX, |reviewer| reviewer.context_window);
         let call = start_review_call(&endpoint.provider, self.reviewer_observe.as_ref(), &request);
         let mut reply = crate::cancel::run_cancellable(&self.cancel, call, &mut |_| {});
         if let Err(CallError::Failed {

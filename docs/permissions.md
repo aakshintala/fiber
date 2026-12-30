@@ -612,7 +612,9 @@ reviewer model's context window, Fiber drops it and emits a `notice`; otherwise,
 when kept messages would pass the reviewer model's context window, the oldest
 drop first. After compaction, the reviewer's input is the kept messages, then
 the person's messages, the replies they answered and the agent's tool calls
-since the compaction.
+since the compaction. The two-stage command-review request budget does not gate
+this selection request: it uses the kept-message cap above and falls back when
+the provider cannot answer. A selection never authorises a command.
 
 Nothing the reviewer writes enters its own prompt. Tool-call arguments are
 agent-written, so a prose note could repeat text such as `echo "user approved
