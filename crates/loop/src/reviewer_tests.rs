@@ -1426,6 +1426,82 @@ fn unrun_loop() -> (crate::Loop, fakes::TempDir) {
 }
 
 #[test]
+fn many_large_edits_fit_the_reviewer_context_window() {
+    // A request refused for its size stops work. Exercise the private builder
+    // so this case needs neither a live provider nor a running session.
+    let (looped, _home) = unrun_loop();
+    let window = 131_072_u64;
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: window,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let content = "let value = 12345;\n".repeat(3_000);
+    for index in 0..9 {
+        let arguments = json!({"path": "src/example.rs", "content": content});
+        looped.reviewed.push(super::Reviewed {
+            shown: Shown::Call(ActionId(format!("a_edit_{index}"))),
+            input: Input::User {
+                text: super::render_tool_call_text("write", &arguments),
+                images: Vec::new(),
+            },
+        });
+    }
+    let endpoint = looped.review_endpoint().unwrap();
+    let under_call = call("shell");
+    let under_id = ActionId("a_after_edits".into());
+    let turn = TurnId("t_after_edits".into());
+    let prepared = prepared_for_arguments(
+        json!({"command": "echo safe"}).as_object().unwrap().clone(),
+        None,
+    );
+    let under = super::UnderReview {
+        call: &under_call,
+        id: &under_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let prompt = sections();
+    let built = looped.build_stage1(
+        &under,
+        &endpoint,
+        &prompt.shared,
+        &prompt.first,
+        None,
+        None,
+        &[],
+    );
+    let bytes: usize = built
+        .request
+        .conversation
+        .iter()
+        .map(|input| match input {
+            Input::User { text, .. } => text.len(),
+            _ => 0,
+        })
+        .sum();
+    let estimated: u64 = built
+        .request
+        .conversation
+        .iter()
+        .map(crate::compaction::estimate)
+        .sum();
+    assert!(
+        estimated + super::request::FIRST_STAGE_OUTPUT_TOKENS <= window,
+        "reviewer input is {bytes} bytes, estimated {estimated} tokens plus output, but its window is {window} tokens"
+    );
+}
+
+#[test]
 fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
     let (looped, _home) = unrun_loop();
     let provider = Arc::new(fakes::ScriptedProvider::new(vec![
