@@ -1859,7 +1859,7 @@ names are `anthropic`, `openai`, `gemini`, `codex`, `openrouter`, `opencode`,
 `databricks`, `muse`, `bedrock`, `vertex` and `azure`, and `hooks`, `init`,
 `memory`, `export` and `codemode` are short names for
 `github.com/aakshintala/fiber/extensions/<name>`.
-`azure` is not built yet: see #224.
+`azure` is not built yet.
 A short name also names the extension's directories in Fiber home
 (`docs/state.md`, "What each part holds").
 

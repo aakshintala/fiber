@@ -3524,7 +3524,7 @@ closes when the session on screen changes.
   title and footer stay fixed. The footer names scroll keys only while the
   body overflows; it also names Up and Down when the body has no choices. When
   content fits, the frame shows no scroll markers or labels. Choices keep
-  their existing Up and Down behavior. **Not built yet: see #5108.**
+  their existing Up and Down behavior.
 
 ```
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
@@ -3649,11 +3649,11 @@ bits, and the 256-colour form is computed ("Look").
 ### Reduced motion
 
 Every animation has a still form. `tui.reduced_motion` turns reduced motion
-on; detection is not built yet (see #686).
+on; detection is not built yet.
 
 ### Screen readers
 
-**Not built yet: see #1506.**
+**Not built yet: parked by the owner's ruling (#1506).**
 
 ### Images
 
@@ -4445,7 +4445,7 @@ and a timeout switches the extension off as a still one does.
   overlay owned by the disabled extension closes. An abandoned VM may keep
   using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
-**Not built yet (replaced input box): see #688.**
+**Not built yet (replaced input box).**
 
 - **A replaced input box that fails** hands over to the built-in box with the
   draft intact, because the terminal holds the draft.
