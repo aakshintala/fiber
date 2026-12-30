@@ -3638,7 +3638,10 @@ fn a_logged_out_row_too_long_for_80_columns_ends_in_an_ellipsis() {
             at: 0,
             provider: "bedrock".to_owned(),
             hits: vec![false; 7],
-            hint: Some(format!("{} ~/.aws/sso/cache", "AWS_ACCESS_KEY_ID, ".repeat(5))),
+            hint: Some(format!(
+                "{} ~/.aws/sso/cache",
+                "AWS_ACCESS_KEY_ID, ".repeat(5)
+            )),
         }],
         installs: Vec::new(),
         outcomes: Vec::new(),
