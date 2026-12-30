@@ -2946,9 +2946,10 @@ fn a_delta_reaches_the_sink_before_the_server_sends_the_next() {
         if held.recv().is_ok() {
             let completed = json!({"type": "response.completed",
                 "response": {"status": "completed", "output": []}});
-            socket
-                .write_all(&stream(&[delta("second"), completed]))
-                .unwrap();
+            socket.write_all(&stream(&[delta("second")])).unwrap();
+            if held.recv().is_ok() {
+                socket.write_all(&stream(&[completed])).unwrap();
+            }
         }
     });
     let endpoint = Endpoint {
@@ -2974,9 +2975,14 @@ fn a_delta_reaches_the_sink_before_the_server_sends_the_next() {
         text("first")
     );
     go.send(()).unwrap();
+    let within = Deadline::after(harness::DEADLINE);
     assert_eq!(
-        within.recv(&deltas).expect("the second delta"),
+        within
+            .recv(&deltas)
+            .expect("the second delta while completion is held"),
         text("second")
     );
+    go.send(()).unwrap();
+    let within = Deadline::after(harness::DEADLINE);
     within.recv(&finished).expect("the call returns").unwrap();
 }
