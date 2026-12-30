@@ -63,6 +63,24 @@ fn an_empty_import_says_what_it_did() {
     }
 }
 
+#[test]
+fn an_import_that_found_nothing_does_not_block_a_later_one() {
+    let setup = Setup::new();
+    fs::create_dir_all(setup.root.path().join(".claude")).unwrap();
+    let first = import(&setup, &["import", "claude-code"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert_eq!(first.stdout, "nothing to import from ~/.claude\n");
+
+    write(
+        setup.root.path(),
+        ".claude/settings.json",
+        &json!({"mcpServers": {"notes": {"command": "notes-server"}}}).to_string(),
+    );
+    let second = import(&setup, &["import", "claude-code"]);
+    assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
+    assert_eq!(second.stdout, "imported server notes\n");
+}
+
 /// Writes `content` to `rel` under the test root, creating parents.
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);
