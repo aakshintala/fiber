@@ -4,12 +4,14 @@ use std::collections::{HashMap, HashSet};
 
 use contract::ActionId;
 use contract::events::{
-    CompactionCompleted, ContextNudged, Control, Event, KeptMessage, Note, ShellCommand, SkillLoad,
+    CompactionCompleted, ContextNudged, Control, Event, KeptMessage, MessageOutcome, Note, Outcome,
+    ShellCommand, SkillLoad,
 };
 use contract::events::{PreambleBuilt, SentTool};
 use contract::provider::Input;
 use contract::shapes::Question;
 
+use crate::compaction::{Measured, context_tokens, prompt_tokens};
 use crate::prompt::{fill, message};
 use crate::reviewer::{PendingAsks, Reviewed, Shown, render_reviewed};
 
@@ -49,6 +51,9 @@ pub(crate) struct Carry {
     /// The system prompt and tool definitions from the last preamble build,
     /// used to fence opaque reasoning state when a later build changes them.
     pub(crate) preamble: Option<PreambleInputs>,
+    /// The last reply's size in the context a rebuild rendered, which the
+    /// new loop starts from.
+    pub(crate) measured: Option<Measured>,
     /// Whether this context was nudged.
     pub(crate) nudged: bool,
     /// The text parts the actions of a compaction window completed, by action:
@@ -103,6 +108,64 @@ pub(crate) struct Carry {
     /// again. A position, never a key: a fork's log counts `seq` from its
     /// own start, so a parent's message can share a key with this turn's.
     pub(crate) turn_from: usize,
+}
+
+/// Finds, while a rebuild reads the log, the size the live loop measured: the
+/// last completed session-model reply's tokens, and the conversation length
+/// after that reply. A note request's reply is not one, and a completed
+/// compaction starts a context no reply has measured.
+#[derive(Default)]
+pub(crate) struct Measuring {
+    compacting: bool,
+    reply: Option<ActionId>,
+    tokens: Option<u64>,
+}
+
+impl Measuring {
+    /// Folds one line's event, after it rendered into `length` inputs.
+    pub(crate) fn observe(
+        &mut self,
+        event: &Event,
+        action: Option<&ActionId>,
+        length: usize,
+        measured: &mut Option<Measured>,
+    ) {
+        match event {
+            Event::CompactionStarted(_) => self.compacting = true,
+            Event::CompactionCompleted(done) => {
+                self.compacting = false;
+                if done.outcome == Outcome::Completed {
+                    *measured = None;
+                }
+            }
+            // A process that died while compacting left its window open.
+            Event::FiberStarted(_) => self.compacting = false,
+            Event::AssistantMessageStarted(_) if !self.compacting => {
+                self.reply = action.cloned();
+                self.tokens = None;
+            }
+            Event::UsageRecorded(recorded)
+                if action.is_some()
+                    && action == self.reply.as_ref()
+                    && recorded.extension.is_none()
+                    && recorded.origin_session_id.is_none()
+                    && prompt_tokens(&recorded.tokens) > 0 =>
+            {
+                self.tokens = Some(context_tokens(&recorded.tokens));
+            }
+            Event::AssistantMessageCompleted(done)
+                if action.is_some() && action == self.reply.as_ref() =>
+            {
+                self.reply = None;
+                if let Some(tokens) = self.tokens.take()
+                    && done.outcome == MessageOutcome::Completed
+                {
+                    *measured = Some(Measured { tokens, at: length });
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The two preamble fields that bind replayed provider state.

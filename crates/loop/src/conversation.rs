@@ -17,7 +17,7 @@ use contract::shapes::ContentPart;
 use contract::{ActionId, Envelope, Seq};
 
 use crate::Error;
-use crate::compaction::Carry;
+use crate::compaction::{Carry, Measuring};
 use crate::prompt::{fill, message};
 
 /// A call with no `tool_call_completed`, which only a crash can leave
@@ -135,6 +135,7 @@ fn rebuild_with_cut(
         ..Rendered::default()
     };
     let mut sent = None;
+    let mut measuring = Measuring::default();
     for (index, line) in lines.iter().enumerate().filter(|(_, l)| l.is_durable()) {
         if let Some(mut event) = Event::from_envelope(line).map_err(Error::Unreadable)? {
             if index >= cut {
@@ -167,6 +168,14 @@ fn rebuild_with_cut(
             }
             if let Event::ModelChanged(changed) = &event {
                 stamped = changed.after.model.clone();
+            }
+            if !rendered.carry.in_summary() {
+                measuring.observe(
+                    &event,
+                    line.action_id.as_ref(),
+                    rendered.conversation.len(),
+                    &mut rendered.carry.measured,
+                );
             }
             if matches!(event, Event::AssistantMessageStarted(_)) && !rendered.carry.in_summary() {
                 sent = Some(rendered.conversation.len());

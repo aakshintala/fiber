@@ -2016,7 +2016,7 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     let long_reply = "x".repeat(5_000);
     let mut session = session(
         vec![
-            said(&long_reply, 10),
+            said(&long_reply, TRIGGER),
             Scripted::text("The note."),
             Scripted::text("Done."),
         ],
@@ -2033,14 +2033,53 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
 
     let lines = session.lines();
-    // `docs/compaction.md`, "Automatic": the resumed estimate is over the
-    // trigger, so the step compacts before its first request: the note
-    // request, then the step's request from the new context.
+    // `docs/compaction.md`, "Automatic": the resumed context, measured by the
+    // inherited reply, is at the trigger, so the step compacts before its
+    // first request: the note request, then the step's request from the new context.
     lines
         .iter()
         .rposition(|line| line.kind() == EventKind::CompactionStarted)
         .expect("the resumed turn compacts before its first request");
     assert_eq!(session.requests_since(previous_requests).len(), 2);
+}
+
+#[test]
+fn a_resume_after_a_compaction_does_not_take_the_size_from_before_it() {
+    let mut session = session(
+        vec![
+            said("Done.", 4_700),
+            said("The note.", 4_800),
+            Scripted::text("The second note."),
+        ],
+        CompactionSettings {
+            enabled: false,
+            ..settings()
+        },
+    );
+    let (outcome, _) = run(&mut session, "hi");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    session
+        .inbox
+        .send(support::compaction("c_first", None))
+        .unwrap();
+    session.turn();
+
+    session.resume(Vec::new());
+    session
+        .inbox
+        .send(support::compaction("c_second", None))
+        .unwrap();
+    session.turn();
+
+    let lines = log::read(&session.dir).unwrap();
+    let sizes: Vec<u64> = of_kind(&lines, "compaction_completed")
+        .iter()
+        .map(|line| line.payload["tokens_before"].as_u64().unwrap())
+        .collect();
+    // No reply has measured the context the first compaction started, so the
+    // second size is the estimate of the conversation alone.
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert!(sizes[1] < 4_700, "{sizes:?}");
 }
 
 #[test]

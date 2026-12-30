@@ -33,7 +33,7 @@ pub(crate) use note::note_request_text;
 pub(crate) use note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
 pub(crate) use note::{failure, reply_note};
 
-pub(crate) use carry::Carry;
+pub(crate) use carry::{Carry, Measuring};
 
 /// How automatic compaction is set (`docs/configuration.md`, `compaction.*`).
 #[derive(Debug, Clone, PartialEq)]
@@ -243,8 +243,8 @@ pub(crate) fn estimate(input: &Input) -> u64 {
 
 /// The size of the last session-model reply, measured, and the conversation
 /// length it was measured at.
-#[derive(Debug, Clone, Copy)]
-struct Measured {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Measured {
     tokens: u64,
     at: usize,
 }
@@ -280,13 +280,14 @@ pub(crate) struct State {
 
 impl State {
     /// A fresh state around what a rebuild carried.
-    pub(crate) fn new(carry: Carry) -> Self {
+    pub(crate) fn new(mut carry: Carry) -> Self {
+        let measured = carry.measured.take();
         Self {
             settings: CompactionSettings::default(),
             trigger_at: None,
             forget: None,
             carry,
-            measured: None,
+            measured,
             blocked: false,
             held: Vec::new(),
             person_turn: false,
