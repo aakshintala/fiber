@@ -25,12 +25,12 @@ use crate::{ask_failed, failed};
 /// missing or still-empty log reads as missing, exactly as a history walk
 /// treats it; any other unreadable first line reads as corrupt, failing
 /// the seed closed instead of silently folding a fork's full log.
-fn is_delegate_fork(dir: &log::SessionDir) -> Result<bool, log::Error> {
-    match log::started_first(dir.path()) {
+fn is_delegate_fork(dir: &Path) -> Result<bool, log::Error> {
+    match log::started_first(dir) {
         Ok(started) => Ok(started.delegate),
-        Err(log::FirstLineError::Incomplete) => Err(log::Error::NotFound(dir.path().to_path_buf())),
+        Err(log::FirstLineError::Incomplete) => Err(log::Error::NotFound(dir.to_path_buf())),
         Err(log::FirstLineError::Corrupt) => Err(log::Error::Pointer {
-            path: dir.events(),
+            path: dir.join("events.jsonl"),
             reason: "the delegate's first line is not a session_started with a workspace"
                 .to_owned(),
         }),
@@ -68,15 +68,16 @@ fn fold_segment(
 /// Folds the chain for a fresh terminal of the named kind: interior and
 /// resume-path boundaries classify by the following child's header, while
 /// a bounded terminal with no follower on disk folds as the caller names.
+/// Each follower is read where the history walk found it: a chain can cross
+/// projects.
 fn seed_from(
-    sessions: &Path,
     segments: &[log::Segment],
     terminal_fork: bool,
 ) -> Result<extensions::StateSeed, log::Error> {
     let mut carry = log::Ruled::new();
     for (index, segment) in segments.iter().enumerate() {
         let fork = match segments.get(index + 1) {
-            Some(next) => is_delegate_fork(&log::SessionDir::new(sessions, &next.session_id))?,
+            Some(next) => is_delegate_fork(&next.dir)?,
             None => terminal_fork,
         };
         carry = fold_segment(carry, segment, fork)?;
@@ -88,21 +89,15 @@ fn seed_from(
 /// through the point the following child continues from, `Latest` as of the
 /// point when that child carries `parent` (a fork) and at the parent's end
 /// otherwise (a rewind, and any bounded segment with no follower).
-pub(crate) fn chain_seed(
-    sessions: &Path,
-    segments: &[log::Segment],
-) -> Result<extensions::StateSeed, log::Error> {
-    seed_from(sessions, segments, false)
+pub(crate) fn chain_seed(segments: &[log::Segment]) -> Result<extensions::StateSeed, log::Error> {
+    seed_from(segments, false)
 }
 
 /// The extension seed for a fresh fork's first run over `history_to`: the
 /// terminal is bounded by the fork's point with no child on disk yet, so it
 /// folds as a fork; interior boundaries classify as [`chain_seed`] does.
-pub(crate) fn fork_seed(
-    sessions: &Path,
-    segments: &[log::Segment],
-) -> Result<extensions::StateSeed, log::Error> {
-    seed_from(sessions, segments, true)
+pub(crate) fn fork_seed(segments: &[log::Segment]) -> Result<extensions::StateSeed, log::Error> {
+    seed_from(segments, true)
 }
 
 /// `fiber ask --resume <selector>`: resolves the selector, opens the
@@ -660,11 +655,8 @@ fn resumed_session(
     } else {
         log::diag::Process::Session
     };
-    let seed = chain_seed(
-        sessions,
-        &log::history(dir.path()).map_err(|error| failed(error.code(), error))?,
-    )
-    .map_err(|error| failed(error.code(), error))?;
+    let seed = chain_seed(&log::history(dir.path()).map_err(|error| failed(error.code(), error))?)
+        .map_err(|error| failed(error.code(), error))?;
     let (home, workspace) = crate::startup::startup()?;
     let sources = config::Sources {
         home,
