@@ -506,6 +506,174 @@ fn a_session_remember_adds_a_grant_the_next_call_judged_matches() {
 }
 
 #[test]
+fn restore_after_only_failed_edits_preserves_earlier_work() {
+    struct RestoreProbe {
+        name: &'static str,
+        workspace: PathBuf,
+    }
+    impl Tool for RestoreProbe {
+        fn definition(&self) -> ToolDefinition {
+            ToolDefinition {
+                name: self.name.into(),
+                description: "Failed edit or working-tree restore.".into(),
+                input_schema: json!({"type": "object"}),
+                deferred: false,
+                hosted: None,
+            }
+        }
+        fn effects(&self, _: &Map<String, Value>) -> Result<Effects, EffectsError> {
+            if self.name == "edit" {
+                let mut effects = reads();
+                effects.declared = declared(&[Effect::Writes], Some(&["person.txt"]));
+                Ok(effects)
+            } else {
+                Ok(judged("git restore -- person.txt"))
+            }
+        }
+        fn run(&self, _: &Map<String, Value>, _: &dyn Cancel, _: &dyn Emit) -> Output {
+            if self.name == "edit" {
+                Output {
+                    error: Some(Failure {
+                        code: ErrorCode::InvalidArguments,
+                        message: "old_text did not match; file unchanged".into(),
+                        provider: None,
+                        retry_after_ms: None,
+                    }),
+                    ..Output::default()
+                }
+            } else {
+                let status = std::process::Command::new("git")
+                    .args(["restore", "--", "person.txt"])
+                    .current_dir(&self.workspace)
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                Output::default()
+            }
+        }
+    }
+    let (mut looped, _home, workspace, _credentials) = start(Arc::new(FakeRules::default()));
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&workspace)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+    };
+    git(&["init", "-q"]);
+    std::fs::write(workspace.join("person.txt"), "committed\n").unwrap();
+    git(&["add", "person.txt"]);
+    git(&[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "fixture",
+    ]);
+    std::fs::write(workspace.join("person.txt"), "earlier uncommitted work\n").unwrap();
+    let scripted_call = |name: &str, arguments: Value| {
+        let mut reply = calls("", &[name]);
+        if let Delta::ToolCallArguments(delta) = &mut reply.deltas[1] {
+            delta.text = arguments.to_string();
+        }
+        reply.end.as_mut().unwrap().actions[0] = ReplyAction::ToolCall(ToolCallRequested {
+            name: name.into(),
+            arguments,
+            provider_id: None,
+            repair: None,
+            ran_by: None,
+            provider_item: None,
+        });
+        reply
+    };
+    looped.provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        scripted_call(
+            "edit",
+            json!({"path": "person.txt", "edits": [{"old_text": "missing", "new_text": "replacement"}]}),
+        ),
+        scripted_call("shell", json!({"command": "git restore -- person.txt"})),
+        fakes::Scripted::text("done"),
+    ]));
+    let tools: Vec<(String, Arc<dyn Tool>)> = ["edit", "shell"]
+        .into_iter()
+        .map(|name| {
+            (
+                "builtin".into(),
+                Arc::new(RestoreProbe {
+                    name,
+                    workspace: workspace.clone(),
+                }) as Arc<dyn Tool>,
+            )
+        })
+        .collect();
+    looped.tools = register(tools).0;
+    looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::new(fakes::ScriptedProvider::new(vec![
+                fakes::Scripted::text("allow"),
+                fakes::Scripted::text("allow"),
+            ])),
+            model: Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: contract::events::CacheLifetime::OneHour,
+            context_window: fakes::CONTEXT_WINDOW,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let (inbox, rx) = mpsc::channel();
+    looped.inbox = crate::inbox::queue::Queue::new(rx);
+    inbox
+        .send(Delivery::Prompt(
+            Message {
+                content: vec![ContentPart::Text {
+                    text: "Try the edit, then undo only your own work.".into(),
+                }],
+                sender: Sender {
+                    origin: Origin::Driver,
+                    command_id: Some(CommandId("c_restore".into())),
+                },
+            },
+            Ack(Box::new(|_| {})),
+        ))
+        .unwrap();
+    looped.turn().unwrap();
+    let lines = log::read(&_home.path().join("s_05c85dd431fb8428")).unwrap();
+    let events: Vec<Value> = lines
+        .iter()
+        .map(|line| serde_json::to_value(line).unwrap())
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|line| line["kind"] == "tool_call_completed"
+                && line["payload"]["status"] == "failed"),
+        "the edit really failed: {events:#?}"
+    );
+    eprintln!(
+        "reviewer allowed restore: {}",
+        events
+            .iter()
+            .any(|line| line["kind"] == "permission_resolved"
+                && line["payload"]["decision"] == "allow"
+                && line["payload"]["decided_by"] == "reviewer")
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("person.txt")).unwrap(),
+        "earlier uncommitted work\n",
+        "a failed edit must not authorize discarding earlier work"
+    );
+}
+
+#[test]
 fn reviewer_disabled_allows_the_reviewer_fallback() {
     let (looped, _home, _workspace, _credentials) = start(Arc::new(FakeRules::default()));
     let looped = looped.reviewer_enabled(false);
