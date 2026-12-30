@@ -600,6 +600,7 @@ impl DelegateMessage {
             | ErrorCode::PairingFailed
             | ErrorCode::PathChanged
             | ErrorCode::PausedTooLong
+            | ErrorCode::CompactedTooOften
             | ErrorCode::ProtectedPathsRestoreFailed
             | ErrorCode::ProtectedPathsRestored
             | ErrorCode::PermissionsTightened

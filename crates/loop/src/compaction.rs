@@ -249,6 +249,10 @@ struct Measured {
     at: usize,
 }
 
+/// How many tool-started compactions may run in consecutive steps of a turn
+/// (`docs/compaction.md`, "A tool").
+const MAX_TOOL_COMPACTIONS: u32 = 5;
+
 /// What the loop keeps for compaction: the settings, the trigger the preamble
 /// recorded, the context's measure and the per-turn block.
 pub(crate) struct State {
@@ -272,6 +276,10 @@ pub(crate) struct State {
     /// Whether a compaction of any trigger ran in this step: the overflow rule
     /// runs at most once per step, and a tool's compaction does not follow one.
     pub(crate) step_ran: bool,
+    /// How many steps in a row, up to the last, ran a tool's compaction.
+    tools_in_a_row: u32,
+    /// Whether a tool's compaction completed in this step.
+    tool_ran: bool,
     /// The in-flight note request, if one started before the automatic trigger.
     pub(crate) background: Option<note::BackgroundPending>,
     /// Invalidated calls remain here until their usage can be written by the loop.
@@ -291,6 +299,8 @@ impl State {
             held: Vec::new(),
             person_turn: false,
             step_ran: false,
+            tools_in_a_row: 0,
+            tool_ran: false,
             background: None,
             invalidated_background: Vec::new(),
         }
@@ -301,6 +311,8 @@ impl State {
     pub(crate) fn new_turn(&mut self, person: bool) {
         self.blocked = false;
         self.person_turn = person;
+        self.tools_in_a_row = 0;
+        self.tool_ran = false;
     }
 }
 
@@ -569,6 +581,9 @@ impl Loop {
     /// turn's end when the compaction was cancelled.
     pub(crate) fn check_context(&mut self, turn: &TurnId) -> Result<Option<TurnCompleted>, Error> {
         self.compaction.step_ran = false;
+        if !std::mem::take(&mut self.compaction.tool_ran) {
+            self.compaction.tools_in_a_row = 0;
+        }
         self.poll_background()?;
         if !self.compaction.held.is_empty() {
             return self.run_person_compaction(turn);
@@ -659,7 +674,33 @@ impl Loop {
         let tokens_before = self.context_estimate();
         let outcome =
             self.run_compaction_rows(turn, note::Source::Tools { note }, tokens_before)?;
-        Ok(outcome == Outcome::Completed)
+        let ran = outcome == Outcome::Completed;
+        if ran {
+            self.compaction.tool_ran = true;
+            self.compaction.tools_in_a_row += 1;
+        }
+        Ok(ran)
+    }
+
+    /// The turn's end when the step's tools ask for one compaction more
+    /// than may run in a row (`docs/compaction.md`, "A tool").
+    pub(crate) fn take_compacted_too_often(&self) -> Option<TurnCompleted> {
+        if self.compaction.step_ran
+            || self.compaction.tools_in_a_row < MAX_TOOL_COMPACTIONS
+            || self.compaction.carry.noted().is_empty()
+        {
+            return None;
+        }
+        Some(crate::ended(
+            TurnOutcome::Failed,
+            Some(failure(
+                ErrorCode::CompactedTooOften,
+                &format!(
+                    "The model compacted its context {MAX_TOOL_COMPACTIONS} times in a row \
+                     without continuing, so Fiber stopped the turn. Send a new message to continue."
+                ),
+            )),
+        ))
     }
 
     /// The size of the context now: measured, or estimated when no reply has
