@@ -1302,7 +1302,7 @@ fn a_dead_socket_at_start_is_recorded_crashed() {
         "ts": 1,
         "schema_version": contract::SCHEMA_VERSION,
         "seq": 1,
-        "payload": {"input": [{"type": "message", "content": [{"type": "text", "text": "word ".repeat(1_000)}]}]}
+        "payload": {"input": [{"type": "message", "source": "driver", "content": [{"type": "text", "text": "word ".repeat(1_000)}]}]}
     });
     let turn_completed = json!({
         "kind": "turn_completed",

@@ -97,6 +97,13 @@ pub(crate) fn recent_for_hub(
     } else {
         BTreeSet::new()
     };
+    // A project's order on home comes from its first session, which a page
+    // may not reach: every row counts, archived or not.
+    let first_started = project.and_then(|_| {
+        rows.iter()
+            .filter_map(|row| row.status.as_ref().map(|status| status.started))
+            .min()
+    });
     let answer = if archived {
         recent::page_from_rows(rows, before, &running, true)
     } else {
@@ -140,6 +147,11 @@ pub(crate) fn recent_for_hub(
     match answer {
         Ok((rows, total)) => {
             let mut result = serde_json::json!({"sessions": rows, "total": total});
+            if let Some(at) = first_started
+                && let Some(object) = result.as_object_mut()
+            {
+                object.insert("first_started".to_owned(), serde_json::json!(at));
+            }
             if !archived_projects.is_empty()
                 && let Some(object) = result.as_object_mut()
             {

@@ -275,7 +275,8 @@ aside; other footer labels are keyboard hints.
 ### The session list
 
 Home lists every project, in the rail's order: the launch project first, then
-the others in the order their first session started. Each project is a
+the others in the order their first session started, counting sessions on
+pages not yet loaded (`first_started`, `docs/invocation.md`, "The hub"). Each project is a
 section, and the sections scroll when they outgrow the screen. When the
 list is one row tall, it shows the focused row's first line.
 

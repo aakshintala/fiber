@@ -445,7 +445,7 @@ fn a_dry_run_names_every_session_that_has_a_name_or_a_first_prompt() {
         "payload": {"workspace": "/w", "forked_from": {"session_id": id(1), "seq": 2}}});
     let turn = json!({"kind": "turn_started", "seq": 1, "session_id": id(3), "ts": 1,
         "schema_version": contract::SCHEMA_VERSION,
-        "payload": {"input": [{"type": "message",
+        "payload": {"input": [{"type": "message", "source": "driver",
             "content": [{"type": "text", "text": "try another way"}]}]}});
     fs::write(
         prompted.join("events.jsonl"),

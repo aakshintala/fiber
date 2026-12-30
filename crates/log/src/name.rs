@@ -151,23 +151,24 @@ pub fn session_display_name(dir: &Path) -> Option<String> {
         let Ok(line) = line else {
             continue;
         };
-        if line.kind() == contract::events::EventKind::TurnStarted {
-            if let Some(prompt) = first_prompt(&line.payload) {
-                return Some(prompt);
-            }
+        if line.kind() == contract::events::EventKind::TurnStarted
+            && let Some(prompt) = first_prompt(&line.payload)
+        {
+            return Some(prompt);
         }
     }
     None
 }
 
-/// The joined text parts of a `turn_started`'s first message; `None` when
-/// the turn has no message, as after `/compact`. Shared with session search so its naming rule stays aligned.
+/// The joined text parts of a `turn_started`'s first driver message; `None`
+/// when the turn has none, as after `/compact`. Shared with session search so
+/// its naming rule stays aligned with the status fold's.
 pub(crate) fn first_prompt(payload: &Map<String, Value>) -> Option<String> {
     let items = payload.get("input").and_then(Value::as_array);
-    let message = items
-        .into_iter()
-        .flatten()
-        .find(|item| item.get("type").and_then(Value::as_str) == Some("message"));
+    let message = items.into_iter().flatten().find(|item| {
+        item.get("type").and_then(Value::as_str) == Some("message")
+            && item.get("source").and_then(Value::as_str) == Some("driver")
+    });
     Some(
         message?
             .get("content")

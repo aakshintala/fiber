@@ -986,6 +986,12 @@ fn started(row: &Row) -> Option<u64> {
     row.status.as_ref().map(|s| s.started)
 }
 
+/// Lowers `project`'s earliest start to `at`.
+fn note_start(starts: &mut HashMap<String, u64>, project: &str, at: u64) {
+    let first = starts.entry(project.to_owned()).or_insert(at);
+    *first = (*first).min(at);
+}
+
 /// The session list: live rows in feed order, then exited rows newest
 /// first. A session id is in at most one of the two.
 #[derive(Default)]
@@ -993,9 +999,10 @@ pub(crate) struct Sessions {
     feed: Vec<Row>,
     recent: Vec<Row>,
     next_key: u64,
-    /// The earliest start among each project's removed rows, so deleting
-    /// or archiving a project's first session leaves it in place.
-    removed_starts: HashMap<String, u64>,
+    /// The earliest start known for each project beyond its loaded rows:
+    /// the hub's scoped `recent` figure, which covers unloaded pages, and
+    /// the rows removed here by a delete or an archive.
+    first_starts: HashMap<String, u64>,
     /// Projects whose loaded exited rows are expanded.
     expanded: std::collections::BTreeSet<String>,
     /// The last unscoped `recent` answer carried rows: an older unscoped
@@ -1156,7 +1163,7 @@ impl Sessions {
                 .chain(&section.exited)
                 .chain(&section.archived)
                 .filter_map(|r| started(r))
-                .chain(self.removed_starts.get(section.project).copied())
+                .chain(self.first_starts.get(section.project).copied())
                 .min();
             (
                 Some(section.project) != launch_project,
@@ -1319,6 +1326,11 @@ impl Sessions {
             row.key = self.fresh();
             self.recent.push(row);
         }
+    }
+
+    /// Keeps the earliest start heard of for `project`.
+    pub(crate) fn note_first_start(&mut self, project: &str, at: u64) {
+        note_start(&mut self.first_starts, project, at);
     }
 
     /// Stores a scoped answer's total keyed by project: the only source
@@ -1599,8 +1611,7 @@ impl Sessions {
             .filter(|row| row.id == *id)
         {
             if let Some(at) = started(row) {
-                let first = self.removed_starts.entry(row.project.clone()).or_insert(at);
-                *first = (*first).min(at);
+                note_start(&mut self.first_starts, &row.project, at);
             }
         }
         self.feed.retain(|row| row.id != *id);
