@@ -981,6 +981,17 @@ pub(crate) struct Row {
     pub(crate) sent: u64,
 }
 
+/// When the row's session started; unknown for a row without a status.
+fn started(row: &Row) -> Option<u64> {
+    row.status.as_ref().map(|s| s.started)
+}
+
+/// Lowers `project`'s earliest start to `at`.
+fn note_start(starts: &mut HashMap<String, u64>, project: &str, at: u64) {
+    let first = starts.entry(project.to_owned()).or_insert(at);
+    *first = (*first).min(at);
+}
+
 /// The session list: live rows in feed order, then exited rows newest
 /// first. A session id is in at most one of the two.
 #[derive(Default)]
@@ -988,6 +999,10 @@ pub(crate) struct Sessions {
     feed: Vec<Row>,
     recent: Vec<Row>,
     next_key: u64,
+    /// The earliest start known for each project beyond its loaded rows:
+    /// the hub's scoped `recent` figure, which covers unloaded pages, and
+    /// the rows removed here by a delete or an archive.
+    first_starts: HashMap<String, u64>,
     /// Projects whose loaded exited rows are expanded.
     expanded: std::collections::BTreeSet<String>,
     /// The last unscoped `recent` answer carried rows: an older unscoped
@@ -1064,8 +1079,9 @@ impl Sessions {
         self.expanded.insert(project.to_owned());
     }
 
-    /// Project sections: launch first, live projects in feed order, exited-only
-    /// projects by their earliest loaded start, with loaded order breaking ties.
+    /// Project sections: launch first, then the others by when their first
+    /// session started, live or not, with loaded order breaking ties and a
+    /// project with no known start last.
     /// A project holding only archived sessions still seeds a section,
     /// so its fold has somewhere to draw (`docs/tui.md`, "The session
     /// list").
@@ -1141,23 +1157,19 @@ impl Sessions {
             });
         }
         sections.sort_by_key(|section| {
-            let category = if Some(section.project) == launch_project {
-                0
-            } else if !section.live.is_empty() {
-                1
-            } else {
-                2
-            };
-            let started = if category == 2 {
-                section
-                    .exited
-                    .iter()
-                    .filter_map(|r| r.status.as_ref().map(|s| s.started))
-                    .min()
-            } else {
-                None
-            };
-            (category, started.is_none(), started)
+            let started = section
+                .live
+                .iter()
+                .chain(&section.exited)
+                .chain(&section.archived)
+                .filter_map(|r| started(r))
+                .chain(self.first_starts.get(section.project).copied())
+                .min();
+            (
+                Some(section.project) != launch_project,
+                started.is_none(),
+                started,
+            )
         });
         sections
     }
@@ -1314,6 +1326,11 @@ impl Sessions {
             row.key = self.fresh();
             self.recent.push(row);
         }
+    }
+
+    /// Keeps the earliest start heard of for `project`.
+    pub(crate) fn note_first_start(&mut self, project: &str, at: u64) {
+        note_start(&mut self.first_starts, project, at);
     }
 
     /// Stores a scoped answer's total keyed by project: the only source
@@ -1586,6 +1603,17 @@ impl Sessions {
     /// Drops the row for `id`, live, exited or archived: an accepted
     /// delete. A first-page `recent` asked again fills the gap.
     pub(crate) fn remove(&mut self, id: &SessionId) {
+        for row in self
+            .feed
+            .iter()
+            .chain(&self.recent)
+            .chain(self.archived.values().flatten())
+            .filter(|row| row.id == *id)
+        {
+            if let Some(at) = started(row) {
+                note_start(&mut self.first_starts, &row.project, at);
+            }
+        }
         self.feed.retain(|row| row.id != *id);
         self.recent.retain(|row| row.id != *id);
         self.archived

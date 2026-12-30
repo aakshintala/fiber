@@ -64,7 +64,7 @@ fn event(kind: &str, seq: u64, payload: serde_json::Value) -> String {
 
 fn prompt(text: &str) -> serde_json::Value {
     json!({
-        "input": [{"type": "message", "content": [{"type": "text", "text": text}]}]
+        "input": [{"type": "message", "source": "driver", "content": [{"type": "text", "text": text}]}]
     })
 }
 
@@ -148,6 +148,34 @@ fn display_name_keeps_an_explicit_empty_name() {
             event("turn_started", 1, prompt("first prompt")),
             event("session_named", 2, json!({"name": "", "by": "person"})),
         ],
+    );
+    // A turn without a message, as after `/compact`, names nothing.
+    plant(
+        home.path(),
+        "-b",
+        SENDER,
+        &[
+            event(
+                "turn_started",
+                0,
+                json!({"input": [{"type": "compaction"}]}),
+            ),
+            // An extension's message ahead of the person's prompt is not it.
+            event(
+                "turn_started",
+                1,
+                json!({"input": [
+                    {"type": "message", "source": "extension", "extension": "e",
+                     "content": [{"type": "text", "text": "context"}]},
+                    {"type": "message", "source": "driver",
+                     "content": [{"type": "text", "text": "later prompt"}]},
+                ]}),
+            ),
+        ],
+    );
+    assert_eq!(
+        super::session_display_name(&display_dir(home.path(), "-b")),
+        Some("later prompt".to_owned())
     );
     assert_eq!(
         super::session_display_name(&display_dir(home.path(), "-a")),

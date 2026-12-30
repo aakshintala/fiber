@@ -9845,3 +9845,33 @@ fn home_keeps_typed_text_across_alt_0_and_row_focus() {
         "(draft after alt+0, draft after typing on a row)"
     );
 }
+
+#[test]
+fn projects_order_by_the_hubs_first_start_not_the_loaded_rows() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    let fanout = answer_value(
+        &mut app,
+        &recent,
+        json!({"sessions": [
+            exited_in("s_aaaaaaaaaaaaaaaa", "a", "/late", "-late"),
+            exited_in("s_bbbbbbbbbbbbbbbb", "b", "/early", "-early"),
+        ]}),
+    );
+    for (project, first_started) in [("-late", 5), ("-early", 1)] {
+        let id = fanout
+            .iter()
+            .find(|line| line["args"]["project"] == project && !is_archived(line))
+            .map(line_id)
+            .unwrap_or_else(|| panic!("the scoped ask for {project}"));
+        app.on_line(accepted(
+            id,
+            json!({"sessions": [], "total": 1, "first_started": first_started}),
+        ));
+    }
+    let sections: Vec<String> = list_shapes(&app)
+        .into_iter()
+        .filter(|shape| shape.starts_with("section "))
+        .collect();
+    assert_eq!(sections, ["section early", "section late"]);
+}
