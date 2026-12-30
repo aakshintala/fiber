@@ -675,7 +675,13 @@ jobs:
             test -f "$RUNNER_TEMP/parts/head-failures.txt"
             exit "$code"
           fi
-          scripts/check --base "$BASE" --platform-only
+          # On a push, platform_checks_macos runs the macOS leg's self-tests,
+          # clippy, extension cases and doc tests beside this job.
+          scope=--platform-only
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$RUNNER_OS" = macOS ]; then
+            scope=--platform-tests-only
+          fi
+          scripts/check --base "$BASE" "$scope"
       # The tests that passed after a retry, one per line, for the
       # flake_report job (docs/testing.md, "Flaky tests"). This records the
       # scripts/check run above; the hub_service run below overwrites the
@@ -1125,6 +1131,36 @@ jobs:
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps: *test-steps
+
+  # The half of the macOS platform checks that the push backstop's macOS test
+  # leg leaves out (docs/ci.md, "On every pull request that changes code").
+  platform_checks_macos:
+    name: Lint, script self-tests and doc tests (macOS arm64)
+    needs: select
+    if: fromJSON(needs.select.outputs.jobs).platform_checks_macos
+    runs-on: macos-26
+    # No history yet: a generous bound, retuned to twice the median after
+    # twenty runs (docs/ci.md, "Job time limits").
+    timeout-minutes: 60
+    env:
+      BASE: ${{ needs.select.outputs.base }}
+    steps:
+      - *checkout-full
+      - *toolchain
+      - *cache-restore
+      - *older-key
+      - *older-restore
+      - *older-build
+      - *older-save
+      - *older-export
+      - uses: taiki-e/install-action@83ac0ad63c0167e6f06796fab0fce28db1bf3db0 # v2.87.22
+        with:
+          tool: cargo-nextest
+      # The session-search lockfile self-test needs the registry index.
+      - name: Fetch the session-search registry for the lockfile self-test
+        run: cargo fetch --locked --manifest-path research/session-search/Cargo.toml
+      - name: scripts/check, the checks beside the macOS tests
+        run: scripts/check --base "$BASE" --platform-checks-only
 
   # Clippy only, no tests: on a pull request whose diff touches a file
   # containing `target_os`, the selected crates are linted on macOS arm64,
@@ -2724,7 +2760,7 @@ jobs:
   ci:
     # On a draft the required `CI` check stays pending, so a draft's partial run never satisfies it.
     name: ${{ github.event.pull_request.draft && 'CI (draft)' || 'CI' }}
-    needs: [select, lint, test_archive, test_parts, platform_checks, test_linux, test, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
+    needs: [select, lint, test_archive, test_parts, platform_checks, test_linux, test, platform_checks_macos, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
     if: always()
     runs-on: ubuntu-24.04
     # Median 46 s; floor.
