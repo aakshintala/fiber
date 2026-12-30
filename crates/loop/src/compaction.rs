@@ -246,7 +246,7 @@ pub(crate) fn estimate(input: &Input) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Measured {
     tokens: u64,
-    at: usize,
+    pub(crate) at: usize,
 }
 
 /// What the loop keeps for compaction: the settings, the trigger the preamble
@@ -260,7 +260,7 @@ pub(crate) struct State {
     /// What the conversation's rendering carries across a compaction.
     pub(crate) carry: Carry,
     /// The last reply's size; `None` in a context no reply has measured.
-    measured: Option<Measured>,
+    pub(crate) measured: Option<Measured>,
     /// A failed compaction blocks the automatic trigger for the rest of the
     /// turn.
     blocked: bool,

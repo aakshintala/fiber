@@ -17,7 +17,7 @@ use contract::shapes::ContentPart;
 use contract::{ActionId, Envelope, Seq};
 
 use crate::Error;
-use crate::compaction::{Carry, Measuring};
+use crate::compaction::{Carry, Measured, Measuring};
 use crate::prompt::{fill, message};
 
 /// A call with no `tool_call_completed`, which only a crash can leave
@@ -500,19 +500,36 @@ impl Rendered {
 
 /// Drops provider state whose signatures were bound to a superseded system
 /// prompt or tool list. Tool calls and results remain paired in the conversation.
-pub(crate) fn prune_for_preamble_change(conversation: &mut Vec<Input>, changed: bool) {
+/// `measured` keeps marking the same place in what is left.
+pub(crate) fn prune_for_preamble_change(
+    conversation: &mut Vec<Input>,
+    changed: bool,
+    measured: Option<&mut Measured>,
+) {
     if changed {
-        conversation.retain_mut(|input| match input {
-            Input::Reasoning { .. } => false,
-            Input::Assistant { provider_item, .. } => {
-                *provider_item = None;
-                true
+        let at = measured.as_ref().map_or(0, |measured| measured.at);
+        let (mut index, mut dropped) = (0, 0);
+        conversation.retain_mut(|input| {
+            let keep = match input {
+                Input::Reasoning { .. } => false,
+                Input::Assistant { provider_item, .. } => {
+                    *provider_item = None;
+                    true
+                }
+                Input::User { .. }
+                | Input::ToolCall { .. }
+                | Input::ToolResult { .. }
+                | Input::ToolSearchResult { .. } => true,
+            };
+            if !keep && index < at {
+                dropped += 1;
             }
-            Input::User { .. }
-            | Input::ToolCall { .. }
-            | Input::ToolResult { .. }
-            | Input::ToolSearchResult { .. } => true,
+            index += 1;
+            keep
         });
+        if let Some(measured) = measured {
+            measured.at = measured.at.saturating_sub(dropped);
+        }
     }
 }
 
@@ -549,7 +566,7 @@ pub(crate) fn render(
     } else {
         false
     };
-    prune_for_preamble_change(conversation, preamble_changed);
+    prune_for_preamble_change(conversation, preamble_changed, carry.measured.as_mut());
     match event {
         Event::TurnStarted(started) => {
             if crate::reviewer::summary_turn(started) {

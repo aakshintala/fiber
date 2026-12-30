@@ -11,7 +11,7 @@ use contract::events::{PreambleBuilt, SentTool};
 use contract::provider::Input;
 use contract::shapes::Question;
 
-use crate::compaction::{Measured, context_tokens, prompt_tokens};
+use crate::compaction::{Measured, context_tokens};
 use crate::prompt::{fill, message};
 use crate::reviewer::{PendingAsks, Reviewed, Shown, render_reviewed};
 
@@ -130,40 +130,37 @@ impl Measuring {
         length: usize,
         measured: &mut Option<Measured>,
     ) {
-        match event {
-            Event::CompactionStarted(_) => self.compacting = true,
-            Event::CompactionCompleted(done) => {
-                self.compacting = false;
-                if done.outcome == Outcome::Completed {
-                    *measured = None;
-                }
+        let replying = action.is_some() && action == self.reply.as_ref();
+        if let Event::CompactionStarted(_) = event {
+            self.compacting = true;
+        } else if let Event::CompactionCompleted(done) = event {
+            self.compacting = false;
+            if done.outcome == Outcome::Completed {
+                *measured = None;
             }
+        } else if let Event::FiberStarted(_) = event {
             // A process that died while compacting left its window open.
-            Event::FiberStarted(_) => self.compacting = false,
-            Event::AssistantMessageStarted(_) if !self.compacting => {
-                self.reply = action.cloned();
-                self.tokens = None;
-            }
-            Event::UsageRecorded(recorded)
-                if action.is_some()
-                    && action == self.reply.as_ref()
-                    && recorded.extension.is_none()
-                    && recorded.origin_session_id.is_none()
-                    && prompt_tokens(&recorded.tokens) > 0 =>
+            self.compacting = false;
+        } else if let Event::AssistantMessageStarted(_) = event
+            && !self.compacting
+        {
+            self.reply = action.cloned();
+            self.tokens = None;
+        } else if let Event::UsageRecorded(recorded) = event
+            && replying
+            && recorded.extension.is_none()
+            && recorded.origin_session_id.is_none()
+        {
+            self.tokens = Some(context_tokens(&recorded.tokens));
+        } else if let Event::AssistantMessageCompleted(done) = event
+            && replying
+        {
+            self.reply = None;
+            if let Some(tokens) = self.tokens.take()
+                && done.outcome == MessageOutcome::Completed
             {
-                self.tokens = Some(context_tokens(&recorded.tokens));
+                *measured = Some(Measured { tokens, at: length });
             }
-            Event::AssistantMessageCompleted(done)
-                if action.is_some() && action == self.reply.as_ref() =>
-            {
-                self.reply = None;
-                if let Some(tokens) = self.tokens.take()
-                    && done.outcome == MessageOutcome::Completed
-                {
-                    *measured = Some(Measured { tokens, at: length });
-                }
-            }
-            _ => {}
         }
     }
 }
