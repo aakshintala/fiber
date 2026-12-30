@@ -284,6 +284,22 @@ impl Connections {
     pub(crate) fn unregister(&self, n: u64) {
         lock(&self.inner).conns.retain(|(id, _, _)| *id != n);
     }
+
+    /// Whether any connection still relays a session not in `except`: its
+    /// relay thread has not yet forwarded everything the session sent.
+    pub(crate) fn relaying(&self, except: &[SessionId]) -> bool {
+        let relays: Vec<_> = lock(&self.inner)
+            .conns
+            .iter()
+            .filter_map(|(_, _, relays)| relays.upgrade())
+            .collect();
+        relays.iter().any(|relays| {
+            lock(relays)
+                .entries
+                .iter()
+                .any(|entry| !except.iter().any(|id| id.as_str() == entry.session))
+        })
+    }
 }
 
 /// Sets `hub.feed.on_scan`, holding the hub weakly; a dropped hub makes the hook a no-op.

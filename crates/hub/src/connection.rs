@@ -1832,6 +1832,7 @@ fn on_stop(
             hook();
         }
     }
+    let mut running = Vec::new();
     match outcome {
         crate::sessions_stop::Outcome::ListFailed => {
             let message = "The session list could not be read.";
@@ -1876,6 +1877,7 @@ fn on_stop(
             unconfirmed_keepers,
         } => {
             let message = unconfirmed_message(&unconfirmed, &unconfirmed_keepers);
+            running = unconfirmed;
             match web {
                 Some(web) => drain_web(
                     hub,
@@ -1888,6 +1890,7 @@ fn on_stop(
             }
         }
     }
+    crate::sessions_stop::drain_relays(hub, &running);
     hub.request_stop();
     drop(_answering);
     hub.tick.wake();

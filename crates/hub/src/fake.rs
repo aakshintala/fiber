@@ -431,6 +431,7 @@ impl FakeStarter {
                 Arc::new(ExitOnClose {
                     socket: socket.clone(),
                     fired: AtomicBool::new(false),
+                    streams: Mutex::default(),
                 })
             });
             // The listener lives in the accept loop's thread.
@@ -621,6 +622,8 @@ impl ControlledExit {
 struct ExitOnClose {
     socket: PathBuf,
     fired: AtomicBool,
+    /// This session's served connections, shut at its exit.
+    streams: Mutex<Vec<UnixStream>>,
 }
 
 /// A failure with Fiber's own sentence.
@@ -683,6 +686,12 @@ fn accept_loop(
         let Ok(clone) = stream.try_clone() else {
             return;
         };
+        if let Some(exit) = &exit {
+            let Ok(clone) = stream.try_clone() else {
+                return;
+            };
+            lock(&exit.streams).push(clone);
+        }
         lock(&serving.streams).push(clone);
         *lock(&serving.live) += 1;
         let received = Arc::clone(received);
@@ -770,15 +779,17 @@ fn serve_one(
                     && let Some(exit) = exit.as_ref()
                 {
                     // The answer goes out before the exit: the hub reads
-                    // the acceptance, then the socket's close. Only this
-                    // connection ends: every other session keeps its own
-                    // socket, as processes do, and the unlinked path
+                    // the acceptance, then the socket's close. Every
+                    // connection to this session ends, as a process's do:
+                    // other sessions keep theirs, and the unlinked path
                     // refuses every later connect.
                     write_accepted(&mut writer, &text);
                     if !exit.fired.swap(true, Ordering::SeqCst) {
                         std::fs::remove_file(&exit.socket).unwrap_or(());
                     }
-                    writer.shutdown(Shutdown::Both).unwrap_or(());
+                    for stream in lock(&exit.streams).drain(..) {
+                        stream.shutdown(Shutdown::Both).unwrap_or(());
+                    }
                     return;
                 }
                 match command.as_deref() {

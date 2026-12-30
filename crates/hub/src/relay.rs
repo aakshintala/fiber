@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use contract::clock::Wake;
 use contract::commands::SubscribeLevel;
 use contract::diag::DebugLog;
 use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
@@ -2258,6 +2259,8 @@ fn relay(
         exiting,
         client_gone,
     );
+    // The entry is gone: a sessions stop may be waiting for it.
+    hub.tick.wake();
     // This worker's outstanding replays complete here, before any
     // follow-on rewind work: a disconnect or EOF before acknowledgement
     // ends the timer instead of waiting for a healthy close. Each guard
