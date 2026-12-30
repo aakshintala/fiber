@@ -1819,6 +1819,14 @@ fn fixed_header_values_are_redacted_from_failure_body() {
         !message.contains(secret),
         "provider message omits the fixed header: {message}"
     );
+    let reason = provider
+        .provider_line()
+        .expect("the reviewer can display the provider reason");
+    assert!(reason.contains("[redacted]"));
+    assert!(
+        !reason.contains(secret),
+        "the displayed review reason must not leak a header secret"
+    );
 }
 
 #[test]

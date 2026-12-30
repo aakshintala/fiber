@@ -20,6 +20,7 @@ use crate::cancel::TurnCancel;
 use crate::{Error, Loop, Model};
 
 mod answer;
+mod budget;
 mod request;
 mod selection;
 mod shown;
@@ -464,6 +465,7 @@ impl Loop {
         let mut last = String::new();
         let mut retries = 0;
         let mut reasked = false;
+        let mut overflow_retried = false;
         // A budget already reached admits no stage and times nothing.
         if self.review_over_budget() {
             return Ok(StageReply::Budget);
@@ -490,11 +492,12 @@ impl Loop {
             if self.review_over_budget() {
                 return Ok(StageReply::Budget);
             }
-            let (conversation, previous) = if max_output_tokens.is_some() {
+            let (conversation, previous) = if ask == Ask::First {
                 self.review_conversation(under, stage, note.as_deref())
             } else {
                 self.second_stage_conversation(under, stage, note.as_deref())
             };
+            let overflow_chain = conversation.clone();
             match self.send_review_with_thinking(
                 under.turn,
                 endpoint,
@@ -518,6 +521,14 @@ impl Loop {
                         note = Some(reask_note(&why, ask, channel));
                     }
                 },
+                Err(CallError::Failed { failure, .. })
+                    if failure.code == ErrorCode::ContextOverflow
+                        && failure.provider.is_some()
+                        && !overflow_retried =>
+                {
+                    overflow_retried = true;
+                    self.cut_after_overflow(endpoint, ask, &overflow_chain);
+                }
                 Err(CallError::Failed {
                     failure,
                     should_retry,
@@ -628,7 +639,14 @@ impl Loop {
             self.consecutive += 1;
             self.session_blocks += 1;
         }
-        let reason = failure.message.clone();
+        let reason = match failure
+            .provider
+            .as_ref()
+            .and_then(|provider| provider.provider_line())
+        {
+            Some(message) => format!("{} {message}", failure.message),
+            None => failure.message.clone(),
+        };
         let escalation = Escalation::ReviewerFailed { error: failure };
         self.escalate(under, escalation, reason, reviewer)
     }
@@ -659,7 +677,10 @@ impl Loop {
                 {
                     codes.push_str(&format!(" (provider code: {code:?})"));
                 }
-                Refusal::FailedReview(codes)
+                Refusal::FailedReview {
+                    codes,
+                    message: error.message.clone(),
+                }
             }
         };
         if self.no_answer_possible() {
@@ -708,6 +729,107 @@ impl Loop {
         }
     }
 
+    /// Canonical history cost excludes cache chains and the call-specific put-back.
+    fn reviewer_budget(&self, endpoint: &ReviewEndpoint) -> (u64, u64) {
+        let window = self
+            .reviewer
+            .as_ref()
+            .map_or(u64::MAX, |reviewer| reviewer.context_window);
+        let prompt = sections();
+        let conversation = vec![
+            Input::User {
+                text: prompt.first,
+                images: Vec::new(),
+            },
+            Input::User {
+                text: prompt.second,
+                images: Vec::new(),
+            },
+        ];
+        let request = self.review_request(
+            endpoint,
+            endpoint.thinking,
+            &prompt.shared,
+            conversation,
+            None,
+            None,
+            Ask::Second,
+        );
+        (budget::size(&request, window), window)
+    }
+
+    fn budgeted_history(
+        &self,
+        under: &UnderReview<'_>,
+        endpoint: &ReviewEndpoint,
+    ) -> (Vec<Reviewed>, std::collections::BTreeSet<usize>) {
+        let (fixed, window) = self.reviewer_budget(endpoint);
+        let end = cut_for(&self.reviewed, under.id);
+        let retained = self.reviewed.get(..end).unwrap_or_default();
+        let mut cuts = budget::cuts(retained, fixed, window, under.id);
+        if let Some(target) = self.reviewer_overflow_limit {
+            cuts.extend(budget::cuts_to(retained, fixed, target, target, under.id));
+        }
+        let extra = crate::compaction::estimate(&under_item(
+            under.prepared,
+            &under.call.name,
+            &self.workspace_label,
+            self.changes.added(),
+        ))
+        .saturating_add(crate::compaction::estimate(&final_call_item(
+            under.prepared,
+            &under.call.name,
+        )));
+        let inputs = budget::history(
+            retained,
+            &cuts,
+            &serde_json::to_string(&under.prepared.arguments).unwrap_or_default(),
+            fixed.saturating_add(extra),
+            self.reviewer_overflow_limit
+                .unwrap_or(budget::limit(window)),
+        );
+        let history = inputs
+            .into_iter()
+            .enumerate()
+            .map(|(at, input)| Reviewed {
+                shown: retained
+                    .get(at)
+                    .map_or_else(|| Shown::Call(under.id.clone()), |item| item.shown.clone()),
+                input,
+            })
+            .collect();
+        (history, cuts)
+    }
+
+    /// A provider overflow gets one smaller replay, never a permission decision.
+    pub(crate) fn cut_after_overflow(
+        &mut self,
+        endpoint: &ReviewEndpoint,
+        ask: Ask,
+        chain: &[Input],
+    ) {
+        let prompt = sections();
+        let window = self
+            .reviewer
+            .as_ref()
+            .map_or(0, |reviewer| reviewer.context_window);
+        let request = self.review_request(
+            endpoint,
+            endpoint.thinking,
+            &prompt.shared,
+            chain.to_vec(),
+            None,
+            None,
+            ask,
+        );
+        let target = budget::size(&request, window) / 2;
+        self.reviewer_overflow_limit = Some(
+            self.reviewer_overflow_limit
+                .map_or(target, |old| old.min(target)),
+        );
+        self.reset_reviewer_chains();
+    }
+
     /// The serial stage-one conversation: the previous stage-one request,
     /// newly kept history, this call's effects, then the stage instruction.
     /// `reviewer_sent` tracks how much of `reviewed` the chain already
@@ -719,29 +841,49 @@ impl Loop {
         stage: &str,
         note: Option<&str>,
     ) -> (Vec<Input>, Option<usize>) {
-        let cut = cut_for(&self.reviewed, under.id);
-        let previous = self.reviewer_sent.map(|_| self.reviewer_chain.len());
-        let chain = if previous.is_some() {
-            self.reviewer_chain.as_slice()
-        } else {
-            &[]
+        let Some(endpoint) = self.review_endpoint() else {
+            let cut = cut_for(&self.reviewed, under.id);
+            let item = under_item(
+                under.prepared,
+                &under.call.name,
+                &self.workspace_label,
+                self.changes.added(),
+            );
+            let previous = self.reviewer_sent.map(|_| self.reviewer_chain.len());
+            let conversation = stage_conversation(
+                &self.reviewed,
+                self.reviewer_sent,
+                cut,
+                &self.reviewer_chain,
+                item,
+                stage,
+                note,
+            );
+            self.reviewer_sent = Some(cut);
+            self.reviewer_chain.clone_from(&conversation);
+            return (conversation, previous);
         };
-        let item = under_item(
-            under.prepared,
-            &under.call.name,
-            &self.workspace_label,
-            self.changes.added(),
-        );
-        let conversation = stage_conversation(
-            &self.reviewed,
-            self.reviewer_sent,
-            cut,
-            chain,
-            item,
+        let (_, cuts) = self.budgeted_history(under, &endpoint);
+        if cuts != self.reviewer_cuts {
+            self.reset_reviewer_chains();
+            self.reviewer_cuts = cuts;
+        }
+        let prompt = sections();
+        let built = self.build_stage1(
+            under,
+            &endpoint,
+            &prompt.shared,
             stage,
             note,
+            self.reviewer_sent,
+            &self.reviewer_chain,
         );
-        self.reviewer_sent = Some(cut);
+        let previous = built.request.previous_end;
+        let conversation = built.request.conversation.to_vec();
+        if previous.is_none() && self.reviewer_sent.is_some() {
+            self.reset_reviewer_chains();
+        }
+        self.reviewer_sent = Some(built.cut);
         self.reviewer_chain.clone_from(&conversation);
         (conversation, previous)
     }
@@ -750,6 +892,7 @@ impl Loop {
     /// visible history restart.
     pub(crate) fn reset_reviewer_chains(&mut self) {
         self.reviewer_sent = None;
+        self.reviewer_cuts.clear();
         self.reviewer_chain.clear();
         self.reviewer_stage2_sent = None;
         self.reviewer_stage2_chain.clear();
@@ -783,7 +926,34 @@ impl Loop {
         stage: &str,
         note: Option<&str>,
     ) -> (Vec<Input>, Option<usize>) {
-        let previous_end = self
+        let endpoint = self.review_endpoint();
+        let fresh;
+        let first_stage = if let Some(endpoint) = &endpoint {
+            let (_, cuts) = self.budgeted_history(under, endpoint);
+            if cuts != self.reviewer_cuts || !cuts.is_empty() {
+                self.reset_reviewer_chains();
+                self.reviewer_cuts = cuts;
+                let prompt = sections();
+                fresh = self
+                    .build_stage1(
+                        under,
+                        endpoint,
+                        &prompt.shared,
+                        &prompt.first,
+                        None,
+                        None,
+                        &[],
+                    )
+                    .request
+                    .conversation;
+                fresh.as_ref()
+            } else {
+                first_stage
+            }
+        } else {
+            first_stage
+        };
+        let mut previous_end = self
             .reviewer_stage2_sent
             .as_ref()
             .map(|_| self.reviewer_stage2_chain.len())
@@ -811,6 +981,50 @@ impl Loop {
                 images: Vec::new(),
             });
         }
+        if let Some(endpoint) = endpoint {
+            let prompt = sections();
+            let window = self
+                .reviewer
+                .as_ref()
+                .map_or(0, |reviewer| reviewer.context_window);
+            let request = self.review_request(
+                &endpoint,
+                endpoint.second_thinking,
+                &prompt.shared,
+                conversation.clone(),
+                previous_end,
+                None,
+                Ask::Second,
+            );
+            if budget::size(&request, window) > budget::limit(window) {
+                self.reset_reviewer_chains();
+                conversation = self
+                    .build_stage1(
+                        under,
+                        &endpoint,
+                        &prompt.shared,
+                        &prompt.first,
+                        None,
+                        None,
+                        &[],
+                    )
+                    .request
+                    .conversation
+                    .to_vec();
+                conversation.push(Input::User {
+                    text: stage.to_owned(),
+                    images: Vec::new(),
+                });
+                conversation.push(final_call_item(under.prepared, &under.call.name));
+                if let Some(note) = note {
+                    conversation.push(Input::User {
+                        text: note.to_owned(),
+                        images: Vec::new(),
+                    });
+                }
+                previous_end = None;
+            }
+        }
         self.reviewer_stage2_sent = Some(first_stage.to_vec());
         self.reviewer_stage2_chain.clone_from(&conversation);
         (conversation, previous_end)
@@ -835,16 +1049,32 @@ impl Loop {
         sent: Option<usize>,
         chain: &[Input],
     ) -> BuiltStage1 {
-        let cut = cut_for(&self.reviewed, under.id);
+        let original_cut = cut_for(&self.reviewed, under.id);
+        let (history, cuts) = self.budgeted_history(under, endpoint);
+        let (fixed, window) = self.reviewer_budget(endpoint);
+        let prior_cuts = budget::cuts(
+            self.reviewed
+                .get(..sent.unwrap_or(0).min(self.reviewed.len()))
+                .unwrap_or_default(),
+            fixed,
+            window,
+            under.id,
+        );
+        let (sent, chain) = if prior_cuts == cuts && cuts.is_empty() {
+            (sent, chain)
+        } else {
+            (None, &[][..])
+        };
+        let cut = history.len();
         let item = under_item(
             under.prepared,
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
         );
-        let conversation = stage_conversation(&self.reviewed, sent, cut, chain, item, stage, note);
+        let conversation = stage_conversation(&history, sent, cut, chain, item, stage, note);
         let previous_end = sent.map(|_| chain.len());
-        let request = self.review_request(
+        let mut request = self.review_request(
             endpoint,
             endpoint.thinking,
             shared,
@@ -853,12 +1083,23 @@ impl Loop {
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
             Ask::First,
         );
+        if budget::size(&request, window) > budget::limit(window) && !chain.is_empty() {
+            let item = under_item(
+                under.prepared,
+                &under.call.name,
+                &self.workspace_label,
+                self.changes.added(),
+            );
+            request.conversation =
+                stage_conversation(&history, None, cut, &[], item, stage, note).into();
+            request.previous_end = None;
+        }
         BuiltStage1 {
             request,
             reviewer_use: ReviewerUse::Stage1 {
                 action_id: under.id.clone(),
             },
-            cut,
+            cut: original_cut,
         }
     }
     /// Sends one reviewer request and records its usage, marked with what
@@ -929,8 +1170,7 @@ impl Loop {
         request: ModelRequest,
         turn: &TurnId,
     ) -> Result<Result<Reply, CallError>, Error> {
-        let call = start_review_call(&endpoint.provider, self.reviewer_observe.as_ref(), &request);
-        let reply = crate::cancel::run_cancellable(&self.cancel, call, &mut |_| {});
+        let reply = self.send_only(endpoint, request);
         self.record_review_usage(&reply, endpoint, reviewer, turn)?;
         Ok(reply)
     }
@@ -958,6 +1198,15 @@ impl Loop {
         ask: Ask,
     ) -> ModelRequest {
         let channel = endpoint.channel(ask);
+        let max_output_tokens = if ask == Ask::Second {
+            let window = self
+                .reviewer
+                .as_ref()
+                .map_or(0, |reviewer| reviewer.context_window);
+            Some(32_768.min(window / 8))
+        } else {
+            max_output_tokens
+        };
         ModelRequest {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
             tools: answer::tools(channel),
@@ -1098,30 +1347,17 @@ impl Loop {
         cut: usize,
         chain: &[Input],
     ) -> (Result<Reply, CallError>, Vec<Input>) {
-        let item = under_item(
-            under.prepared,
-            &under.call.name,
-            &self.workspace_label,
-            self.changes.added(),
-        );
-        let conversation = stage_conversation(
-            &self.reviewed,
-            Some(cut),
-            cut,
-            chain,
-            item,
-            &prompt.first,
-            note,
-        );
-        let request = self.review_request(
-            endpoint,
-            endpoint.thinking,
-            &prompt.shared,
-            conversation,
-            (!chain.is_empty()).then_some(chain.len()),
-            Some(request::FIRST_STAGE_OUTPUT_TOKENS),
-            Ask::First,
-        );
+        let request = self
+            .build_stage1(
+                under,
+                endpoint,
+                &prompt.shared,
+                &prompt.first,
+                note,
+                Some(cut),
+                chain,
+            )
+            .request;
         let chain = request.conversation.to_vec();
         (self.send_only(endpoint, request), chain)
     }
@@ -1210,8 +1446,37 @@ impl Loop {
         endpoint: &ReviewEndpoint,
         request: ModelRequest,
     ) -> Result<Reply, CallError> {
+        let window = self
+            .reviewer
+            .as_ref()
+            .map_or(u64::MAX, |reviewer| reviewer.context_window);
+        if let Some(error) = budget::overflow_at(
+            &request,
+            window,
+            self.reviewer_overflow_limit
+                .unwrap_or(budget::limit(window)),
+        ) {
+            return Err(error);
+        }
         let call = start_review_call(&endpoint.provider, self.reviewer_observe.as_ref(), &request);
-        crate::cancel::run_cancellable(&self.cancel, call, &mut |_| {})
+        let mut reply = crate::cancel::run_cancellable(&self.cancel, call, &mut |_| {});
+        if let Err(CallError::Failed {
+            failure,
+            should_retry,
+            ..
+        }) = &mut reply
+            && failure.code == ErrorCode::ContextOverflow
+        {
+            let estimated = budget::size(&request, window);
+            let limit = self
+                .reviewer_overflow_limit
+                .unwrap_or(budget::limit(window));
+            failure.message = format!(
+                "The provider refused the reviewer request as context_overflow (estimated {estimated} tokens, limit {limit}). A compaction clears the retained review history. Nobody judged the call."
+            );
+            *should_retry = Some(false);
+        }
+        reply
     }
 
     /// A cancelled review completes `cancelled`, not denied: its resolved
@@ -1434,6 +1699,8 @@ pub(crate) struct Stage1Worker {
     pub(crate) observe: Option<Observe>,
     /// The turn's cancel, so a cancelled turn wakes every worker.
     pub(crate) cancel: Arc<TurnCancel>,
+    /// Context ceiling enforced before starting a provider call.
+    pub(crate) context_window: u64,
 }
 
 /// Runs prebuilt first-stage requests, one thread each inside a
@@ -1448,11 +1715,14 @@ pub(crate) fn fanout_stage1(
 ) -> Vec<Result<Reply, CallError>> {
     let mut calls = Vec::with_capacity(requests.len());
     for request in requests {
-        calls.push(start_review_call(
-            &worker.provider,
-            worker.observe.as_ref(),
-            &request,
-        ));
+        calls.push(match budget::overflow(&request, worker.context_window) {
+            Some(error) => Err(error),
+            None => Ok(start_review_call(
+                &worker.provider,
+                worker.observe.as_ref(),
+                &request,
+            )),
+        });
     }
     thread::scope(|scope| {
         let mut handles = Vec::with_capacity(calls.len());
@@ -1463,7 +1733,10 @@ pub(crate) fn fanout_stage1(
                     clippy::result_large_err,
                     reason = "the error is the reviewer call's, returned unchanged"
                 )]
-                move || crate::cancel::run_cancellable(&worker.cancel, call, &mut |_| {}),
+                move || match call {
+                    Ok(call) => crate::cancel::run_cancellable(&worker.cancel, call, &mut |_| {}),
+                    Err(error) => Err(error),
+                },
             ));
         }
         let mut replies = Vec::with_capacity(handles.len());
@@ -1626,7 +1899,7 @@ enum Refusal {
     /// The reviewer gave a `block` verdict.
     Block,
     /// The review failed, so no verdict was given; carries its codes.
-    FailedReview(String),
+    FailedReview { codes: String, message: String },
 }
 
 /// The completion of a call the reviewer did not allow, for `reason`, which
@@ -1639,8 +1912,8 @@ fn refused(refusal: Refusal, reason: &str) -> Box<ToolCallCompleted> {
             "The reviewer blocked this call: {reason} Respect this boundary and find \
              another way to do the task. It did not run."
         ),
-        Refusal::FailedReview(codes) => format!(
-            "The review of this call failed: {reason}{codes} Nobody judged the call, and it did \
+        Refusal::FailedReview { codes, message } => format!(
+            "The review of this call failed: {message}{codes} Nobody judged the call, and it did \
              not run. Do not work around it. Report the failure if the task needs this call."
         ),
     };

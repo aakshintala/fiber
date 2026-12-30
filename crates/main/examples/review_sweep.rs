@@ -163,6 +163,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             dump,
             seq,
             notes,
+            window,
             ..
         } => {
             let notes = match notes {
@@ -221,7 +222,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             let _requests_line =
                 (live && dump.is_none()).then(|| RequestsLine(Arc::clone(&budget)));
             for model in &models {
-                let (provider, sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
+                let (provider, mut sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
                     let dumper = sweep::DumpProvider::new(dir)?;
                     let provider: Arc<dyn Provider> = dumper.clone();
                     let sweep_model = sweep::reviewer_model_metadata(&home, model)?;
@@ -231,6 +232,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                         sweep::reviewer_provider(&home, &workspace, model, &clock)?;
                     (provider, sweep_model, None)
                 };
+                sweep_model.context_window = window;
                 let (tallies, outcomes, truncated, restarts) = if seq {
                     sweep::sweep_sequences(
                         &entries,

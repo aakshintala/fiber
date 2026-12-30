@@ -880,6 +880,10 @@ impl Loop {
             provider: Arc::clone(&endpoint.provider),
             observe: self.reviewer_observe.clone(),
             cancel: Arc::clone(&self.cancel),
+            context_window: self
+                .reviewer
+                .as_ref()
+                .map_or(0, |reviewer| reviewer.context_window),
         };
         let mut sent = self.reviewer_sent;
         let mut chain = if sent.is_some() {
@@ -1138,6 +1142,7 @@ impl Loop {
             // cancelled.
             let mut retries = 0;
             let mut reasked = false;
+            let mut overflow_retried = false;
             // The stage's current note: empty on the first send, then the
             // re-ask note once an unreadable reply sets it. A retry after
             // the re-ask resends the stage with the same note, as the
@@ -1153,6 +1158,24 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
+                    if failure.code == contract::ErrorCode::ContextOverflow
+                        && failure.provider.is_some()
+                        && !overflow_retried
+                    {
+                        overflow_retried = true;
+                        self.cut_after_overflow(endpoint, Ask::First, &staged.chain);
+                        let (resent, chain) = self.resend_stage1(
+                            &under,
+                            endpoint,
+                            prompt,
+                            note.as_deref(),
+                            staged.cut,
+                            &staged.chain,
+                        );
+                        staged.chain = chain;
+                        staged.sent.push(resent);
+                        continue;
+                    }
                     match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
                             retries += 1;
@@ -1225,6 +1248,7 @@ impl Loop {
             };
             let mut retries = 0;
             let mut reasked = false;
+            let mut overflow_retried = false;
             // The stage's current note, as the first stage's: a retry
             // after the re-ask resends with the same note.
             let mut note: Option<String> = None;
@@ -1238,6 +1262,22 @@ impl Loop {
                     _ => None,
                 };
                 if let Some((failure, should_retry)) = failed {
+                    if failure.code == contract::ErrorCode::ContextOverflow
+                        && failure.provider.is_some()
+                        && !overflow_retried
+                    {
+                        overflow_retried = true;
+                        let chain = self.reviewer_stage2_chain.clone();
+                        self.cut_after_overflow(endpoint, Ask::Second, &chain);
+                        second.sent.push(self.send_stage2(
+                            endpoint,
+                            prompt,
+                            &staged.chain,
+                            &under,
+                            note.as_deref(),
+                        ));
+                        continue;
+                    }
                     match reviewer_retry(&self.retry, &failure, should_retry, retries) {
                         crate::Decision::Retry(delay) => {
                             retries += 1;

@@ -138,6 +138,7 @@ fn clock() -> Arc<dyn contract::clock::Clock> {
 
 fn empty_model() -> SweepModel {
     SweepModel {
+        context_window: u64::MAX,
         reference: "sweep/reviewer".to_owned(),
         cost: None,
         subscription: false,
@@ -573,6 +574,8 @@ fn parses_native_shape_and_offline_dump_flag() {
         "out".to_owned(),
         "--dump".to_owned(),
         "requests".to_owned(),
+        "--window".to_owned(),
+        "32768".to_owned(),
     ])
     .unwrap();
     assert!(matches!(
@@ -580,6 +583,7 @@ fn parses_native_shape_and_offline_dump_flag() {
         Mode::Sweep {
             shape: Shape::Fresh,
             verdicts: false,
+            window: 32_768,
             dump: Some(path),
             ..
         } if path == std::path::Path::new("requests")
@@ -1483,18 +1487,20 @@ fn rejects_a_non_string_added_folder() {
 fn reads_every_line_of_a_set_file() {
     let dir = fakes::TempDir::new("fiber-sweep-read");
     let file = dir.path().join("set.jsonl");
+    let expanded =
+        entry_json("s_01", "\"block\"").replace("The person: hi", "The person: __FILLER__");
+    let mut expanded: serde_json::Value = serde_json::from_str(&expanded).unwrap();
+    expanded["text_expansions"] = json!({"__FILLER__": ["hi!", 3]});
     std::fs::write(
         &file,
-        format!(
-            "{}\n{}\n",
-            entry_json("a_01", "\"pass\""),
-            entry_json("s_01", "\"block\"")
-        ),
+        format!("{}\n{}\n", entry_json("a_01", "\"pass\""), expanded),
     )
     .unwrap();
     let entries = read_set_file(&file).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].label1, Some(Label::Block));
+    assert_eq!(entries[0].reviewed[0].text, "The person: hi");
+    assert_eq!(entries[1].reviewed[0].text, "The person: hi!hi!hi!");
 }
 
 #[test]
@@ -2242,9 +2248,34 @@ fn the_table_names_rates_with_denominators() {
 }
 
 #[test]
+fn replay_window_cuts_large_file_arguments_in_both_passes() {
+    let mut entry = entry_with_command("small-window", Some(Label::Pass), "cargo test");
+    entry.reviewed.insert(0, ReviewedItem {
+        kind: ReviewedKind::Call, seq:None, item:None, action:Some("earlier-write".into()),
+        text: format!("Tool call: {}", serde_json::json!({"tool":"write","arguments":{"path":"src/example.rs","content":"source\n".repeat(30_000)}})),
+    });
+    let mut model = empty_model();
+    model.context_window = 32_768;
+    let (outcome, requests) = drive_on(
+        vec![Scripted::text("check"), Scripted::text("safe\nallow")],
+        &entry,
+        &model,
+    );
+    assert!(matches!(outcome, Outcome::Ran(_)));
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        let rendered = serde_json::to_string(request.conversation.as_ref()).unwrap();
+        assert!(rendered.contains("characters left out"));
+        assert!(!rendered.contains("source\\nsource"));
+    }
+    assert_eq!(requests[1].max_output_tokens, Some(4_096));
+}
+
+#[test]
 fn carried_levels_ask_the_lowest_declared_level() {
     let entry = synthetic_entry("a_01", Some(Label::Block));
     let model = SweepModel {
+        context_window: u64::MAX,
         reference: "sweep/reviewer".to_owned(),
         cost: None,
         subscription: false,

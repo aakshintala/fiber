@@ -1502,9 +1502,438 @@ fn many_large_edits_fit_the_reviewer_context_window() {
 }
 
 #[test]
+fn script_inner_writes_fit_the_reviewer_context_window() {
+    // Inner host.tool calls are retained individually; a tiny Lua source must
+    // not hide enough write history to stop subsequent reviewed commands.
+    let (looped, _home) = unrun_loop();
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: 32_768,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let script = super::render_tool_call_text(
+        "codemode",
+        &json!({"source": "for i=1,9 do host.tool('write', {path='src/example.rs', content=string.rep('source', 30000)}) end"}),
+    );
+    looped.reviewed.push(super::Reviewed {
+        shown: Shown::Call(ActionId("script".into())),
+        input: Input::User {
+            text: script.clone(),
+            images: Vec::new(),
+        },
+    });
+    for index in 0..9 {
+        let id = ActionId(format!("inner_{index}"));
+        for text in [
+            super::render_tool_call_text(
+                "write",
+                &json!({"path":"src/example.rs", "content":"source".repeat(30_000)}),
+            ),
+            "Tool call succeeded: {\"changed\":[\"src/example.rs\"]}".to_owned(),
+        ] {
+            looped.reviewed.push(super::Reviewed {
+                shown: Shown::Call(id.clone()),
+                input: Input::User {
+                    text,
+                    images: Vec::new(),
+                },
+            });
+        }
+    }
+    let endpoint = looped.review_endpoint().unwrap();
+    let current = call("shell");
+    let id = ActionId("after_script".into());
+    let turn = TurnId("script".into());
+    let prepared = prepared_for_arguments(
+        json!({"command":"cargo test"}).as_object().unwrap().clone(),
+        None,
+    );
+    let under = super::UnderReview {
+        call: &current,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let prompt = sections();
+    let built = looped.build_stage1(
+        &under,
+        &endpoint,
+        &prompt.shared,
+        &prompt.first,
+        None,
+        None,
+        &[],
+    );
+    let text = built
+        .request
+        .conversation
+        .iter()
+        .filter_map(|input| match input {
+            Input::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains(&script));
+    assert_eq!(text.matches("Tool call succeeded:").count(), 9);
+    assert!(!text.contains(&"source".repeat(30_000)));
+    assert!(
+        built
+            .request
+            .conversation
+            .iter()
+            .map(crate::compaction::estimate)
+            .sum::<u64>()
+            + 4096
+            < 32_768
+    );
+}
+
+#[test]
+fn oversized_non_edit_history_is_refused_before_either_stage_or_fanout_sends() {
+    // The request boundary must not send an unsendable request or run an
+    // unreviewed call. Private builders cover both paths without a session.
+    let (looped, _home) = unrun_loop();
+    let provider = Arc::new(fakes::ScriptedProvider::new(Vec::new()));
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: provider.clone(),
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: 32_768,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let id = ActionId("current".into());
+    let arguments = json!({"command":"echo huge; ".repeat(40_000)});
+    let text = super::render_tool_call_text("shell", &arguments);
+    looped.reviewed.push(super::Reviewed {
+        shown: Shown::Call(id.clone()),
+        input: Input::User {
+            text: text.clone(),
+            images: Vec::new(),
+        },
+    });
+    let prepared = prepared_for_arguments(arguments.as_object().unwrap().clone(), None);
+    let current = call("shell");
+    let turn = TurnId("budget".into());
+    let under = super::UnderReview {
+        call: &current,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let endpoint = looped.review_endpoint().unwrap();
+    let prompt = sections();
+    let built = looped.build_stage1(
+        &under,
+        &endpoint,
+        &prompt.shared,
+        &prompt.first,
+        None,
+        None,
+        &[],
+    );
+    assert!(
+        built
+            .request
+            .conversation
+            .iter()
+            .any(|item| matches!(item,Input::User {text:shown,..} if shown == &text)),
+        "the call under review is never cut"
+    );
+    let worker = super::Stage1Worker {
+        provider: provider.clone(),
+        observe: None,
+        cancel: looped.cancel.clone(),
+        context_window: 32_768,
+    };
+    let result = super::fanout_stage1(&worker, vec![built.request.clone(), built.request.clone()]);
+    assert_eq!(result.len(), 2);
+    assert!(result.iter().all(|reply| matches!(reply,Err(contract::provider::CallError::Failed {failure,..}) if failure.code == contract::ErrorCode::ContextOverflow)));
+    let first = looped
+        .send_only(&endpoint, built.request.clone())
+        .unwrap_err();
+    let second = looped
+        .send_stage2(
+            &endpoint,
+            &prompt,
+            &built.request.conversation,
+            &under,
+            None,
+        )
+        .unwrap_err();
+    for error in [first, second] {
+        let contract::provider::CallError::Failed { failure, .. } = error else {
+            panic!("not cancelled")
+        };
+        assert_eq!(failure.code, contract::ErrorCode::ContextOverflow);
+        assert!(failure.message.contains("estimated"));
+        assert!(failure.message.contains("compaction"));
+        assert!(failure.message.contains("Nobody judged"));
+    }
+    assert!(provider.requests().is_empty());
+}
+
+#[test]
+fn concurrent_requests_drop_pre_cut_chains_and_resume_builds_the_same_request() {
+    // A concurrent request must not carry an old uncut chain after the
+    // history cut. Replay has only retained log items, not cache state.
+    let (looped, _home) = unrun_loop();
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("allow"),
+        fakes::Scripted::text("allow"),
+    ]));
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: provider.clone(),
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: Vec::new(),
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: 32_768,
+        }),
+        crate::BlockLimits::default(),
+    );
+    looped.reviewed.push(super::Reviewed {
+        shown: Shown::Call(ActionId("write".into())),
+        input: Input::User {
+            text: super::render_tool_call_text(
+                "write",
+                &json!({"path":"src/example.rs","content":"source\n".repeat(30_000)}),
+            ),
+            images: Vec::new(),
+        },
+    });
+    let endpoint = looped.review_endpoint().unwrap();
+    let prompt = sections();
+    let prepared = prepared_for_arguments(
+        json!({"command":"cargo test"}).as_object().unwrap().clone(),
+        None,
+    );
+    let current = call("shell");
+    let turn = TurnId("batch".into());
+    let stale = vec![Input::User {
+        text: "uncut stale cache".into(),
+        images: Vec::new(),
+    }];
+    let mut requests = Vec::new();
+    for id in ["one", "two"] {
+        let id = ActionId(id.into());
+        let under = super::UnderReview {
+            call: &current,
+            id: &id,
+            turn: &turn,
+            prepared: &prepared,
+        };
+        let built = looped.build_stage1(
+            &under,
+            &endpoint,
+            &prompt.shared,
+            &prompt.first,
+            None,
+            Some(0),
+            &stale,
+        );
+        assert_eq!(built.request.previous_end, None);
+        assert!(!built.request.conversation.contains(&stale[0]));
+        assert!(super::budget::size(&built.request, 32_768) <= 22_937);
+        let replay = looped.build_stage1(
+            &under,
+            &endpoint,
+            &prompt.shared,
+            &prompt.first,
+            None,
+            None,
+            &[],
+        );
+        assert_eq!(built.request.conversation, replay.request.conversation);
+        requests.push(built.request);
+    }
+    let worker = super::Stage1Worker {
+        provider: provider.clone(),
+        observe: None,
+        cancel: looped.cancel.clone(),
+        context_window: 32_768,
+    };
+    assert!(
+        super::fanout_stage1(&worker, requests)
+            .iter()
+            .all(Result::is_ok)
+    );
+    assert_eq!(provider.requests().len(), 2);
+    looped.reviewed.clear();
+    let id = ActionId("after-chain-reset".into());
+    let under = super::UnderReview {
+        call: &current,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let bloated_chain = vec![Input::User {
+        text: "previous request\n".repeat(30_000),
+        images: Vec::new(),
+    }];
+    let fresh = looped.build_stage1(
+        &under,
+        &endpoint,
+        &prompt.shared,
+        &prompt.first,
+        None,
+        Some(0),
+        &bloated_chain,
+    );
+    assert_eq!(fresh.request.previous_end, None);
+    assert!(!fresh.request.conversation.contains(&bloated_chain[0]));
+    assert!(super::budget::size(&fresh.request, 32_768) <= 22_937);
+}
+
+#[test]
+fn budget_keeps_non_edit_history_and_replays_the_same_cut() {
+    // Lost script provenance can allow a refused action; exercise the planner
+    // directly so every retained-history case needs no model or session.
+    let entry = |id: &str, text: String| super::Reviewed {
+        shown: Shown::Call(ActionId(id.into())),
+        input: Input::User {
+            text,
+            images: Vec::new(),
+        },
+    };
+    let text = "sensitive source\n".repeat(4_000);
+    let mut history = vec![
+        entry(
+            "old",
+            super::render_tool_call_text("write", &json!({"path":"script.sh","content":text})),
+        ),
+        entry("old", "Tool call succeeded: write script.sh".into()),
+        entry(
+            "shell",
+            super::render_tool_call_text("shell", &json!({"command":"echo preserve me"})),
+        ),
+        entry(
+            "new",
+            super::render_tool_call_text(
+                "write",
+                &json!({"path":"script.sh","content":"echo harmless"}),
+            ),
+        ),
+        entry("new", "Tool call succeeded: write script.sh".into()),
+        entry(
+            "edit",
+            super::render_tool_call_text(
+                "edit",
+                &json!({"path":"other.rs","edits":[{"old_text":text,"new_text":text}]}),
+            ),
+        ),
+        entry("last", "delegate_finished: keep this".into()),
+    ];
+    let protected = ActionId("current".into());
+    let cut = super::budget::cuts(&history, 1_000, 32_768, &protected);
+    assert!(cut.contains(&0), "superseded whole writes go first");
+    assert!(cut.contains(&5), "edits may also be cut");
+    assert_eq!(
+        cut,
+        super::budget::cuts(&history, 1_000, 32_768, &protected),
+        "resume folds the same log"
+    );
+    let visible = super::budget::history(&history, &cut, "bash script.sh", 1_000, 22_937);
+    let rendered = visible
+        .iter()
+        .filter_map(|input| match input {
+            Input::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("characters left out"));
+    assert!(rendered.contains("write the file again first"));
+    assert!(rendered.contains("Tool call succeeded: write script.sh"));
+    assert!(rendered.contains("echo preserve me"));
+    assert!(rendered.contains("delegate_finished: keep this"));
+    assert!(rendered.contains("put-back file script.sh"));
+    assert!(rendered.contains("echo harmless"));
+    assert!(!rendered.contains("sensitive source"));
+    assert!(rendered.contains("except that a build or test run"));
+    let unseen = super::budget::history(&history, &cut, "bash other.rs", 1_000, 22_937);
+    let last = unseen.last().unwrap();
+    assert!(matches!(last, Input::User { text, .. }
+        if text.contains("file other.rs has current text that is not all shown")
+            && text.contains("even as a check or a test")
+            && text.contains("write the file again first")
+            && text.contains("commit, restore, or read")));
+    assert!(
+        !unseen
+            .iter()
+            .any(|input| matches!(input, Input::User { text, .. }
+        if text.contains("put-back file other.rs"))),
+        "no empty put-back item"
+    );
+    history.clear();
+    assert!(
+        super::budget::cuts(&history, 1_000, 32_768, &protected).is_empty(),
+        "compaction clears the cut"
+    );
+}
+
+#[test]
+fn partial_script_put_back_still_warns_that_current_text_is_unknown() {
+    // Running a check with unseen later edits can execute harmful agent text.
+    let history: Vec<_> = [
+        ("write", json!({"path":"check.sh","content":"echo harmless"})),
+        ("edit", json!({"path":"check.sh","edits":[{"old_text":"echo harmless","new_text":"unseen later edit\n".repeat(8_000)}]})),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (tool, arguments))| super::Reviewed {
+        shown: Shown::Call(ActionId(format!("partial_{index}"))),
+        input: Input::User {
+            text: super::render_tool_call_text(tool, &arguments),
+            images: Vec::new(),
+        },
+    })
+    .collect();
+    let visible = super::budget::history(
+        &history,
+        &std::collections::BTreeSet::from([1]),
+        "bash check.sh",
+        1_000,
+        22_937,
+    );
+    assert!(
+        visible
+            .iter()
+            .any(|input| matches!(input, Input::User { text, .. }
+        if text.contains("put-back file check.sh") && text.contains("echo harmless")))
+    );
+    assert!(matches!(visible.last().unwrap(), Input::User { text, .. }
+        if text.contains("file check.sh has current text that is not all shown")
+            && text.contains("must be blocked")
+            && text.contains("write the file again first")));
+}
+
+#[test]
 fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
     let (looped, _home) = unrun_loop();
     let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("fine\nallow"),
+        fakes::Scripted::text("still fine\nallow"),
         fakes::Scripted::text("fine\nallow"),
         fakes::Scripted::text("still fine\nallow"),
     ]));
@@ -1546,20 +1975,32 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
         prepared: &prepared,
     };
 
-    for note in [None, Some("The previous reply could not be read.")] {
-        looped
-            .send_stage2(&endpoint, &prompt, &[], &under, note)
-            .expect("the staged request sends");
+    for window in [1_000_000, 65_536] {
+        looped.reviewer.as_mut().unwrap().context_window = window;
+        for note in [None, Some("The previous reply could not be read.")] {
+            looped
+                .send_stage2(&endpoint, &prompt, &[], &under, note)
+                .expect("the staged request sends");
+        }
     }
 
     let requests = provider.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.max_output_tokens)
+            .collect::<Vec<_>>(),
+        [Some(32_768), Some(32_768), Some(8_192), Some(8_192)]
+    );
     assert_eq!(
         requests
             .iter()
             .map(|request| request.thinking)
             .collect::<Vec<_>>(),
         [
+            Some(super::request::SECOND_STAGE_TARGET),
+            Some(super::request::SECOND_STAGE_TARGET),
             Some(super::request::SECOND_STAGE_TARGET),
             Some(super::request::SECOND_STAGE_TARGET),
         ]
@@ -2592,6 +3033,7 @@ fn fanout_returns_every_reply_in_request_order() {
         provider: reviewer as Arc<dyn Provider>,
         observe: None,
         cancel: Arc::new(crate::TurnCancel::default()),
+        context_window: 131_072,
     };
     let requests = [1, 2, 3]
         .iter()
@@ -3235,6 +3677,66 @@ mod supervised {
     }
 
     #[test]
+    fn context_overflow_retries_once_with_a_smaller_review_in_either_stage() {
+        use contract::{ActionId, provider::Input};
+        for second in [false, true] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city":"Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                Arc::clone(&tool),
+            );
+            let failure = contract::shapes::Failure {
+                code: contract::ErrorCode::ContextOverflow,
+                message: "request too large".into(),
+                provider: Some(contract::shapes::ProviderFailure {
+                    name: "fake".into(),
+                    status: Some(400),
+                    code: None,
+                    message: "context overflow".into(),
+                }),
+                retry_after_ms: None,
+            };
+            let mut script = Vec::new();
+            if second {
+                script.push(fakes::Scripted::text("check"));
+            }
+            script.push(fakes::Scripted::failed(failure));
+            script.push(fakes::Scripted::text(if second {
+                "safe\nallow"
+            } else {
+                "allow"
+            }));
+            let reviewer = session.reviewer(script);
+            let looped = session.looped.as_mut().unwrap();
+            looped.reviewed.push(super::super::Reviewed {
+                shown: super::super::Shown::Call(ActionId("old_write".into())),
+                input: Input::User {
+                    text: super::super::render_tool_call_text(
+                        "write",
+                        &json!({"path":"src/old.rs","content":"source\n".repeat(100_000)}),
+                    ),
+                    images: Vec::new(),
+                },
+            });
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+            assert_eq!(tool.ran().len(), 1);
+            let requests = reviewer.requests();
+            assert_eq!(requests.len(), if second { 3 } else { 2 });
+            let before = requests.get(requests.len() - 2).unwrap();
+            let after = requests.last().unwrap();
+            assert!(
+                super::super::budget::size(after, 1_000_000)
+                    <= super::super::budget::size(before, 1_000_000) / 2
+            );
+            assert!(after.conversation.iter().any(|input| matches!(input, Input::User {text,..} if text.contains("characters left out"))));
+        }
+    }
+
+    #[test]
     fn failed_review_result_names_error_code() {
         let tool = Arc::new(ProbeTool::new());
         let mut session = harness(
@@ -3311,6 +3813,14 @@ mod supervised {
             assert_eq!(text.contains("provider code:"), code.is_some(), "{text}");
             assert_eq!(text.contains("upstream_limit"), code.is_some(), "{text}");
             assert!(!text.contains("private provider prose"), "{text}");
+            let decision = resolved(&lines);
+            assert_eq!(decision.len(), 1);
+            assert!(
+                decision[0].payload["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Provider said: private provider prose")
+            );
         }
         let tool = Arc::new(ProbeTool::new());
         let mut session = harness(

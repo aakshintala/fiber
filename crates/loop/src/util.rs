@@ -160,6 +160,7 @@ impl crate::Loop {
             event,
             Event::CompactionCompleted(done) if done.outcome == Outcome::Completed
         ) {
+            self.reviewer_overflow_limit = None;
             self.reset_reviewer_chains();
         }
         Ok(())
