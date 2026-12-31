@@ -3,7 +3,7 @@
 
 use contract::commands::{Remember, RememberScope, ReplyAnswer};
 use contract::events::{AskStep, Decision, Escalation, PermissionRequested, RuleOffer, RuleScope};
-use contract::shapes::Effect;
+use contract::shapes::{Effect, Failure};
 use ratatui::style::{Modifier, Style};
 
 use super::{ApprovalSpot, Mark};
@@ -93,6 +93,24 @@ const FOCUS: Style = Style::new().fg(crate::theme::Role::Attention.color());
 /// A remembering choice's rule prefix and " *": in `info`
 /// (`docs/tui.md`, "An approval").
 const REMEMBER: Style = Style::new().fg(crate::theme::Role::Info.color());
+
+/// Why a review failed, in one line: Fiber's message, then the provider's
+/// own message when it has words, the same reason the log carries. The
+/// provider's text has its secrets removed upstream (`docs/permissions.md`,
+/// "A reviewer that fails"). Empty when neither says anything.
+fn failure_reason(error: &Failure) -> String {
+    let provider = error
+        .provider
+        .as_ref()
+        .map(|provider| provider.message.as_str());
+    let words = std::iter::once(error.message.as_str())
+        .chain(provider)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    crate::text::controls_to_space(&words)
+}
 
 /// The tail kept visible on a choice row past `prefix_cells` cells at
 /// `width` columns: the tail's end, like a form's words row, so a long
@@ -205,9 +223,12 @@ impl Approval {
                 ..
             } => format!("the reviewer has blocked too many calls: {reason}"),
             AskStep::Review {
-                escalation: Some(Escalation::ReviewerFailed { .. }),
+                escalation: Some(Escalation::ReviewerFailed { error }),
                 ..
-            } => "the reviewer failed".to_owned(),
+            } => match failure_reason(error) {
+                reason if reason.is_empty() => "the reviewer failed".to_owned(),
+                reason => format!("the reviewer failed: {reason}"),
+            },
             AskStep::Review {
                 escalation: None, ..
             } => "no rule allows this call".to_owned(),

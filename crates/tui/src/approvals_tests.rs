@@ -806,7 +806,13 @@ fn the_panel_says_why_it_asked_and_tints_an_escalation() {
         (
             serde_json::json!({"escalation": {"cause": "reviewer_failed",
                 "error": {"code": "io_failed", "message": "no model"}}}),
-            "runs a command · the reviewer failed",
+            "runs a command · the reviewer failed: no model",
+        ),
+        (
+            serde_json::json!({"escalation": {"cause": "reviewer_failed",
+                "error": {"code": "context_overflow",
+                    "message": "estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again."}}}),
+            "runs a command · the reviewer failed: estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again.",
         ),
     ];
     for (extra, facts) in cases {
