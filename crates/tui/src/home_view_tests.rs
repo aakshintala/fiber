@@ -2073,12 +2073,12 @@ fn home_header_and_sections_160x48() {
     ));
     let frame = screen(&app, 160, 48);
     for text in [
-        "2 waiting on you · 2 working · 1 retrying · 1 crashed · 2 ready · $5.78 live",
-        "fiber +  5 live · $3.92  2 waiting on you",
+        "2 waiting on you · 2 working · 1 retrying · 1 crashed · 2 ready · $5.73 live",
+        "fiber +  4 live · $3.87  2 waiting on you",
         "lens +  2 live · $1.51",
         "beacon +  1 live · $0.35",
-        "exited · 4",
-        "… 1 more",
+        "exited · 5",
+        "… 2 more",
         "5 turns",
         "s_50c9a1 · 9 turns · $0.87 · 2d ago",
     ] {

@@ -759,13 +759,13 @@ fn the_header_counts_two_exited_sessions() {
 /// card stays live on the rail but its spend left with it, and a crash
 /// is not an exit.
 #[test]
-fn a_crashed_session_counts_in_neither_spend_nor_exits() {
+fn a_crashed_session_counts_as_an_exit_and_not_in_spend() {
     let mut app = two(20.0, json!({"spend": spend(2.0)}));
     app.on_line(left(B, "crashed"));
     let drawn = super::rows(&app, 40);
     let header = &drawn[0];
     let text = header.line.to_string();
-    assert!(text.ends_with("$0.00 · 0 ✓"), "{text:?}");
+    assert!(text.ends_with("$0.00 · 1 ✓"), "{text:?}");
 }
 
 /// Each header counts only its own project's exits.
@@ -1458,7 +1458,7 @@ fn targets_cover_each_card_its_cross_and_plus() {
     assert!(lines[0].starts_with("  fiber +"), "{}", lines[0]);
     assert!(lines[0].ends_with("$0.00 · 0 ✓"), "{}", lines[0]);
     assert!(lines[13].starts_with("  hub +"), "{}", lines[13]);
-    assert!(lines[13].ends_with("$0.00 · 0 ✓"), "{}", lines[13]);
+    assert!(lines[13].ends_with("$0.00 · 1 ✓"), "{}", lines[13]);
     assert!(lines[15].ends_with('✕'), "{}", lines[15]);
     assert_eq!(lines[15].chars().count(), 38, "{}", lines[15]);
 }

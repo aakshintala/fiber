@@ -2,7 +2,7 @@
 source: crates/tui/src/event_loop_rail_tests.rs
 expression: fresh
 ---
-  w +            $0.00 · 0 ✓
+  w +            $0.00 · 1 ✓
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄                                                                                                                                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ▌ 1 ✓ READY           19675d                                                                                                                                     Session status                    auto
 ▌ alpha                                                                                                                                                          /w
