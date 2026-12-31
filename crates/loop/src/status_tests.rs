@@ -83,6 +83,21 @@ fn process_start_advances_when_the_clock_is_equal_or_moves_back() {
 }
 
 #[test]
+fn a_resumed_session_whose_log_was_cut_mid_turn_is_idle() {
+    let mut w = world();
+    w.start();
+    w.prompt("go");
+    // The process was killed here: no `turn_completed`, no `fiber_exited`.
+    w.feed(
+        "fiber_started",
+        None,
+        &json!({"version": "0.0.1", "resumed": true}),
+    );
+    w.live();
+    assert_eq!(w.status().state, SessionState::Idle);
+}
+
+#[test]
 fn progress_counts_requests_and_keeps_the_start_and_last_step() {
     let mut w = world();
     w.start();
@@ -535,6 +550,17 @@ impl World {
         changed
     }
 
+    /// The process exits suspended on `request`.
+    fn suspend(&mut self, request: &str) {
+        self.feed(
+            "fiber_exited",
+            None,
+            &json!({"exit_code": 0, "suspended_on": request, "usage": {
+                "tokens": {"input": 0, "cache_read": 0, "cache_write": {}, "output": 0},
+                "cost": 0.0, "subscription_cost": 0.0}}),
+        );
+    }
+
     fn live(&mut self) {
         self.fold.go_live();
         self.refresh_git();
@@ -778,6 +804,25 @@ fn cache_expiry_counts_the_five_minute_lifetime_and_saturates_at_the_top() {
     );
     top.fold.observe(&line);
     assert_eq!(top.status().cache_expires, Some(u64::MAX));
+}
+
+#[test]
+fn a_scripted_model_pins_no_cache_expiry() {
+    // A scripted model has no prompt cache, so its request starts no
+    // countdown (`docs/model-routing.md`, "The scripted provider").
+    let mut w = world();
+    w.start();
+    w.feed(
+        "preamble_built",
+        None,
+        &json!({
+            "reason": "start", "model": "scripted/s.json", "context_window": 1000,
+            "tool_choice": "auto", "cache_lifetime": "1h",
+            "system_prompt": "s", "tools": [],
+        }),
+    );
+    w.feed("usage_recorded", Some("a1"), &usage("g1", 100, None));
+    assert_eq!(w.status().cache_expires, None);
 }
 
 #[test]
@@ -1289,8 +1334,9 @@ fn a_turn_streams_and_a_started_call_is_a_tool_until_it_completes() {
     assert_eq!(w.status().state, SessionState::Idle);
 }
 
-/// A crash leaves a call started and never completed; the resumed process
-/// is not running it, but an approval the crash left pending still waits.
+/// A crash leaves a call started and never completed, or an approval
+/// unanswered; the resumed process has neither. A process that exited
+/// suspended on an approval leaves it waiting, and its turn goes on.
 #[test]
 fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
     let mut w = world();
@@ -1308,15 +1354,91 @@ fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
         None,
         &json!({"version": "0.0.1", "resumed": true})
     ));
-    assert_eq!(w.status().state, SessionState::Streaming);
-    w.call("a2", "read");
+    assert_eq!(w.status().state, SessionState::Idle);
+    w.prompt("unanswered");
+    w.ask("a2", "r0");
+    w.feed(
+        "fiber_started",
+        None,
+        &json!({"version": "0.0.1", "resumed": true}),
+    );
+    assert_eq!(w.status().state, SessionState::Idle);
+    w.prompt("again");
     w.ask("a3", "r1");
+    w.suspend("r1");
     w.feed(
         "fiber_started",
         None,
         &json!({"version": "0.0.1", "resumed": true}),
     );
     assert_eq!(waiting_of(&w).request_id.0, "r1");
+    w.feed(
+        "permission_resolved",
+        Some("a3"),
+        &json!({"request_id": "r1", "decision": "allow", "decided_by": "person"}),
+    );
+    assert_eq!(w.status().state, SessionState::Streaming);
+}
+
+/// `suspended_on` may name a request an earlier process left, so the process
+/// start in between must not lose it. A later turn ends that.
+#[test]
+fn an_exit_suspended_on_an_earlier_process_s_request_resumes_its_turn() {
+    for new_turn in [false, true] {
+        let mut w = world();
+        w.start();
+        w.prompt("go");
+        w.ask("a1", "r1");
+        let started = json!({"version": "0.0.1", "resumed": true});
+        w.feed("fiber_started", None, &started);
+        if new_turn {
+            w.prompt("again");
+            w.finish();
+        }
+        w.suspend("r1");
+        w.feed("fiber_started", None, &started);
+        if new_turn {
+            assert_eq!(w.status().state, SessionState::Idle);
+        } else {
+            assert_eq!(waiting_of(&w).request_id.0, "r1");
+        }
+    }
+}
+
+/// `docs/events.md`, "Resume": only a question logged `resumes: true`, raised
+/// by no extension, naming exactly one started call, is raised again. Any
+/// other leaves its turn cut short, whatever `suspended_on` says.
+#[test]
+fn a_suspended_exit_keeps_only_a_question_a_resume_raises_again() {
+    let question = json!({"request_id": "q1", "kind": "confirm", "prompt": "Sure?",
+        "resumes": true, "action_ids": ["a1"]});
+    for (change, value, waits) in [
+        ("prompt", json!("Sure?"), true),
+        ("resumes", json!(false), false),
+        ("extension", json!("notes"), false),
+        ("action_ids", json!(["a1", "a2"]), false),
+        ("action_ids", json!(["never_started"]), false),
+    ] {
+        let mut w = world();
+        w.start();
+        w.prompt("go");
+        w.call("a1", "ask_user");
+        w.call("a2", "shell");
+        let mut asked = question.clone();
+        asked[change] = value.clone();
+        w.feed("interaction_requested", None, &asked);
+        w.suspend("q1");
+        w.feed(
+            "fiber_started",
+            None,
+            &json!({"version": "0.0.1", "resumed": true}),
+        );
+        let waiting = matches!(w.status().state, SessionState::Waiting { .. });
+        assert_eq!(waiting, waits, "{change}: {value}");
+        if !waits {
+            assert_eq!(w.status().state, SessionState::Idle, "{change}: {value}");
+        }
+    }
 }
 
 #[test]
@@ -3092,6 +3214,7 @@ fn an_offer_shows_before_an_approval_an_earlier_process_left() {
     w.start();
     w.prompt("go");
     w.ask("a1", "r1");
+    w.suspend("r1");
     w.feed(
         "fiber_started",
         None,

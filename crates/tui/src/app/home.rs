@@ -486,7 +486,7 @@ impl App {
             let waiting = section
                 .live
                 .iter()
-                .filter(|row| row.left.is_none() && row.state == State::Waiting)
+                .filter(|row| row.state == State::Waiting)
                 .count();
             // The `More` key resolves before the rows below move out of
             // the section: it names the first hidden loaded row, else the
@@ -506,19 +506,15 @@ impl App {
             for row in section.live {
                 live_count += 1;
                 spend += row.spend;
-                if row.left == Some(Left::Crashed) {
-                    crashed += 1;
-                } else {
-                    match row.state {
-                        State::Waiting => waiting_count += 1,
-                        State::Working | State::Jobs => working += 1,
-                        State::Retrying => retrying += 1,
-                        State::Idle => ready += 1,
-                        State::Unreadable => {}
-                    }
+                match row.state {
+                    State::Waiting => waiting_count += 1,
+                    State::Working | State::Jobs => working += 1,
+                    State::Retrying => retrying += 1,
+                    State::Idle => ready += 1,
+                    State::Unreadable => {}
                 }
                 let status = row.status.as_ref();
-                let stop = row.left.is_none() && row.state != State::Unreadable;
+                let stop = row.state != State::Unreadable;
                 // A closing row keeps no ⌥N on home, even before the
                 // rail sheds its card.
                 let number = (!row.status.as_ref().is_some_and(|status| status.closing))
@@ -572,12 +568,13 @@ impl App {
                     // An exited row draws its ✕: Backspace and the
                     // cross archive it through the hub.
                     stop: true,
-                    glyph: "○",
+                    glyph: crate::home::glyph(row),
                     name: crate::home::title(row),
                     id: row.id.0.clone(),
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
                     since: row.status.as_ref().map(|status| status.since),
+                    wait: row.note.clone(),
                 });
             }
             // `More` draws total-minus-shown when a total is held,
@@ -610,6 +607,7 @@ impl App {
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
                     since: row.status.as_ref().map(|status| status.since),
+                    wait: row.note.clone(),
                 });
             }
         }

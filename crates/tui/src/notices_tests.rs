@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::{NoticeLine, NoticeOverlay, Notices};
+use super::{FADE, NoticeLine, NoticeOverlay, Notices};
 use crate::app::App;
 use crate::keys::Key;
 use crate::link::Line;
@@ -1256,6 +1256,21 @@ fn kind_table() -> std::collections::BTreeMap<&'static str, &'static str> {
 #[test]
 fn the_docs_class_every_notice_code_as_the_code_table_does() {
     assert_eq!(doc_classes(), kind_table());
+}
+
+#[test]
+fn every_successful_reload_shows_its_notice_again() {
+    let mut notices = Notices::default();
+    let start = fakes::clock::FakeClock::new().now();
+    notices.reloaded();
+    notices.sweep(start);
+    notices.sweep(start + FADE);
+    assert_eq!(notices.newest(), None);
+    notices.reloaded();
+    assert_eq!(
+        notices.newest(),
+        Some("Reloaded configuration, MCP servers and extensions.")
+    );
 }
 
 #[test]

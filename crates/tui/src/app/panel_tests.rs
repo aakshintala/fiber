@@ -123,7 +123,10 @@ fn progress_finished_figures_need_a_summary_and_an_end_and_saturate() {
         assert_eq!(app.panel_state().finished_figures(&job), None);
         app.on_line(ts_line(SESSION, "delegate_finished", ended, json!({"job_id": "j_1", "text": "done",
             "usage": {"tokens": {"input": 0, "cache_read": 0, "cache_write": {}, "output": 0}, "cost": null, "subscription_cost": 0.0}})));
-        assert_eq!(app.panel_state().finished_figures(&job), Some((6, elapsed)));
+        assert_eq!(
+            app.panel_state().finished_figures(&job),
+            Some((Some(6), elapsed))
+        );
         assert_eq!(
             app.panel_state().finished_cost(&job),
             Some((Some(0.42), 1.10))

@@ -10,7 +10,7 @@ See [installing extensions](../extensions.md#installing) and [extension commands
 
 ## Remove an extension
 
-Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data.
+Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no when it asks, nothing is removed and the command exits 1.
 
 See [removing extensions](../extensions.md#installing) for what removal deletes and [extension commands](../invocation.md#commands-and-flags) for the full command reference.
 
@@ -29,7 +29,7 @@ See [extension names](../extensions.md#names), [a fresh install](../extensions.m
 
 To keep an extension installed but stop its non-provider parts from loading, set `extensions."<name>".enabled` to `false`. Provider data and discovery ignore this key; credential presence controls them. For a mixed extension, `false` also stops its init, commands and hooks.
 
-Use `/tools` to switch off one tool without turning off the rest of the extension. The view has separate switches for this project and everywhere. A change takes effect on reload. Use `fiber extension remove <name>` to uninstall the extension. Use `fiber logout <provider>` to remove a provider's stored credential. Logout leaves the extension and model cache installed. Removing the last credential switches the provider off unless another source supplies one.
+Use `/tools` to switch off one tool without turning off the rest of the extension. The view has separate switches for this project and everywhere. A change takes effect on reload. Switching an MCP server's tool off everywhere does not add the server to other projects (`docs/mcp.md`, "Servers, their state and the per-server commands"). Use `fiber extension remove <name>` to uninstall the extension. Use `fiber logout <provider>` to remove a provider's stored credential. Logout leaves the extension and model cache installed. Removing the last credential switches the provider off unless another source supplies one.
 
 See [extension settings](../configuration.md#extension-settings), [provider credentials](../model-routing.md#credentials), [extension tools](#see-and-switch-extension-tools) and [extension commands](../invocation.md#commands-and-flags) for the full rules.
 

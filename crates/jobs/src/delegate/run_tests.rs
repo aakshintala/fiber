@@ -669,6 +669,7 @@ fn finish_hosted(
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: None,
         }))
         .unwrap();

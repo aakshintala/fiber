@@ -260,7 +260,8 @@ fn status(text: &str) -> Event {
 }
 
 /// An emitter that blocks inside `emit` until the test releases it, so a
-/// racing `seal` must wait for the in-flight emission.
+/// racing `seal` must wait for the in-flight emission when the hub lock is
+/// held through the write.
 struct BlockingEmit {
     entered: mpsc::Sender<()>,
     release: std::sync::Mutex<mpsc::Receiver<()>>,
@@ -275,10 +276,10 @@ impl Emit for BlockingEmit {
     }
 }
 
-/// An emission is written outside the hub lock, and `seal` still cannot
-/// return before the write ends: `fiber_exited` follows the emitted line.
-/// The worker blocks inside the emitter; the seal spawned at the pause point
-/// must still be waiting when the worker gets there.
+/// An emission is written outside the hub lock, so a watcher offered the
+/// line can take it, and `seal` still waits for the write: `fiber_exited`
+/// follows the emitted line. The worker blocks inside the emitter; the seal
+/// spawned at the pause point must still be waiting.
 #[test]
 fn seal_waits_for_an_emission_written_outside_the_lock() {
     let hub = Hub::new(FakeClock::new());
@@ -335,8 +336,8 @@ fn seal_waits_for_an_emission_written_outside_the_lock() {
     );
 }
 
-/// The `set_emit` flush is written outside the hub lock, and a `seal` racing
-/// it still cannot return before the buffered lines are written:
+/// A `seal` racing the `set_emit` flush cannot return before the buffered
+/// lines are written:
 /// `fiber_exited` follows every flushed line.
 #[test]
 fn seal_waits_for_a_buffered_flush_written_outside_the_lock() {
@@ -353,10 +354,10 @@ fn seal_waits_for_a_buffered_flush_written_outside_the_lock() {
     let other = Arc::clone(&hub);
     let (sealed_tx, sealed_rx) = mpsc::channel();
     hub.pause_at_windows(Arc::new(move |hub, at| {
-        if at != Window::EmitFlushing {
+        if at != Window::Emitting {
             return;
         }
-        assert!(!locked(hub), "the flush is written outside the hub lock");
+        assert!(!locked(hub), "the flush writes outside the hub lock");
         let (other, sealed_tx) = (Arc::clone(&other), sealed_tx.clone());
         std::thread::spawn(move || {
             other.seal();

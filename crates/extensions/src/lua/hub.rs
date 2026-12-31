@@ -51,12 +51,14 @@ pub(crate) struct Hub {
     diagnostics: Mutex<Option<Arc<dyn DebugLog>>>,
     /// Host replies supplied only by the case runner (`docs/testing.md`, "Testing an extension").
     host_script: Mutex<Option<Arc<HostScript>>>,
+    /// Held by the one thread writing queued events (`Hub::flush`).
+    pub(super) writing: Mutex<()>,
     /// A test's pause inside the hub lock where a run's delivery is routed.
     #[cfg(test)]
     window: Mutex<Option<WindowHook>>,
 }
 
-/// Where a test may pause an extension delivery, inside the hub lock:
+/// Where a test may pause an extension delivery, inside the hub lock unless said otherwise:
 /// `send` has chosen the sender or the buffer, or `set_inbox` has
 /// set the sender and taken the buffer but not yet flushed it. `cfg(test)`:
 /// no public API reaches these points inside the hub lock, so the window is
@@ -66,8 +68,8 @@ pub(crate) struct Hub {
 pub(super) enum Window {
     Selected,
     Flushing,
+    /// A queued event is about to be written, outside the hub lock.
     Emitting,
-    EmitFlushing,
     LoadRecorded,
     /// The drain's pre-replay wait parked with a watcher delivery still
     /// queued or running: the test's proof the wait engaged, fired under
@@ -114,6 +116,7 @@ impl Hub {
             clock: Arc::clone(&clock),
             diagnostics: Mutex::new(None),
             host_script: Mutex::new(None),
+            writing: Mutex::new(()),
             #[cfg(test)]
             window: Mutex::new(None),
         });
@@ -258,7 +261,7 @@ impl Hub {
         // Decide between the live notice and the drain's retained failure
         // under the routing lock, so sealing cannot lose either report.
         let mut shared = self.lock();
-        let mut notice = None;
+        let mut noticed = false;
         if shared.keep_watcher_done == Some(id) {
             if let Some(progress) = shared.calls.get_mut(&id) {
                 *progress = Progress::Done(result);
@@ -271,23 +274,24 @@ impl Hub {
                     .or_default()
                     .push(error.to_string());
             } else {
-                notice = shared.router.emit_event(Event::Notice(Notice {
+                shared.router.emit_event(Event::Notice(Notice {
                     code: ErrorCode::ExtensionFailed,
                     message: format!(
                         "The `watcher:{index}` watcher failed, so its event was dropped: {error}"
                     ),
                     extension: Some(name.to_owned()),
                 }));
+                noticed = true;
             }
         }
         if shared.abandon.as_ref().is_some_and(|watch| watch.id == id) {
             shared.abandon = None;
         }
-        if notice.is_some() {
+        if noticed {
             // Written while the watcher is still busy, so it is not offered
             // its own failure notice, and the drain's idle wait covers it.
             drop(shared);
-            drop(notice);
+            self.flush();
             shared = self.lock();
         }
         shared.watcher_busy.remove(&index);
@@ -296,6 +300,7 @@ impl Hub {
             shared.http_status.remove(&id);
         }
         drop(shared);
+        self.flush();
         self.notify();
     }
 
@@ -687,8 +692,6 @@ pub(crate) struct Shared {
 /// dropping one there sends no cancel.
 #[derive(Default)]
 pub(super) struct Unsent {
-    /// The abandon notice, written first.
-    notice: Option<super::router::Emission>,
     deliveries: Vec<Delivery>,
     service: Option<Arc<dyn contract::extension::HostDelegate>>,
     ids: Vec<contract::JobId>,
@@ -697,7 +700,6 @@ pub(super) struct Unsent {
 impl From<Vec<Delivery>> for Unsent {
     fn from(deliveries: Vec<Delivery>) -> Self {
         Self {
-            notice: None,
             deliveries,
             service: None,
             ids: Vec::new(),
@@ -710,7 +712,6 @@ impl Drop for Unsent {
         // Every arm that carries ids drops the guard first, so the cancel
         // never runs under the hub lock; the service takes no lock of its
         // own while the guard is held. The deliveries drop with the value.
-        drop(self.notice.take());
         let deliveries = std::mem::take(&mut self.deliveries);
         let service = self.service.take();
         let ids = std::mem::take(&mut self.ids);
@@ -832,14 +833,13 @@ impl Shared {
             Some(ProviderLoad::Queued { asked }) => asked.checked_add(LOAD_TIMEOUT),
             Some(ProviderLoad::Running { abandon_at }) => {
                 if expired(*abandon_at, now) {
-                    let notice = self.emit_abandoned_notice(name, &callback);
+                    self.emit_abandoned_notice(name, &callback);
                     let reason = StopReason::Abandoned {
                         extension: name.to_owned(),
                         callback,
                     };
                     let error = reason.error(name);
-                    let mut unsent = self.abandon(reason);
-                    unsent.notice = notice;
+                    let unsent = self.abandon(reason);
                     return (Next::Return(Err(error)), unsent);
                 }
                 return (Next::Sleep(*abandon_at), Unsent::default());
@@ -953,14 +953,13 @@ impl Shared {
             // cannot stop a thread. Cap abandoned VMs per session if leaked
             // threads or locks show (docs/performance.md).
             let callback = ENTRY.to_owned();
-            let notice = self.emit_abandoned_notice(name, &callback);
+            self.emit_abandoned_notice(name, &callback);
             unsent = self
                 .stop(StopReason::Abandoned {
                     extension: name.to_owned(),
                     callback,
                 })
                 .into();
-            unsent.notice = notice;
         }
         let gate = match &self.phase {
             // No thread is coming: a caller starts the thread before it
@@ -1009,14 +1008,13 @@ impl Shared {
             .is_some_and(|watch| expired(watch.deadline.and_then(|at| at.checked_add(GRACE)), now));
         if watch_due && let Some(watch) = self.abandon.as_ref() {
             let callback = watch.target.to_string();
-            let notice = self.emit_abandoned_notice(name, &callback);
+            self.emit_abandoned_notice(name, &callback);
             let reason = StopReason::Abandoned {
                 extension: name.to_owned(),
                 callback,
             };
             let error = reason.error(name);
-            let mut unsent = self.abandon(reason);
-            unsent.notice = notice;
+            let unsent = self.abandon(reason);
             return (Next::Return(Err(error)), unsent);
         }
         if !matches!(
@@ -1058,14 +1056,13 @@ impl Shared {
                 // calls get the stored error from the stopped phase above.
                 self.forget(id);
                 let callback = target.to_string();
-                let notice = self.emit_abandoned_notice(name, &callback);
+                self.emit_abandoned_notice(name, &callback);
                 let reason = StopReason::Abandoned {
                     extension: name.to_owned(),
                     callback,
                 };
                 let error = reason.error(name);
-                let mut unsent = self.abandon(reason);
-                unsent.notice = notice;
+                let unsent = self.abandon(reason);
                 return (Next::Return(Err(error)), unsent);
             }
             // A hook or command caller takes its timeout at the deadline and
@@ -1118,9 +1115,8 @@ impl Shared {
         }
         // debt: cap abandoned VMs per session if leaked threads or locks show
         // (`docs/performance.md`, "Budgets").
-        let notice = self.emit_abandoned_notice(name, &target.to_string());
+        self.emit_abandoned_notice(name, &target.to_string());
         unsent = self.abandon(StopReason::Stopped);
-        unsent.notice = notice;
         (
             Next::Return(Err(Error::Abandoned {
                 extension: name.to_owned(),
@@ -1201,13 +1197,13 @@ impl Shared {
                         extension: name.clone(),
                         callback: callback.clone(),
                     };
-                    let notice = shared.emit_abandoned_notice(&name, &callback);
-                    let mut unsent = shared.abandon(reason);
-                    unsent.notice = notice;
+                    shared.emit_abandoned_notice(&name, &callback);
+                    let unsent = shared.abandon(reason);
                     shared
                         .abandon_worker
                         .store(false, std::sync::atomic::Ordering::Relaxed);
                     drop(shared);
+                    hub.flush();
                     drop(unsent);
                     hub.notify();
                     return;
@@ -1244,21 +1240,16 @@ impl Shared {
             callback: callback.clone(),
         };
         let error = reason.error(name);
-        let notice = self.emit_abandoned_notice(name, &callback);
-        let mut unsent = self.abandon(reason);
-        unsent.notice = notice;
+        self.emit_abandoned_notice(name, &callback);
+        let unsent = self.abandon(reason);
         Some((error, unsent))
     }
 
-    /// Chooses the one notice for an abandon before the phase changes, under
-    /// the hub lock, for [`Unsent`] to write once it is released.
-    fn emit_abandoned_notice(
-        &mut self,
-        name: &str,
-        callback: &str,
-    ) -> Option<super::router::Emission> {
+    /// Queues the one notice for an abandon before the phase changes. The
+    /// caller runs `Hub::flush` once the hub lock is released.
+    fn emit_abandoned_notice(&mut self, name: &str, callback: &str) {
         if matches!(self.phase, Phase::Stopped(_)) {
-            return None;
+            return;
         }
         self.router.emit_event(Event::Notice(Notice {
             code: ErrorCode::ExtensionAbandoned,
@@ -1266,7 +1257,7 @@ impl Shared {
                 "Extension `{name}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
             ),
             extension: Some(name.to_owned()),
-        }))
+        }));
     }
 
     /// Stops the extension with `reason`. The replies no thread will take are
@@ -1329,7 +1320,6 @@ impl Shared {
             self.router.delegate.clone()
         };
         Unsent {
-            notice: None,
             deliveries,
             service,
             ids,

@@ -461,8 +461,11 @@ fails the session.
 writes the global configuration, or the per-project file with `--project`, or
 the repository's `.fiber/config.json` with `--repo` (`docs/invocation.md`,
 "Commands and flags"). `fiber mcp list` lists every declared server, the layer
-that declares it, and for a repository's server whether it is approved. Any
-other field is set with `fiber config set`.
+that declares it, and for a repository's server whether it is approved. A layer
+declares a server only when its entry has a command, arguments, environment or
+URL: a tool switch or other setting alone, such as switching a project's
+server's tool off everywhere, declares none. Any other field is set with
+`fiber config set`.
 
 An import from another harness (`docs/configuration.md`, "Importing") lands
 here too: each imported entry becomes a user-scope server in the global

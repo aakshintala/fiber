@@ -151,6 +151,9 @@ pub(in crate::app) struct ConfigViews {
     tickets: LoginTicket,
     /// The browser login start the loop has not picked up yet.
     pending_login: Option<LoginStart>,
+    /// The MCP logins not yet answered, as (session, server, command id):
+    /// they outlive the `/mcp` view that sent them.
+    mcp_logins: Vec<(contract::SessionId, String, String)>,
     /// The newest credential query and saving switch awaiting answers.
     credential: credential::Waits,
 }
@@ -221,15 +224,15 @@ impl App {
 
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
-        let seam = self.configure_seam()?;
-        // Read at launch, before a remote terminal's link is up, so a
-        // workspace it cannot name yet is no failure to report.
-        let workspace = match self.workspace() {
-            Some(workspace) => workspace,
-            None => self.remote()?.global_parent().ok()?,
+        // `tui.editor` is the client's: a remote terminal reads its own
+        // file, which needs no link to the hub.
+        let rows = match self.remote() {
+            Some(remote) => remote.client_settings(&self.launch_overrides),
+            None => self
+                .configure_seam()?
+                .settings(&self.workspace()?, &self.launch_overrides),
         };
-        seam.settings(&workspace, &self.launch_overrides)
-            .ok()?
+        rows.ok()?
             .into_iter()
             .find(|row| row.key == "tui.editor")
             .and_then(|row| crate::settings_view::current_text(&row.value))
@@ -1083,6 +1086,12 @@ impl App {
         if let Some(Open::Mcp(mcp)) = &mut self.config_views.open {
             mcp.sent(server, id.clone(), login);
         }
+        if login && let Some((session, _)) = self.command_session() {
+            self.config_views
+                .mcp_logins
+                .push((session, server.to_owned(), id.clone()));
+        }
+        self.schedule_login_poll();
         self.outbox.wait(&id, super::Waiting::ConfigAsk);
         Effect::Send(vec![line])
     }
@@ -1098,6 +1107,61 @@ impl App {
         }
         self.outbox.wait(&id, super::Waiting::ConfigAsk);
         vec![line]
+    }
+
+    /// Forgets the MCP login `id` answered or rejected, if it is one.
+    fn end_mcp_login(&mut self, id: &str) {
+        self.config_views
+            .mcp_logins
+            .retain(|(_, _, login)| login != id);
+    }
+
+    /// Gives the open MCP view the waits of the logins still in flight on
+    /// the session on screen: a reopened view did not send them.
+    fn resume_mcp_logins(&mut self) {
+        let Some((session, _)) = self.command_session() else {
+            return;
+        };
+        if let Some(Open::Mcp(mcp)) = &mut self.config_views.open {
+            for (of, server, id) in &self.config_views.mcp_logins {
+                if *of == session {
+                    mcp.resume_login(server, id);
+                }
+            }
+        }
+    }
+
+    /// Arms the open MCP view's next query for a login URL it lacks.
+    fn schedule_login_poll(&mut self) {
+        let at = self
+            .motion
+            .now_instant()
+            .and_then(|now| now.checked_add(crate::tick::TICK));
+        if let Some(Open::Mcp(mcp)) = &mut self.config_views.open {
+            mcp.poll_login_url(at);
+        }
+    }
+
+    /// When the open MCP view's next query is due.
+    pub(super) fn login_poll_at(&self) -> Option<std::time::Instant> {
+        match &self.config_views.open {
+            Some(Open::Mcp(mcp)) => mcp.poll_at(),
+            _ => None,
+        }
+    }
+
+    /// Sends the open MCP view's query once its login URL poll is due.
+    pub(super) fn poll_login_url(&mut self) -> Vec<String> {
+        let now = self.motion.now_instant();
+        if self
+            .login_poll_at()
+            .zip(now)
+            .is_some_and(|(at, now)| now >= at)
+        {
+            self.remcp_query()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The browser login start the loop has not picked up yet, once.
@@ -1349,6 +1413,21 @@ impl App {
         envelope: &Envelope,
         credential_send: Vec<String>,
     ) -> Vec<String> {
+        // A login's answer counts with no view open.
+        if let contract::events::Section::CommandAcknowledgements(kind) = envelope.kind().section()
+        {
+            let id = match kind {
+                contract::events::CommandAcknowledgement::CommandAccepted => {
+                    super::read!(envelope, CommandAccepted).map(|accepted| accepted.command_id)
+                }
+                contract::events::CommandAcknowledgement::CommandRejected => {
+                    super::read!(envelope, CommandRejected).and_then(|rejected| rejected.command_id)
+                }
+            };
+            if let Some(id) = id {
+                self.end_mcp_login(&id.0);
+            }
+        }
         if !matches!(
             self.config_views.open,
             Some(Open::Tools(_) | Open::Skills(_) | Open::Mcp(_))
@@ -1413,6 +1492,8 @@ impl App {
                             Some(Open::Mcp(mcp)) => match accepted.result {
                                 Some(CommandResult::McpServers { servers }) => {
                                     mcp.answered(&accepted.command_id.0, &servers, &ctx);
+                                    self.resume_mcp_logins();
+                                    self.schedule_login_poll();
                                 }
                                 // A follow-up driver answer carries no
                                 // result: its id clears the wait, and the
@@ -1453,6 +1534,7 @@ impl App {
     /// A hub `command_rejected` for the command the asking view sent
     /// shows its message: only for its id.
     pub(in crate::app) fn config_views_refused(&mut self, id: &str, message: &str) {
+        self.end_mcp_login(id);
         if let Some(open) = &mut self.config_views.open {
             open.rejected(id, message);
         }

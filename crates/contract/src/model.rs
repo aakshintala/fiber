@@ -8,6 +8,14 @@ use std::time::Instant;
 use crate::events::UsageRecorded;
 use crate::shapes::{ContentPart, Failure, Tokens};
 
+/// Whether the model reference `model` names a model with a prompt cache.
+/// A `scripted/` model speaks to no vendor and has none
+/// (`docs/model-routing.md`, "The scripted provider").
+#[must_use]
+pub fn has_prompt_cache(model: &str) -> bool {
+    !model.starts_with("scripted/")
+}
+
 /// One model request an extension makes through `host.model`.
 pub struct HostModelRequest {
     /// The model reference, `provider/model`.

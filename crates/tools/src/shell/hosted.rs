@@ -255,7 +255,22 @@ pub(super) fn execute(
 // sent_signal.
 #[cfg_attr(false, mutants::skip)]
 pub fn kept_end(job_id: JobId, exit: &Exit) -> JobCompleted {
-    let finished = keeper_finished(exit, false);
+    ended(job_id, exit, keeper_finished(exit, false))
+}
+
+/// The completion of a taken-over job the keeper stopped on request, whose
+/// signal would otherwise read as an outside kill. A timeout the keeper enforced still wins.
+pub(super) fn stopped_end(job_id: JobId, output: &Path, exit: &Exit) -> JobCompleted {
+    let mut finished = keeper_finished(exit, false);
+    if !exit.timed_out {
+        finished.stop = Some(command::StopKind::Cancel);
+    }
+    let mut completed = ended(job_id, exit, finished);
+    completed.output_tail = super::background::output_tail(output);
+    completed
+}
+
+fn ended(job_id: JobId, exit: &Exit, finished: Finished) -> JobCompleted {
     let pre_end = super::pre_end_of(&finished);
     let mut completed = super::background::to_completed_reported(
         job_id,

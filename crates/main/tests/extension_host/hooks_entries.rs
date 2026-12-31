@@ -1038,7 +1038,7 @@ fn a_watch_entry_is_not_registered_and_names_the_entry() {
     assert_eq!(notices[0]["payload"]["code"], "extension_failed");
     let message = notices[0]["payload"]["message"].as_str().unwrap();
     assert!(
-        message.contains("`timeout` hook not registered for entry `seen`"),
+        message.contains("entry `seen`: missing `timeout`"),
         "{message}"
     );
     assert!(
