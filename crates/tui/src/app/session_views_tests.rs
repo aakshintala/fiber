@@ -5273,3 +5273,33 @@ fn a_hub_rejection_for_hooks_drops_its_request_and_its_tag() {
     assert!(shown.contains("No hooks"), "{shown}");
     assert!(!shown.contains("ext"), "{shown}");
 }
+
+#[test]
+fn delegate_spend_during_a_turn_is_in_that_turn_in_usage() {
+    let mut app = attached(80, 24);
+    app.on_line(turn_started("t1"));
+    // The parent's copy of a delegate's call carries no `turn_id`.
+    app.on_line(session_line(
+        SESSION,
+        "usage_recorded",
+        json!({"generation_id": "g1", "model": "model/d",
+            "tokens": {"input": 12, "cache_read": 0, "cache_write": {}, "output": 0},
+            "input_bytes": 0, "cost": 0.25, "origin_session_id": OTHER}),
+        None,
+    ));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "turn_completed",
+        "t1",
+        json!({"outcome": "completed"}),
+        None,
+    ));
+    let (conversation, _) = screen(&app, 80, 24);
+    assert!(
+        conversation.contains("▣ completed · 12 tokens · $0.25"),
+        "{conversation}"
+    );
+    open_usage(&mut app);
+    let (shown, _) = screen(&app, 80, 24);
+    assert!(!shown.contains("outside a turn"), "{shown}");
+}
