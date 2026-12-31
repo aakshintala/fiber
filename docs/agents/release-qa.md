@@ -62,10 +62,12 @@ Fiber and the testers' work.
 - Use only your own user, and stay inside its home directory. No `sudo`.
 - When the pass covers the update or a standing check needing step 0, do step 0
   first. Before testing, verify that `fiber --version` names the candidate's
-  final version and commit. In `fiber extension list`, bundled first-party rows
-  must have that version; `hooks` has the newest stable version because the
-  candidate has no own `v<version>` tag yet. A nightly instead checks every
-  first-party row against its own build. If either differs, stop and report it.
+  final version and commit. In `fiber extension list`, every bundled first-party
+  row, `hooks` included, must have that version. Only after
+  `fiber extension install hooks` does `hooks` have the newest stable version,
+  because the candidate has no own `v<version>` tag yet. A nightly instead
+  checks every first-party row against its own build. If the version, commit or
+  a row differs from this, stop and report it.
 - Never mix one build's binary with another's extensions.
 
 **Step 0** updates a machine that has the last stable release, with real
