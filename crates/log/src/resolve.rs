@@ -79,6 +79,39 @@ pub fn resolve(
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Error> {
+    select(sessions, selector, in_project, &|_| false)
+}
+
+/// As [`resolve`], for `sessions export` and `sessions delete`
+/// (`docs/invocation.md`, "Lifecycle"): a delegate whose parent has no
+/// directory in any project of `home` is matched like any other session.
+pub fn resolve_removable(
+    home: &Path,
+    sessions: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, Error> {
+    select(sessions, selector, in_project, &|parent| {
+        parent_gone(home, parent)
+    })
+}
+
+/// Whether no project of `home` holds a directory for `parent`. A directory
+/// counts whether or not its log can be read. Only a confirmed absence is
+/// gone: a lookup that fails for any other reason leaves the parent existing,
+/// so nothing is deleted on a guess.
+fn parent_gone(home: &Path, parent: &str) -> bool {
+    SessionId::parse(parent)
+        .ok()
+        .is_none_or(|id| crate::read::ProjectDirs::read(home).lacks_session_dir(&id))
+}
+
+fn select(
+    sessions: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    orphaned: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, Error> {
     if selector.is_empty() {
         return Err(Error::SelectorNotFound(selector.to_owned()));
     }
@@ -98,8 +131,8 @@ pub fn resolve(
             && let Some(opening) = opening(&entry.path(), in_project)
         {
             match opening.parent {
-                Some(parent) => delegates.push((name, parent)),
-                None => names.push(name),
+                Some(parent) if !orphaned(&parent) => delegates.push((name, parent)),
+                _ => names.push(name),
             }
         }
     }
@@ -141,6 +174,31 @@ pub fn explain_missing(
     in_project: &dyn Fn(&str) -> bool,
     error: Error,
 ) -> Error {
+    explain(home, project, selector, in_project, error, &|_| false)
+}
+
+/// As [`explain_missing`], for [`resolve_removable`]: a delegate whose
+/// parent is gone is located like any other session.
+pub fn explain_missing_removable(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    error: Error,
+) -> Error {
+    explain(home, project, selector, in_project, error, &|parent| {
+        parent_gone(home, parent)
+    })
+}
+
+fn explain(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    error: Error,
+    orphaned: &dyn Fn(&str) -> bool,
+) -> Error {
     if !matches!(error, Error::SelectorNotFound(_)) || selector.is_empty() {
         return error;
     }
@@ -160,7 +218,9 @@ pub fn explain_missing(
     let (Some((id, opening)), true) = (found.pop(), found.is_empty()) else {
         return error;
     };
-    if let Some(parent) = opening.parent {
+    if let Some(parent) = opening.parent
+        && !orphaned(&parent)
+    {
         return Error::Delegate { id, parent };
     }
     // A repository is recorded as git's common directory.
@@ -301,6 +361,39 @@ mod tests {
             error.contains("delegate") && error.contains(parent),
             "{error}"
         );
+        // A parent whose log is gone still exists, even to export and delete.
+        fs::remove_file(sessions.join(parent).join(EVENTS)).unwrap();
+        let home = temp.path();
+        let stored = home.join("projects/elsewhere/sessions").join(parent);
+        fs::create_dir_all(&stored).unwrap();
+        assert!(matches!(
+            resolve_removable(home, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
+        fs::remove_dir(&stored).unwrap();
+        // A project that cannot be searched may hold the parent. A link to
+        // itself fails the lookup even for root.
+        let looped = home.join("projects/looped");
+        std::os::unix::fs::symlink(&looped, &looped).unwrap();
+        assert!(matches!(
+            resolve_removable(home, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
+        fs::remove_file(&looped).unwrap();
+        // Nor is it gone when `projects/` itself cannot be listed.
+        let unlisted = temp.path().join("unlisted");
+        fs::create_dir(&unlisted).unwrap();
+        std::os::unix::fs::symlink(unlisted.join("projects"), unlisted.join("projects")).unwrap();
+        assert!(matches!(
+            resolve_removable(&unlisted, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
+        assert_eq!(
+            resolve_removable(home, &sessions, child, &|_| true)
+                .unwrap()
+                .as_str(),
+            child
+        );
         // Two delegates and nothing else name no one parent.
         fs::remove_dir_all(sessions.join(parent)).unwrap();
         assert!(matches!(
@@ -352,6 +445,36 @@ mod tests {
         let error = explain();
         assert!(
             error.contains("gone") && error.contains("Home") && error.contains("deleted"),
+            "{error}"
+        );
+        // A delegate elsewhere is named by its parent until the parent is gone.
+        let child = "s_5e1ec7ed00000001";
+        line["payload"]["parent"] =
+            json!({"session_id": "s_77ceec1a9c3f6d4a", "delegate_id": "j_1"});
+        let delegate = home.path().join("projects/third/sessions").join(child);
+        fs::create_dir_all(&delegate).unwrap();
+        fs::write(delegate.join(EVENTS), format!("{line}\n")).unwrap();
+        let explain_removable = || {
+            explain_missing_removable(
+                home.path(),
+                Path::new("/here"),
+                child,
+                &|_| true,
+                Error::SelectorNotFound(child.to_owned()),
+            )
+        };
+        assert!(matches!(explain_removable(), Error::Delegate { .. }));
+        fs::remove_dir_all(
+            home.path()
+                .join("projects/other/sessions/s_77ceec1a9c3f6d4a"),
+        )
+        .unwrap();
+        let error = explain_removable();
+        assert!(
+            matches!(
+                error,
+                Error::OtherProject { .. } | Error::ProjectGone { .. }
+            ),
             "{error}"
         );
     }

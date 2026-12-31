@@ -111,7 +111,7 @@ fn run(
     out: &mut dyn Write,
 ) -> Result<PathBuf, CliError> {
     let (sessions, _) = project_of(home, workspace)?;
-    let id = resolve_here(home, workspace, &sessions, selector)?;
+    let id = resolve_removable_here(home, workspace, &sessions, selector)?;
     let target = match path {
         Some(path) => workspace.join(path),
         None => workspace.join(id.as_str()),
@@ -153,6 +153,21 @@ pub fn delete(
                 connect,
             ),
         }
+    })
+}
+
+/// As [`resolve_here`], for export and delete, which also select a delegate
+/// whose parent is gone.
+fn resolve_removable_here(
+    home: &Path,
+    workspace: &Path,
+    sessions: &Path,
+    selector: &str,
+) -> Result<SessionId, CliError> {
+    let project = worktree::project(workspace);
+    let in_project = |started: &str| worktree::project(Path::new(started)) == project;
+    log::resolve_removable(home, sessions, selector, &in_project).map_err(|e| {
+        log::explain_missing_removable(home, &project, selector, &in_project, e).into()
     })
 }
 
@@ -221,7 +236,7 @@ fn delete_run(
         return Err(CliError::DeleteNobody);
     }
     let (sessions, _) = project_of(home, workspace)?;
-    let id = resolve_here(home, workspace, &sessions, selector)?;
+    let id = resolve_removable_here(home, workspace, &sessions, selector)?;
     let mut listed = vec![id.clone()];
     if cascade {
         listed.extend(log::dependents(home, &id));
