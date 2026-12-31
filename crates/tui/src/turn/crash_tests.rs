@@ -251,6 +251,21 @@ fn a_resumed_process_closes_the_cut_short_turn() {
 }
 
 #[test]
+fn the_cut_short_line_names_the_last_lines_time_after_the_clock_moves_back() {
+    let mut app = app();
+    app.set_zone(crate::local_time::new_york());
+    start(&mut app, 0);
+    feed(&mut app, "step_started", None, 120_000, json!({}));
+    feed(&mut app, "step_started", None, 60_000, json!({}));
+    resumed(&mut app, true, 3_600_000);
+    let lines = texts(&app);
+    assert!(
+        lines.contains(&" ▣ cut short: Fiber stopped at 19:01 · 2m 00s".to_owned()),
+        "{lines:?}"
+    );
+}
+
+#[test]
 fn a_rewound_session_places_the_line_naming_the_new_session() {
     let mut app = crashed();
     rewound(&mut app, 60_000);

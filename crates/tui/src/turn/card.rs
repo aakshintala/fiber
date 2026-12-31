@@ -349,7 +349,7 @@ impl Turn {
         };
         if summary_ended.is_some() || self.ended.is_some() {
             let cut_at = match &self.ended {
-                Some((Ending::CutShort, ts)) => crate::local_time::time_of_day(*ts, zone),
+                Some((Ending::CutShort, _)) => crate::local_time::time_of_day(self.written, zone),
                 _ => None,
             };
             out.set_source(self.end_seq);
