@@ -328,6 +328,55 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
 }
 
 #[test]
+fn a_hub_that_goes_silent_shows_the_lost_connection_banner() {
+    let (ours, mut theirs) = pair();
+    let clock = FakeClock::new();
+    let (connect, called, _gone) = dial(vec![(ours, hello())]);
+    let mut pair = open();
+    let frames = watch(&pair.main, vec![b"shortcuts" as &[u8], b"lost" as &[u8]]);
+    let finished = spawn_run(connect, &clock, &pair);
+    watched(&frames, "the first frame", &Deadline::after(DEADLINE));
+    signalled(&called, "the first connect", &Deadline::after(DEADLINE));
+    let reader = BufReader::new(
+        theirs
+            .try_clone()
+            .unwrap_or_else(|err| panic!("dup: {err}")),
+    );
+    let (reader, _) = commands_past_mcp_progress(reader, 2, "the initial feed and recent commands");
+    pair.main
+        .write_all(b"hi\r")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, start) = command(reader, "the start");
+    theirs
+        .write_all(started(&start["id"], "s_aaaaaaaaaaaaaaaa").as_bytes())
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, _) = command(reader, "the subscribe");
+    let (reader, _) = command(reader, "the commands");
+    let (reader, _) = command(reader, "the startup MCP progress query");
+    let (_reader, prompt) = command(reader, "the prompt");
+    assert_eq!(prompt["command"], "prompt");
+
+    // The hub now says nothing more and keeps the socket open, as a
+    // stalled proxy does. Two minutes pass on the clock.
+    let mut shown = false;
+    for _ in 0..120 {
+        clock.advance(Duration::from_secs(1));
+        if Deadline::after(Duration::from_millis(50))
+            .recv(&frames)
+            .is_ok()
+        {
+            shown = true;
+            break;
+        }
+    }
+    assert!(
+        shown,
+        "no lost-connection banner 120 s after the hub went silent with a prompt unanswered"
+    );
+    assert_eq!(quit(&mut pair, &finished, &Deadline::after(DEADLINE)), 0);
+}
+
+#[test]
 fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
     let (ours, mut theirs) = pair();
     let (again, theirs_again) = pair();
