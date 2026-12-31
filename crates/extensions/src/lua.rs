@@ -540,6 +540,7 @@ impl LuaExtension {
                 (Next::Return(result), unsent) => {
                     self.hub.notify();
                     drop(shared);
+                    self.hub.flush();
                     drop(unsent);
                     return result.map(|value| value == Value::Bool(true));
                 }
@@ -599,6 +600,7 @@ impl LuaExtension {
                 Gate::Stopped(e) => {
                     self.hub.notify();
                     drop(shared);
+                    self.hub.flush();
                     drop(unsent);
                     return Err(e);
                 }
@@ -768,6 +770,7 @@ impl LuaExtension {
                             shared.http_status.remove(&id);
                             self.hub.notify();
                             drop(shared);
+                            self.hub.flush();
                             drop(unsent);
                             break result.map(|_| ());
                         }
@@ -859,6 +862,7 @@ impl LuaExtension {
                     // This may be the waiter that abandoned registration.
                     self.hub.notify();
                     drop(shared);
+                    self.hub.flush();
                     drop(unsent);
                     return Err(e);
                 }
@@ -1031,6 +1035,7 @@ impl LuaExtension {
                     let status = shared.http_status.remove(&id);
                     self.hub.notify();
                     drop(shared);
+                    self.hub.flush();
                     drop(unsent);
                     return (id, result, status);
                 }
@@ -1085,6 +1090,7 @@ impl Queued {
                     shared.http_status.remove(&self.id);
                     self.hub.notify();
                     drop(shared);
+                    self.hub.flush();
                     self.ended.end();
                     drop(unsent);
                     return result;
