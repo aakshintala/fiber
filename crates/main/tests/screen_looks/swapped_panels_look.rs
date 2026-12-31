@@ -1396,6 +1396,41 @@ fn the_skills_view_matches_the_doc() {
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
+#[test]
+fn the_skills_view_lists_what_the_turn_sees() {
+    let setup = skills_setup();
+    write_json(
+        &setup.workspace().join("s.json"),
+        &json!({"steps": [{"text": ["Done."]}, {"text": ["Again."]}]}),
+    );
+    let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
+    run.ready();
+    let start_mark = run.write(b"go\r");
+    run.turn_finished(start_mark);
+    let added = setup.workspace().join(".agents/skills/added");
+    fs::create_dir_all(&added).unwrap();
+    fs::write(
+        added.join("SKILL.md"),
+        "---\nname: added\ndescription: Added mid-session.\n---\nBody.\n",
+    )
+    .unwrap();
+    let next_mark = run.write(b"more\r");
+    run.turn_finished(next_mark);
+    let skills_mark = run.write(b"/skills\r");
+    run.wait_screen(skills_mark, "the skill added mid-session", |grid| {
+        find_row(grid, "● added").is_some()
+    });
+    // `added` sorts first, so it holds the focus: switch it off for the
+    // project and read its row.
+    let off_mark = run.write(b"\x1b[C");
+    run.write(b" ");
+    run.wait_screen(off_mark, "the switched-off skill's row", |grid| {
+        find_row(grid, "added · repo · hidden from the model").is_some()
+    });
+    run.write(b"\x03\x03\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+}
+
 /// The installed extension's name in the narrow `/skills` fixtures.
 const LONG_EXTENSION: &str = "fiber.test/very-long-extension-name";
 
