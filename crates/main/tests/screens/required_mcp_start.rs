@@ -177,9 +177,7 @@ fn pending_mcp_login_shows_its_url() {
                 })
                 .to_string(),
             ),
-            ("POST", "/register") => {
-                Response::status(200, json!({"client_id": "c1"}).to_string())
-            }
+            ("POST", "/register") => Response::status(200, json!({"client_id": "c1"}).to_string()),
             _ => Response::status(404, "{}"),
         }
     })
@@ -214,7 +212,9 @@ fn pending_mcp_login_shows_its_url() {
     run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
     run.ready();
     let prompt = run.write(b"Reply ok.\r");
-    run.wait_screen(prompt, "the first turn", |screen| shows(screen, "▣ completed"));
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
     let typed = run.write(b"/mcp");
     run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
     let opened = run.write(b"\r");

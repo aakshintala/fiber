@@ -1083,6 +1083,7 @@ impl App {
         if let Some(Open::Mcp(mcp)) = &mut self.config_views.open {
             mcp.sent(server, id.clone(), login);
         }
+        self.schedule_login_poll();
         self.outbox.wait(&id, super::Waiting::ConfigAsk);
         Effect::Send(vec![line])
     }
@@ -1098,6 +1099,39 @@ impl App {
         }
         self.outbox.wait(&id, super::Waiting::ConfigAsk);
         vec![line]
+    }
+
+    /// Arms the open MCP view's next query for a login URL it lacks.
+    fn schedule_login_poll(&mut self) {
+        let at = self
+            .motion
+            .now_instant()
+            .and_then(|now| now.checked_add(crate::tick::TICK));
+        if let Some(Open::Mcp(mcp)) = &mut self.config_views.open {
+            mcp.poll_login_url(at);
+        }
+    }
+
+    /// When the open MCP view's next query is due.
+    pub(super) fn login_poll_at(&self) -> Option<std::time::Instant> {
+        match &self.config_views.open {
+            Some(Open::Mcp(mcp)) => mcp.poll_at(),
+            _ => None,
+        }
+    }
+
+    /// Sends the open MCP view's query once its login URL poll is due.
+    pub(super) fn poll_login_url(&mut self) -> Vec<String> {
+        let now = self.motion.now_instant();
+        if self
+            .login_poll_at()
+            .zip(now)
+            .is_some_and(|(at, now)| now >= at)
+        {
+            self.remcp_query()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The browser login start the loop has not picked up yet, once.
@@ -1413,6 +1447,7 @@ impl App {
                             Some(Open::Mcp(mcp)) => match accepted.result {
                                 Some(CommandResult::McpServers { servers }) => {
                                     mcp.answered(&accepted.command_id.0, &servers, &ctx);
+                                    self.schedule_login_poll();
                                 }
                                 // A follow-up driver answer carries no
                                 // result: its id clears the wait, and the
