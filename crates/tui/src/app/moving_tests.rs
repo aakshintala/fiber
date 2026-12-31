@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect};
 use crate::app::testkit::{SESSION, hello, session_line};
+use crate::ext::{Decision, Input, RawSpan, Renderer, SessionCtx};
 use crate::link::Line;
 use crate::mouse::TargetId;
 
@@ -786,8 +787,7 @@ fn a_running_calls_group_line_counts_up_with_the_clock() {
     let mut app = app();
     fed(&mut app, json!({"state": "streaming"}));
     running(&mut app, WALL);
-    let mut seq = 0;
-    for (kind, action, payload) in [
+    for ((kind, action, payload), seq) in [
         ("step_started", None, json!({})),
         (
             "tool_call_requested",
@@ -799,9 +799,11 @@ fn a_running_calls_group_line_counts_up_with_the_clock() {
             Some("a_t"),
             json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
         ),
-    ] {
+    ]
+    .into_iter()
+    .zip(0_u64..)
+    {
         app.on_line(seq_line(kind, action, payload, WALL, Seq(seq)));
-        seq += 1;
     }
     app.set_now(origin, WALL + 25_000);
     let area = Rect::new(0, 0, 80, 24);
@@ -815,6 +817,71 @@ fn a_running_calls_group_line_counts_up_with_the_clock() {
     assert!(group.contains("25s"), "{rows:#?}");
 }
 
+/// Records the `last` each running group line hands an extension.
+#[derive(Debug, Default)]
+struct GroupLineLast {
+    lasts: std::cell::RefCell<Vec<u64>>,
+}
+
+impl Renderer for GroupLineLast {
+    fn name(&self) -> &str {
+        "group-line-last"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "group_line"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &Input<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        if let Input::GroupLine(line) = input {
+            self.lasts.borrow_mut().push(line.last);
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines: vec![vec![RawSpan {
+                text: "group".to_owned(),
+                ..RawSpan::default()
+            }]],
+        }
+    }
+}
+
+#[test]
+fn an_extension_group_line_gets_the_running_groups_wall_time() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    fed(&mut app, json!({"state": "streaming"}));
+    running(&mut app, WALL);
+    for ((kind, action, payload), seq) in [
+        ("step_started", None, json!({})),
+        (
+            "tool_call_requested",
+            Some("a_t"),
+            json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
+        ),
+    ]
+    .into_iter()
+    .zip(0_u64..)
+    {
+        app.on_line(seq_line(kind, action, payload, WALL, Seq(seq)));
+    }
+    let spy = std::rc::Rc::new(GroupLineLast::default());
+    app.install_renderer(spy.clone());
+    app.set_now(origin, WALL + 25_000);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    assert_eq!(spy.lasts.borrow().last(), Some(&(WALL + 25_000)));
+}
+
 #[test]
 fn a_running_group_asks_for_its_next_second_before_the_working_line() {
     let clock = FakeClock::new();
@@ -824,17 +891,18 @@ fn a_running_group_asks_for_its_next_second_before_the_working_line() {
     running(&mut app, WALL);
     // The group starts half a second after the turn, so its next whole
     // second falls before the working line's.
-    let mut seq = 0;
-    for (kind, action, payload) in [
+    for ((kind, action, payload), seq) in [
         ("step_started", None, json!({})),
         (
             "tool_call_requested",
             Some("a_t"),
             json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
         ),
-    ] {
+    ]
+    .into_iter()
+    .zip(0_u64..)
+    {
         app.on_line(seq_line(kind, action, payload, WALL + 500, Seq(seq)));
-        seq += 1;
     }
     // Reduced motion stops the 120 ms frame ticks, which would wake first,
     // and keeps the wall-second asks.
