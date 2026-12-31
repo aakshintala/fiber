@@ -1392,3 +1392,34 @@ fn a_project_listed_only_as_archived_is_asked_for_once_and_shown() {
             .any(|section| section.project == "-gone")
     );
 }
+
+#[test]
+fn a_resumed_session_re_asks_the_projects_exited_count() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    // Two exited sessions, and the hub counts both (`docs/tui.md`, "The
+    // session list").
+    let rows = json!([
+        exited_in("s_aaaaaaaaaaaaaaaa", "one", "/w", "-w"),
+        exited_in("s_bbbbbbbbbbbbbbbb", "two", "/w", "-w"),
+    ]);
+    let asks = answer_value(&mut app, &recent, json!({"sessions": rows, "total": 2}));
+    let scoped = asks.iter().find(|line| !is_archived(line)).unwrap();
+    answer_value(&mut app, line_id(scoped), json!({"sessions": rows, "total": 2}));
+    assert_eq!(list_shapes(&app), ["section w", "head 2", "row", "row"]);
+    // One is resumed: its live status arrives.
+    let sent = commands(app.on_line(status("s_aaaaaaaaaaaaaaaa")));
+    let again: Vec<&Value> = sent
+        .iter()
+        .filter(|line| line["command"] == "recent" && !is_archived(line))
+        .collect();
+    assert_eq!(
+        again.len(),
+        1,
+        "home drew {:?}, sent {sent:?}",
+        list_shapes(&app)
+    );
+    let rows = json!([exited_in("s_bbbbbbbbbbbbbbbb", "two", "/w", "-w")]);
+    answer_value(&mut app, line_id(again[0]), json!({"sessions": rows, "total": 1}));
+    assert_eq!(list_shapes(&app), ["section w", "row", "head 1", "row"]);
+}
