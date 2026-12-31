@@ -4634,10 +4634,16 @@ fn a_usage_line_claimed_before_the_reap_still_reaches_the_parent() {
     let session = crate::support::delegate_started(&rig.job.0).delegate_session_id;
     let held: super::UsageForward = Arc::new(move |_, line| {
         let _sent = claimed_tx.send(());
-        // Bounded, so a runner that waits for this forward still ends.
-        let _released = Deadline::after(Duration::from_secs(2)).recv(&release_rx.lock().unwrap());
+        Deadline::after(MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&release_rx.lock().unwrap(), "the forward to be released");
         forward(session.clone(), line);
     });
+    // The forward is released once the runner waits for it, or, from a
+    // runner that does not wait, after its report.
+    let waiting_tx = release_tx.clone();
+    super::lock(&super::BEFORE_USAGE_WAIT).replace(Box::new(move || {
+        let _released = waiting_tx.send(());
+    }));
     let exit = serde_json::to_string(&fiber_exited_line(3, "Done.")).unwrap();
     let fifo = rig._dir.path().join("usage-claimed");
     fakes::fifo(&fifo);

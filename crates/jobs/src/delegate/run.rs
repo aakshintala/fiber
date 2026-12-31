@@ -469,6 +469,12 @@ static BEFORE_HOST_WATCH_DECISION: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> 
 static AFTER_HOST_RETRY_BASELINE: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> =
     Mutex::new(Vec::new());
 
+/// Test-only signal that [`Watcher::await_usage`] found a claimed line still
+/// being forwarded and is about to wait for it. Empty means no effect and
+/// production never sets it.
+#[cfg(test)]
+static BEFORE_USAGE_WAIT: Mutex<Option<TestHook>> = Mutex::new(None);
+
 /// Test-only signal after the watcher stores each result: the test
 /// installs a hook the watcher runs once the fold lands, so the test can
 /// wait for the fold without sleeping. Empty means no effect and
@@ -1488,6 +1494,12 @@ impl Watcher {
     /// copy of a line that arrives after the job's end.
     fn await_usage(fold: &Mutex<Fold>) {
         let order = Arc::clone(&lock(fold).usage_order);
+        #[cfg(test)]
+        if matches!(order.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+            && let Some(hook) = take_test_hook(&BEFORE_USAGE_WAIT)
+        {
+            hook();
+        }
         drop(lock(&order));
     }
 
