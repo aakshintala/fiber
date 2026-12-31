@@ -2819,3 +2819,57 @@ fn a_finished_delegates_row_and_card_show_the_same_context() {
     assert!(shown.contains("30% of window"), "card: {shown}");
     assert!(row.contains("1k · 30%"), "row: {shown}");
 }
+
+/// A completed compaction ends the context a finished delegate's status
+/// and usage last reported, so its row and card show dashes, not the old
+/// size (`docs/tui.md`, "Swapped views"; `docs/events.md`, "Compaction").
+#[test]
+fn a_completed_compaction_clears_a_delegates_row_and_card_context() {
+    let mut app = attached();
+    let mut launch = crate::app::testkit::launch();
+    launch.panel_cards = vec!["session".to_owned()];
+    app.set_home(launch);
+    app.set_size(160, 40);
+    delegate_job(&mut app, "j_1", DELEGATE);
+    app.on_line(completed_line("j_1", "completed"));
+    open_job(&mut app, "j_1");
+    app.on_line(delegate_preamble(DELEGATE, "two/model"));
+    app.on_line(delegate_status(DELEGATE, "/w/delegate", "two/model"));
+    let mut usage = ts_line(
+        DELEGATE,
+        "usage_recorded",
+        1,
+        json!({
+            "generation_id": "g_1", "model": "two/model",
+            "tokens": {"input": 1000, "cache_read": 0, "cache_write": {}, "output": 200},
+            "input_bytes": 0, "cost": 0.01,
+        }),
+    );
+    if let Line::Session(envelope) = &mut usage {
+        envelope.action_id = Some(contract::ActionId("a_1".to_owned()));
+    }
+    app.on_line(usage);
+    app.on_line(ts_line(
+        DELEGATE,
+        "compaction_completed",
+        2,
+        json!({"outcome": "completed", "tokens_before": 1200}),
+    ));
+
+    let area = ratatui::layout::Rect::new(0, 0, 160, 40);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let shown: String = (0..area.height)
+        .map(|y| {
+            let row: String = (0..area.width).map(|x| buf[(x, y)].symbol()).collect();
+            format!("{}\n", row.trim_end())
+        })
+        .collect();
+    let row = shown
+        .lines()
+        .find(|line| line.contains("ctx "))
+        .unwrap_or("");
+    assert!(!shown.contains("30% of window"), "card: {shown}");
+    assert!(row.contains("— · —"), "row: {shown}");
+    assert!(!row.contains("1k"), "row: {shown}");
+}
