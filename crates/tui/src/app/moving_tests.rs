@@ -778,3 +778,39 @@ fn the_banner_replaces_the_line() {
     assert!(shown.contains("reconnecting (attempt 2)"), "{shown}");
     assert!(!shown.contains("Working"), "{shown}");
 }
+
+#[test]
+fn a_running_calls_group_line_counts_up_with_the_clock() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    fed(&mut app, json!({"state": "streaming"}));
+    running(&mut app, WALL);
+    let mut seq = 0;
+    for (kind, action, payload) in [
+        ("step_started", None, json!({})),
+        (
+            "tool_call_requested",
+            Some("a_t"),
+            json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
+        ),
+        (
+            "tool_call_started",
+            Some("a_t"),
+            json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
+        ),
+    ] {
+        app.on_line(seq_line(kind, action, payload, WALL, Seq(seq)));
+        seq += 1;
+    }
+    app.set_now(origin, WALL + 25_000);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    let rows = crate::app::testkit::rows(&buf);
+    let group = rows
+        .iter()
+        .find(|row| row.contains("sleep 25"))
+        .unwrap_or_else(|| panic!("no group line: {rows:#?}"));
+    assert!(group.contains("25s"), "{rows:#?}");
+}
