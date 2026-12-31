@@ -1348,7 +1348,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |  About compaction.tokens.
 |  compaction.tokens · using the default · changing compaction.tokens needs a r
-|↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close
 "#,
     );
@@ -3123,7 +3123,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     let numeric = at(&fake, "tui.rail.width");
     assert_eq!(
         footer_line(&numeric, 140),
-        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
     );
 
     let mut search = open(&fake);
@@ -3140,7 +3140,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     one(&mut search, &fake, Key::Esc);
     assert_eq!(
         footer_line(&search, 140),
-        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
     );
 
     let field_fake = editor_fake();
