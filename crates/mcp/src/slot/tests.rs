@@ -538,7 +538,7 @@ fn a_server_killed_while_idle_restarts_once_then_stays_dead() {
     let second = setup.run(&tool);
     assert_eq!(code(&second), Some(ErrorCode::McpServerUnavailable));
     assert_eq!(lines(&second.servers), ["failed died final"]);
-    let message = "The MCP server `fx` exited again; its tools fail until the next session.";
+    let message = "The MCP server `fx` exited again; its tools fail until `/reload` restarts it.";
     assert_eq!(
         second.error.as_ref().map(|e| e.message.as_str()),
         Some(message)
@@ -1246,12 +1246,12 @@ fn a_remote_death_restarts_once_then_stays_dead() {
     assert_eq!(lines(&third.servers), ["failed died final"]);
     assert_eq!(
         third.error.as_ref().expect("failed").message,
-        "The MCP server `fx` stopped answering again; its tools fail until the next session."
+        "The MCP server `fx` stopped answering again; its tools fail until `/reload` restarts it."
     );
     let fourth = setup.run(&tool);
     assert_eq!(
         fourth.error.as_ref().expect("failed").message,
-        "The MCP server `fx` stopped answering again; its tools fail until the next session."
+        "The MCP server `fx` stopped answering again; its tools fail until `/reload` restarts it."
     );
     assert!(
         fourth.servers.is_empty(),
