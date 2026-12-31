@@ -151,6 +151,10 @@ pub struct Exit {
     pub timed_out: bool,
     /// The keeper stopped it at its output cap.
     pub output_cap: bool,
+    /// The keeper had begun stopping it before it ended. A stop that
+    /// reaches the keeper after the ending does not set it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
     /// The first job output file that could not be written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_write_failure: Option<std::path::PathBuf>,

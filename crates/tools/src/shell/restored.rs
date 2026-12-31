@@ -8,7 +8,6 @@
 use std::fs::File;
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
@@ -64,8 +63,6 @@ pub struct AdoptedRun {
     /// A monitor's deliveries under the rate budget and flood stop.
     feed: Option<Feed>,
     clock: Arc<dyn Clock>,
-    /// Set once the session has asked the keeper to stop the job.
-    stopped: Arc<AtomicBool>,
 }
 
 impl AdoptedRun {
@@ -95,16 +92,7 @@ impl AdoptedRun {
             emit: opened.emit,
             feed,
             clock,
-            stopped: Arc::default(),
         }
-    }
-
-    /// Ends the job `cancelled` when `stopped` is set by the time its exit
-    /// arrives. Whoever stops the job sets it before asking the keeper.
-    #[must_use]
-    pub fn stopped_by(mut self, stopped: Arc<AtomicBool>) -> Self {
-        self.stopped = stopped;
-        self
     }
 
     /// The runner's revocation handle: closing it takes both append files.
@@ -144,6 +132,7 @@ impl AdoptedRun {
                                 signal: None,
                                 timed_out: false,
                                 output_cap: false,
+                                stopped: false,
                                 output_write_failure: None,
                             },
                         );
@@ -205,7 +194,7 @@ impl AdoptedRun {
                             }
                             let completed = if flooded {
                                 adopted_flooded_end(self.job_id.clone(), &self.output_path, &exit)
-                            } else if self.stopped.load(Ordering::SeqCst) {
+                            } else if exit.stopped {
                                 stopped_end(self.job_id.clone(), &self.output_path, &exit)
                             } else {
                                 adopted_end(self.job_id.clone(), &self.output_path, &exit)

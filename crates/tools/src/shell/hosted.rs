@@ -258,9 +258,8 @@ pub fn kept_end(job_id: JobId, exit: &Exit) -> JobCompleted {
     ended(job_id, exit, keeper_finished(exit, false))
 }
 
-/// The completion of a taken-over job the session asked the keeper to stop:
-/// the keeper's exit names no stop, so its signal would read as an outside
-/// kill. A timeout the keeper enforced still wins.
+/// The completion of a taken-over job the keeper stopped on request, whose
+/// signal would otherwise read as an outside kill. A timeout the keeper enforced still wins.
 pub(super) fn stopped_end(job_id: JobId, output: &Path, exit: &Exit) -> JobCompleted {
     let mut finished = keeper_finished(exit, false);
     if !exit.timed_out {

@@ -180,6 +180,7 @@ fn exit(code: i32) -> HostEvent {
         signal: None,
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: None,
     })
 }
@@ -330,6 +331,7 @@ fn closed_events_return_the_uncalled_end() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: None,
         },
     ));
@@ -582,6 +584,7 @@ fn adopted_keeper_write_failure_precedes_session_write_failure() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: Some(keeper.clone()),
         }))
         .unwrap();

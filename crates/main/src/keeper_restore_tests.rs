@@ -18,6 +18,7 @@ use contract::events::{Event, JobStarted, Outcome};
 use contract::inbox::Delivery;
 use contract::jobs::Jobs as _;
 use contract::keeper::KeptJob;
+use contract::tool::Tool as _;
 use contract::{ErrorCode, JobId, SessionId};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
@@ -388,6 +389,7 @@ fn a_job_the_log_already_ended_is_refused() {
                     signal: None,
                     timed_out: false,
                     output_cap: false,
+                    stopped: false,
                     output_write_failure: None,
                 },
             )),
@@ -584,21 +586,55 @@ fn a_stopped_restored_job_ends_cancelled() {
     let mut world = world();
     let job = world.job("j_run", "call_0", b"");
     let mut attached = world.attach(vec![job]);
-    let deliveries = inbox(&world);
+    let _deliveries = inbox(&world);
     let restored = restored(&world, &mut attached);
     let heard = lines_of(&world.keeper);
     let active = restored.activate();
-    assert!(world.registry.stop(&JobId("j_run".into())));
+    let tool = jobs::JobsTool::new(Arc::clone(&world.registry));
+    let (send, answered) = mpsc::channel();
+    std::thread::spawn(move || {
+        let serde_json::Value::Object(arguments) =
+            serde_json::json!({"action": "stop", "job_id": "j_run"})
+        else {
+            panic!("an object");
+        };
+        let output = tool.run(
+            &arguments,
+            &fakes::CancelToken::new(),
+            &fakes::Recorder::default(),
+        );
+        let _sent = send.send(output);
+    });
     deadline().recv_or_fail(&heard, "the stop");
     // The keeper reports the group it signalled: SIGTERM, no exit code.
     world.send(serde_json::json!({"exit": {"id": "call_0", "code": null,
-        "signal": 15, "timed_out": false, "output_cap": false}}));
+        "signal": 15, "timed_out": false, "output_cap": false, "stopped": true}}));
+    let output = deadline().recv_or_fail(&answered, "the stop's answer");
+    let Some(contract::shapes::ContentPart::Text { text }) = output.content.first() else {
+        panic!("expected text, got {:?}", output.content)
+    };
+    assert!(text.contains("cancelled"), "{text}");
+    assert!(!text.contains("failed"), "{text}");
+    assert_eq!(text.matches("Killed by SIGTERM.").count(), 1, "{text}");
+    active.keep();
+}
+
+#[test]
+fn a_stop_after_the_keepers_ending_does_not_hide_the_failure() {
+    let mut world = world();
+    let job = world.job("j_run", "call_0", b"");
+    let mut attached = world.attach(vec![job]);
+    let deliveries = inbox(&world);
+    let restored = restored(&world, &mut attached);
+    // The ending is queued, unread: the registry still says running.
+    world.send(exit_frame("call_0", 3));
+    assert!(world.registry.stop(&JobId("j_run".into())));
+    let active = restored.activate();
     let delivery = deadline().recv_or_fail(&deliveries, "the ending");
     let Delivery::Job(notice) = delivery else {
         panic!("expected the ending, got {delivery:?}")
     };
-    assert_eq!(notice.completed.status, Outcome::Cancelled);
-    assert_eq!(notice.completed.error, None);
+    assert_eq!(notice.completed.status, Outcome::Failed);
     active.keep();
 }
 
