@@ -194,7 +194,7 @@ fn a_running_delegate_shows_its_description_with_its_state_below() {
         vec![
             "1 finished ▾".to_owned(),
             "\u{2713} review the parser".to_owned(),
-            "  done".to_owned(),
+            "  0s · done".to_owned(),
         ]
     );
 }
@@ -432,11 +432,11 @@ fn finished_fold_keeps_running_first_and_exposes_every_finished_entry_by_scrolli
         vec!["● task 6", "  test/model"],
         vec!["● task 7", "  test/model"],
         vec!["5 finished ▾"],
-        vec!["✓ task 1", "  done"],
-        vec!["✓ task 2", "  done"],
-        vec!["✓ task 3", "  done"],
-        vec!["✓ task 4", "  done"],
-        vec!["✓ task 5", "  done"],
+        vec!["✓ task 1", "  0s · done"],
+        vec!["✓ task 2", "  0s · done"],
+        vec!["✓ task 3", "  0s · done"],
+        vec!["✓ task 4", "  0s · done"],
+        vec!["✓ task 5", "  0s · done"],
     ];
     for step in 0..8 {
         assert_eq!(app.panel_state().delegate_scroll(), step.min(5));
@@ -451,7 +451,10 @@ fn finished_fold_keeps_running_first_and_exposes_every_finished_entry_by_scrolli
         assert_eq!(rows, window);
         scroll_card(&mut app, 1);
     }
-    assert_eq!(done_texts(&app).last().map(String::as_str), Some("  done"));
+    assert_eq!(
+        done_texts(&app).last().map(String::as_str),
+        Some("  0s · done")
+    );
     // Return to the fold row, close it, and prove finished rows disappear.
     let rect = app
         .chrome()
@@ -541,7 +544,7 @@ fn the_card_shows_from_its_scroll_offset() {
             "  test/model",
             "2 finished ▾",
             "✓ task 4",
-            "  done"
+            "  0s · done"
         ]
     );
 }
@@ -923,7 +926,11 @@ fn finished_delegates_show_how_they_ended() {
         assert_eq!(mark.content, glyph, "{status}");
         assert_eq!(mark.style, crate::theme::style(tone), "{status}");
         let second = &drawn[2];
-        assert_eq!(second.line.to_string(), format!("  {word}"), "{status}");
+        assert_eq!(
+            second.line.to_string(),
+            format!("  0s · {word}"),
+            "{status}"
+        );
         assert_eq!(
             second.line.spans.first().map(|span| span.style),
             Some(crate::theme::style(Role::Muted)),
@@ -968,7 +975,10 @@ fn the_title_counts_only_running() {
     app.on_click(crate::mouse::TargetId::Panel(
         crate::app::panel::Spot::DelegateFold,
     ));
-    assert_eq!(done_texts(&app), vec!["1 finished ▾", "✓ task 1", "  done"]);
+    assert_eq!(
+        done_texts(&app),
+        vec!["1 finished ▾", "✓ task 1", "  0s · done"]
+    );
     let rows = crate::view::panel::rows(&app, panel_width(&app));
     assert_eq!(
         rows[1].line.spans.last().map(|span| span.style),
@@ -997,7 +1007,7 @@ fn a_new_running_delegate_shows_before_finished_ones() {
     ));
     assert_eq!(
         done_texts(&app)[2..],
-        ["1 finished ▾", "✓ task 1", "  done"]
+        ["1 finished ▾", "✓ task 1", "  0s · done"]
     );
     assert_eq!(
         card_texts(&app),

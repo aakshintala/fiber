@@ -1906,7 +1906,8 @@ session. Answering no at the question deletes nothing and exits 0, where
   removal failed. The terminal asks first, naming the session and everything
   `--cascade` adds. On the command line, `--yes` confirms.
   Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
-  returns a usage error.
+  returns a usage error. Answering no prints `nothing deleted`, deletes nothing
+  and exits 1, as a declined `fiber extension remove` does.
 - **With `--hub`, the id resolves on that hub.** The command matches it
   against that hub's `sessions` answer, across every project, as
   `fiber resume --hub` does, then sends that hub `delete`. Without `--yes`

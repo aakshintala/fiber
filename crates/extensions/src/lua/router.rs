@@ -4,7 +4,8 @@
 //! sender; the ephemeral emitter once set, or a bounded buffer flushed on
 //! the first one; and the in-process driver. Anything routed after the
 //! extension's drop or `seal` is dropped instead, under the same lock that
-//! routes deliveries.
+//! routes deliveries. Events are queued under that lock and written outside
+//! it by [`Hub::flush`].
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -52,9 +53,9 @@ pub(super) struct Router {
     /// The session's delegate starter `host.delegate` starts through, set
     /// late by `delegate_to`. None before it, or once the extension is sealed.
     pub(super) delegate: Option<Arc<dyn contract::extension::HostDelegate>>,
-    /// Ephemeral events emitted before any emitter, in call order, flushed
-    /// on the first one: at most [`MAX_PENDING_EVENTS`], oldest dropped
-    /// first.
+    /// Ephemeral events not yet written, in call order: [`Hub::flush`]
+    /// writes them. Before any emitter at most [`MAX_PENDING_EVENTS`] are
+    /// held, oldest dropped first.
     emit_buffer: VecDeque<contract::events::Event>,
 }
 
@@ -101,20 +102,16 @@ impl Router {
         self.delegate = None;
     }
 
-    /// Emits an ephemeral event under the hub lock, or buffers it until the
-    /// late-bound emitter arrives. A disposed or sealed router drops it.
+    /// Queues an ephemeral event for [`Hub::flush`] to write once the hub
+    /// lock is released. A disposed or sealed router drops it.
     pub(super) fn emit_event(&mut self, event: contract::events::Event) {
         if self.disposed || self.sealed {
             return;
         }
-        let Some(emitter) = self.emitter.clone() else {
-            self.emit_buffer.push_back(event);
-            if self.emit_buffer.len() > MAX_PENDING_EVENTS {
-                drop(self.emit_buffer.pop_front());
-            }
-            return;
-        };
-        emitter.emit(&event);
+        self.emit_buffer.push_back(event);
+        if self.emitter.is_none() && self.emit_buffer.len() > MAX_PENDING_EVENTS {
+            drop(self.emit_buffer.pop_front());
+        }
     }
 
     /// Whether `deliver_to` has given the hub an inbox: a `host.delegate`
@@ -129,7 +126,7 @@ impl Router {
         &self.buffer
     }
 
-    /// The ephemeral events buffered before an emitter arrives.
+    /// The ephemeral events queued and not yet written.
     #[cfg(test)]
     pub(super) fn emitted_events(&self) -> &VecDeque<contract::events::Event> {
         &self.emit_buffer
@@ -188,43 +185,50 @@ impl Hub {
     }
 
     /// Sets the ephemeral emitter `host.status`, `host.widget` and `host.emit`
-    /// write through, flushing what was buffered before it in call order.
-    /// A later emitter replaces the last, as `set_inbox` does. Holds the hub
-    /// lock through the flush, so `seal` cannot return between the choice
-    /// and the last write: `fiber_exited` follows every flushed line. The
-    /// emitter is the log, which takes only its own lock and never calls
-    /// back into the hub, so the order hub-then-log never reverses.
+    /// write through, writing what was buffered before it in call order.
+    /// A later emitter replaces the last, as `set_inbox` does.
     pub(crate) fn set_emit(&self, emit: std::sync::Arc<dyn contract::emit::Emit>) {
-        let mut shared = self.lock();
-        if shared.router.disposed || shared.router.sealed {
-            return;
+        {
+            let mut shared = self.lock();
+            if shared.router.disposed || shared.router.sealed {
+                return;
+            }
+            shared.router.emitter = Some(emit);
         }
-        shared.router.emitter = Some(emit.clone());
-        let buffered = std::mem::take(&mut shared.router.emit_buffer);
-        #[cfg(test)]
-        self.at_window(Window::EmitFlushing);
-        for event in buffered {
-            // Ephemeral only, so the log takes its own lock and fans out
-            // without file I/O and never calls back into the hub; held
-            // under the hub lock so a concurrent `seal` cannot interleave.
-            emit.emit(&event);
-        }
+        self.flush();
     }
 
     /// Emits an ephemeral `event` through the late-bound emitter, or buffers
     /// it in call order when none arrived yet. After the drop or `seal`,
-    /// it is dropped. Holds the hub lock through the emission, so `seal`
-    /// under the same lock drops every later emission and `fiber_exited`
-    /// follows every emitted line. The emitter is the log, which takes only
-    /// its own lock and never calls back into the hub, so the order
-    /// hub-then-log never reverses.
+    /// it is dropped. Returns once the event is written.
     pub(crate) fn emit(&self, event: contract::events::Event) {
-        let mut shared = self.lock();
-        #[cfg(test)]
-        if shared.router.emitter.is_some() && !shared.router.closed() {
+        self.lock().router.emit_event(event);
+        self.flush();
+    }
+
+    /// Writes every queued event in call order, and returns once each event
+    /// queued before this call is written. Call it with no hub lock held:
+    /// the emitter is the log, which offers each line to the watchers on
+    /// this thread, and a watcher offer takes a hub lock. One writer at a
+    /// time, under `writing`, which is never taken under a hub or cursor
+    /// lock.
+    pub(super) fn flush(&self) {
+        let _writing = support::lock(&self.writing);
+        loop {
+            let next = {
+                let mut shared = self.lock();
+                shared.router.emitter.clone().and_then(|emitter| {
+                    let event = shared.router.emit_buffer.pop_front()?;
+                    Some((emitter, event))
+                })
+            };
+            let Some((emitter, event)) = next else {
+                return;
+            };
+            #[cfg(test)]
             self.at_window(Window::Emitting);
+            emitter.emit(&event);
         }
-        shared.router.emit_event(event);
     }
 
     /// Hands the in-process driver to this extension's `host.drive`.
@@ -305,6 +309,10 @@ impl Hub {
         let cancels: Vec<std::sync::Arc<super::host_calls::ModelCancel>> =
             shared.models.values().cloned().collect();
         drop(shared);
+        // Events accepted before the seal are written, and one being
+        // written finishes, before this returns: nothing follows
+        // `fiber_exited`.
+        self.flush();
         for cancel in cancels {
             cancel.end();
         }

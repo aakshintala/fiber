@@ -17,7 +17,8 @@ use crate::usage_view::{self, UsageFold};
 use contract::ErrorCode;
 use contract::commands::Command;
 use contract::events::{
-    CommandAccepted, CommandRejected, DelegateStarted, JobStarted, ToolCallCompleted, UsageRecorded,
+    CommandAccepted, CommandRejected, DelegateStarted, FiberExited, FiberStarted, JobStarted,
+    ToolCallCompleted, UsageRecorded,
 };
 use contract::{Envelope, Seq, TurnId};
 
@@ -1385,6 +1386,18 @@ impl App {
                         .push((turn.clone(), envelope.seq));
                 }
                 self.session_views.usage.turn_started(turn.clone());
+            }
+        } else if kind == contract::events::EventKind::TurnCompleted {
+            self.session_views.usage.turn_completed();
+        } else if kind == contract::events::EventKind::FiberExited {
+            if let Some(exited) = super::read!(envelope, FiberExited) {
+                self.session_views
+                    .usage
+                    .fiber_exited(exited.suspended_on.is_some());
+            }
+        } else if kind == contract::events::EventKind::FiberStarted {
+            if let Some(started) = super::read!(envelope, FiberStarted) {
+                self.session_views.usage.fiber_started(started.resumed);
             }
         } else if kind == contract::events::EventKind::JobStarted {
             if let Some(started) = super::read!(envelope, JobStarted) {

@@ -624,7 +624,9 @@ cut with "…". The cards draw:
   a warming refresh included, at the session's cache lifetime
   (`docs/prompt-cache.md`, "Cache lifetime"). It shows "—" before the first
   request and "expired" in `attention` once the lifetime has passed. It
-  counts in minutes, and in seconds under the last minute.
+  counts in minutes, and in seconds under the last minute. A scripted model
+  has no prompt cache, so the row is absent
+  (`docs/model-routing.md`, "The scripted provider").
 - **Changed files.** The title's figure is the count of files, dim. Each row
   is a path, cut from the left at `/` under the rail's cutting rule, with the
   last component kept whole when it fits; "+N" in `added` and "−N" in
@@ -645,7 +647,10 @@ cut with "…". The cards draw:
   both zero totals show `$0.00`, and unknown billed spend with zero
   subscription spend shows no cost. A finished delegate keeps its last
   reported spend. Spend comes from each delegate's `session_status` over a
-  `summary` connection.
+  `summary` connection. A terminal that never received one for a finished
+  delegate takes the elapsed time and spend from the parent's log: from
+  `delegate_started` to the finish, and the run's totals in
+  `delegate_finished`. It shows no calls figure.
 - **Jobs.** "N running" in `attention` while one runs, then a dim "▸".
 - **Quota.** "extension" dim in the title. Each limit is its name dim with
   the share left right-aligned, and a bar of ▆ under it: `accent` at 25%
@@ -680,8 +685,8 @@ and `usage_recorded` lines. A value the delegate has not sent yet reads
 the unknown form above for it — a blank workspace, model and branch, an
 empty bar, dim dashes — never the attached session's. A finished
 delegate's view keeps its last status, every row dim, with the items
-outcome (`completed`, `failed` or `cancelled`) beside the permission
-mode; without a stored status it shows the delegate's calls and elapsed
+outcome (`completed`, `failed` or `cancelled`) after the permission
+mode and " · "; without a stored status it shows the delegate's calls and elapsed
 time instead. Esc returns the card to the attached session.
 
 The context bar is drawn against the window `session_status` reports and
@@ -806,8 +811,9 @@ extension renderer supplies the body. The views are:
   key bound to `interrupt_turn`, or " · click to interrupt" with none): a click
   on either interrupts the delegate's turn, not the delegate. Both disappear
   while the delegate is idle or finished. The footer's "Esc close" label
-  closes the view; the transcript ends above it. The input box's hint reads
-  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  closes the view; the transcript ends above it. While the delegate
+  runs, the input box's hint reads "steering goes to ◆ <description>", dim. A
+  delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
 
@@ -821,7 +827,7 @@ extension renderer supplies the body. The views are:
   command appears once, in the breadcrumb. A delegate or job that has
   finished opens the same view read-only: its status shows the outcome
   (`completed`, `failed` or `cancelled`) and the transcript is the replay of
-  its log; Enter keeps the finished notice instead of steering.
+  its log; a finished delegate's input box shows no hint, and Enter keeps the finished notice instead of steering.
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
@@ -832,7 +838,7 @@ keep the attached session's. A value the delegate has not sent yet reads
 its unknown form there too, never the attached session's: a blank model
 and branch, an empty context bar, dim dashes for the figures, and no
 cost segment until its status lands. A finished delegate's card keeps
-its last status, dim, with the outcome beside the permission mode;
+its last status, dim, with the outcome after the permission mode and " · ";
 without a stored status it shows the delegate's calls and elapsed time
 instead.
 - **A job running under a pseudo-terminal** has a live view of its screen. The
@@ -1064,6 +1070,10 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  A call, a delegate's included, is in the turn running when its spend first
+  reaches the session, the turn whose ▣ line counts it. One that arrives
+  between turns is "outside a turn" unless a correction arrives during a later
+  turn, which then holds it.
   Nonzero costs below one cent use two significant digits, such as `$0.0018`;
   zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
@@ -1692,7 +1702,8 @@ The working line ("⠋ Working 11m 14s · Esc to interrupt") sits at the bottom 
 the conversation, above the steering queue, not in the input box. It is
 indented two columns: a braille spinner (⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) in
 `attention`, "Working", then the elapsed time dim and " · Esc to interrupt"
-dim, the hint only while nothing is open ("Keys").
+dim, the hint only while nothing is open ("Keys"). The line goes away when the
+session's process ends, whether it exited or crashed.
 
 A glimmer runs across its word: a band three cells wide sweeps left to right,
 its centre bold in `attention`, its two sides in `attention`, the rest of the
@@ -1771,7 +1782,10 @@ attached session; it resumes idle and takes nothing until a prompt.
 
 After an explicit `fiber stop`, the attached terminal keeps the conversation
 and draft and shows `Fiber was stopped · send a prompt to start it again`;
-only a prompt starts the hub and resumes the attached session.
+only a prompt starts the hub and resumes the attached session. One Enter does
+both: the prompt stays in the box until the hub answers, then is sent. If the
+draft or the session on screen changed meanwhile, or the hub cannot be reached,
+nothing is sent and the text stays in the box.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
@@ -4149,7 +4163,7 @@ five-file cut does, and the replacement inherits the cap.
 | `context` | `tokens`, `window` and `trigger_at` |
 | `spend` | `cost` with `tokens` (`input`, `output`, `cache_read`, `cache_write`) and `subscription_cost`; when the session reports none, the attached spend falls back to `cost` alone; absent when there is no spend at all |
 | `budget` | The spend budget; absent when unset |
-| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request |
+| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request and for a scripted model, which has no prompt cache |
 | `speed` | The last reply's output speed in tokens per second; absent before the first timed reply |
 | `turns` | How many turns the session ran |
 | `tools_down` | The tools that are down |

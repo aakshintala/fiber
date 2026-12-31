@@ -615,6 +615,29 @@ fn cache_resets_in_shows_a_dash_before_the_first_request() {
     );
 }
 
+/// A scripted model has no prompt cache, so before its first
+/// `session_status` the panel draws no "cache resets in" row either: the
+/// preamble names the model (`docs/model-routing.md`, "The scripted
+/// provider").
+#[test]
+fn a_scripted_model_has_no_cache_countdown_before_its_first_status() {
+    let mut app = attached(160, 40);
+    app.on_line(session_line(
+        "preamble_built",
+        serde_json::json!({
+            "reason": "start", "model": "scripted/s.json", "context_window": 1000,
+            "thinking": "high", "tool_choice": "auto", "cache_lifetime": "5m",
+            "system_prompt": "", "tools": [],
+        }),
+    ));
+    let texts = texts(&app, 40);
+    assert!(texts.iter().any(|row| row.starts_with("scripted/s.json")));
+    assert!(
+        !texts.iter().any(|row| row.starts_with("cache resets in")),
+        "{texts:?}"
+    );
+}
+
 /// "cache resets in" counts the pinned expiry down in minutes, in
 /// seconds under the last minute, and reads "expired" in `attention`
 /// once the lifetime has passed (`docs/tui.md`, "The panel").

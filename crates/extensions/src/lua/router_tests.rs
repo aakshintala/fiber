@@ -276,14 +276,12 @@ impl Emit for BlockingEmit {
     }
 }
 
-/// An emission holds the hub lock through the write, so `seal` cannot slip
-/// between the choice and the write: `fiber_exited` follows the emitted
-/// line. The worker blocks inside the emitter holding the lock; the seal
-/// spawned at the pause point must still be waiting when the worker gets
-/// there. Dropped early, the seal returns first and the later emission is
-/// still written after it.
+/// An emission is written outside the hub lock, so a watcher offered the
+/// line can take it, and `seal` still waits for the write: `fiber_exited`
+/// follows the emitted line. The worker blocks inside the emitter; the seal
+/// spawned at the pause point must still be waiting.
 #[test]
-fn an_emission_holds_the_lock_past_seal() {
+fn seal_waits_for_an_emission_written_outside_the_lock() {
     let hub = Hub::new(FakeClock::new());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -299,7 +297,7 @@ fn an_emission_holds_the_lock_past_seal() {
         if at != Window::Emitting {
             return;
         }
-        assert!(locked(hub), "the emission holds the hub lock past seal");
+        assert!(!locked(hub), "the emission is written outside the hub lock");
         let (other, sealed_tx) = (Arc::clone(&other), sealed_tx.clone());
         std::thread::spawn(move || {
             other.seal();
@@ -338,11 +336,11 @@ fn an_emission_holds_the_lock_past_seal() {
     );
 }
 
-/// The `set_emit` flush holds the hub lock through the last write, so a
-/// `seal` racing it cannot return before the buffered lines are written:
+/// A `seal` racing the `set_emit` flush cannot return before the buffered
+/// lines are written:
 /// `fiber_exited` follows every flushed line.
 #[test]
-fn a_buffered_flush_holds_the_lock_past_seal() {
+fn seal_waits_for_a_buffered_flush_written_outside_the_lock() {
     let hub = Hub::new(FakeClock::new());
     hub.emit(status("early"));
     assert_eq!(hub.lock().router.emit_buffer.len(), 1);
@@ -356,10 +354,10 @@ fn a_buffered_flush_holds_the_lock_past_seal() {
     let other = Arc::clone(&hub);
     let (sealed_tx, sealed_rx) = mpsc::channel();
     hub.pause_at_windows(Arc::new(move |hub, at| {
-        if at != Window::EmitFlushing {
+        if at != Window::Emitting {
             return;
         }
-        assert!(locked(hub), "the flush holds the hub lock past seal");
+        assert!(!locked(hub), "the flush writes outside the hub lock");
         let (other, sealed_tx) = (Arc::clone(&other), sealed_tx.clone());
         std::thread::spawn(move || {
             other.seal();

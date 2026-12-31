@@ -1,10 +1,12 @@
 # Reporting a problem
 
-Run `fiber feedback "<description>"` in a shell, or `/feedback <description>` in the terminal, to write a feedback report and print the issue link that files it. It carries no session content: no messages, tool calls or output. When you cannot sign in to GitHub, the printed link still carries the whole report except its diagnostics; when the report is too long for a link, the command says to attach the file instead.
+Run `fiber feedback "<description>"` in a shell, or `/feedback <description>` in the terminal, to write a feedback report and print the issue link that files it. It carries no session content: no messages, tool calls or output. When you cannot sign in to GitHub, the printed link still carries the whole report except its diagnostics and account labels; when the report is too long for a link, the command says to attach the file instead.
 
 ## What the report holds
 
-The version and platform, how Fiber was installed, the description, the `fiber doctor` output verbatim, and a Diagnostics section, which also holds the shapes of the last 20 painted frames. What each part means is [Commands and flags](../invocation.md#commands-and-flags).
+The version and platform, how Fiber was installed, the description, the `fiber doctor` output, and a Diagnostics section, which also holds the shapes of the last 20 painted frames. What each part means is [Commands and flags](../invocation.md#commands-and-flags).
+
+The saved file holds the doctor output verbatim. The issue link is filed publicly, so its copy of the doctor output shows `<label>` in place of every credential label except `default`, and `<email>` in place of any email address. Your description goes into the link as you wrote it. The saved file keeps the labels, which can be account email addresses, so remove them before you attach it to a public issue.
 
 ## Diagnostics
 
