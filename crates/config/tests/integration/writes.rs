@@ -261,6 +261,42 @@ fn a_write_creates_the_global_file_sorted_with_a_two_space_indent() {
 }
 
 #[test]
+fn a_write_out_of_range_is_refused() {
+    let setup = Setup::new();
+    for (name, value) in [
+        ("compaction.tokens", json!(0)),
+        ("models.\"a/b\".compaction.tokens", json!(0)),
+        ("quota.notice_at", json!(-1)),
+        ("quota.notice_at", json!(300)),
+    ] {
+        let written = set(
+            &setup.home(),
+            &setup.workspace(),
+            &key(),
+            Layer::Global,
+            name,
+            value.clone(),
+        );
+        assert_eq!(
+            written.err().map(|e| e.code()),
+            Some(ErrorCode::ConfigInvalid),
+            "`{name}` accepted {value}"
+        );
+    }
+    for endpoint in [0, 100] {
+        set(
+            &setup.home(),
+            &setup.workspace(),
+            &key(),
+            Layer::Global,
+            "quota.notice_at",
+            json!(endpoint),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn a_write_keeps_every_key_it_does_not_touch() {
     let setup = Setup::new();
     setup.write(
@@ -327,7 +363,7 @@ fn a_write_of_the_wrong_type_is_refused_and_changes_nothing() {
     assert_eq!(
         e.to_string(),
         format!(
-            "{}: `compaction.tokens` must be a whole number of zero or more.",
+            "{}: `compaction.tokens` must be a whole number above 0.",
             setup.global().display()
         )
     );
