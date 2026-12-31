@@ -1430,3 +1430,30 @@ fn an_animated_overlay_and_home_advance_on_the_next_due_frame() {
         assert_eq!(fake.frames.borrow().clone(), vec![0, 1], "{slot}");
     }
 }
+
+#[test]
+fn an_animated_overlay_with_every_row_clipped_asks_no_wake() {
+    let (_, clock) = home_app(WALL);
+    let mut app = App::new(PathBuf::from("/w"));
+    app.set_home(crate::app::testkit::launch());
+    app.set_size(80, 24);
+    assert!(app.open_extension_surface(
+        "test".to_owned(),
+        "overlay:sample".to_owned(),
+        serde_json::json!({}),
+    ));
+    app.set_now(clock.origin(), WALL);
+    let mut renderer = RecordingRenderer::lines(&["custom"], Some(Duration::from_millis(200)));
+    renderer.slot = "overlay:sample";
+    let fake = std::rc::Rc::new(renderer);
+    app.install_renderer(fake.clone());
+    // Two rows hold the overlay's edges and none of its body.
+    let area = Rect::new(0, 0, 80, 2);
+    let mut buf = Buffer::empty(area);
+    render(&app, area, &mut buf, None);
+    assert_eq!(fake.frames.borrow().clone(), vec![0]);
+    assert!(!text(&buf).contains("custom"), "{}", text(&buf));
+    // `docs/tui.md`, "Animation": a timer is asked for only while an
+    // animated item was painted.
+    assert_eq!(app.take_wake(), None);
+}
