@@ -235,12 +235,6 @@ Those run only after a person approves their exact content, a decision
 separate from approving a tool call (`docs/extensions.md`, "Code a repository
 ships"). This is where nearly all of the cost is saved.
 
-A script's own `read`, `edit` and `write` calls on files inside the
-workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls
-are, and are not a harm; its other writes may be, and are judged as direct
-writes to the same place are. The script itself is still reviewed as
-`executes`, and an inner call is never reviewed on its own.
-
 Editing the repo you launched in is the most common thing a coding agent does.
 Putting a model call in front of it buys little — the session log records every
 edit and version control can undo one — and costs latency on every action.

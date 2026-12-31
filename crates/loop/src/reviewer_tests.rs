@@ -30,21 +30,11 @@ use fakes::{Deadline, NoRules};
 const PROMPT: &str = include_str!("../prompt/reviewer.md");
 
 #[test]
-fn a_scripts_own_workspace_edits_are_allowed_as_direct_ones() {
-    assert!(
-        sections().shared.contains(
-            "A script's own `read`, `edit` and `write` calls on files inside the workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls are, and are not a harm; its other writes may be."
-        ),
-        "reviewer.md lets a script's workspace edits through"
-    );
-}
-
-#[test]
 fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "5a46e488a00374d206ce08ff27b22d61303582dcba2e59d57df7a8535f9416ca"
+        "f95bef0b8d13a8664c9a299f465f019762e1f6eec0606f422c23055be211fac1"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
