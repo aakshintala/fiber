@@ -317,7 +317,7 @@ impl SetupExt for Setup {
         let mut answered = 0;
         for (prompt, answer) in prompts.iter().zip(answers.iter()) {
             loop {
-                if contains(&seen[answered..], prompt) {
+                if contains(seen.get(answered..).unwrap_or_default(), prompt) {
                     break;
                 }
                 match self.deadline.recv(&chunks) {
