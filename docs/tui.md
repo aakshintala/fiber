@@ -624,7 +624,9 @@ cut with "…". The cards draw:
   a warming refresh included, at the session's cache lifetime
   (`docs/prompt-cache.md`, "Cache lifetime"). It shows "—" before the first
   request and "expired" in `attention` once the lifetime has passed. It
-  counts in minutes, and in seconds under the last minute.
+  counts in minutes, and in seconds under the last minute. A scripted model
+  has no prompt cache, so the row is absent
+  (`docs/model-routing.md`, "The scripted provider").
 - **Changed files.** The title's figure is the count of files, dim. Each row
   is a path, cut from the left at `/` under the rail's cutting rule, with the
   last component kept whole when it fits; "+N" in `added` and "−N" in
@@ -4153,7 +4155,7 @@ five-file cut does, and the replacement inherits the cap.
 | `context` | `tokens`, `window` and `trigger_at` |
 | `spend` | `cost` with `tokens` (`input`, `output`, `cache_read`, `cache_write`) and `subscription_cost`; when the session reports none, the attached spend falls back to `cost` alone; absent when there is no spend at all |
 | `budget` | The spend budget; absent when unset |
-| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request |
+| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request and for a scripted model, which has no prompt cache |
 | `speed` | The last reply's output speed in tokens per second; absent before the first timed reply |
 | `turns` | How many turns the session ran |
 | `tools_down` | The tools that are down |

@@ -807,6 +807,25 @@ fn cache_expiry_counts_the_five_minute_lifetime_and_saturates_at_the_top() {
 }
 
 #[test]
+fn a_scripted_model_pins_no_cache_expiry() {
+    // A scripted model has no prompt cache, so its request starts no
+    // countdown (`docs/model-routing.md`, "The scripted provider").
+    let mut w = world();
+    w.start();
+    w.feed(
+        "preamble_built",
+        None,
+        &json!({
+            "reason": "start", "model": "scripted/s.json", "context_window": 1000,
+            "tool_choice": "auto", "cache_lifetime": "1h",
+            "system_prompt": "s", "tools": [],
+        }),
+    );
+    w.feed("usage_recorded", Some("a1"), &usage("g1", 100, None));
+    assert_eq!(w.status().cache_expires, None);
+}
+
+#[test]
 fn a_new_fold_is_idle_with_the_loops_own_model_and_workspace() {
     let mut w = world();
     w.start();

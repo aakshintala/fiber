@@ -619,7 +619,14 @@ impl Fold {
                     && recorded.extension.is_none()
                     && recorded.reviewer.is_none();
                 let refresh = recorded.warming == Some(true) && recorded.reviewer.is_none();
-                if !corrected && recorded.origin_session_id.is_none() && (conversation || refresh) {
+                // A model with no prompt cache pins nothing, so its
+                // countdown never starts (`docs/model-routing.md`, "The
+                // scripted provider").
+                if !corrected
+                    && recorded.origin_session_id.is_none()
+                    && (conversation || refresh)
+                    && contract::model::has_prompt_cache(&self.model)
+                {
                     self.cache_ts = Some(line.ts);
                 }
             }
