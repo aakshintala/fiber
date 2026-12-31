@@ -852,7 +852,7 @@ fn a_role_credential_is_checked_against_the_role_under_the_lock() {
             !deadline.left().is_zero(),
             "the credential write waits on the config lock"
         );
-        thread::sleep(Duration::from_millis(10));
+        thread::yield_now();
     }
     // Another writer resets the role while this write waits for the lock.
     fs::write(&file, br#"{"roles":{}}"#).unwrap();
