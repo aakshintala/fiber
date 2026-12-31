@@ -835,6 +835,18 @@ fn the_panel_says_why_it_asked_and_tints_an_escalation() {
 }
 
 #[test]
+fn the_panel_says_why_the_review_failed() {
+    let queue = folded(&[review(
+        S_A,
+        "r_1",
+        serde_json::json!({"escalation": {"cause": "reviewer_failed",
+            "error": {"code": "io_failed", "message": "no credential"}}}),
+    )]);
+    let facts = row(&queue, 1);
+    assert!(facts.contains("no credential"), "{facts}");
+}
+
+#[test]
 fn an_irreversible_call_says_so_in_the_header_only_when_not_reversible() {
     let irreversible = folded(&[request(
         S_A,
