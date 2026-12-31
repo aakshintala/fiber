@@ -63,11 +63,6 @@ const SNAPSHOT_A: &str = "snapshot-a.example.test";
 const SNAPSHOT_B: &str = "snapshot-b.example.test";
 /// The caller's value for the variable, which the hub does not hold.
 const SNAPSHOT_CALLER: &str = "caller.example.test";
-/// The child's bound: Lua loads once and `add_lua` answers from the
-/// process environment without touching the hub, so the child exits at
-/// once; the wait stays inside half of nextest's per-test timeout
-/// (`.config/nextest.toml`, `docs/testing.md`, "Waits and timeouts").
-const SNAPSHOT_WITHIN: Duration = Duration::from_secs(30);
 
 /// This test's full path, for `fakes::rerun_within`: the crate name
 /// `module_path!` carries is not part of a test's path.
@@ -103,7 +98,7 @@ fn a_hub_spawned_session_keeps_its_startup_snapshot_across_a_refresh() {
             (SNAPSHOT_HOME, home_str.as_str()),
             (SNAPSHOT_WORKSPACE, workspace_str.as_str()),
         ],
-        Deadline::after(SNAPSHOT_WITHIN),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
     assert_eq!(
         out.status.code(),
@@ -203,7 +198,7 @@ fn an_in_process_session_takes_its_callers_value_though_the_hub_lacks_it() {
             (SNAPSHOT_HOME, home_str.as_str()),
             (SNAPSHOT_WORKSPACE, workspace_str.as_str()),
         ],
-        Deadline::after(SNAPSHOT_WITHIN),
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
     );
     assert_eq!(
         out.status.code(),
