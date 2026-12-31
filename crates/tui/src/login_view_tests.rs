@@ -89,6 +89,17 @@ fn choices(models: &[&str], selected: Option<&str>) -> crate::configure::Reviewe
     crate::configure::ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
         selected: selected.map(str::to_owned),
+        saved: false,
+        notices: Vec::new(),
+    }
+}
+
+/// Reviewer choices with `models` and the saved pick `selected` preselected.
+fn saved_choices(models: &[&str], selected: &str) -> crate::configure::ReviewerModels {
+    crate::configure::ReviewerModels {
+        models: models.iter().map(|model| (*model).to_owned()).collect(),
+        selected: Some(selected.to_owned()),
+        saved: true,
         notices: Vec::new(),
     }
 }
@@ -3435,6 +3446,7 @@ fn an_empty_list_keeps_the_login_with_its_note() {
         crate::configure::ReviewerModels {
             models: Vec::new(),
             selected: Some("gone-m".to_owned()),
+            saved: false,
             notices: vec!["`acme` lists no models; the credential stays.".to_owned()],
         },
     );
@@ -3660,7 +3672,7 @@ fn a_stale_preselection_opens_unhighlighted_and_enter_keeps_it() {
     let (fake, mut login) = key_choices(
         "acme",
         LoginTicket(1),
-        choices(&["m1", "m2"], Some("gone-m")),
+        saved_choices(&["m1", "m2"], "gone-m"),
     );
     let (buf, _) = overlaid(&login, 80, 24);
     assert_no_bar(&buf, 80, 24);
@@ -3675,6 +3687,21 @@ fn a_stale_preselection_opens_unhighlighted_and_enter_keeps_it() {
         fake.reviewer_saves(),
         [("acme".to_owned(), "gone-m".to_owned())]
     );
+}
+
+#[test]
+fn an_unlisted_package_default_is_called_default_not_saved() {
+    let (_, login) = key_choices(
+        "acme",
+        LoginTicket(1),
+        choices(&["m1", "m2"], Some("gone-m")),
+    );
+    let screen = drawn(&login, 80, 24);
+    assert!(
+        screen.contains("Default reviewer `gone-m` is not listed;"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Saved reviewer"), "{screen}");
 }
 
 #[test]
@@ -3699,7 +3726,7 @@ fn a_long_stale_notice_keeps_a_model_visible() {
 
 #[test]
 fn a_listed_preselection_opens_highlighted_and_enter_saves_it() {
-    let (fake, mut login) = key_choices("acme", LoginTicket(1), choices(&["m1", "m2"], Some("m2")));
+    let (fake, mut login) = key_choices("acme", LoginTicket(1), saved_choices(&["m1", "m2"], "m2"));
     let (buf, _) = overlaid(&login, 80, 24);
     assert_eq!(barred_rows(&buf, 80, 24).len(), 1);
     let screen = drawn(&login, 80, 24);
@@ -3816,7 +3843,7 @@ fn login_reviewer_none_80x24() {
 
 #[test]
 fn login_reviewer_stale_48x24() {
-    let (_, login) = key_choices("acme", LoginTicket(1), choices(&["fast-1"], Some("gone-m")));
+    let (_, login) = key_choices("acme", LoginTicket(1), saved_choices(&["fast-1"], "gone-m"));
     let (buf, _) = overlaid(&login, 48, 24);
     insta::assert_snapshot!(
         "login_reviewer_stale_48x24",
@@ -3832,6 +3859,7 @@ fn login_reviewer_empty_80x24() {
         crate::configure::ReviewerModels {
             models: Vec::new(),
             selected: Some("gone-m".to_owned()),
+            saved: false,
             notices: vec!["`acme` lists no models; the credential stays.".to_owned()],
         },
     );
@@ -3899,6 +3927,7 @@ fn preparing_and_choices_draw_in_tiny_areas() {
                 crate::configure::ReviewerModels {
                     models: Vec::new(),
                     selected: None,
+                    saved: false,
                     notices: vec!["note".to_owned()],
                 },
             );
@@ -3917,6 +3946,7 @@ fn choices_around_the_visible_capacity_keep_the_focus_drawn() {
         let answer = crate::configure::ReviewerModels {
             models,
             selected: None,
+            saved: false,
             notices: Vec::new(),
         };
         let (fake, mut login) = key_choices("acme", LoginTicket(1), answer);
@@ -4093,6 +4123,7 @@ fn notices_fill_only_the_remaining_budget() {
     let models = crate::configure::ReviewerModels {
         models: ["m1".to_owned(), "m2".to_owned()].to_vec(),
         selected: None,
+        saved: false,
         notices: ["note-one".to_owned()].to_vec(),
     };
     let choices = super::Choices::open("acme".to_owned(), models);

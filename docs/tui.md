@@ -3291,10 +3291,14 @@ widening it. Esc goes back to the provider list.
   its credential, the provider's models with the saved pick preselected,
   else the package default: "1) fast-1", the saved row marked
   " (saved)", or "Saved reviewer `gone` is not listed; Enter keeps it."
-  when the pick left the list. With nothing preselected no row is
-  highlighted until the person moves or clicks; Enter or Space saves the
-  highlighted row, or the kept pick, and stays open otherwise. An empty list
-  keeps the login with a note naming the provider; a failed save keeps it with
+  when the pick left the list. A package default that left the list reads
+  "Default reviewer `gone` is not listed; Enter keeps it." Only a saved pick
+  is marked: the package default is preselected with no mark, and with no
+  reviewer configured no row is marked at all. With nothing preselected no
+  row is highlighted until the person moves or clicks; Enter or Space saves
+  the highlighted row, or the kept pick, and stays open otherwise. An empty
+  list keeps the login with a note naming the provider; a failed save keeps
+  it with
   an error naming the key. Footer: "↑↓ move · Enter/Space save · Esc back".
   Esc returns to the provider list writing nothing.
 

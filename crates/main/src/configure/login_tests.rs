@@ -251,6 +251,7 @@ fn reviewer_models_preselects_the_saved_global_pick() {
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("saved-m"));
+    assert!(choices.saved, "a configured reviewer is saved");
 }
 
 #[test]
@@ -262,6 +263,10 @@ fn reviewer_models_falls_back_to_the_package_default_then_to_none() {
         .unwrap();
     assert_eq!(choices.models, ["m1", "m2"]);
     assert_eq!(choices.selected.as_deref(), Some("pkg-m"));
+    assert!(
+        !choices.saved,
+        "a package default is preselected, not saved"
+    );
     let setup = Setup::new();
     setup.install("beta");
     let choices = Seam::new(setup.home())
@@ -269,6 +274,10 @@ fn reviewer_models_falls_back_to_the_package_default_then_to_none() {
         .unwrap();
     assert_eq!(choices.models, ["m"]);
     assert_eq!(choices.selected, None);
+    assert!(
+        !choices.saved,
+        "no reviewer is configured, so none is saved"
+    );
 }
 
 #[test]

@@ -202,6 +202,7 @@ fn the_waiting_login_opens_its_url_and_its_end_stores() {
         *answer = Ok(crate::configure::ReviewerModels {
             models: ["m1".to_owned()].to_vec(),
             selected: Some("m1".to_owned()),
+            saved: false,
             notices: Vec::new(),
         });
     }
@@ -310,6 +311,7 @@ fn without_an_opener_the_url_still_shows_and_the_flow_completes() {
         *answer = Ok(crate::configure::ReviewerModels {
             models: ["m1".to_owned()].to_vec(),
             selected: Some("m1".to_owned()),
+            saved: false,
             notices: Vec::new(),
         });
     }
@@ -400,6 +402,7 @@ fn a_key_login_asks_its_reviewer_after_the_worker_and_saves_it() {
         *answer = Ok(crate::configure::ReviewerModels {
             models: ["m1".to_owned(), "m2".to_owned()].to_vec(),
             selected: Some("m2".to_owned()),
+            saved: true,
             notices: Vec::new(),
         });
     }

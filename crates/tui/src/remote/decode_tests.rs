@@ -189,8 +189,9 @@ fn rules_tools_targets_stores_and_reviewer_answers() {
             replaced: true
         }
     );
-    for selected in [None, Some("m1")] {
-        let mut value = json!({"models":["m1"],"notices":["notice"]});
+    // The package default (`saved` false) must stay unmarked on the client.
+    for (selected, saved) in [(None, false), (Some("m1"), false), (Some("m1"), true)] {
+        let mut value = json!({"models":["m1"],"notices":["notice"],"saved":saved});
         if let Some(selected) = selected {
             value["selected"] = json!(selected);
         }
@@ -199,6 +200,7 @@ fn rules_tools_targets_stores_and_reviewer_answers() {
             ReviewerModels {
                 models: vec!["m1".into()],
                 selected: selected.map(str::to_owned),
+                saved,
                 notices: vec!["notice".into()]
             }
         );
