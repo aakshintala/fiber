@@ -261,6 +261,8 @@ pub struct ReviewerModels {
     /// The saved pick, else the package default, kept even when the list
     /// does not name it.
     pub selected: Option<String>,
+    /// Whether `selected` is the saved pick rather than the package default.
+    pub saved: bool,
     /// One line per discovery problem, already redacted.
     pub notices: Vec<String>,
 }

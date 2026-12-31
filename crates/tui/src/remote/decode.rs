@@ -295,6 +295,7 @@ pub(super) fn reviewer(value: &Value) -> Option<ReviewerModels> {
         models: read!(value, "models")?,
         notices: read!(value, "notices")?,
         selected: optional!(value, "selected")?,
+        saved: read!(value, "saved")?,
     })
 }
 /// One presence gap per entry: its setting with its declared environment
