@@ -203,7 +203,7 @@ fn session_segments(app: &App, countdown: &mut Option<usize>) -> Vec<Segment> {
         None => parent_status,
     };
     let mut out = Vec::new();
-    if let Some(waiting) = app.rail_waiting() {
+    if let Some(waiting) = app.rail_waiting().filter(|waiting| *waiting > 0) {
         out.push(Segment::spotted(
             vec![Span::styled(
                 format!("{waiting} waiting"),

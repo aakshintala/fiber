@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/app/delegate_steering_tests.rs
+assertion_line: 83
 expression: shown
 ---
   Delegate  ◆ task j_1
@@ -11,11 +12,12 @@ expression: shown
 
 
 
+
  Esc close
- ● task j_1
+⋮● task j_1
 ⋮  test/model
 ⋮▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-⋮▌ Steering                                   1 queued · joins at the next step
+ ▌ Steering                                   1 queued · joins at the next step
  ▌ ↳ use the parser                                                           ✕
  ▌ ⌥↑ edit · ⌥↓ next · ⌥X drop · click a row to edit, ✕ to drop
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -23,6 +25,5 @@ expression: shown
  ▌ ›                                                 steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
- ▌0 waiting
  ▌◆ 1 delegate running
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

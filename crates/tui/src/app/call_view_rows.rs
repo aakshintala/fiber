@@ -267,6 +267,7 @@ pub(in crate::app) fn build_frame(
         below,
         field: None,
         footer: "↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close".to_owned(),
+        narrow: None,
     }
 }
 

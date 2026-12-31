@@ -263,7 +263,7 @@ fn row_one_follows_the_card_order_and_is_cut_at_the_edge() {
         .trim_start()
         .trim_start_matches('\u{258c}');
     assert!(
-        row.starts_with("\u{00b1} 2 files +13 \u{2212}5  \u{2502}  0 waiting  \u{2502}  $1.50  \u{2502}  cache 0%"),
+        row.starts_with("\u{00b1} 2 files +13 \u{2212}5  \u{2502}  $1.50  \u{2502}  cache 0%"),
         "{row}"
     );
     assert!(!row.contains("and-going"), "{row}");
@@ -1380,38 +1380,40 @@ fn the_narrow_bar_fills_without_a_marker() {
     );
 }
 
-/// Without a status the row count matches the base's: the waiting
-/// segment draws one row, and nothing held draws no row. The model
-/// lives in the input box's status row ("The input box"), not here.
+/// Without a status the row count matches the base's: with nothing
+/// waiting, the rail not drawn draws no row, and nothing held draws
+/// none either. The model lives in the input box's status row ("The
+/// input box"), not here.
 #[test]
 fn without_a_status_the_row_count_matches_the_base() {
-    // The preamble's model with no status: one row with the waiting
-    // segment, while the rail is not drawn.
+    // The preamble's model with no status: no row, since no session
+    // waits.
     let mut app = attached(100, 30);
     app.on_line(preamble("test/model", 100));
     let rows = crate::view::status_rows::status(&app, 100);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].line.to_string(), "0 waiting");
-    // The waiting segment opens the row and carries its target.
-    assert_eq!(waiting_spots(&app, 100), vec![(0, 9)]);
-    // Nothing held: only the waiting segment's row, while the rail is
-    // not drawn.
+    assert!(rows.is_empty(), "{} rows", rows.len());
+    assert!(waiting_spots(&app, 100).is_empty());
+    // Nothing held: no row either.
     let app = attached(100, 30);
     let rows = crate::view::status_rows::status(&app, 100);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].line.to_string(), "0 waiting");
+    assert!(rows.is_empty(), "{} rows", rows.len());
 }
 
-/// A status with nothing else takes one row: the waiting segment
-/// opens it. The working directory names its segment in the input
-/// box's status row ("The input box"), not here ("The narrow layout").
+/// A status with nothing else takes one row, the spend and cache, with
+/// no waiting segment: nothing waits, and the rail is not drawn. The
+/// working directory names its segment in the input box's status row
+/// ("The input box"), not here ("The narrow layout").
 #[test]
-fn a_status_with_nothing_else_takes_one_row() {
+fn a_status_with_nothing_else_shows_no_waiting_segment() {
     let mut app = attached(100, 30);
     app.on_line(idle(SESSION, "one"));
     let rows = crate::view::status_rows::status(&app, 100);
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].line.to_string().starts_with("0 waiting"));
+    assert!(
+        !rows[0].line.to_string().contains("waiting"),
+        "{}",
+        rows[0].line
+    );
     assert!(!rows[0].line.to_string().contains("/w"));
 }
 

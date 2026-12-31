@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/app/interrupt_tests.rs
+assertion_line: 316
 expression: text
 ---
   Delegate  ◆ task j_1
@@ -16,9 +17,10 @@ expression: text
 
 
 
+⋮
 ⋮                                                                                              ▄▄▄▄▄
 ⋮                                                                                               go ▐
-⋮                                                                                              ▀▀▀▀▀
+                                                                                               ▀▀▀▀▀
                                                                                           you 00:00
 
  Esc close
@@ -29,6 +31,5 @@ expression: text
  ▌ ›                                                                     steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────────────────────────
  ▌auto                                                                           ctx ▆▆▆▆▆▆▆▆ — · —
- ▌0 waiting
  ▌◆ 1 delegate running
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

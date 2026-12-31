@@ -82,6 +82,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
             .collect(),
         field: None,
         footer: RUNNING_VIEW_FOOTER.to_owned(),
+        narrow: None,
     }
 }
 
@@ -259,6 +260,7 @@ fn frame(
         below: none.then(|| empty.to_owned()).into_iter().collect(),
         field: None,
         footer: RUNNING_VIEW_FOOTER.to_owned(),
+        narrow: None,
     }
 }
 

@@ -653,7 +653,7 @@ fn narrow_status_rows_match_the_doc() {
             return false;
         }
         if line.replace(countdown, "[duration]")
-            != "▌0 waiting  │  $0.00  │  cache 0% [duration]  │  ± 3 files +3 −0"
+            != "▌$0.00  │  cache 0% [duration]  │  ± 3 files +3 −0"
         {
             return false;
         }
@@ -732,7 +732,7 @@ fn narrow_status_rows_match_the_doc() {
     assert!(digits.parse::<u64>().is_ok(), "{countdown:?}");
     assert_eq!(
         line.replace(countdown, "[duration]"),
-        "▌0 waiting  │  $0.00  │  cache 0% [duration]  │  ± 3 files +3 −0",
+        "▌$0.00  │  cache 0% [duration]  │  ± 3 files +3 −0",
         "{line:?}"
     );
     assert!(line.contains("  │  "), "{line:?}");

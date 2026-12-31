@@ -992,6 +992,7 @@ impl Skills {
             field: None,
             footer: footer.to_owned(),
             footer_action: true,
+            narrow: None,
         };
         let shown = rows_height(&frame, height);
         if let Some(split) = &mut frame.split_body {
