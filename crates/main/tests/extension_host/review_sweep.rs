@@ -483,7 +483,7 @@ fn a_truncated_sequence_run_prints_its_count() {
         &[
             "--models", "test/m1", "--set", &set_path, "--runs", "1", "--seq", "--live",
         ],
-        LONG_SWEEP_WITHIN,
+        long_sweep_deadline,
         |command| in_home(command, &setup),
     );
     let received = server
@@ -991,18 +991,25 @@ fn parses_set_with_dirs_and_runs() {
 /// sequence take seconds alone and several times that on a contended CPU. Twice
 /// this plus the run fits nextest's timeout (`docs/testing.md`, "Waits and
 /// timeouts").
-const LONG_SWEEP_WITHIN: std::time::Duration = std::time::Duration::from_secs(50);
+fn long_sweep_deadline() -> fakes::Deadline {
+    fakes::Deadline::after(std::time::Duration::from_secs(50))
+}
+
+/// The deadline for a sweep that exits fast.
+fn quick_sweep_deadline() -> fakes::Deadline {
+    fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+}
 
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
 /// path. For runs that exit fast, such as refusals; a hang fails naming the
 /// wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
-    run_sweep_with(args, fakes::MUST_SUCCEED_WITHIN, |_| {})
+    run_sweep_with(args, quick_sweep_deadline, |_| {})
 }
 
 /// [`run_sweep`] in `setup`'s home, as [`in_home`] sets it.
 fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
-    run_sweep_with(args, fakes::MUST_SUCCEED_WITHIN, |command| {
+    run_sweep_with(args, quick_sweep_deadline, |command| {
         in_home(command, setup)
     })
 }
@@ -1020,7 +1027,7 @@ fn in_home(command: &mut std::process::Command, setup: &Setup) {
 
 fn run_sweep_with(
     args: &[&str],
-    within: std::time::Duration,
+    deadline: fn() -> fakes::Deadline,
     configure: impl FnOnce(&mut std::process::Command),
 ) -> std::process::Output {
     use std::os::unix::process::CommandExt;
@@ -1037,7 +1044,7 @@ fn run_sweep_with(
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || done.send(child.wait_with_output()).unwrap());
-    let output = match fakes::Deadline::after(within).recv(&finished) {
+    let output = match deadline().recv(&finished) {
         Ok(output) => output.unwrap(),
         Err(_) => {
             fakes::kill_group(group, "KILL").unwrap_or(false);
