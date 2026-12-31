@@ -1769,7 +1769,10 @@ only a prompt starts the hub and resumes the attached session.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
-draft stay. After reconnecting, the terminal sends `sessions` once and drops
+draft stay. A link can stall without closing. So while a prompt or a
+steering message has no answer, 10 seconds with nothing at all from the hub
+counts as a lost connection, and reconnecting resends it under the same id, so
+it applies once (`docs/invocation.md`, "The command line"). After reconnecting, the terminal sends `sessions` once and drops
 every live row its answer does not list, unless a feed line for that row
 arrived after `sessions` was sent.
 

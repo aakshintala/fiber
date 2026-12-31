@@ -26,9 +26,9 @@ use log::Log;
 use serde_json::{Value, json};
 
 use super::{
-    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
-    recreatable, remove_explicitly_replaced, remove_ignored_notice_paths,
-    remove_ignored_saved_paths, remove_nested_path, remove_saved_path, reviewer_mode_overrides,
+    chain_seed, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree, recreatable,
+    remove_explicitly_replaced, remove_ignored_notice_paths, remove_ignored_saved_paths,
+    remove_nested_path, remove_saved_path, reviewer_mode_overrides,
 };
 use crate::failed;
 use crate::session_command::ResumeStart;
@@ -1250,7 +1250,6 @@ fn enter_worktree_recreates_a_missing_recorded_worktree_on_its_branch() {
         &clock,
         &signals,
         &reads,
-        false,
     ) {
         Ok(super::Held::Made(isolation)) => isolation,
         Ok(_) => panic!("a missing worktree is recreated"),
@@ -1291,7 +1290,6 @@ fn enter_worktree_reports_a_lock_it_cannot_open() {
         &clock,
         &signals,
         &reads,
-        false,
     ) {
         Err(error) => {
             assert!(
@@ -1303,96 +1301,6 @@ fn enter_worktree_reports_a_lock_it_cannot_open() {
         }
         Ok(_) => panic!("a lock that cannot open fails"),
     }
-}
-
-#[test]
-fn a_hub_present_recreation_whose_path_vanished_fails_io_failed() {
-    let before = std::env::current_dir().unwrap();
-    let home = fakes::TempDir::new("main-resume-present-gone");
-    let worktree = home.path().join("wt");
-    std::fs::create_dir(&worktree).unwrap();
-    let shared = doors::share(&worktree).unwrap();
-    std::fs::remove_dir_all(&worktree).unwrap();
-    match enter(&worktree, shared, true) {
-        Err(error) => {
-            assert!(
-                matches!(
-                    &error.failure,
-                    doors::SessionError::Forwarded(failure)
-                    if failure.code == ErrorCode::IoFailed
-                        && failure
-                            .message
-                            .contains(worktree.to_string_lossy().as_ref())
-                ),
-                "a vanished path fails entering: {error:?}"
-            );
-            assert_eq!(error.failure.code(), ErrorCode::IoFailed);
-            assert!(error.isolation.is_none(), "nothing was made");
-        }
-        Ok(_) => panic!("a vanished path fails"),
-    }
-    assert_eq!(std::env::current_dir().unwrap(), before);
-}
-
-#[test]
-fn a_present_workspace_at_the_metadata_check_enters_on_the_hub_path() {
-    let before = std::env::current_dir().unwrap();
-    let home = fakes::TempDir::new("main-resume-hub-present");
-    let worktree = home.path().join("wt");
-    std::fs::create_dir(&worktree).unwrap();
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
-    let reads = Arc::new(crate::switch::Reads::default());
-    match enter_worktree(
-        Some(Worktree {
-            path: worktree.to_string_lossy().into_owned(),
-            branch: "fiber/x".to_owned(),
-            repository: Some(home.path().join("repo").to_string_lossy().into_owned()),
-        }),
-        home.path(),
-        &SessionId("s_0123456789abcdef".into()),
-        &clock,
-        &signals,
-        &reads,
-        true,
-    ) {
-        Ok(super::Held::Shared { .. }) => {}
-        Ok(_) | Err(_) => panic!("a present workspace enters on the hub path"),
-    }
-    // Canonical on both sides for macOS `/var` versus `/private/var`.
-    assert_eq!(
-        std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap(),
-        std::fs::canonicalize(&worktree).unwrap()
-    );
-    std::env::set_current_dir(&before).unwrap();
-}
-
-#[test]
-fn a_present_workspace_at_the_metadata_check_keeps_the_launch_directory_for_ask_resume() {
-    let before = std::env::current_dir().unwrap();
-    let home = fakes::TempDir::new("main-resume-ask-present");
-    let worktree = home.path().join("wt");
-    std::fs::create_dir(&worktree).unwrap();
-    let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-    let signals = doors::Signals::install(Arc::clone(&clock), None).unwrap();
-    let reads = Arc::new(crate::switch::Reads::default());
-    match enter_worktree(
-        Some(Worktree {
-            path: worktree.to_string_lossy().into_owned(),
-            branch: "fiber/x".to_owned(),
-            repository: Some(home.path().join("repo").to_string_lossy().into_owned()),
-        }),
-        home.path(),
-        &SessionId("s_0123456789abcdef".into()),
-        &clock,
-        &signals,
-        &reads,
-        false,
-    ) {
-        Ok(super::Held::Shared { .. }) => {}
-        Ok(_) | Err(_) => panic!("a present workspace keeps the launch directory"),
-    }
-    assert_eq!(std::env::current_dir().unwrap(), before);
 }
 
 /// A parent log holding two `Latest` writes for one key: the first exactly
