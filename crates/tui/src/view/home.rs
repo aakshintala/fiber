@@ -470,6 +470,7 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
                 turns,
                 spend,
                 since,
+                wait: note,
             } => {
                 row.spot = Some(Spot::Entry(*key));
                 row.stop = *stop;
@@ -485,7 +486,10 @@ fn list_rows(screen: &HomeScreen, wall: u64) -> Vec<ListRow> {
                 if let Some(since) = since {
                     segments.push(format!("{} ago", crate::view::rail::elapsed(*since, wall)));
                 }
-                row.right.push(Span::styled(segments.join(" · "), dim));
+                row.right.push(match note {
+                    Some(note) => Span::styled(note.clone(), style(Role::Attention)),
+                    None => Span::styled(segments.join(" · "), dim),
+                });
             }
             ListLine::More { key, count } => {
                 row.spot = Some(Spot::More(*key));
@@ -961,6 +965,9 @@ pub(super) fn render(
             }
             spans.push(Span::styled(spend.clone(), dim));
         } else {
+            if !spans.is_empty() {
+                spans.push(Span::styled(" · ", dim));
+            }
             spans.push(Span::styled("no live sessions", dim));
         }
         let count_width = placed

@@ -141,7 +141,8 @@ fn each_kind_draws_one_question_without_a_tab_row() {
         [
             title_row().as_str(),
             "",
-            "Pick one?",
+            "Pick",
+            "one?",
             "",
             "▸ 1 ( ) alpha version  first choice",
             "  2 ( ) beta",
@@ -180,6 +181,27 @@ fn each_kind_draws_one_question_without_a_tab_row() {
             "   Submit ",
             "   Chat about this ",
         ]
+    );
+}
+
+#[test]
+fn a_two_file_confirm_keeps_its_line_breaks() {
+    let confirm = OneQuestion::confirm(
+        "Save these reviewer notes?\n/g/config.json\n+ ### Internal hosts\n+ - a.example\n/p/config.json\n+ - b.example"
+            .to_owned(),
+    );
+    let shown = lines(&confirm);
+    assert_eq!(
+        shown.get(2..8).unwrap_or_default(),
+        [
+            "Save these reviewer notes?",
+            "/g/config.json",
+            "+ ### Internal hosts",
+            "+ - a.example",
+            "/p/config.json",
+            "+ - b.example",
+        ],
+        "{shown:?}"
     );
 }
 
