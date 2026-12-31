@@ -489,7 +489,7 @@ fn resume_session(
     // the later `resumed_session` opens the same slot `end` reads.
     let opened = match &mut held {
         Held::Made(isolation) => Some(isolation.opener()),
-        _ => None,
+        Held::Nothing | Held::Shared { .. } => None,
     };
     let identity_check = match start_identity_check(dir, recorded_workspace.as_deref()) {
         Ok(check) => check,

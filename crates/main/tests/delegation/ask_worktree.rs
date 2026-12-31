@@ -1142,6 +1142,7 @@ fn ask_resume_of_a_kept_worktree_writes_in_it() {
         write_call("note.txt", "hi\n"),
         hello(),
         write_call("new.txt", "more\n"),
+        stream(&[function_call("r1", "read", &json!({"path": "lines.txt"}))]),
         hello(),
         write_call("sub.txt", "again\n"),
         hello(),
@@ -1153,6 +1154,16 @@ fn ask_resume_of_a_kept_worktree_writes_in_it() {
     std::fs::create_dir(&subdirectory).unwrap();
     // The reply writes, so the worktree is kept.
     let first = first_run(&setup);
+    // The workspace and the launch repository disagree on the `read` cap;
+    // the recorded workspace's applies (`docs/state.md`).
+    let line = format!("{}\n", "a".repeat(63));
+    fs::write(first.path.join("lines.txt"), line.repeat(3)).unwrap();
+    for (dir, cap) in [(&first.path, 100), (&setup.workspace(), 100_000)] {
+        support::write_json(
+            &dir.join(".fiber/config.json"),
+            &json!({"tools": {"read": {"max_result_bytes": cap}}}),
+        );
+    }
 
     let out = run_to_exit(
         setup.deadline,
@@ -1164,6 +1175,16 @@ fn ask_resume_of_a_kept_worktree_writes_in_it() {
             &["ask", "--resume", &first.id, "write"],
         ),
     );
+    let found = lines(&out);
+    let read = found
+        .iter()
+        .rfind(|found| found["kind"] == "tool_call_completed")
+        .expect("the `read` call completed");
+    assert_eq!(
+        read["payload"]["content"][0]["text"],
+        format!("{line}[Showing lines 1-1 of 3. Continue with offset=2.]")
+    );
+
     assert!(
         first.path.join("new.txt").is_file() && out.status.success(),
         "stdout: {}",
