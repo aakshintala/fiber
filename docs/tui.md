@@ -57,11 +57,11 @@ its own. From the top:
 
 1. the header: the logo at the top left ("The logo"), and beside it two lines
    centred on the logo's rows. The first is the version, dim. The second
-   counts the live sessions across every project by state, each count in its
+   counts the live and crashed sessions across every project by state, each count in its
    state's colour ("State glyphs") and joined by a dim " · ", leaving out a
    zero count, then the summed spend of the live sessions, dim: "2 waiting on
    you · 2 working · 1 retrying · 1 crashed · 2 ready · $5.78 live". With no
-   live session it reads "no live sessions", dim.
+   live session it ends "no live sessions", dim, joined to any count by " · ".
 2. the session list, filling the rows between the header and the input box
    ("The session list")
 3. the input box, at the bottom where a session's input box sits, so widening
@@ -307,7 +307,8 @@ list is one row tall, it shows the focused row's first line.
   dim, until it exits ("Slash commands"). The row gets that state from
   `session_status.closing`.
 - **The project's exited sessions** follow under a dim "exited · N": up to
-  three, youngest displayed status age first, each one dim row: ○, the name, and at the
+  three, youngest displayed status age first, each one dim row: ○ (✗ for a crashed
+  session), the name, and at the
   right the id, turns, spend and age ("3h ago"). The age is time since the
   last status change, not time since exit; rows without a status follow those
   with one. Equal ages keep their recent order. A session that moved
@@ -359,7 +360,7 @@ the path in `attention`. Long paths are cut from the left at a slash to keep
 the sentence whole when it fits. It adds no rail card, takes no prompt,
 and Esc or ⌥0 go back home; the row stays where it was, archived or
 exited. Opening an archived row resumes it the same way, which unarchives it. A ✕ on a live row stops that session ("Quit"). Delete on a
-focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run, with or without a draft in the box; the draft stays as it was. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
+focused live row stops it too, after asking ("Quit"); on an unreadable row it does nothing, and with the link down it opens no question. Backspace never stops a session, whatever the row. A crashed row counts as exited, not live: home lists it among its project's exited sessions. A ✕ on an exited row, or Backspace on it, archives that session through the hub and asks nothing, since opening it undoes that. Backspace on a live, unreadable or archived row does nothing, and an archived row has no ✕. Delete or Shift+Backspace on a selected exited, crashed or archived row sends the hub's cascading dry run, with or without a draft in the box; the draft stays as it was. It asks once, naming every session `--cascade` would add, then deletes that confirmed set without stopping any session. A refusal appears on the row and in a notice, and Fiber does not retry it (`docs/invocation.md`,
 "Deleting and pruning"). `/delete` deletes the session on screen instead:
 it asks the hub for the exact sessions the delete would remove, asks the
 person with those sessions named (each that continues it by name and id, or by id alone when it has no name), stops every running one first, then
@@ -4220,7 +4221,7 @@ the elapsed text. Optional keys are absent when they do not apply, never `null`.
 | `glyph` | The glyph before the name in the one-row logo |
 | `header` | `counts` (state role and text pairs) and optional `spend` |
 | `chips` | Each chip's `text`, `dim`, `session_mark`, and optional `spot` (`workspace`, `worktree`, `model` or `thinking`) |
-| `list` | The rows drawn by Home: `head` fields `start`, `name`, `live`, `spend`, `waiting`; `live` fields `key`, `number`, `glyph`, `name`, `word`, `tone`, `stop`, `id`, `turns`, `branch`, `spend`, `context`, `wait`; `exited_head` `count`; `exited` fields `key`, `stop`, `glyph`, `name`, `id`, `turns`, `spend`, `since`; `more` fields `key`, `count`; and `archived_head` fields `key`, `count` |
+| `list` | The rows drawn by Home: `head` fields `start`, `name`, `live`, `spend`, `waiting`; `live` fields `key`, `number`, `glyph`, `name`, `word`, `tone`, `stop`, `id`, `turns`, `branch`, `spend`, `context`, `wait`; `exited_head` `count`; `exited` fields `key`, `stop`, `glyph`, `name`, `id`, `turns`, `spend`, `since`, `wait`; `more` fields `key`, `count`; and `archived_head` fields `key`, `count` |
 | `empty` | Whether there are no live, crashed, exited or archived sessions |
 | `blockers`, `blocker_keys` | The blocker lines and matching booleans for credential-fix targets |
 | `picker` | When open, `escapes`, `recents`, optional `focus`, and optional `typed` with `text`, `completions` and `missing` |
