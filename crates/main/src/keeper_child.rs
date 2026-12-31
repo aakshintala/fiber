@@ -722,6 +722,7 @@ impl Runtime {
                     signal: status.signal(),
                     timed_out: state.timed_out,
                     output_cap: state.output_cap,
+                    stopped: state.stopping.is_some(),
                     output_write_failure: state
                         .write_failure
                         .as_ref()

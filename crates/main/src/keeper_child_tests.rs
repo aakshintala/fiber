@@ -1002,6 +1002,7 @@ fn keeper_start_output_and_exit_are_ordered_and_shutdown_does_not_take_a_log() {
             }
             FromKeeper::Exit { exit, .. } => {
                 assert_eq!(exit.code, Some(0));
+                assert!(!exit.stopped, "nothing stopped it");
                 break;
             }
             FromKeeper::Started { .. }
@@ -1370,6 +1371,7 @@ fn keeper_crashed_socket_stop_ends_the_job_and_exits() {
                     Some(signal_hook::consts::SIGTERM),
                     "stop signals first"
                 );
+                assert!(exit.stopped, "the ending names the stop");
                 break;
             }
             FromKeeper::Output { .. } | FromKeeper::Started { .. } => {}
@@ -1998,6 +2000,7 @@ fn keeper_prewound_reap_keeps_the_normal_completion() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: None,
         },
     );

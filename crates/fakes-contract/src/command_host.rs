@@ -166,6 +166,7 @@ impl contract::keeper::CommandHost for CommandHost {
                     signal: status.signal(),
                     timed_out: false,
                     output_cap: false,
+                    stopped: false,
                     output_write_failure: None,
                 }))
                 .map_err(|_| contract::keeper::HostError {
@@ -188,6 +189,7 @@ impl contract::keeper::CommandHost for CommandHost {
                             signal: status.signal(),
                             timed_out: false,
                             output_cap: false,
+                            stopped: false,
                             output_write_failure: None,
                         }));
                 }

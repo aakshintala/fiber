@@ -18,7 +18,7 @@ use contract::events::{Event, JobDelta, Outcome, Progress};
 use contract::jobs::{End, Opened, Stop};
 use contract::keeper::{HostEvent, Stream};
 
-use super::hosted::{adopted_end, adopted_flooded_end};
+use super::hosted::{adopted_end, adopted_flooded_end, stopped_end};
 use super::monitor::Feed;
 
 /// What the runner's append handles are, shared with whoever may have to
@@ -132,6 +132,7 @@ impl AdoptedRun {
                                 signal: None,
                                 timed_out: false,
                                 output_cap: false,
+                                stopped: false,
                                 output_write_failure: None,
                             },
                         );
@@ -193,6 +194,8 @@ impl AdoptedRun {
                             }
                             let completed = if flooded {
                                 adopted_flooded_end(self.job_id.clone(), &self.output_path, &exit)
+                            } else if exit.stopped {
+                                stopped_end(self.job_id.clone(), &self.output_path, &exit)
                             } else {
                                 adopted_end(self.job_id.clone(), &self.output_path, &exit)
                             };
