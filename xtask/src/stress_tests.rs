@@ -764,12 +764,15 @@ fn linux_rejects_an_argument_over_max_arg_strlen() {
 #[test]
 fn a_test_compiled_into_two_bin_targets_is_planned_twice() {
     let root = std::env::temp_dir().join(format!("xtask-two-bins-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    // macOS reaches the temp directory through a symlink, and `keeper.rs` is never
+    // created here, so only an already-canonical root contains its dep-info path.
+    let root = root.canonicalize().unwrap();
     let shared = "crates/log/src/keeper.rs";
     let suites: serde_json::Map<String, serde_json::Value> = ["fiber", "fiber-keeper"]
         .into_iter()
         .map(|name| {
             let binary = root.join(name).to_string_lossy().into_owned();
-            std::fs::create_dir_all(&root).unwrap();
             std::fs::write(
                 format!("{binary}.d"),
                 format!("{binary}: {}\n", root.join(shared).display()),
