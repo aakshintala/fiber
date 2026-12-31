@@ -3605,6 +3605,30 @@ fn kinds_count_each_built_in_under_its_own_field() {
     assert_eq!(kinds.called, 0);
 }
 
+/// `delegate_models` starts no delegate, so it does not add to the count
+/// of started ones.
+#[test]
+fn delegate_models_does_not_count_as_a_started_delegate() {
+    let call = |id: usize, name: &str| Call {
+        id,
+        action: format!("a_{id}"),
+        name: name.to_owned(),
+        arguments: json!({}),
+        status: Some(CallStatus::Completed),
+        timing: Timing::Started(0),
+        ..Call::default()
+    };
+    let group = Group {
+        sections: vec![Section {
+            step: 1,
+            calls: vec![call(1, "delegate_models"), call(2, "delegate_spawn")],
+            ..Section::default()
+        }],
+        ..Group::default()
+    };
+    assert_eq!(group.kinds().delegates, 1);
+}
+
 /// The one-call group the mark's width tests draw.
 fn hook_rewrite_group(call: Call) -> Group {
     Group {
