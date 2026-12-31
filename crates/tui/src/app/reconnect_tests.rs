@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect, Link, Phase};
 use super::UNANSWERED;
+use crate::app::commands::commands_testkit::paste_image;
 use crate::app::testkit::home_rows as rows;
 use crate::home::Spot;
 use crate::keys::Key;
@@ -648,6 +649,27 @@ fn a_draft_edited_after_enter_is_not_sent_by_the_reconnect() {
 
     assert!(reopened.iter().all(|line| line["command"] != "prompt"));
     assert_eq!(app.draft(), "hi!");
+}
+
+#[test]
+fn an_image_replaced_after_enter_is_not_sent_by_the_reconnect() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+    paste_image(&mut app);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(app.on_key(Key::Enter, now), Effect::None);
+    // The same label, `[Image #1]`, over other bytes.
+    app.on_key(Key::Backspace, now);
+    assert_eq!(app.on_key(Key::CtrlV, now), Effect::ReadImage(1));
+    app.on_image(1, Ok("BBB".to_owned()));
+
+    let reopened = parsed(&fold(&mut app, hello()));
+
+    assert!(reopened.iter().all(|line| line["command"] != "prompt"));
+    assert_eq!(app.draft(), "[Image #1]");
 }
 
 #[test]

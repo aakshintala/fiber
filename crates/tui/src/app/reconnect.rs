@@ -15,6 +15,7 @@ use contract::{CommandId, SessionId};
 use serde_json::Value;
 
 use super::{App, Link, Phase, Sent, Waiting, hub_line};
+use crate::input::Draft;
 use contract::commands::SubscribeLevel;
 use contract::commands::hub::{HubCommand, SessionsArgs};
 
@@ -47,9 +48,9 @@ pub(crate) struct Reconnect {
     prompt_requested: bool,
     /// The loop has not yet granted the prompt's immediate retry permit.
     prompt_resume_pending: bool,
-    /// The session and draft text Enter asked to send while stopped: the
+    /// The session and draft Enter asked to send while stopped: the
     /// reconnect sends the draft if both still match.
-    owed: Option<(SessionId, String)>,
+    owed: Option<(SessionId, Draft)>,
 }
 
 impl App {
@@ -79,7 +80,7 @@ impl App {
         }
         self.reconnect.owed = self
             .session()
-            .map(|session| (session.clone(), self.draft.expand()));
+            .map(|session| (session.clone(), self.draft.clone()));
         if !self.reconnect.prompt_requested {
             self.reconnect.prompt_requested = true;
             self.reconnect.prompt_resume_pending = true;
@@ -187,7 +188,8 @@ impl App {
     /// session opens again with the draft kept, and each kept command goes
     /// out again in its order, after a `summary` subscribe for a session
     /// not on screen. A draft Enter sent after an explicit stop goes out
-    /// last, unless it or the session on screen changed since. Home's feed and `recent` follow from `on_line`.
+    /// last, unless it or the session on screen changed since. Home's
+    /// feed and `recent` follow from `on_line`.
     /// The link is not up yet when this runs: a second `hub_hello` on a
     /// live connection reopens nothing.
     pub(super) fn reconnected(&mut self) -> Vec<String> {
@@ -225,9 +227,9 @@ impl App {
             }
             lines.push(line);
         }
-        if let Some((session, text)) = owed
+        if let Some((session, asked)) = owed
             && attached.as_ref() == Some(&session)
-            && self.draft.expand() == text
+            && self.draft.same_content(&asked)
         {
             let draft = std::mem::take(&mut self.draft);
             lines.push(self.first_prompt(&session, draft));
