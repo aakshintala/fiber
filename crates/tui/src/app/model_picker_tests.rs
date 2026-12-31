@@ -1636,6 +1636,27 @@ fn the_rebuild_notice_shows_only_for_a_change_with_a_known_usage() {
     assert!(app.notices().is_empty());
 }
 
+#[test]
+fn a_thinking_only_switch_on_codex_gpt_6_1_sol_says_no_rebuild() {
+    let (mut app, _) = choosing_app();
+    app.on_line(preamble_line("codex/gpt-6.1-sol", Some("low")));
+    app.on_line(usage_line(
+        SESSION,
+        1000,
+        200000,
+        json!({"1h": 34}),
+        json!({}),
+    ));
+    sends_one(app.choose(crate::model_picker::Choice {
+        reference: "codex/gpt-6.1-sol".to_owned(),
+        level: Some("medium".to_owned()),
+        level_chosen: true,
+        save_model: false,
+        session_only: false,
+    }));
+    assert!(app.notices().is_empty(), "{:?}", app.notice());
+}
+
 /// A choice sends exactly one line.
 fn sends_one(effect: Effect) {
     let Effect::Send(lines) = effect else {
