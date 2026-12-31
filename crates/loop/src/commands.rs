@@ -153,7 +153,7 @@ pub fn skills(inputs: &PromptInputs, workspace: &Path) -> Vec<SkillInfo> {
     let (chain, _) = opening::repo_chain(&workspace);
     let top = chain.first().unwrap_or(&workspace);
     let found = discovery::discover(inputs, top);
-    discovery::rows(&found, &inputs.skills_disabled)
+    discovery::rows(&found.skills, &found.shadowed, &inputs.skills_disabled)
 }
 
 #[cfg(test)]
