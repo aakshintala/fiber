@@ -2149,9 +2149,10 @@ notice shows the whole text in an overlay.
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and lists
 every item, the first item first. In one terminal run, a notice whose code
-and text match one already shown does not show again. `model_guessed` is the
-exception: the terminal shows every one a session process raises, so it shows
-again when a session is reopened and in each new session.
+and text match one already shown does not show again. There are two
+exceptions. The terminal shows every `model_guessed` a session process raises,
+so it shows again when a session is reopened and in each new session. It shows
+`reload` after every successful `/reload`, replacing the row of the one before.
 
 - At most 3 show, then "+N more", which lists them.
 - An extension's status line (`host.status`) is a notice that fades. It is
@@ -3133,7 +3134,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/name <text>`, `/rename <text>` | Names the session. |
 | `/login` | Logs in ("Logging in"). |
 | `/logout` | Logs out ("Logging out"). |
-| `/reload` | Reloads configuration, MCP servers and extensions (`docs/mcp.md`, "Reload"), and re-enables a TUI extension a timeout switched off ("When an extension fails"). |
+| `/reload` | Reloads configuration, MCP servers and extensions (`docs/mcp.md`, "Reload"), and re-enables a TUI extension a timeout switched off ("When an extension fails"). On success a `reload` notice reads "Reloaded configuration, MCP servers and extensions.", and shows after every successful reload. |
 | `/sandbox [on|off]` | Turns the session sandbox on or off (`docs/sandbox.md`, "The rule"): `on` confines the session's shell calls until `/reload`, `off` leaves them reviewed as with the sandbox off. |
 | `/import` | Copies another harness's configuration into Fiber home, once (`docs/configuration.md`, "Importing"). |
 | `/clear` | Starts a fresh session in place, closing the session on screen ("Clearing"). |
