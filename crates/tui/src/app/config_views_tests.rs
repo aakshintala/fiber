@@ -4697,3 +4697,17 @@ fn reading_the_editor_before_the_link_is_up_says_nothing() {
     assert_eq!(app.editor_setting(), None);
     assert!(app.notices().is_empty(), "{:?}", app.notices());
 }
+
+#[test]
+fn a_remote_terminal_reads_the_clients_editor_before_the_link_is_up() {
+    let router = crate::remote::Router::new();
+    let remote = Arc::new(crate::remote::Remote::new(
+        fake_with_text("tui.editor"),
+        "/client".into(),
+        router,
+    ));
+    let mut app = App::new(None);
+    app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
+    app.set_remote(remote);
+    assert_eq!(app.editor_setting().as_deref(), Some("vim"));
+}
