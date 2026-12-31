@@ -1373,3 +1373,21 @@ fn an_animated_replacement_records_frame_and_now() {
     assert_eq!(fake.frames.borrow().clone(), vec![0]); // `docs/tui.md`, "How a TUI extension runs": one call on the miss; 3121: frame in input.
     assert_eq!(fake.nows.borrow().clone(), vec![WALL]); // `docs/tui.md`, "How a TUI extension runs": one call on the miss; 3121: now in input.
 }
+
+#[test]
+fn an_animated_replacement_advances_on_the_next_due_frame() {
+    let (mut app, clock) = home_app(WALL - 674_000);
+    app.set_now(clock.origin(), WALL);
+    let interval = Duration::from_millis(200);
+    let fake = std::rc::Rc::new(RecordingRenderer::lines(&["custom"], Some(interval)));
+    app.install_renderer(fake.clone());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&app, area, &mut buf, None);
+    let _ = app.take_wake();
+    app.set_now(clock.origin() + interval, WALL + 200);
+    render(&app, area, &mut buf, None);
+    // `docs/tui.md`, "Animation": every animated slot, chrome included, is
+    // called again when the frame advances.
+    assert_eq!(fake.frames.borrow().clone(), vec![0, 1]);
+}
