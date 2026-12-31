@@ -63,3 +63,24 @@ fn the_session_card_counts_the_cache_reset_down() {
         grid.contents
     );
 }
+
+/// A scripted model has no prompt cache (`docs/model-routing.md`, "The
+/// scripted provider"), so its panel counts no reset down.
+#[test]
+fn a_scripted_sessions_panel_has_no_cache_countdown() {
+    let setup = setup();
+    let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
+    run.ready();
+    let turn_mark = run.write(b"go\r");
+    let finished_mark = run.turn_finished(turn_mark);
+    let grid = run.wait_screen(finished_mark, "the turn's usage in the panel", |grid| {
+        grid.rows
+            .iter()
+            .any(|row| row.contains("cache hits") && row.contains('%'))
+    });
+    assert!(
+        !grid.contents.contains("cache resets in"),
+        "no cache countdown in\n{}",
+        grid.contents
+    );
+}
