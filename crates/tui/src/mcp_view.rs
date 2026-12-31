@@ -6,6 +6,7 @@
 //! nothing.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use contract::events::{McpServerLayer, McpServerRow, McpServerState};
 
@@ -58,6 +59,9 @@ pub(crate) struct Mcp {
     servers: Vec<McpServerRow>,
     /// The driver commands in flight, by server.
     waiting: HashMap<String, Wait>,
+    /// When to query again for a pending login's URL: the hub learns it
+    /// after the login starts and sends no event.
+    poll: Option<Instant>,
     /// The answering view's width: the login URL is cut to fit it, as
     /// the frame has no width to cut by.
     columns: usize,
@@ -73,6 +77,7 @@ impl Mcp {
             awaiting: Some(id),
             servers: Vec::new(),
             waiting: HashMap::new(),
+            poll: None,
             columns: 0,
             list: List::default(),
             said: Vec::new(),
@@ -93,6 +98,33 @@ impl Mcp {
     /// Whether `id` is the `mcp_servers` command the view waits on.
     fn is_waiting(&self, id: &str) -> bool {
         self.awaiting.as_deref() == Some(id)
+    }
+
+    /// Takes up the wait of the login `id` for `server`, sent before this
+    /// view opened.
+    pub(crate) fn resume_login(&mut self, server: &str, id: &str) {
+        self.waiting
+            .entry(server.to_owned())
+            .or_insert_with(|| Wait {
+                id: id.to_owned(),
+                login: true,
+            });
+    }
+
+    /// Sets the next query to `at` while a pending login's row has no
+    /// URL yet, else to none.
+    pub(crate) fn poll_login_url(&mut self, at: Option<Instant>) {
+        let wanted = self.servers.iter().any(|row| {
+            row.state == McpServerState::NeedsLogin
+                && row.auth_url.is_none()
+                && self.waiting.get(&row.name).is_some_and(|wait| wait.login)
+        });
+        self.poll = at.filter(|_| wanted);
+    }
+
+    /// When the next query is due: none while one is in flight.
+    pub(crate) fn poll_at(&self) -> Option<Instant> {
+        self.poll.filter(|_| self.live())
     }
 
     /// Server rows and the last note: the list's length.
