@@ -4082,7 +4082,7 @@ fn a_watcher_entry_missing_timeout_names_the_entry_and_field() {
     assert!(
         notices[0]
             .message
-            .contains("`timeout` hook not registered for entry `broken`"),
+            .contains("entry `broken`: missing `timeout`"),
         "{notices:?}"
     );
 }

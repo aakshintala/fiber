@@ -216,8 +216,12 @@ end
 local function watch(kinds, spec)
   init_registration('watch')
   local id = #watchers
+  -- A declared entry names itself, so its notice names the entry and the
+  -- missing field, as `hook` does. The `watcher:<index>` prefix stays.
+  local entry = type(spec) == "table" and spec.entry or nil
   local function refuse(why)
-    problems[#problems + 1] = "`watcher:" .. id .. "` watcher not registered: " .. why
+    local named = type(entry) == "string" and ("entry `" .. entry .. "`: ") or ""
+    problems[#problems + 1] = "`watcher:" .. id .. "` watcher not registered: " .. named .. why
   end
   if type(kinds) ~= "table" then
     return refuse("`kinds` must be a list of event kinds")
