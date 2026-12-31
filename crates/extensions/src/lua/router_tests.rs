@@ -260,8 +260,7 @@ fn status(text: &str) -> Event {
 }
 
 /// An emitter that blocks inside `emit` until the test releases it, so a
-/// racing `seal` must wait for the in-flight emission when the hub lock is
-/// held through the write.
+/// racing `seal` must wait for the in-flight emission.
 struct BlockingEmit {
     entered: mpsc::Sender<()>,
     release: std::sync::Mutex<mpsc::Receiver<()>>,
@@ -276,14 +275,12 @@ impl Emit for BlockingEmit {
     }
 }
 
-/// An emission holds the hub lock through the write, so `seal` cannot slip
-/// between the choice and the write: `fiber_exited` follows the emitted
-/// line. The worker blocks inside the emitter holding the lock; the seal
-/// spawned at the pause point must still be waiting when the worker gets
-/// there. Dropped early, the seal returns first and the later emission is
-/// still written after it.
+/// An emission is written outside the hub lock, and `seal` still cannot
+/// return before the write ends: `fiber_exited` follows the emitted line.
+/// The worker blocks inside the emitter; the seal spawned at the pause point
+/// must still be waiting when the worker gets there.
 #[test]
-fn an_emission_holds_the_lock_past_seal() {
+fn seal_waits_for_an_emission_written_outside_the_lock() {
     let hub = Hub::new(FakeClock::new());
     let (entered_tx, entered_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
@@ -299,7 +296,7 @@ fn an_emission_holds_the_lock_past_seal() {
         if at != Window::Emitting {
             return;
         }
-        assert!(locked(hub), "the emission holds the hub lock past seal");
+        assert!(!locked(hub), "the emission is written outside the hub lock");
         let (other, sealed_tx) = (Arc::clone(&other), sealed_tx.clone());
         std::thread::spawn(move || {
             other.seal();
@@ -338,11 +335,11 @@ fn an_emission_holds_the_lock_past_seal() {
     );
 }
 
-/// The `set_emit` flush holds the hub lock through the last write, so a
-/// `seal` racing it cannot return before the buffered lines are written:
+/// The `set_emit` flush is written outside the hub lock, and a `seal` racing
+/// it still cannot return before the buffered lines are written:
 /// `fiber_exited` follows every flushed line.
 #[test]
-fn a_buffered_flush_holds_the_lock_past_seal() {
+fn seal_waits_for_a_buffered_flush_written_outside_the_lock() {
     let hub = Hub::new(FakeClock::new());
     hub.emit(status("early"));
     assert_eq!(hub.lock().router.emit_buffer.len(), 1);
@@ -359,7 +356,7 @@ fn a_buffered_flush_holds_the_lock_past_seal() {
         if at != Window::EmitFlushing {
             return;
         }
-        assert!(locked(hub), "the flush holds the hub lock past seal");
+        assert!(!locked(hub), "the flush is written outside the hub lock");
         let (other, sealed_tx) = (Arc::clone(&other), sealed_tx.clone());
         std::thread::spawn(move || {
             other.seal();

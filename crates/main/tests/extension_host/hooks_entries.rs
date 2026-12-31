@@ -19,6 +19,7 @@ use crate::support;
 use crate::support::run_from;
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -52,6 +53,7 @@ fn entry(point: &str, command: &str, args: Value, timeout: u64, on_failure: &str
 trait SetupExt: Sized {
     fn install_hooks(&self);
     fn remove_hooks(&self);
+    fn hooks_entries_command(&self, args: &[&str]) -> Command;
     fn hooks_entries_run(&self, args: &[&str]) -> Run;
 }
 
@@ -80,8 +82,8 @@ impl SetupExt for Setup {
     /// test's deadline, and asserts that nothing it started is left in the
     /// group. A watchdog beside it kills that group if this process dies
     /// first.
-    #[track_caller]
-    fn hooks_entries_run(&self, args: &[&str]) -> Run {
+    /// `fiber` with the fake key and piped output, for this setup.
+    fn hooks_entries_command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
@@ -95,7 +97,12 @@ impl SetupExt for Setup {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (child, watchdog) = spawn_watched(&mut command);
+        command
+    }
+
+    #[track_caller]
+    fn hooks_entries_run(&self, args: &[&str]) -> Run {
+        let (child, watchdog) = spawn_watched(&mut self.hooks_entries_command(args));
         let group = child.id();
         let guard = KillGroup(group);
         let (done, finished) = mpsc::channel();
@@ -1607,4 +1614,71 @@ fn first_message_non_blocking_failure_drops_change_and_runs_original() {
     );
     let input = captured(&setup, "soft.log");
     assert_eq!(input.len(), 1, "the failing entry ran once");
+}
+
+/// The model's reply is held until a watcher has failed, so the turn ends
+/// with that watcher failing and `usage_recorded` and `turn_completed`
+/// queued for it. It also watches `notice`, so it is offered its own failure.
+#[test]
+fn a_failing_watcher_with_events_queued_still_ends_the_run() {
+    let (setup, server) = hooked(
+        vec![hello()],
+        &json!({
+            "bad": json!({
+                "watch": ["step_started", "usage_recorded", "turn_completed", "notice"],
+                "command": "/bin/sh",
+                "args": ["-c", "exit 4"],
+                "timeout": 30000,
+            }),
+        }),
+    );
+    server.hold();
+    let (mut child, watchdog) = spawn_watched(&mut setup.hooks_entries_command(&["ask", "hi"]));
+    let group = child.id();
+    let guard = KillGroup(group);
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    let (line_tx, line_rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        for line in stdout.lines() {
+            line_tx.send(line.unwrap()).unwrap();
+        }
+    });
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+
+    let mut lines = String::new();
+    loop {
+        let Ok(line) = setup.deadline.recv(&line_rx) else {
+            panic!("waited for the watcher's failure notice: {lines}");
+        };
+        lines.push_str(&line);
+        lines.push('\n');
+        let event: Value = serde_json::from_str(&line).unwrap();
+        if event["kind"] == "notice" && event["payload"]["code"] == "extension_failed" {
+            break;
+        }
+    }
+    server.release();
+    let Ok(output) = setup.deadline.recv(&finished) else {
+        support::expired(setup.deadline, group, &finished, "`fiber ask` to exit");
+    };
+    let mut output = output.unwrap();
+    reader.join().unwrap();
+    for line in line_rx.try_iter() {
+        lines.push_str(&line);
+        lines.push('\n');
+    }
+    output.stdout = lines.into_bytes();
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber` left a process in its group behind"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+
+    let run = run_from(output);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let kinds = run.kinds();
+    assert!(kinds.contains(&"turn_completed"), "{kinds:?}");
+    assert_eq!(kinds.last(), Some(&"fiber_exited"), "{kinds:?}");
 }

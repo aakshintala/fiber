@@ -1211,10 +1211,7 @@ impl SessionExtensions {
         self.observe_delegate(event);
         let wants =
             |watcher: &WatcherRegistration| watcher.kinds.iter().any(|kind| kind == event.kind());
-        // An event no watcher asked for must return before the cursor lock:
-        // a hub appends its notices under its own lock, so this runs with
-        // that lock held, while another delivery may hold the cursors and
-        // wait for it.
+        // An event no watcher asked for returns before the cursor lock.
         if !self.watchers.iter().any(wants) {
             return;
         }
