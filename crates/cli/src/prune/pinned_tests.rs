@@ -182,7 +182,7 @@ fn run_prune(
     force: bool,
     terminal: bool,
     input: &mut dyn BufRead,
-) -> (String, String, Result<i32, crate::CliError>) {
+) -> (String, String, Result<(), crate::CliError>) {
     let args = PruneArgs {
         older_than: None,
         cascade: false,
@@ -1479,7 +1479,7 @@ fn a_declined_run_deletes_nothing() {
     let home = setup.home();
     let mut input: &[u8] = b"n\n";
     let (out, err, got) = run_prune(&home, &branches.repo, false, false, false, true, &mut input);
-    assert_eq!(got.unwrap(), 1);
+    got.unwrap();
     assert!(out.contains(&format!("pinned  {}", branches.b)), "{out}");
     assert!(err.contains("nothing deleted"), "{err}");
     assert!(copy_dir(&home, &branches.b).is_dir());

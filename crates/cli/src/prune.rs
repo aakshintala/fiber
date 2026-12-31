@@ -31,7 +31,7 @@ pub use hub::{
 
 use crate::approve::{confirmed, say};
 use crate::sessions::{Ask, request_value};
-use crate::{CliError, with_dirs_code, write_line};
+use crate::{CliError, with_dirs, write_line};
 
 /// What the prompt asks.
 const PRUNE_PROMPT: &str = "prune? [y/N]";
@@ -85,7 +85,7 @@ pub fn prune(
 ) -> i32 {
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
-    with_dirs_code(|home, workspace| {
+    with_dirs(|home, workspace| {
         let ask = Ask {
             yes: args.yes,
             terminal,
@@ -117,14 +117,13 @@ const PRUNE_ID: &str = "c_prune";
 /// confirmed request with no `expect`; otherwise the preview prints, asks,
 /// and the confirm sends the previewed items as `expect`, or nothing is
 /// deleted. Hub refusals keep their codes; `freed` and `failures` print
-/// and exit as a local prune does. Gives the exit code: 1 when the person
-/// declines.
+/// and exit as a local prune does.
 fn prune_listed(
     args: &PruneArgs,
     ask: Ask<'_>,
     out: &mut dyn Write,
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
-) -> Result<i32, CliError> {
+) -> Result<(), CliError> {
     // `--dry-run` never asks and needs no terminal; otherwise nobody to
     // ask fails before connecting, as locally.
     if !args.dry_run && !ask.yes && !ask.terminal {
@@ -141,20 +140,20 @@ fn prune_listed(
             out,
             &format!("would free {}", format_size(preview.would_free)),
         )?;
-        return Ok(0);
+        return Ok(());
     }
     if ask.yes {
         let confirmed = confirm(&mut read, args, None)?;
-        return finish_listed(out, ask.err, &confirmed).map(|()| 0);
+        return finish_listed(out, ask.err, &confirmed);
     }
     let preview = preview(&mut read, args)?;
     print_lines(out, &preview.lines)?;
     if !confirmed(PRUNE_PROMPT, PRUNE_NOBODY, ask.terminal, ask.input, ask.err)? {
         say(ask.err, "nothing deleted\n");
-        return Ok(1);
+        return Ok(());
     }
     let confirmed = confirm(&mut read, args, Some(preview.items))?;
-    finish_listed(out, ask.err, &confirmed).map(|()| 0)
+    finish_listed(out, ask.err, &confirmed)
 }
 
 /// Prints each preview line.
@@ -278,7 +277,7 @@ fn finish_listed(
 /// Runs prune for `home` and `workspace` on `clock`: lists, asks unless
 /// `yes` or `dry_run`, deletes diagnostics, then worktrees, then pinned
 /// copies, then sessions, and prints the space freed. `--dry-run` never
-/// connects and never asks. Gives the exit code: 1 when the person declines.
+/// connects and never asks.
 fn prune_run(
     home: &Path,
     workspace: &Path,
@@ -287,7 +286,7 @@ fn prune_run(
     ask: Ask<'_>,
     out: &mut dyn Write,
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
-) -> Result<i32, CliError> {
+) -> Result<(), CliError> {
     let now = clock.wall();
     let older_than = match &args.older_than {
         None => None,
@@ -339,7 +338,7 @@ fn prune_run(
             format!("freed {}", format_size(0))
         };
         write_line(out, &total)?;
-        return Ok(0);
+        return Ok(());
     }
     let would_free = session_listed_bytes(&selected.rows)
         + worktrees::listed_bytes(&planned)
@@ -357,7 +356,7 @@ fn prune_run(
             now,
         )?;
         write_line(out, &format!("would free {}", format_size(would_free)))?;
-        return Ok(0);
+        return Ok(());
     }
     print_rows(
         out,
@@ -370,7 +369,7 @@ fn prune_run(
     )?;
     if !ask.yes && !confirmed(PRUNE_PROMPT, PRUNE_NOBODY, ask.terminal, ask.input, ask.err)? {
         say(ask.err, "nothing deleted\n");
-        return Ok(1);
+        return Ok(());
     }
     let removed_logs = remove_diagnostics(&logs);
     let removed_crashes = remove_diagnostics(&crashes);
@@ -399,8 +398,7 @@ fn prune_run(
             failures,
             diag_total,
             other_total,
-        )
-        .map(|()| 0);
+        );
     }
     let stream = match connect() {
         Ok((stream, _)) => stream,
@@ -422,8 +420,7 @@ fn prune_run(
                 diag_total,
                 other_total,
                 ask.err,
-            )
-            .map(|()| 0);
+            );
         }
     };
     let mut read = BufReader::new(stream);
@@ -446,7 +443,6 @@ fn prune_run(
         other_total,
         ask.err,
     )
-    .map(|()| 0)
 }
 
 /// Every row prune prints, in print order: sessions by id, then worktrees

@@ -197,7 +197,7 @@ fn run_prune(
     yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
-) -> (String, String, Result<i32, CliError>) {
+) -> (String, String, Result<(), CliError>) {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let ask = Ask {
@@ -229,7 +229,7 @@ fn run_prune_no_connect(
     yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
-) -> (String, String, Result<i32, CliError>) {
+) -> (String, String, Result<(), CliError>) {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let ask = Ask {
@@ -799,7 +799,7 @@ fn a_declined_answer_deletes_nothing() {
         true,
         &mut input,
     );
-    assert_eq!(got.unwrap(), 1);
+    got.unwrap();
     assert!(err.contains("nothing deleted"), "{err}");
     assert!(setup.sessions().join("s_00000000000000a1").exists());
     assert!(setup.home().join("logs/old.log").exists());
@@ -1111,7 +1111,7 @@ impl Write for FailSecondWrite {
     }
 }
 
-fn check_forwarded_closed(got: Result<i32, CliError>) {
+fn check_forwarded_closed(got: Result<(), CliError>) {
     let failure = got.unwrap_err();
     assert_eq!(failure.code(), ErrorCode::IoFailed);
     assert!(
@@ -2051,7 +2051,7 @@ fn run_prune_listed(
     yes: bool,
     terminal: bool,
     input: &mut dyn BufRead,
-) -> (String, String, Result<i32, CliError>) {
+) -> (String, String, Result<(), CliError>) {
     let mut out = Vec::new();
     let mut err = Vec::new();
     let ask = Ask {
@@ -2178,7 +2178,7 @@ fn hub_prune_decline_deletes_nothing() {
         true,
         &mut io::Cursor::new(b"n\n".to_vec()),
     );
-    assert_eq!(got.unwrap(), 1);
+    got.unwrap();
     assert_eq!(out, "session  s_11111111111111a1  30d  10 B\n");
     assert_eq!(err, "prune? [y/N] nothing deleted\n");
     let received = hub.received.lock().unwrap();

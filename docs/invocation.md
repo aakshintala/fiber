@@ -1961,7 +1961,6 @@ that hold nothing to lose:
 - **What it frees.** `--dry-run` prints what prune would delete and the space
   it would free, and deletes nothing. Otherwise prune prints the same list,
   asks as delete does (`--yes` confirms), deletes, and prints the space freed.
-  Answering no exits 1, as for delete.
 - **Exit code with `--cascade`.** A set holding a session another process has
   is listed as refused. `--dry-run` still exits 0. A real run that is confirmed
   deletes the rest, reports each refused session and exits 1.

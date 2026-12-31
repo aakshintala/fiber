@@ -1273,6 +1273,26 @@ fn hub_delete_without_yes_confirms_the_dry_run_set_exactly() {
 }
 
 #[test]
+fn a_declined_hub_delete_exits_one_and_sends_no_confirm() {
+    let (_, err, got, _, sent) = run_delete_listed(
+        &[
+            sessions_answer(&[HUB_ROOT]),
+            archived_sessions_answer(&[]),
+            dry_answer(&[HUB_ROOT]),
+        ],
+        HUB_ROOT,
+        false,
+        false,
+        true,
+        io::Cursor::new(b"n\n".to_vec()),
+    );
+    assert_eq!(got.unwrap(), 1);
+    assert!(err.ends_with("nothing deleted\n"), "{err}");
+    let last = sent.last().unwrap();
+    assert_eq!(last["args"]["dry_run"], true, "{sent:?}");
+}
+
+#[test]
 fn hub_delete_refuses_successful_dry_run_with_held_before_asking() {
     for held in [HUB_ROOT, HUB_FORK] {
         let (out, err, got, _, sent) = run_delete_listed(
