@@ -743,7 +743,11 @@ home, because `fiber resume <id>` looks only in the current project. A selector
 that names another project's session is an error saying which directory to run
 from, or that the directory is gone and Home's session list opens or deletes it.
 `sessions archive`, `export` and `delete` select the same way. A delegate is
-not selected by them or by `fiber resume`: the error names its parent.
+not selected by them or by `fiber resume`: the error names its parent. The one
+exception: `sessions export` and `sessions delete` select a delegate by its own
+id when no session with its parent's id exists in any project. A parent whose
+log cannot be read still exists, and so does one Fiber cannot look for, as when
+a project directory cannot be searched.
 `fiber ask --resume` still takes a delegate's id. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect only when the resume
