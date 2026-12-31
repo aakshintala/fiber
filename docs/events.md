@@ -1681,7 +1681,7 @@ What the reader can tell about work that was in flight, from the log alone:
 | non-detached `job_started`, no `job_completed`, the keeper answers | the job is still running under the keeper; the resumed session takes it back (`docs/tools.md`, "The keeper") |
 | detached `job_started`, no later `job_completed` | Fiber restores a live process group with a recorded process-group ID before exposing tools. A contradicted identity, missing ID or dead group is dropped silently; a missing or unreadable leader identity stays listed and requires review to stop. Detached jobs are not orphan-completed, and their in-memory end writes no synthetic `job_completed` or completion notice (`docs/tools.md`, "Background jobs") |
 | `job_completed` written while the session was gone | the keeper wrote it; the model is sent it with the next turn |
-| `turn_started`, no `turn_completed` | the turn was cut short; render what was logged and say so, unless a `fiber_exited` with `suspended_on` follows, in which case the turn resumes with the request raised again |
+| `turn_started`, no `turn_completed` | the turn was cut short; render what was logged and say so, and the resumed session's `session_status` no longer counts it or its pending requests, unless a `fiber_exited` with `suspended_on` follows, in which case the turn resumes with the request raised again |
 | `fiber_started`, no `fiber_exited`, `rewound` or `moved` after it | that process died rather than exited |
 | `rewound` or `moved` last | the session continued elsewhere |
 | `compaction_started`, no `compaction_completed` | the process died during a compaction; the compaction did not take effect, and the model's context is what it was before it |
