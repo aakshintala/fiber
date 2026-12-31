@@ -1462,4 +1462,11 @@ fn a_label_logged_out_after_the_first_read_gets_no_entry() {
         .map(|row| row.credential)
         .collect();
     assert_eq!(labels, ["broken", "home"]);
+    let notice_labels: Vec<String> = store
+        .cached()
+        .0
+        .into_iter()
+        .map(|row| row.credential)
+        .collect();
+    assert_eq!(notice_labels, ["broken", "home"]);
 }
