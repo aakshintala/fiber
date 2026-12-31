@@ -163,7 +163,9 @@ globally; the message leaves it out for a provider whose data declares
 home fills it for every project at once. When the message names an
 environment variable, exporting it in the shell profile and running `fiber
 hub refresh` fills it: the hub reads its environment when it starts, so a
-newly exported variable needs a refresh before the list sees it.
+newly exported variable needs a refresh before the list sees it. In a session
+`fiber ask` starts in process, the message names the caller's environment and
+offers exporting the variable there instead, with no refresh.
 
 ## A failed model call
 
