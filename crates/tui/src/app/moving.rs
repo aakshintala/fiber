@@ -81,8 +81,8 @@ impl App {
     /// on screen. In a delegate's view that is the delegate's own running
     /// turn, read from the shown pages; elsewhere the attached session's:
     /// home is set, the turn is busy, the reconnect banner is not showing,
-    /// and the feed row is not a live wait. A row that left with a stale
-    /// waiting state still shows the line while the phase stays busy.
+    /// the session has not left since the attach, and the feed row is not
+    /// a live wait.
     pub(crate) fn working_line(&self) -> Option<Working> {
         if self.banner().is_some() {
             return None;
@@ -100,6 +100,10 @@ impl App {
         let Phase::Attached { session, busy } = &self.phase else {
             return None;
         };
+        // A dead process writes no `turn_completed`, so the phase stays busy.
+        if home.left_after_attach.as_ref() == Some(session) {
+            return None;
+        }
         let startup = self
             .outbox
             .startup_mcp

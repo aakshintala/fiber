@@ -844,6 +844,10 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
         Some(session) => panel.delegate_budget_for(session),
         None => panel.budget(),
     };
+    // A model with no prompt cache has no countdown to reserve a row for
+    // (`docs/model-routing.md`, "The scripted provider"). The model is
+    // known from the first preamble, before any `session_status` folds.
+    let cached = model.is_none_or(contract::model::has_prompt_cache);
     match spend {
         Some(spend) => {
             let tokens = &spend.tokens;
@@ -888,6 +892,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             // in attention once the lifetime has passed
             // (`docs/tui.md`, "The panel").
             match status.and_then(|status| status.cache_expires) {
+                None if !cached => {}
                 None => out.push(reserved_row("cache resets in", Some(Spot::Usage), text)),
                 Some(expiry) => {
                     let value = countdown_span(
@@ -936,7 +941,10 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
                 "cache resets in",
                 "cost",
                 "cost on subscription",
-            ] {
+            ]
+            .into_iter()
+            .filter(|label| cached || *label != "cache resets in")
+            {
                 out.push(reserved_row(label, Some(Spot::Usage), text));
             }
         }

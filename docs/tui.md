@@ -624,7 +624,9 @@ cut with "…". The cards draw:
   a warming refresh included, at the session's cache lifetime
   (`docs/prompt-cache.md`, "Cache lifetime"). It shows "—" before the first
   request and "expired" in `attention` once the lifetime has passed. It
-  counts in minutes, and in seconds under the last minute.
+  counts in minutes, and in seconds under the last minute. A scripted model
+  has no prompt cache, so the row is absent
+  (`docs/model-routing.md`, "The scripted provider").
 - **Changed files.** The title's figure is the count of files, dim. Each row
   is a path, cut from the left at `/` under the rail's cutting rule, with the
   last component kept whole when it fits; "+N" in `added` and "−N" in
@@ -1060,6 +1062,10 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  A call, a delegate's included, is in the turn running when its spend first
+  reaches the session, the turn whose ▣ line counts it. One that arrives
+  between turns is "outside a turn" unless a correction arrives during a later
+  turn, which then holds it.
   Nonzero costs below one cent use two significant digits, such as `$0.0018`;
   zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
@@ -1688,7 +1694,8 @@ The working line ("⠋ Working 11m 14s · Esc to interrupt") sits at the bottom 
 the conversation, above the steering queue, not in the input box. It is
 indented two columns: a braille spinner (⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) in
 `attention`, "Working", then the elapsed time dim and " · Esc to interrupt"
-dim, the hint only while nothing is open ("Keys").
+dim, the hint only while nothing is open ("Keys"). The line goes away when the
+session's process ends, whether it exited or crashed.
 
 A glimmer runs across its word: a band three cells wide sweeps left to right,
 its centre bold in `attention`, its two sides in `attention`, the rest of the
@@ -1767,7 +1774,10 @@ attached session; it resumes idle and takes nothing until a prompt.
 
 After an explicit `fiber stop`, the attached terminal keeps the conversation
 and draft and shows `Fiber was stopped · send a prompt to start it again`;
-only a prompt starts the hub and resumes the attached session.
+only a prompt starts the hub and resumes the attached session. One Enter does
+both: the prompt stays in the box until the hub answers, then is sent. If the
+draft or the session on screen changed meanwhile, or the hub cannot be reached,
+nothing is sent and the text stays in the box.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
@@ -2572,7 +2582,7 @@ each question's header padded to 13 columns in `accent`, then the answer bold
 or "skipped" dim, and "note" with the note in quotes, bold. A declined form
 reads "declined: the turn ended so you could answer in your own words" dim.
 
-The other interactions, `confirm`, `select`, `multi_select` and `text_input`, raised by an extension's `host.ask` and by MCP elicitation, are drawn as one-question forms: the same panel with no tab row, the question, then its rows, ending with "Chat about this". `confirm` shows two options, yes and no, and Enter on one replies `confirmed`. `select` shows the options, and Enter on one replies `labels` with that label. `multi_select` shows the options: Space toggles one, and Enter replies `labels`, possibly empty. `text_input` shows only the row to answer in words, and Enter replies `text` as typed. The last two end with a `Submit` row that does what Enter does, for the mouse. Esc, and "Chat about this", decline as on a form.
+The other interactions, `confirm`, `select`, `multi_select` and `text_input`, raised by an extension's `host.ask` and by MCP elicitation, are drawn as one-question forms: the same panel with no tab row, the question, then its rows, ending with "Chat about this". `confirm` shows two options, yes and no, and Enter on one replies `confirmed`. `select` shows the options, and Enter on one replies `labels` with that label. `multi_select` shows the options: Space toggles one, and Enter replies `labels`, possibly empty. `text_input` shows only the row to answer in words, and Enter replies `text` as typed. The last two end with a `Submit` row that does what Enter does, for the mouse. Esc, and "Chat about this", decline as on a form. When the question's text is taller than the rows above the answers, PageUp and PageDown scroll the text a page at a time and the answers stay in place.
 
 ## Reading and copying
 
@@ -4146,7 +4156,7 @@ five-file cut does, and the replacement inherits the cap.
 | `context` | `tokens`, `window` and `trigger_at` |
 | `spend` | `cost` with `tokens` (`input`, `output`, `cache_read`, `cache_write`) and `subscription_cost`; when the session reports none, the attached spend falls back to `cost` alone; absent when there is no spend at all |
 | `budget` | The spend budget; absent when unset |
-| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request |
+| `cache_expires` | When the prompt cache expires, as `ts`, from `session_status` (`docs/events.md`); absent before the first request and for a scripted model, which has no prompt cache |
 | `speed` | The last reply's output speed in tokens per second; absent before the first timed reply |
 | `turns` | How many turns the session ran |
 | `tools_down` | The tools that are down |

@@ -291,6 +291,8 @@ fn numbered(count: usize, form: bool) -> Panel {
         approval_title: None,
         cursor: form.then(|| count.saturating_sub(1)),
         caret: None,
+        preview: 0,
+        preview_top: 0,
     }
 }
 
@@ -592,6 +594,8 @@ fn approval(lines: &[&str], alert: bool) -> Panel {
         approval_title: None,
         cursor: None,
         caret: None,
+        preview: 0,
+        preview_top: 0,
     }
 }
 
@@ -795,6 +799,31 @@ fn one_question_screens() {
     let mut text = asking_one("text_input", 60, 12);
     press(&mut text, &[Key::Char('h'), Key::Char('i')]);
     insta::assert_snapshot!("one_question_text_input_typed", screen(&text, 60, 12).0);
+}
+
+#[test]
+fn a_question_preview_taller_than_the_screen_pages_with_page_keys() {
+    // The answers keep the bottom rows, so the preview is the only part
+    // that can scroll: PageDown reaches its last lines and PageUp its top.
+    let prompt = "Save these notes?\n/one.json\n+ alpha\n+ bravo\n+ charlie\n\
+                  /two.json\n+ delta\n+ echo\n+ foxtrot";
+    let mut app = attached(60, 12);
+    app.on_line(session_line(
+        "interaction_requested",
+        json!({"request_id": "r_c", "kind": "confirm", "prompt": prompt}),
+    ));
+    let top = screen(&app, 60, 12).0;
+    assert!(top.contains("Save these notes?"), "{top}");
+    assert!(!top.contains("foxtrot"), "{top}");
+    assert!(top.contains("yes"), "{top}");
+
+    press(&mut app, &[Key::PageDown]);
+    let end = screen(&app, 60, 12).0;
+    assert!(end.contains("foxtrot"), "{end}");
+    assert!(end.contains("yes"), "{end}");
+
+    press(&mut app, &[Key::PageUp]);
+    assert!(screen(&app, 60, 12).0.contains("Save these notes?"));
 }
 
 #[test]
@@ -1410,6 +1439,8 @@ fn marked(text: &str, marks: Vec<crate::approvals::Mark>) -> Panel {
         approval_title: None,
         cursor: None,
         caret: None,
+        preview: 0,
+        preview_top: 0,
     }
 }
 

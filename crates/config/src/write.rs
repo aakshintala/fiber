@@ -754,6 +754,23 @@ pub fn insert_entry(
     name: &str,
     value: Value,
 ) -> Result<bool, ConfigError> {
+    let taken = |_: &Value| true;
+    fill_entry(home, workspace, project, layer, (key, name), value, &taken).map(|w| w.is_some())
+}
+
+/// [`insert_entry`] of `name` under `key`, but an object already at `name` that `taken` turns
+/// down is not in the way: `value`'s keys are written into it and its
+/// other keys are kept (`fiber mcp add` over a lone tool switch). The
+/// entry as written, or `None` when `name` is taken.
+pub fn fill_entry(
+    home: &Path,
+    workspace: &Path,
+    project: &ProjectKey,
+    layer: Layer,
+    (key, name): (&str, &str),
+    value: Value,
+    taken: &dyn Fn(&Value) -> bool,
+) -> Result<Option<Value>, ConfigError> {
     refuse_overlapping_repository(home, workspace, layer)?;
     let (file, source) = layer_file(home, workspace, project, layer)?;
     let mut segments = path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?;
@@ -775,12 +792,18 @@ pub fn insert_entry(
     }
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
-    if path::get(&root, &segments).is_some() {
-        return Ok(false);
-    }
-    path::set(&mut root, &segments, value);
+    let written = match (path::get(&root, &segments), value) {
+        (None, value) => value,
+        (Some(Value::Object(held)), Value::Object(new)) if !taken(&Value::Object(held.clone())) => {
+            let mut held = held.clone();
+            held.extend(new);
+            Value::Object(held)
+        }
+        (Some(_), _) => return Ok(None),
+    };
+    path::set(&mut root, &segments, written.clone());
     write_root(&file, &root)?;
-    Ok(true)
+    Ok(Some(written))
 }
 
 /// Removes one named entry from under `key` in a layer's file (`fiber mcp

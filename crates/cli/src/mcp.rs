@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use config::{
     Config, ConfigError, CredentialFile, Layer, ProjectKey, Secret, Sources, delete_secret,
-    insert_entry, read_secret, remove_entry, store_secret,
+    fill_entry, read_secret, remove_entry, store_secret,
 };
 use contract::clock::Clock;
 use contract::events::OfferedKind;
@@ -402,10 +402,19 @@ pub(crate) fn run_add(
         }
     }
     let value = declaration_value(url, command, &pairs, name, secrets);
-    let expected = value.clone();
-    match insert_entry(home, workspace, &project, layer, "mcp.servers", name, value) {
-        Ok(true) => {}
-        Ok(false) => {
+    // A layer's entry that only holds settings, such as a tool switch,
+    // declares nothing: the declaration joins it.
+    let expected = match fill_entry(
+        home,
+        workspace,
+        &project,
+        layer,
+        ("mcp.servers", name),
+        value,
+        &declares_server,
+    ) {
+        Ok(Some(written)) => written,
+        Ok(None) => {
             rollback(home, &stored, err);
             return Err(CliError::McpAlreadyDeclared {
                 name: name.to_owned(),
@@ -419,7 +428,7 @@ pub(crate) fn run_add(
             }
             return Err(CliError::from(e));
         }
-    }
+    };
     for (credential, previous) in &stored {
         // A secret that is already stored is replaced, and the command
         // says so, because logging in again is how a key is rotated.
@@ -477,8 +486,7 @@ fn declaring_layers(
     for layer in [Layer::Global, Layer::Project, Layer::Repository] {
         let declares = config
             .in_layer("mcp.servers", layer)
-            .and_then(|servers| servers.as_object()?.contains_key(name).then_some(()))
-            .is_some();
+            .is_some_and(|servers| servers.get(name).is_some_and(declares_server));
         if declares {
             layers.push(layer);
         }
@@ -537,6 +545,15 @@ fn has_value(entry: &Value) -> bool {
             true
         }
     }
+}
+
+/// Whether a layer's entry declares a server: it holds a value under
+/// `command`, `args`, `env` or `url`. Tool switches and other settings
+/// for a server declared elsewhere do not.
+fn declares_server(entry: &Value) -> bool {
+    ["command", "args", "env", "url"]
+        .iter()
+        .any(|key| entry.get(key).is_some_and(has_value))
 }
 
 /// A layer's place in the listing: global, then project, then repository.
@@ -614,7 +631,7 @@ pub fn declared_servers(
     for layer in [Layer::Global, Layer::Project, Layer::Repository] {
         if let Some(Value::Object(servers)) = config.in_layer("mcp.servers", layer) {
             for (name, entry) in &servers {
-                if has_value(entry) {
+                if declares_server(entry) {
                     rows.push((name.clone(), layer));
                 }
             }

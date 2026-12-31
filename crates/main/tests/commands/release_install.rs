@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::ustar::{archive, gzip, header, sha256};
 use serde_json::json;
@@ -218,16 +219,52 @@ fn another_version_is_refused_and_creates_no_home() {
     assert!(!setup.home().exists());
 }
 
-/// Runs `command` to a successful exit under the test's deadline.
+/// Runs `command`, in its own process group, to a successful exit within
+/// what is left of `deadline`.
 #[track_caller]
-fn succeed(setup: &Setup, what: &str, mut command: Command) {
-    command.stdin(Stdio::null());
-    let done = crate::support::run_to_exit(setup.deadline, what, command);
+fn succeed(deadline: Deadline, what: &str, mut command: Command) {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let done = crate::support::run_to_exit(deadline, what, command);
     assert!(
         done.status.success(),
         "{what}: {}",
         String::from_utf8_lossy(&done.stderr)
     );
+}
+
+#[test]
+fn a_packing_step_past_its_deadline_is_killed_with_its_descendants() {
+    let dir = fakes::TempDir::new("pack");
+    let pids = dir.path().join("pids");
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", "sleep 30 & echo $$ $! > \"$1\"; wait", "sh"])
+        .arg(&pids)
+        .env_clear()
+        .envs(fakes::child_env())
+        .env("PATH", "/usr/bin:/bin");
+    let stalled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        succeed(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+            "stall",
+            command,
+        );
+    }));
+    assert!(stalled.is_err());
+    let pids: Vec<u32> = fs::read_to_string(&pids)
+        .unwrap()
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2);
+    assert!(fakes::pids_exit(
+        &pids,
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+    ));
 }
 
 /// A release as published: `scripts/release-pack` packs this build's two
@@ -284,6 +321,10 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
     let release_pack = setup.root.path().join("release-pack");
     fs::write(&release_pack, RELEASE_PACK).unwrap();
 
+    // One bound for the four steps together. `pack-target` is nearly all of
+    // it: it gzips this build's binaries, about 140 MB in a debug build, 3.6 s
+    // on a quiet Mac, and passed 40 s in a full-suite run on a loaded host.
+    let packing = Deadline::after(Duration::from_secs(59));
     let pack = |step: &str, args: &[&std::ffi::OsStr]| {
         let mut command = Command::new("/bin/bash");
         command.arg(&release_pack).arg(step).args(args).arg(&assets);
@@ -291,7 +332,7 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
             .env_clear()
             .envs(fakes::child_env())
             .env("PATH", "/usr/bin:/bin");
-        succeed(setup, step, command);
+        succeed(packing, step, command);
     };
     pack("pack-target", &[bin.as_os_str(), target.as_ref()]);
     pack("pack-docs", &[tree.as_os_str()]);
@@ -339,9 +380,12 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
 /// installed `fiber` answers a prompt with the installed provider.
 #[test]
 fn a_downloaded_release_installs_and_starts() {
-    let setup = Setup::new();
+    let mut setup = Setup::new();
     let model = fakes::ProviderServer::start([crate::support::hello()]).unwrap();
     let (release, installer) = publish_release(&setup, &model.url());
+    // Packing is the fixture, not the install: it has its own bound, so a slow
+    // pack on a loaded host leaves the waits below their whole deadline.
+    setup.deadline = Deadline::start();
     let dest = setup.root.path().join("dest");
     let mut install = Command::new("/bin/sh");
     install

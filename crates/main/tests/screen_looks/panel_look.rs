@@ -612,10 +612,9 @@ fn narrow_status_rows_match_the_doc() {
     // Both status rows: the session's segments, then the running counts.
     let grid = run.wait_screen(start_mark, "the narrow status rows", |grid| {
         // The wait hands the parse a settled frame: the segments row
-        // carries its countdown value past "cache 0% " with the
-        // delimiter behind it, in minutes, seconds or expired form, and
-        // the rows read as the asserts below will read them
-        // (`docs/testing.md`, "Waits and timeouts").
+        // carries its share and no countdown, since a scripted model has
+        // no prompt cache, and the rows read as the asserts below will
+        // read them (`docs/testing.md`, "Waits and timeouts").
         if !(grid.contents.contains("ctx")
             && grid.contents.contains("1 delegate running")
             && grid.contents.contains("1 job running"))
@@ -637,24 +636,7 @@ fn narrow_status_rows_match_the_doc() {
         }
         let line: String = (1..100).map(|x| grid.cell(x, first).symbol).collect();
         let line = line.trim_end();
-        let Some(countdown) = line
-            .split_once("cache 0% ")
-            .and_then(|(_, tail)| tail.split_once("  │  "))
-            .map(|(value, _)| value)
-        else {
-            return false;
-        };
-        let valued = countdown == "expired"
-            || countdown
-                .strip_suffix('m')
-                .or_else(|| countdown.strip_suffix('s'))
-                .is_some_and(|digits| digits.parse::<u64>().is_ok());
-        if !valued {
-            return false;
-        }
-        if line.replace(countdown, "[duration]")
-            != "▌0 waiting  │  $0.00  │  cache 0% [duration]  │  ± 3 files +3 −0"
-        {
+        if line != "▌0 waiting  │  $0.00  │  cache 0%  │  ± 3 files +3 −0" {
             return false;
         }
         for y in [first, second] {
@@ -720,19 +702,10 @@ fn narrow_status_rows_match_the_doc() {
     // layout").
     let line: String = (1..100).map(|x| grid.cell(x, first).symbol).collect();
     let line = line.trim_end();
-    let countdown = line
-        .split_once("cache 0% ")
-        .and_then(|(_, tail)| tail.split_once("  │  "))
-        .map(|(value, _)| value)
-        .expect("the cache countdown");
-    let digits = countdown
-        .strip_suffix('m')
-        .or_else(|| countdown.strip_suffix('s'))
-        .expect("a countdown in minutes or seconds");
-    assert!(digits.parse::<u64>().is_ok(), "{countdown:?}");
+    // A scripted model has no prompt cache, so the share has no countdown
+    // after it (`docs/tui.md`, "The narrow layout").
     assert_eq!(
-        line.replace(countdown, "[duration]"),
-        "▌0 waiting  │  $0.00  │  cache 0% [duration]  │  ± 3 files +3 −0",
+        line, "▌0 waiting  │  $0.00  │  cache 0%  │  ± 3 files +3 −0",
         "{line:?}"
     );
     assert!(line.contains("  │  "), "{line:?}");
