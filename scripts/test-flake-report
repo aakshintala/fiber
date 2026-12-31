@@ -232,8 +232,9 @@ xtask=$target${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/xtask
 [ -x "$xtask" ] || fail "the built xtask was not found at $xtask"
 # The stub runs xtask through a link whose name holds a `$`, as a target
 # directory may, so every classify case proves the path is not expanded.
-ln -s "$xtask" "$tmp/"'xtask$unexpanded'
-printf 'xtask_bin=%q\n' "$tmp/"'xtask$unexpanded' >"$tmp/cargo-stub.sh"
+link="$tmp/xtask\$unexpanded"
+ln -s "$xtask" "$link"
+printf 'xtask_bin=%q\n' "$link" >"$tmp/cargo-stub.sh"
 cat >>"$tmp/cargo-stub.sh" <<'CARGO_EOF'
 cargo() {
   if [ -n "${STUB_CARGO_FAIL:-}" ]; then echo "forced cargo failure" >&2; return 101; fi
