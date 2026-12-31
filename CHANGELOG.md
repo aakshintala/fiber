@@ -60,6 +60,8 @@
 ### Security
 
 - Sandbox writes: on Linux 6.2 or newer, a sandboxed command can no longer empty files outside the folders it may write to.
+- Moved extension tags: if a git extension's installed version tag now names a different commit, installing it again or updating keeps the installed copy and reports both commits. To accept the new commit, remove the extension, then install it again.
+- First-party extensions: when a published binary installs one by short name at its own release tag, a tag that does not match the binary's build commit fails and nothing is installed.
 - Private files: new state files and folders are private even when your system would make them group-writable.
 - Leaked handles on macOS: a program Fiber starts can no longer inherit pipes or terminals meant for another.
 - Feedback links: the public issue link from `fiber feedback` hides account labels and email addresses.
