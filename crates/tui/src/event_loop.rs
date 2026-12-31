@@ -1280,6 +1280,7 @@ impl<B: Backend> Loop<B> {
                 return self.handle_events_inner(events);
             }
             Input::Hub(line) => {
+                self.hub.heard();
                 let steer_answer = self.steer_answer(&line);
                 let queue_fold = if let Line::Session(envelope) = &line
                     && envelope.kind() == contract::events::EventKind::SteeringQueue
@@ -1460,6 +1461,10 @@ impl<B: Backend> Loop<B> {
         if self.app.rewind_due(now) {
             self.hub.lost(&mut self.app);
         }
+        // A hub that goes silent on an unanswered prompt is a lost
+        // connection too (`docs/tui.md`, "A dropped connection").
+        let waiting = self.app.awaiting_prompt_answer();
+        let silent_at = self.hub.watch_silence(waiting, now, &mut self.app);
         // The open's tail reads before the frame pages: the first frame
         // draws the preview it installs.
         let attached_history = self.open_tail(rx);
@@ -1583,10 +1588,12 @@ impl<B: Backend> Loop<B> {
         // What the frame asked wakes the tick: nothing moving arms
         // nothing. A Close all deadline wakes it too.
         let wake = self.app.take_wake();
-        self.tick.arm(match (wake, self.close_deadline) {
-            (Some(wake), Some(at)) => Some(wake.min(at)),
-            (wake, at) => wake.or(at),
-        });
+        self.tick.arm(
+            [wake, self.close_deadline, silent_at]
+                .into_iter()
+                .flatten()
+                .min(),
+        );
         self.write_title();
         self.write_shape();
         self.write_alerts();

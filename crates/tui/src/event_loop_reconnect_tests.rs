@@ -282,12 +282,18 @@ fn a_prompt_in_flight_is_resent_after_reconnecting() {
     // The hub hangs up before it answers the prompt.
     drop(reader);
     drop(theirs);
-    clock.advance_when_parked(
+    // The unanswered prompt's silence deadline stays parked until the loop
+    // handles the hang-up, so wait past it for the retry's park.
+    let wait = Deadline::after(DEADLINE);
+    while let Err(miss) = clock.try_advance_when_parked(
         Some(clock.origin() + HALF),
         None,
         HALF,
-        &Deadline::after(DEADLINE),
-    );
+        Duration::from_millis(10),
+    ) {
+        assert!(!wait.left().is_zero(), "no retry park: {miss}");
+        std::thread::yield_now();
+    }
     signalled(&called, "the reconnect", &Deadline::after(DEADLINE));
     let mut replies = theirs_again
         .try_clone()

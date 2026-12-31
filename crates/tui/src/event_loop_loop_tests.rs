@@ -3442,6 +3442,20 @@ fn an_empty_batch_with_no_senders_ends_the_loop() {
 }
 
 #[test]
+fn the_silence_wait_restarts_on_each_hub_line_and_ends_with_the_answer() {
+    let mut conn = Connection::new(super::tests::idle_retry());
+    let mut app = App::new(PathBuf::from("/w"));
+    let start = crate::app::testkit::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    assert_eq!(conn.watch_silence(true, at(0), &mut app), Some(at(10)));
+    assert_eq!(conn.watch_silence(true, at(9), &mut app), Some(at(10)));
+    conn.heard();
+    assert_eq!(conn.watch_silence(true, at(10), &mut app), Some(at(20)));
+    assert_eq!(conn.watch_silence(false, at(30), &mut app), None);
+    assert_eq!(conn.watch_silence(true, at(40), &mut app), Some(at(50)));
+}
+
+#[test]
 fn hooks_results_waiting_on_history_are_stashed_then_folded_stale() {
     let (mut lp, theirs, tx, rx) = opened();
     let mut serve_all = answers_all();
