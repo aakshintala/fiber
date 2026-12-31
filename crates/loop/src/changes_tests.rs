@@ -414,6 +414,29 @@ fn deleted_then_recreated_file_is_created_with_full_text() {
 }
 
 #[test]
+fn an_omitted_global_file_stays_out_at_turn_start() {
+    let (home, _held) = root();
+    let workspace = home.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    write(&home.join("AGENTS.md"), "Global.\n");
+    let fake = clock();
+    let mut prompt = inputs(&home, &fake);
+    prompt.global_instructions = false;
+    let collected = opening::collect(&prompt, &workspace);
+    assert!(collected.message.global_instructions_omitted);
+    assert!(collected.message.instruction_files.is_empty());
+    let mut state = State::initial(
+        &collected.message,
+        &workspace,
+        &prompt,
+        &collected.pre_stats,
+    );
+    assert!(state.check(&*fake).files.is_empty());
+    let mut resumed = State::resumed(&[], &workspace, &prompt).unwrap();
+    assert!(resumed.check(&*fake).files.is_empty());
+}
+
+#[test]
 fn new_workspace_file_is_created() {
     let (home, _held) = root();
     let workspace = home.join("workspace");

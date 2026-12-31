@@ -1601,6 +1601,7 @@ fn resent(skills: &[(&str, &str, &str)]) -> contract::events::Event {
 
 fn opening() -> contract::events::Event {
     contract::events::Event::OpeningMessage(contract::events::OpeningMessage {
+        global_instructions_omitted: false,
         environment: contract::events::Environment {
             date: "2023-11-14".into(),
             os: "test-os".into(),

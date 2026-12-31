@@ -59,15 +59,17 @@ pub(crate) fn collect(inputs: &PromptInputs, workspace: &Path) -> Collected {
     let mut pre_stats: BTreeMap<String, Option<Stat>> = BTreeMap::new();
     // The global file first, then the chain from the repository's top
     // level down to the workspace.
-    read_candidate(
-        &home.join("AGENTS.md"),
-        &mut files,
-        &mut notices,
-        &mut pre_stats,
-    );
+    if inputs.global_instructions {
+        read_candidate(
+            &home.join("AGENTS.md"),
+            &mut files,
+            &mut notices,
+            &mut pre_stats,
+        );
+    }
     for dir in &chain {
-        // The global file already covered the home directory: reading it
-        // again would send `<home>/AGENTS.md` twice.
+        // The home directory is the global file's: reading it again would
+        // send `<home>/AGENTS.md` twice, or send it when it is left out.
         if dir == &home {
             continue;
         }
@@ -119,6 +121,7 @@ pub(crate) fn collect(inputs: &PromptInputs, workspace: &Path) -> Collected {
                 .to_string(),
         },
         instruction_files: files,
+        global_instructions_omitted: !inputs.global_instructions,
         extension_sections: sections,
         skills: listed.iter().map(|skill| skill.listed.clone()).collect(),
         added_directories: Vec::new(),
