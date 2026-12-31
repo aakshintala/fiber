@@ -2238,7 +2238,9 @@ failed install leaves nothing loading outside the project. A plain `install` or
 `update` never writes or clears the key, and `remove` clears it in every layer;
 `fiber config set extensions."<name>".enabled true` enables a scoped extension
 everywhere. A plain `install` of an extension whose global key is `false`,
-or of one that depends on it, prints one line for it naming that command.
+or of one that depends on it, prints one line for it naming that command,
+quoted for the shell. It sets the default: a project that sets the key itself
+keeps its own value.
 
 ### What an install shows
 
