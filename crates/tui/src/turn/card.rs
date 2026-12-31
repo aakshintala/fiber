@@ -348,6 +348,10 @@ impl Turn {
             },
         };
         if summary_ended.is_some() || self.ended.is_some() {
+            let cut_at = match &self.ended {
+                Some((Ending::CutShort, ts)) => crate::local_time::time_of_day(*ts, zone),
+                _ => None,
+            };
             out.set_source(self.end_seq);
             let drew = block(out, inner, pad, separates, |out| {
                 let head = match done {
@@ -363,12 +367,16 @@ impl Turn {
                     }
                     None => "▣ cut short: Fiber stopped",
                 };
+                let head = match cut_at.filter(|_| done.is_none()) {
+                    Some(time) => format!("{head} at {time}"),
+                    None => head.to_owned(),
+                };
                 let ts = summary_ended.map_or_else(
                     || self.ended.as_ref().map_or(0, |(_, ts)| *ts),
                     |(_, ts)| *ts,
                 );
                 let ms = ts.saturating_sub(started);
-                let closing = format::closing(head, ms, calls, &spend.usage());
+                let closing = format::closing(&head, ms, calls, &spend.usage());
                 out.push((format::dim(closing), None));
             });
             piece_drew = piece_drew || drew;

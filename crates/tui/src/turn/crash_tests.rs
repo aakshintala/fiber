@@ -197,6 +197,7 @@ fn a_detached_job_id_survives_crash_fold_seeding() {
 #[test]
 fn a_resumed_process_closes_the_cut_short_turn() {
     let mut app = crashed();
+    app.set_zone(crate::local_time::new_york());
     // While the turn runs, a started call is running.
     let summary = texts(&app)[7].clone();
     open(&mut app, &summary);
@@ -207,12 +208,12 @@ fn a_resumed_process_closes_the_cut_short_turn() {
     // Opening flips the toggle, so the row is read again to close it.
     let summary = texts(&app)[7].clone();
     open(&mut app, &summary);
-    resumed(&mut app, true, 60_000);
+    resumed(&mut app, true, 3_600_000);
     let lines = texts(&app);
     assert_eq!(
         lines[lines.len() - 3..],
         [
-            " ▣ cut short: Fiber stopped · 5s · 3 calls",
+            " ▣ cut short: Fiber stopped at 19:00 · 5s · 3 calls",
             "▀".repeat(77).as_str(),
             "↺ resumed",
         ]
@@ -227,7 +228,7 @@ fn a_resumed_process_closes_the_cut_short_turn() {
         ]
     );
     // The rule fires once: a second resume finds no open turn.
-    resumed(&mut app, true, 70_000);
+    resumed(&mut app, true, 3_700_000);
     let again = texts(&app);
     assert_eq!(
         again
@@ -245,7 +246,7 @@ fn a_resumed_process_closes_the_cut_short_turn() {
     let lines = texts(&app);
     assert_eq!(
         lines[lines.len() - 6..],
-        ["", "▄▄▄▄▄", " go ▐", "▀▀▀▀▀", "you 00:01 ", ""]
+        ["", "▄▄▄▄▄", " go ▐", "▀▀▀▀▀", "you 19:01 ", ""]
     );
 }
 
@@ -453,7 +454,7 @@ fn a_turn_suspended_on_a_request_resumes_instead() {
     assert_eq!(
         lines[lines.len() - 3..],
         [
-            " ▣ cut short: Fiber stopped · 1m 00s · 3 calls",
+            " ▣ cut short: Fiber stopped at 00:01 · 1m 00s · 3 calls",
             "▀".repeat(77).as_str(),
             "↺ resumed",
         ]
@@ -532,7 +533,7 @@ fn orphaned_jobs_are_one_line_naming_them_all() {
             "you 00:00 ",
             "",
             "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▣ cut short: Fiber stopped",
+            " ▣ cut short: Fiber stopped at 00:00",
             "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
             "↺ resumed",
             "Orphaned jobs: build the docs, j_3",
@@ -606,7 +607,7 @@ fn each_orphaned_jobs_line_takes_and_opens_only_its_own_jobs() {
             "you 00:00 ",
             "",
             "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▣ cut short: Fiber stopped",
+            " ▣ cut short: Fiber stopped at 00:00",
             "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
             "↺ resumed",
             "Orphaned jobs: j_1",
@@ -753,7 +754,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "you 00:00 ",
             "",
             "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            " ▣ cut short: Fiber stopped · 2s",
+            " ▣ cut short: Fiber stopped at 00:00 · 2s",
             "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
             "↺ resumed",
             "Orphaned jobs: lost work",
@@ -784,7 +785,7 @@ fn keeper_written_completions_keep_their_rows_and_orphans_name_only_the_rest() {
             "⋮                                                                    you 00:00",
             "⋮",
             "  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-            "   ▣ cut short: Fiber stopped · 2s",
+            "   ▣ cut short: Fiber stopped at 00:00 · 2s",
             "  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
             "  ↺ resumed",
             "  Orphaned jobs: lost work",

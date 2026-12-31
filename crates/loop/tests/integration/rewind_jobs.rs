@@ -1666,5 +1666,8 @@ fn a_job_stopped_by_a_fork_at_the_end_is_no_orphan_when_the_new_session_resumes(
         .filter(|line| line.kind() == EventKind::JobCompleted)
         .map(|line| line.payload)
         .collect();
-    assert!(completed.is_empty(), "the stopped job is marked: {completed:?}");
+    assert!(
+        completed.is_empty(),
+        "the stopped job is marked: {completed:?}"
+    );
 }
