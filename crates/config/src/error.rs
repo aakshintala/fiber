@@ -69,6 +69,17 @@ pub enum ConfigError {
         /// Why, never a value.
         why: &'static str,
     },
+    /// A role's `credential` written before the role has a `model`: a role
+    /// object needs `model`, so the model comes first.
+    #[error("`{key}` cannot be set in {}: set `{role}.model` first.", file.display())]
+    RoleNeedsModel {
+        /// The key as typed.
+        key: String,
+        /// The role's key, such as `roles.rev`.
+        role: String,
+        /// The file it would have written.
+        file: PathBuf,
+    },
     /// `keys."<action>"` written for an action the terminal does not have.
     #[error(
         "`keys.{action}`: Fiber has no action `{action}`. The key map, `/?` in a session, lists every action."
@@ -187,6 +198,7 @@ impl ConfigError {
             Self::FiberHome(_)
             | Self::Override { .. }
             | Self::Refused { .. }
+            | Self::RoleNeedsModel { .. }
             | Self::UnknownAction { .. } => ErrorCode::Usage,
             Self::ProjectKey { .. } | Self::SecretName { .. } | Self::BadThemeName => {
                 ErrorCode::InvalidArguments

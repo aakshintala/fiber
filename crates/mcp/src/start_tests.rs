@@ -1751,9 +1751,9 @@ fn a_remote_start_failure_points_at_its_url() {
     let started = setup.start(vec![setup.remote_spec("fx", "http://127.0.0.1:1/mcp")]);
     assert_eq!(started.failed.len(), 1);
     let message = &started.failed[0].error.message;
-    assert!(
-        message.ends_with("Check its `url` under `mcp.servers` in your configuration."),
-        "{message}"
+    assert_eq!(
+        message,
+        "The MCP server `fx` failed to start: Fiber could not reach the server. Check its `url`.",
     );
     setup.stop(started.servers);
 }

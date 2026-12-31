@@ -799,3 +799,29 @@ fn a_global_role_with_a_model_takes_a_credential() {
         json!({"roles":{"rev":{"model":"a/b","credential":"y"}}})
     );
 }
+
+#[test]
+fn a_global_role_without_a_model_asks_for_the_model_first() {
+    let dir = TempDir::new("fiber-role-credential-first");
+    let home = dir.path().join("home");
+    let workspace = dir.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let file = home.join("config.json");
+    let project = ProjectKey::new("project").unwrap();
+
+    let error = set(
+        &home,
+        &workspace,
+        &project,
+        Layer::Global,
+        "roles.rev.credential",
+        json!("y"),
+    )
+    .unwrap_err();
+
+    assert!(
+        error.to_string().contains("set `roles.rev.model` first"),
+        "{error}"
+    );
+    assert!(!file.exists(), "a refused write creates no file");
+}

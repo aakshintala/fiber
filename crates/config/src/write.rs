@@ -67,7 +67,27 @@ pub fn set(
         );
     }
     let (file, source) = layer_file(home, workspace, project, layer)?;
-    let (segments, notices) = checked(key, value.clone(), &source)?;
+    let segments = parse_key(key)?;
+    let before = read(&file)?;
+    // A role's value is checked whole, so a field of it is checked as the
+    // role it leaves behind, merged with the role the file holds now.
+    let (checked_segments, checked_value) = match role_write(before.as_ref(), &segments, &value) {
+        Some((role, merged)) => {
+            let needs_model = !matches!(source, Source::Repository(_))
+                && segments.get(2).is_some_and(|field| field == "credential")
+                && merged.get("model").is_none();
+            if needs_model {
+                return Err(ConfigError::RoleNeedsModel {
+                    key: key.into(),
+                    role: path::display(&role),
+                    file,
+                });
+            }
+            (role, merged)
+        }
+        None => (segments.clone(), value.clone()),
+    };
+    let notices = checked(&checked_segments, checked_value, &source)?;
     if !notices.is_empty() {
         return Err(ConfigError::Refused {
             key: key.into(),
@@ -82,8 +102,12 @@ pub fn set(
     if let Some(Value::Object(extensions)) = root.get("extensions") {
         crate::full_names(extensions.clone(), &source, &[])?;
     }
-    let resolved = resolve_spelling(&root, &segments);
-    path::set(&mut root, &resolved, value);
+    // Under the lock the role is merged again, from the file as it is now,
+    // so a concurrent write to another field of the role survives.
+    let (write_segments, write_value) =
+        role_write(Some(&root), &segments, &value).unwrap_or((segments.clone(), value));
+    let resolved = resolve_spelling(&root, &write_segments);
+    path::set(&mut root, &resolved, write_value);
     write_root(&file, &root)?;
     Ok(file)
 }
@@ -477,7 +501,7 @@ fn check_list(
     source: &Source,
     file: &Path,
 ) -> Result<(), ConfigError> {
-    let (_, notices) = checked(shown, value, source)?;
+    let notices = checked(&parse_key(shown)?, value, source)?;
     if notices.is_empty() {
         return Ok(());
     }
@@ -580,24 +604,59 @@ fn refused_why(segments: &[String], source: &Source) -> &'static str {
     }
 }
 
-/// Parses `key` and checks one key's value against "Keys" for `source`,
-/// returning the segments and the notices the check pushed. Shared by
-/// [`set_global_if_unset`], [`replace_global`] and [`set`]:
-/// only `set` turns a notice into a refusal, so an unknown key is still
-/// written elsewhere.
-fn checked(
-    key: &str,
-    value: Value,
-    source: &Source,
-) -> Result<(Vec<String>, Vec<Notice>), ConfigError> {
-    let segments = path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?;
+/// Parses a dotted `key` into its segments, or refuses it as a `-c`-style
+/// override that is not a dotted path.
+fn parse_key(key: &str) -> Result<Vec<String>, ConfigError> {
+    path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })
+}
+
+/// The role a `roles.<name>.<field>` write leaves behind, and its value,
+/// or `None` for any other key. `roles.<name>` is one type-checked value
+/// ("Keys"), so the field is merged into the role the file holds: a model
+/// string already stands for `{model}`, and a role with no value is an
+/// empty object. The write then stores the whole role, so the field's
+/// siblings survive.
+fn role_write(
+    root: Option<&Value>,
+    segments: &[String],
+    value: &Value,
+) -> Option<(Vec<String>, Value)> {
+    let [roles, name, field, rest @ ..] = segments else {
+        return None;
+    };
+    if roles != "roles" {
+        return None;
+    }
+    let mut role = match root
+        .and_then(|root| root.get("roles"))
+        .and_then(|roles| roles.get(name))
+    {
+        Some(Value::String(model)) => Value::Object(Map::from_iter([(
+            "model".to_owned(),
+            Value::String(model.clone()),
+        )])),
+        Some(Value::Object(object)) => Value::Object(object.clone()),
+        _ => Value::Object(Map::new()),
+    };
+    let field_path: Vec<String> = std::iter::once(field.clone())
+        .chain(rest.iter().cloned())
+        .collect();
+    path::set(&mut role, &field_path, value.clone());
+    Some((vec!["roles".to_owned(), name.clone()], role))
+}
+
+/// Checks one key's value against "Keys" for `source` and returns the
+/// notices the check pushed. Shared by [`set_global_if_unset`],
+/// [`replace_global`] and [`set`]: only `set` turns a notice into a
+/// refusal, so an unknown key is still written elsewhere.
+fn checked(segments: &[String], value: Value, source: &Source) -> Result<Vec<Notice>, ConfigError> {
     let mut candidate = Value::Object(Map::new());
-    path::set(&mut candidate, &segments, value);
+    path::set(&mut candidate, segments, value);
     let mut notices = Vec::new();
     if let Value::Object(map) = candidate {
         keys::check(map, source, &mut notices)?;
     }
-    Ok((segments, notices))
+    Ok(notices)
 }
 
 /// Sets one key when the global `config.json` holds no value at `key`,
@@ -607,7 +666,8 @@ fn checked(
 /// file is looked at.
 pub fn set_global_if_unset(home: &Path, key: &str, value: Value) -> Result<bool, ConfigError> {
     let file = global_config_file(home);
-    let (segments, _) = checked(key, value.clone(), &Source::Global(file.clone()))?;
+    let segments = parse_key(key)?;
+    checked(&segments, value.clone(), &Source::Global(file.clone()))?;
     update(&file, &segments, value, true)
 }
 
@@ -624,10 +684,10 @@ pub fn replace_global(
     value: Option<Value>,
 ) -> Result<Option<Value>, ConfigError> {
     let file = global_config_file(home);
-    let segments = match &value {
-        Some(value) => checked(key, value.clone(), &Source::Global(file.clone()))?.0,
-        None => path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?,
-    };
+    let segments = parse_key(key)?;
+    if let Some(value) = &value {
+        checked(&segments, value.clone(), &Source::Global(file.clone()))?;
+    }
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
     // A concurrent write may have replaced the whole document with a
@@ -714,7 +774,8 @@ pub fn reset(
             why: "an extension's setting has no override here",
         });
     }
-    let (segments, notices) = checked(key, expected.clone(), &source)?;
+    let segments = parse_key(key)?;
+    let notices = checked(&segments, expected.clone(), &source)?;
     if !notices.is_empty() {
         return Err(ConfigError::Refused {
             key: key.into(),

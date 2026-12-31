@@ -276,7 +276,8 @@ fn config_error_file(error: &extensions::Error) -> Option<std::path::PathBuf> {
         | config::ConfigError::Io { file, .. }
         | config::ConfigError::Unsynced { file, .. }
         | config::ConfigError::NotPlain { file, .. }
-        | config::ConfigError::Refused { file, .. } => Some(file.clone()),
+        | config::ConfigError::Refused { file, .. }
+        | config::ConfigError::RoleNeedsModel { file, .. } => Some(file.clone()),
         config::ConfigError::WrongType { source_name, .. }
         | config::ConfigError::DuplicateExtension { source_name, .. } => {
             // A manifest or provider shape error carries its file as
