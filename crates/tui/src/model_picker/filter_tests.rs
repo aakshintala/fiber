@@ -163,3 +163,9 @@ fn a_name_matches_by_the_same_word_rule() {
     assert!(!matches_name("openai", "op zz"), "every word must match");
     assert!(!matches_name("openai", "x"));
 }
+
+#[test]
+fn a_provider_slash_id_reference_matches() {
+    let entry = entry("openai", "gpt-5.6", None);
+    assert!(matches(&entry, "openai/gpt-5.6"));
+}
