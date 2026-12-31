@@ -814,3 +814,37 @@ fn a_running_calls_group_line_counts_up_with_the_clock() {
         .unwrap_or_else(|| panic!("no group line: {rows:#?}"));
     assert!(group.contains("25s"), "{rows:#?}");
 }
+
+#[test]
+fn a_running_group_asks_for_its_next_second_before_the_working_line() {
+    let clock = FakeClock::new();
+    let origin = clock.origin();
+    let mut app = app();
+    fed(&mut app, json!({"state": "streaming"}));
+    running(&mut app, WALL);
+    // The group starts half a second after the turn, so its next whole
+    // second falls before the working line's.
+    let mut seq = 0;
+    for (kind, action, payload) in [
+        ("step_started", None, json!({})),
+        (
+            "tool_call_requested",
+            Some("a_t"),
+            json!({"name": "shell", "arguments": {"command": "sleep 25"}}),
+        ),
+    ] {
+        app.on_line(seq_line(kind, action, payload, WALL + 500, Seq(seq)));
+        seq += 1;
+    }
+    // Reduced motion stops the 120 ms frame ticks, which would wake first,
+    // and keeps the wall-second asks.
+    app.set_reduced_motion(true);
+    app.set_now(origin, WALL + 25_000);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buf, None);
+    assert_eq!(
+        app.take_wake(),
+        origin.checked_add(Duration::from_millis(500))
+    );
+}

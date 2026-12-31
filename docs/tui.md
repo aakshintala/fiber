@@ -1845,8 +1845,9 @@ the banner above.
   and the calls after it start a new group below it. The asking call and its
   count stay in the group above its answers. Collapsed, it is one line: what was done by kind ("Read 34 files,
   searched 84 patterns, edited 24 files +175 −83, ran 9 commands"), how many
-  times the model thought, and how long it took. While it runs, the line shows
-  the calls in flight. A call the model is still emitting shows its raw
+  times the model thought, and how long it took. While it runs, its duration counts
+  up each second from the group's first event, and the line shows the calls in
+  flight. A call the model is still emitting shows its raw
   argument text from `tool_call_arguments_delta`, because arguments are parsed
   only once the call finishes streaming (`docs/events.md`). The counts of changed lines come from
   `tool_call_completed`'s `changes`.

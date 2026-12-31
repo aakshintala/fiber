@@ -177,6 +177,10 @@ enum DrawMode {
 struct Pending {
     failures: Vec<(PageKey, String, Failure)>,
     notices: Vec<(String, String)>,
+    /// Wall moments (Unix ms) a painted row asked to be drawn at, such
+    /// as a running group's next second; the frame folds them into its
+    /// wake.
+    wall_dues: Vec<u64>,
 }
 
 /// Successful entries are local; speculative draws share only failure state.
@@ -944,6 +948,17 @@ impl Cache {
     /// Selection notices have no page lifetime and are already deduplicated.
     pub(crate) fn queue_notice(&self, notice: (String, String)) {
         support::lock(&self.pending).notices.push(notice);
+    }
+
+    /// Asks for a frame at the wall moment `ms` (Unix milliseconds). The
+    /// frame takes these after its draw and folds them into its wake.
+    pub(crate) fn note_wall_due(&self, ms: u64) {
+        support::lock(&self.pending).wall_dues.push(ms);
+    }
+
+    /// The wall moments asked for since the last take.
+    pub(crate) fn take_wall_dues(&self) -> Vec<u64> {
+        std::mem::take(&mut support::lock(&self.pending).wall_dues)
     }
 
     /// Only displayed owners may prune shared failures for this exact page.

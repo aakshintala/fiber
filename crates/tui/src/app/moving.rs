@@ -64,6 +64,9 @@ impl App {
         for (last, interval) in self.pages().ext.cache.anim_dues() {
             self.motion.ask_animate(last, interval);
         }
+        for wall in self.pages().ext.cache.take_wall_dues() {
+            self.motion.ask_wall(wall);
+        }
     }
 
     /// Whether spinners, the glimmer and the pulse stay still. Home sets
