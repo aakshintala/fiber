@@ -3005,10 +3005,12 @@ impl App {
     /// preview a page of its visible rows; `false` when the key goes on
     /// (`docs/tui.md`, "Keys").
     pub(crate) fn scroll_panel_preview(&mut self, key: &Key) -> bool {
-        let up = match key {
-            Key::PageUp => true,
-            Key::PageDown => false,
-            _ => return false,
+        let up = if *key == Key::PageUp {
+            true
+        } else if *key == Key::PageDown {
+            false
+        } else {
+            return false;
         };
         let width = self.screen.width();
         let room = usize::from(self.screen.height());

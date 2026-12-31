@@ -147,7 +147,7 @@ impl Layout {
     fn place(&self, line: usize, area: Rect) -> Option<(Rect, usize)> {
         let start: usize = self.rows.iter().take(line).sum();
         let next = start.saturating_add(*self.rows.get(line)?);
-        let region = self.regions[usize::from(line >= self.preview)];
+        let region = *self.regions.get(usize::from(line >= self.preview))?;
         let window = region.start.saturating_add(region.skip);
         let end = window.saturating_add(region.shown);
         let first = start.max(window);
