@@ -50,11 +50,12 @@ A repository's `.fiber/config.json` sets `"model":
 Databricks model, unless the person's `projects/<key>/config.json` sets
 another, or they pass `-c model=...` for one run.
 
-`fiber config set` cannot unset a key: `null` removes only `hub.port`. To unset
-`model`, `tui.theme` or a `roles."<name>"` entry, delete its key from the file
-of the layer that sets it (`config.json`, `.fiber/config.json` or
-`projects/<key>/config.json`). The layers below it then decide, and with none
-setting it, the built-in default applies.
+`fiber config set` cannot unset a key: `null` removes only `hub.port`, and is
+refused for every other key whose type has no null, such as `compaction.tokens`.
+To unset `model`, `tui.theme`, `compaction.tokens` or a `roles."<name>"` entry,
+delete its key from the file of the layer that sets it (`config.json`,
+`.fiber/config.json` or `projects/<key>/config.json`). The layers below it then
+decide, and with none setting it, the built-in default applies.
 
 Objects merge key by key, so a layer changes only the keys it names. Any other
 value, a list included, replaces the one below it. Each entry under a provider's
@@ -510,7 +511,10 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
+came from. It takes no `-c`, so it never prints a run's override. For an
+object merged across layers, the source named is the highest layer holding any
+part of it; a key none of the layers set reads from the built-in default, which
+the line does not name. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
 it writes anything. It refuses `keys."<action>"` for an action id that is not

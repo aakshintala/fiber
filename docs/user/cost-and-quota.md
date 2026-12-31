@@ -32,7 +32,7 @@ That `-c` value lasts for this process only; a later resume restores the one the
 
 Where quota comes from, and what the model sees, is [Quota](../model-routing.md) and [Provider quota](../tools.md). In 1.0.0, ChatGPT/codex reports percent used for its primary and secondary windows, with reset times. OpenCode Go (`opencode-go`) reports percent used for its rolling, weekly and monthly windows, also with reset times; OpenCode Zen and muse report no quota. OpenRouter reports remaining credit and its limit for a key with a limit; a key without one reports no quota.
 
-When a window crosses `quota.notice_at` percent used (default 80), one line naming the provider, credential label and window goes into the model's next turn input. It includes the reset time when the provider reports one.
+When a window crosses `quota.notice_at` percent used (default 80), one line naming the provider, credential label and window goes into the model's next turn input. It includes the reset time when the provider reports one. `quota.notice_at` is a number from 0 to 100; `fiber config set` refuses a value outside it.
 
 ## Seeing it yourself
 
