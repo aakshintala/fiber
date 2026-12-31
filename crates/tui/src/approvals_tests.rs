@@ -2600,27 +2600,27 @@ fn delegate_spawn_and_session_message_panels_show_what_they_send() {
     assert!(
         spawn.contains("delete the old logs")
             && spawn.contains("yolo")
+            && message.contains(S_B)
             && message.contains("please stop the build"),
         "spawn panel:\n{spawn}\nmessage panel:\n{message}"
     );
 }
 
 #[test]
-fn a_long_session_message_is_cut_so_the_choices_stay_near() {
-    let queue = folded(&[
-        call(
-            S_A,
-            "a_1",
-            "session_message",
-            json!({"id": S_B, "text": "stop\n".repeat(500)}),
-        ),
-        request(S_A, "a_1", "r_1", json!({"step": "approval"})),
-    ]);
-    let lines = panel(&queue);
-    let row = lines
-        .iter()
-        .find(|line| line.starts_with("session_message "));
-    let row = row.expect("the tool row");
-    assert!(row.contains("stop stop") && row.ends_with('…'), "{row}");
-    assert!(row.chars().count() <= 3 * 80, "{row}");
+fn a_long_prompt_or_message_is_cut_so_the_choices_stay_near() {
+    let long = "stop\n".repeat(500);
+    for (tool, arguments) in [
+        ("delegate_spawn", json!({"prompt": long})),
+        ("session_message", json!({"id": S_B, "text": long})),
+    ] {
+        let queue = folded(&[
+            call(S_A, "a_1", tool, arguments),
+            request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+        ]);
+        let lines = panel(&queue);
+        let row = lines.iter().find(|line| line.starts_with(tool));
+        let row = row.expect("the tool row");
+        assert!(row.contains("stop stop") && row.ends_with('…'), "{row}");
+        assert!(row.chars().count() <= 3 * 80, "{row}");
+    }
 }
