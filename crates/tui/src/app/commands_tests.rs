@@ -287,6 +287,19 @@ fn reload_sends_reload_without_args() {
 }
 
 #[test]
+fn a_successful_reload_shows_a_notice() {
+    let mut app = attached();
+    let lines = sent(enter(&mut app, "/reload"));
+    let id = lines[0]["id"].clone();
+    app.on_line(session_line(
+        "reloaded",
+        json!({"servers": {"kept": [], "restarted": [], "started": [], "stopped": []}, "extensions": []}),
+    ));
+    app.on_line(session_line("command_accepted", json!({"command_id": id})));
+    assert_eq!(app.notices().len(), 1, "a successful /reload says nothing");
+}
+
+#[test]
 fn sandbox_sends_its_enabled_bool() {
     for (text, enabled) in [
         ("/sandbox on", true),
