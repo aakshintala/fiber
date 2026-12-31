@@ -414,6 +414,10 @@ pub(crate) struct PanelState {
     finished: BTreeMap<JobId, Outcome>,
     ended: BTreeMap<JobId, u64>,
     last: BTreeMap<JobId, FinishedFigures>,
+    /// Each delegate run's start and spend from the parent's log, for a
+    /// terminal that never held the delegate's status.
+    run_started: BTreeMap<JobId, u64>,
+    run_spend: BTreeMap<JobId, (Option<f64>, f64)>,
     jobs_open: bool,
     due: bool,
     asked: Option<String>,
@@ -547,6 +551,8 @@ impl PanelState {
                         self.finished.remove(&started.job_id);
                         self.ended.remove(&started.job_id);
                         self.last.remove(&started.job_id);
+                        self.run_started.remove(&started.job_id);
+                        self.run_spend.remove(&started.job_id);
                         if started.kind == Some(JobKind::Detached) {
                             self.detached.insert(started.job_id.clone());
                         } else {
@@ -557,11 +563,16 @@ impl PanelState {
                 }
                 contract::events::section_kinds::JobKind::DelegateStarted => {
                     if let Some(started) = super::read!(envelope, DelegateStarted) {
+                        self.run_started.insert(started.job_id.clone(), envelope.ts);
                         self.delegates.insert(started.job_id.clone(), started);
                     }
                 }
                 contract::events::section_kinds::JobKind::DelegateFinished => {
                     if let Some(done) = super::read!(envelope, contract::events::DelegateFinished) {
+                        self.run_spend.insert(
+                            done.job_id.clone(),
+                            (done.usage.cost, done.usage.subscription_cost),
+                        );
                         self.ended.insert(done.job_id, envelope.ts);
                     }
                 }
@@ -1000,21 +1011,30 @@ impl PanelState {
 
     /// The finished delegate's source start and end timestamps, when known.
     fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
-        let started = self.last.get(job)?.started;
+        let started = self
+            .last
+            .get(job)
+            .map(|last| last.started)
+            .or_else(|| self.run_started.get(job).copied())?;
         let ended = *self.ended.get(job)?;
         Some((started, ended))
     }
 
-    /// The finished delegate's calls and elapsed milliseconds, when known.
-    pub(crate) fn finished_figures(&self, job: &JobId) -> Option<(u64, u64)> {
-        let calls = self.last.get(job)?.calls;
+    /// The finished delegate's calls, when a status reported them, and
+    /// elapsed milliseconds, when known.
+    pub(crate) fn finished_figures(&self, job: &JobId) -> Option<(Option<u64>, u64)> {
+        let calls = self.last.get(job).map(|last| last.calls);
         let (started, ended) = self.finished_times(job)?;
         Some((calls, ended.saturating_sub(started)))
     }
 
-    /// The finished delegate's last reported billed and subscription totals.
+    /// The finished delegate's last reported billed and subscription totals,
+    /// else its run's totals from `delegate_finished`.
     pub(crate) fn finished_cost(&self, job: &JobId) -> Option<(Option<f64>, f64)> {
-        self.last.get(job)?.spend
+        self.last
+            .get(job)
+            .and_then(|last| last.spend)
+            .or_else(|| self.run_spend.get(job).copied())
     }
 
     /// Finished delegates in job start order, each with its job's

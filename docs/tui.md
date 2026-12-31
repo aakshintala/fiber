@@ -647,7 +647,10 @@ cut with "…". The cards draw:
   both zero totals show `$0.00`, and unknown billed spend with zero
   subscription spend shows no cost. A finished delegate keeps its last
   reported spend. Spend comes from each delegate's `session_status` over a
-  `summary` connection.
+  `summary` connection. A terminal that never received one for a finished
+  delegate takes the elapsed time and spend from the parent's log: from
+  `delegate_started` to the finish, and the run's totals in
+  `delegate_finished`. It shows no calls figure.
 - **Jobs.** "N running" in `attention` while one runs, then a dim "▸".
 - **Quota.** "extension" dim in the title. Each limit is its name dim with
   the share left right-aligned, and a bar of ▆ under it: `accent` at 25%
@@ -682,8 +685,8 @@ and `usage_recorded` lines. A value the delegate has not sent yet reads
 the unknown form above for it — a blank workspace, model and branch, an
 empty bar, dim dashes — never the attached session's. A finished
 delegate's view keeps its last status, every row dim, with the items
-outcome (`completed`, `failed` or `cancelled`) beside the permission
-mode; without a stored status it shows the delegate's calls and elapsed
+outcome (`completed`, `failed` or `cancelled`) after the permission
+mode and " · "; without a stored status it shows the delegate's calls and elapsed
 time instead. Esc returns the card to the attached session.
 
 The context bar is drawn against the window `session_status` reports and
@@ -808,8 +811,9 @@ extension renderer supplies the body. The views are:
   key bound to `interrupt_turn`, or " · click to interrupt" with none): a click
   on either interrupts the delegate's turn, not the delegate. Both disappear
   while the delegate is idle or finished. The footer's "Esc close" label
-  closes the view; the transcript ends above it. The input box's hint reads
-  "steering goes to ◆ <description>", dim. A delegate that has not bound its
+  closes the view; the transcript ends above it. While the delegate
+  runs, the input box's hint reads "steering goes to ◆ <description>", dim. A
+  delegate that has not bound its
   socket yet answers `session_not_found`; while its parent lists it running,
   the terminal asks again every 500 ms.
 
@@ -823,7 +827,7 @@ extension renderer supplies the body. The views are:
   command appears once, in the breadcrumb. A delegate or job that has
   finished opens the same view read-only: its status shows the outcome
   (`completed`, `failed` or `cancelled`) and the transcript is the replay of
-  its log; Enter keeps the finished notice instead of steering.
+  its log; a finished delegate's input box shows no hint, and Enter keeps the finished notice instead of steering.
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
@@ -834,7 +838,7 @@ keep the attached session's. A value the delegate has not sent yet reads
 its unknown form there too, never the attached session's: a blank model
 and branch, an empty context bar, dim dashes for the figures, and no
 cost segment until its status lands. A finished delegate's card keeps
-its last status, dim, with the outcome beside the permission mode;
+its last status, dim, with the outcome after the permission mode and " · ";
 without a stored status it shows the delegate's calls and elapsed time
 instead.
 - **A job running under a pseudo-terminal** has a live view of its screen. The
