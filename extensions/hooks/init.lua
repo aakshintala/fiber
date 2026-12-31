@@ -144,15 +144,9 @@ local function run_watcher(name, command, args)
 end
 
 local function register_watcher(name, entry)
-  -- No timeout: `fiber.watch` cannot name the entry, so refuse through
-  -- `fiber.hook` with the field as the point, leaving a notice that names
-  -- the entry and `timeout`, and the rest register (`docs/extensions.md`,
-  -- "Hooks declared in configuration"). Any other invalid field is
-  -- refused by `fiber.watch` itself.
-  if entry.timeout == nil then
-    fiber.hook("timeout", { entry = name })
-    return
-  end
+  -- `fiber.watch` refuses an entry with no `timeout` or another invalid
+  -- field itself, and its notice names the entry and the field; the rest
+  -- register (`docs/extensions.md`, "Hooks declared in configuration").
   fiber.watch(entry.watch, {
     timeout = entry.timeout,
     entry = name,
