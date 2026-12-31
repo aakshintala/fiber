@@ -245,6 +245,7 @@ fn refreshing_rows_forwards_the_same_snapshot_shadow_notices() {
     .commands_refresh(CommandsRefresh {
         extensions: Arc::new(|| vec![extension("clash", "Extension.", "fiber.test/acme")]),
         replace: Arc::new(move |rows| *stored.lock().unwrap() = rows),
+        replace_skills: Arc::new(|_| {}),
     });
 
     let notices = looped.refresh_commands(&checked.inputs, &checked.found);

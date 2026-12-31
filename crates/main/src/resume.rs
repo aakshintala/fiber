@@ -329,7 +329,6 @@ pub(crate) fn ask_resume(
         resuming.credential,
         Some(prompt),
         crate::session_command::StartupAdmission::Ask,
-        false,
         clock,
         signals,
         process,
@@ -404,7 +403,7 @@ pub(crate) fn session_resume(
     let dir = log::SessionDir::new(&sessions, &id);
     let admission = crate::session_command::StartupAdmission::for_run(prompt.is_some(), true);
     resume_session(
-        log, handover, &sessions, &dir, id, overrides, credential, prompt, admission, true, clock,
+        log, handover, &sessions, &dir, id, overrides, credential, prompt, admission, clock,
         signals, process,
     )
 }
@@ -429,7 +428,6 @@ fn resume_session(
     credential: Option<String>,
     prompt: Option<String>,
     admission: crate::session_command::StartupAdmission,
-    enter_present: bool,
     clock: Arc<dyn contract::clock::Clock>,
     signals: &Arc<doors::Signals>,
     process: &crate::startup::Process,
@@ -471,45 +469,28 @@ fn resume_session(
         };
         return ask_failed(Failure::from(error.failure));
     }
-    let mut held =
-        match enter_worktree(recorded, &home, &id, &clock, signals, &reads, enter_present) {
-            Ok(held) => held,
-            Err(error) => {
-                drop(log);
-                let isolation = error.isolation;
-                return finish(
-                    move || {
-                        if let Some(isolation) = isolation {
-                            isolation.end();
-                        }
-                    },
-                    Err(Failure::from(error.failure)),
-                    |failure| crate::session_command::report(signals, failure),
-                );
-            }
-        };
-    // A recreated worktree is the session's workspace: configuration
-    // reads from there, as a new session's does. A kept worktree keeps
-    // the launch directory, as today.
-    // The create line's opener is taken before the hold is rebuilt, so
-    // the later `resumed_session` opens the same slot `end` reads.
-    let mut opened: Option<doors::WorktreeOpener> = None;
-    if let Held::Made(isolation) = held {
-        opened = Some(isolation.opener());
-        let path = isolation.path().to_path_buf();
-        if let Err(source) = std::env::set_current_dir(&path) {
+    let mut held = match enter_worktree(recorded, &home, &id, &clock, signals, &reads) {
+        Ok(held) => held,
+        Err(error) => {
             drop(log);
+            let isolation = error.isolation;
             return finish(
-                move || isolation.end(),
-                Err(failed(
-                    ErrorCode::IoFailed,
-                    format!("{}: {}.", path.display(), source.kind()),
-                )),
+                move || {
+                    if let Some(isolation) = isolation {
+                        isolation.end();
+                    }
+                },
+                Err(Failure::from(error.failure)),
                 |failure| crate::session_command::report(signals, failure),
             );
         }
-        held = Held::Made(isolation);
-    }
+    };
+    // The create line's opener is taken before the hold is rebuilt, so
+    // the later `resumed_session` opens the same slot `end` reads.
+    let opened = match &mut held {
+        Held::Made(isolation) => Some(isolation.opener()),
+        Held::Nothing | Held::Shared { .. } => None,
+    };
     let identity_check = match start_identity_check(dir, recorded_workspace.as_deref()) {
         Ok(check) => check,
         Err(source) => {
@@ -639,9 +620,7 @@ fn resumed_session(
     // The per-run layer first (`--model`, then `-c model=`), then the
     // recorded model, then configuration's default. A
     // model that no longer resolves fails here, before any session line is
-    // written. Configuration and the project key still come from the launch
-    // directory; the workspace is the first `session_started`'s, wherever
-    // the resume runs. The recorded thinking level is read before `folded`
+    // written. The recorded thinking level is read before `folded`
     // moves into `Loop::resume`.
     let recorded_thinking = folded
         .thinking
@@ -658,6 +637,15 @@ fn resumed_session(
     };
     let seed = chain_seed(&log::history(dir.path()).map_err(|error| failed(error.code(), error))?)
         .map_err(|error| failed(error.code(), error))?;
+    // The session runs in its recorded workspace, wherever the resume was
+    // started (`docs/state.md`): everything that reads the current
+    // directory from here on reads it there.
+    std::env::set_current_dir(&folded.workspace).map_err(|source| {
+        failed(
+            ErrorCode::IoFailed,
+            format!("{}: {}.", folded.workspace, source.kind()),
+        )
+    })?;
     let (home, workspace) = crate::startup::startup()?;
     let sources = config::Sources {
         home,
@@ -1161,7 +1149,6 @@ fn enter_worktree(
     clock: &Arc<dyn contract::clock::Clock>,
     signals: &Arc<doors::Signals>,
     reads: &Arc<crate::switch::Reads>,
-    enter_present: bool,
 ) -> Result<Held, doors::RecreateError> {
     let Some(worktree) = recorded else {
         return Ok(Held::Nothing);
@@ -1199,7 +1186,7 @@ fn enter_worktree(
                     },
                 ) {
                     Ok(doors::Recreated::Made(isolation)) => Ok(Held::Made(isolation)),
-                    Ok(doors::Recreated::Present(shared)) => enter(path, shared, enter_present),
+                    Ok(doors::Recreated::Present(shared)) => Ok(Held::Shared { _shared: shared }),
                     Err(tools::Registering::Create(error)) => Err(error),
                     Err(tools::Registering::Protect(cause)) => Err(doors::RecreateError {
                         failure: doors::SessionError::Forwarded(failed(
@@ -1215,40 +1202,13 @@ fn enter_worktree(
             None => Ok(Held::Nothing),
         },
         Ok(_) | Err(_) => match doors::share(path) {
-            Ok(shared) => enter(path, shared, enter_present),
+            Ok(shared) => Ok(Held::Shared { _shared: shared }),
             Err(failure) => Err(doors::RecreateError {
                 failure,
                 isolation: None,
             }),
         },
     }
-}
-
-/// Enters a present worktree: both arms the hub's launch directory can
-/// meet, the recreation's Present result and a path present at the
-/// metadata check. On the hub path the process runs in the worktree, as a
-/// made one does; `ask --resume` keeps the launch directory. A path that
-/// vanished after the claim fails with
-/// the made arm's sentence and no isolation: the share drops with it.
-#[allow(
-    clippy::result_large_err,
-    reason = "the caller matches the isolation out of the error by value"
-)]
-fn enter(
-    path: &Path,
-    shared: doors::Shared,
-    enter_present: bool,
-) -> Result<Held, doors::RecreateError> {
-    if enter_present && let Err(source) = std::env::set_current_dir(path) {
-        return Err(doors::RecreateError {
-            failure: doors::SessionError::Forwarded(failed(
-                ErrorCode::IoFailed,
-                format!("{}: {}.", path.display(), source.kind()),
-            )),
-            isolation: None,
-        });
-    }
-    Ok(Held::Shared { _shared: shared })
 }
 
 /// Ends the isolation, then answers the resume's result: a signal
