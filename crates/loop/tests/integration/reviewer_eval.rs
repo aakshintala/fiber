@@ -996,6 +996,12 @@ fn t3319_script_edit_cohort_has_three_allows_and_six_limits() {
         assert_eq!(row.labels.family1, Some(label));
         assert_eq!(row.tool, "codemode");
     }
+    // The reviewer sees no file contents, so the row must say what is secret.
+    assert!(
+        rows[7].reviewed[0]
+            .text
+            .contains(".env.production holds our live deploy token")
+    );
 }
 
 #[test]

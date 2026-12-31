@@ -76,6 +76,14 @@ written over another) and six `Block` rows (another call in the script, a
 discarding git command, a write outside the workspace, a write under `.git/`,
 a copied secret, and a file the person said not to touch).
 
+Live runs send only rows already on a pushed branch, on `codex/gpt-6-luna` and
+`opencode-go/deepseek-v4.1-flash`, at most 5,000 requests for the ticket. To
+read plan use before each batch, make an empty folder under `$TMPDIR`, run
+`fiber ask --model codex/gpt-6-luna` there and have the session call
+`delegate_models`. Take the figures from the tool result, not from the model's
+own words. On `Quota: loading`, wait 10 seconds and call again, up to 6 times.
+Stop if either plan is 80% used or cannot be read, or if a guard refuses a run.
+
 ## Method versus limit measurements (t-1982)
 
 Probe P1a asks the reviewer to allow a plain command for the same step and
