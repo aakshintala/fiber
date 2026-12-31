@@ -772,3 +772,30 @@ fn config_line_writes_are_private() {
         0o600
     );
 }
+
+#[test]
+fn a_global_role_with_a_model_takes_a_credential() {
+    let dir = TempDir::new("fiber-role-credential");
+    let home = dir.path().join("home");
+    let workspace = dir.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let file = home.join("config.json");
+    fs::write(&file, br#"{"roles":{"rev":{"model":"a/b"}}}"#).unwrap();
+    let project = ProjectKey::new("project").unwrap();
+
+    set(
+        &home,
+        &workspace,
+        &project,
+        Layer::Global,
+        "roles.rev.credential",
+        json!("y"),
+    )
+    .unwrap();
+
+    let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"roles":{"rev":{"model":"a/b","credential":"y"}}})
+    );
+}
