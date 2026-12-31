@@ -1775,6 +1775,11 @@ writing settings, rules or sign-in rows, gets 10 seconds. With no answer by
 then it fails as a lost connection, and a late answer is discarded by its id,
 so a stalled hub can't freeze the screen or input.
 
+The terminal sends no heartbeat, so a link that goes silent without closing
+shows as connected. Only a request it waits on can find the silence: that
+request fails as a lost connection after 10 seconds, and the terminal shows
+the banner above.
+
 ## The conversation
 
 ### Turns

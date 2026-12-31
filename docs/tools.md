@@ -1452,7 +1452,8 @@ entry, an unparseable read-only line or a malformed table fails before the
 confirm. The confirm never suspends: the person is already deciding. On yes
 the call writes the files of the layers that changed and names each written file with its
 added and removed counts; on no, or when nothing changed, it reports
-`unchanged` and writes nothing. A declined confirm is the single line
+`unchanged` and writes nothing. A "no" is `unchanged`, never `declined`. A
+confirm the person cancels, instead of answering, is the single line
 `declined`.
 
 The tool needs the person's confirm, so in a program-driven session it
