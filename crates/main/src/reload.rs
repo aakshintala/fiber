@@ -539,6 +539,7 @@ impl State {
         let run = |command: &mut std::process::Command, timeout: std::time::Duration| {
             reads.credential(command, timeout, &*clock)
         };
+        providers.set_placeholder_environment(crate::placeholders::environment());
         let lookup = crate::placeholders::lookup(&self.sources.home, &providers, clock.as_ref());
         // Join the reload's stale provider discovery before composition:
         // no detached `refresh_lists` here, or the catalogue this reload

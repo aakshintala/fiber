@@ -109,8 +109,8 @@ pub use manage::{Item, MovedTag, Plan, ProcessCheck, Request, plan, plan_with_re
 pub use oauth::{Browser, SystemBrowser};
 pub use prepare::{Observe, platform};
 pub use providers::{
-    Model, ProviderDiscoveryNotice, Providers, START_ONLY, StartedRefresh, Unconfigured,
-    UnconfiguredModel, leave_out_invalid, leave_out_omitted, refresh_lists,
+    Environment, Model, ProviderDiscoveryNotice, Providers, START_ONLY, StartedRefresh,
+    Unconfigured, UnconfiguredModel, leave_out_invalid, leave_out_omitted, refresh_lists,
 };
 pub use providers::{closest_refs, distance, roles_line};
 pub use release::Release;

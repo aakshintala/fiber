@@ -156,13 +156,28 @@ pub(super) fn fill(template: &str, lookup: &Lookup<'_>) -> Result<Filled, Config
     Ok(Filled::Url(out))
 }
 
+/// Whose environment an absent variable is read from, for the wording of
+/// the notice. A hub-spawned session and `fiber models` read the hub's
+/// (`docs/model-routing.md`, "A per-account host"); a session started in
+/// process by `fiber ask` reads its caller's, so the notice names that and
+/// offers no hub refresh.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Environment {
+    /// The hub's environment: a refresh of the hub's captured one fixes it.
+    #[default]
+    Hub,
+    /// The environment of the process that started Fiber in process.
+    Caller,
+}
+
 /// The `model_unconfigured` notice for model `id` of `provider`, whose
 /// placeholder `name` has no value. It names the setting, the login
 /// that asks for it when `login` is set, and the config file that holds
 /// the answer — never the value. `login` is unset for a provider whose
 /// data declares `credential_label`: its `fiber login` would store a key it
-/// never reads (`docs/model-routing.md`, "A per-account host"). An absent environment fallback adds the hub-side refresh:
-/// the fallback is read in the hub's environment, so a newly exported
+/// never reads (`docs/model-routing.md`, "A per-account host"). An absent
+/// environment fallback names `environment` as the place it is read from;
+/// the hub's wording adds the hub-side refresh, since a newly exported
 /// variable needs `fiber hub refresh` before the list sees it. A
 /// present-but-invalid value reads the same as unset: the setting or
 /// variable already says something, so only the login and config file
@@ -174,34 +189,50 @@ pub(super) fn unconfigured(
     name: &str,
     env: Option<&str>,
     login: bool,
+    environment: Environment,
 ) -> Notice {
     let subject = format!("The model `{provider}/{id}` needs");
     Notice {
         code: ErrorCode::ModelUnconfigured,
-        message: unset_message(&subject, "its", provider, extension, name, env, login),
+        message: unset_message(
+            &subject,
+            "its",
+            provider,
+            extension,
+            name,
+            env.map(|var| (var, environment)),
+            login,
+        ),
         extension: Some(extension.to_owned()),
     }
 }
 
 /// The message for a placeholder `name` of `provider` with no value:
-/// `subject`, the setting and the base URL `its` names, the hub's
-/// environment when `env` names a variable, then the remedies, as
-/// [`unconfigured`] describes them.
+/// `subject`, the setting and the base URL `its` names, the environment
+/// variable `fallback` names and where it is read from, then the remedies,
+/// as [`unconfigured`] describes them.
 fn unset_message(
     subject: &str,
     its: &str,
     provider: &str,
     extension: &str,
     name: &str,
-    env: Option<&str>,
+    fallback: Option<(&str, Environment)>,
     login: bool,
 ) -> String {
     let mut message =
         format!("{subject} the setting `{name}` for {its} base URL, which has no value");
-    if let Some(var) = env {
-        message.push_str(&format!(
-            ", and `{var}` is not set in the hub's environment (your login shell)"
-        ));
+    if let Some((var, environment)) = fallback {
+        match environment {
+            Environment::Hub => message.push_str(&format!(
+                ", and `{var}` is not set in the hub's environment (your login shell)"
+            )),
+            Environment::Caller => {
+                message.push_str(&format!(
+                    ", and `{var}` is not set in the caller's environment"
+                ));
+            }
+        }
     }
     let dir = config::dir_name(extension);
     if login {
@@ -213,8 +244,14 @@ fn unset_message(
             ". Set `{name}` in `config/{dir}.json` in Fiber home"
         ));
     }
-    if env.is_some() {
-        message.push_str(", or export it in your shell profile and run `fiber hub refresh`");
+    if let Some((_, environment)) = fallback {
+        match environment {
+            Environment::Hub => {
+                message
+                    .push_str(", or export it in your shell profile and run `fiber hub refresh`");
+            }
+            Environment::Caller => message.push_str(", or export it in the caller's environment"),
+        }
     }
     message.push('.');
     message
@@ -302,7 +339,7 @@ impl Unconfigured {
                 provider,
                 &self.extension,
                 &self.setting,
-                self.variable.as_deref(),
+                self.variable.as_deref().map(|var| (var, Environment::Hub)),
                 self.login,
             ),
             extension: Some(self.extension.clone()),

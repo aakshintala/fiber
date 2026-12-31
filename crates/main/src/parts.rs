@@ -464,8 +464,9 @@ fn parts_inner(
         diag.debugging()
             .then(|| Arc::clone(&diag) as Arc<dyn contract::diag::DebugLog>),
     );
-    let (providers, notices) =
+    let (mut providers, notices) =
         Providers::load_repository(&home, &config, &set).map_err(|e| failed(e.code(), e))?;
+    providers.set_placeholder_environment(placeholders::environment());
     let mut model_snapshot = diag
         .debugging()
         .then(|| provider_model_snapshot(&providers));
