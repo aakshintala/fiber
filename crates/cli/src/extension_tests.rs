@@ -555,6 +555,36 @@ fn scoped_install_writes_keys_before_commit_and_other_commands_keep_them() {
 }
 
 #[test]
+fn plain_install_of_a_project_scoped_extension_names_the_enable_command() {
+    fakes::within(
+        "plain install of a scoped extension",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            let setup = Setup::new();
+            let source = setup.source("acme", &manifest("acme"), &[]);
+            assert_eq!(
+                scoped_install(&setup, &source, false, &mut Unread).unwrap(),
+                0
+            );
+            let (err, got) = run_install(
+                &setup.home(),
+                Request::Path(source),
+                &Origin::github(),
+                false,
+                &mut Unread,
+            );
+            assert_eq!(got.unwrap(), 0, "{err}");
+            let command = "fiber config set extensions.\"acme\".enabled true";
+            assert_eq!(
+                err.lines().filter(|line| line.contains(command)).count(),
+                1,
+                "{err}"
+            );
+        },
+    );
+}
+
+#[test]
 fn existing_installs_keep_global_state_and_fresh_installs_replace_stale_keys() {
     fakes::within(
         "scoped freshness configuration",
