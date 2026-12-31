@@ -1600,3 +1600,71 @@ fn a_delegate_end_during_the_rewind_stop_wait_is_hooked_in_full_and_artifacted()
     assert!(held.contains("[redacted]"));
     assert!(!held.contains("TOKEN-1234"), "the file holds no token");
 }
+
+#[test]
+fn a_job_stopped_by_a_fork_at_the_end_is_no_orphan_when_the_new_session_resumes() {
+    let session = run_a_with_id(A_ID);
+    session
+        .log
+        .append(
+            &Event::JobStarted(JobStarted {
+                job_id: JobId("j_stopped".into()),
+                tool: None,
+                extension: None,
+                description: "running".into(),
+                output_path: "jobs/j_stopped".into(),
+                pgid: None,
+                start_time: None,
+                kind: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    // `/fork` takes the end of the log as its point, then stops the job.
+    let point = log::read(&session.dir)
+        .unwrap()
+        .last()
+        .unwrap()
+        .seq
+        .unwrap();
+    session
+        .log
+        .append(
+            &Event::JobCompleted(JobCompleted {
+                job_id: JobId("j_stopped".into()),
+                status: Outcome::Cancelled,
+                error: None,
+                process: None,
+                output_tail: None,
+                notice: None,
+                changed_by: None,
+                protected_paths: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+    let from = Point {
+        session_id: SessionId::parse(A_ID).expect("canonical session ID"),
+        seq: point,
+        project: None,
+    };
+    let (b, tx, dir) = resume_b(&session, B_ID2, Some(from), None);
+    // `run` writes the orphan ends before its first turn.
+    drop(tx);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(b.run().result.is_ok()).unwrap());
+    assert!(
+        Deadline::after(DEADLINE)
+            .recv(&finished)
+            .expect("the run ended in time")
+    );
+    let completed: Vec<_> = log::read(&dir)
+        .unwrap()
+        .into_iter()
+        .filter(|line| line.kind() == EventKind::JobCompleted)
+        .map(|line| line.payload)
+        .collect();
+    assert!(completed.is_empty(), "the stopped job is marked: {completed:?}");
+}
