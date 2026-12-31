@@ -944,6 +944,7 @@ impl App {
             Vec::new()
         };
         outgoing.extend(self.poll_mcp_progress());
+        outgoing.extend(self.poll_login_url());
         outgoing
     }
 
@@ -952,6 +953,7 @@ impl App {
         self.settle();
         let mut outgoing = self.find_outgoing();
         outgoing.extend(self.poll_mcp_progress());
+        outgoing.extend(self.poll_login_url());
         outgoing
     }
 
