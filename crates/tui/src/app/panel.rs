@@ -675,6 +675,23 @@ impl PanelState {
         })
     }
 
+    /// The delegate's context tokens: its `usage_recorded` context once
+    /// that is the latest, else its status context, else its usage
+    /// context. A finished delegate opened from its log has no status
+    /// (`session_status` is never logged), so the usage context shows.
+    /// The Session status card and the input box row both read this.
+    pub(crate) fn delegate_context_tokens_for(&self, session: &SessionId) -> Option<u64> {
+        let status_context = self
+            .delegate_status_for(session)
+            .and_then(|status| status.context.as_ref())
+            .map(|context| context.tokens);
+        match self.delegate_usage_for(session) {
+            Some(usage) if usage.context_is_latest => usage.context_tokens,
+            Some(usage) => status_context.or(usage.context_tokens),
+            None => status_context,
+        }
+    }
+
     /// The model the delegate runs on: its latest `session_status`
     /// model first, else its latest `preamble_built` or `model_changed`
     /// model; `None` while neither has landed.
