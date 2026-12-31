@@ -476,7 +476,7 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         &Deadline::after(DEADLINE),
     );
     let reader = BufReader::new(theirs_again);
-    let (_reader, reconnect) = commands_past_mcp_progress(reader, 5, "the reconnect commands");
+    let (_reader, reconnect) = commands_past_mcp_progress(reader, 6, "the reconnect commands");
     assert_eq!(
         command_names(&reconnect),
         BTreeSet::from(["subscribe", "prompt", "feed", "recent", "sessions"])
@@ -493,10 +493,14 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
     assert!(command_at("subscribe") < command_at("prompt"));
     let subscribe = &reconnect[command_at("subscribe")];
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
-    let resent = &reconnect[command_at("prompt")];
-    assert_eq!(resent, &prompt);
-    // The retained draft is still present after reconnect. Ctrl+C clears it,
-    // then quits without a close question because the session exited.
+    // The unanswered first prompt is resent, then the one Enter's draft.
+    let prompts: Vec<_> = reconnect
+        .iter()
+        .filter(|line| line["command"] == "prompt")
+        .collect();
+    assert_eq!(prompts.len(), 2, "{reconnect:?}");
+    assert_eq!(prompts[0], &prompt);
+    assert_eq!(prompts[1]["args"]["content"][0]["text"], "draft text");
     pair.main
         .write_all(&[0x03, 0x03, 0x03])
         .unwrap_or_else(|err| panic!("write: {err}"));

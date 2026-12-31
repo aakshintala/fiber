@@ -1765,7 +1765,10 @@ attached session; it resumes idle and takes nothing until a prompt.
 
 After an explicit `fiber stop`, the attached terminal keeps the conversation
 and draft and shows `Fiber was stopped · send a prompt to start it again`;
-only a prompt starts the hub and resumes the attached session.
+only a prompt starts the hub and resumes the attached session. One Enter does
+both: the prompt stays in the box until the hub answers, then is sent. If the
+draft or the session on screen changed meanwhile, or the hub cannot be reached,
+nothing is sent and the text stays in the box.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the

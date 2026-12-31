@@ -610,16 +610,15 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
         !app.take_stopped_resume_request(),
         "a repeated prompt grants no second attempt"
     );
-    assert_eq!(app.draft(), "draft text", "the prompt remains a draft");
+    assert_eq!(app.draft(), "draft text", "a draft until the hub answers");
 
     let reopened = parsed(&fold(&mut app, hello()));
     assert!(reopened.iter().any(|line| line["command"] == "subscribe"));
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(S_A));
-    assert_eq!(app.draft(), "draft text");
-    let Effect::Send(lines) = app.on_key(Key::Enter, now) else {
-        panic!("the retained draft sends after the session reopens");
-    };
-    assert_eq!(parsed(&lines)[0]["command"], "prompt");
+    assert!(
+        reopened.iter().any(|line| line["command"] == "prompt"),
+        "the one Enter sends the draft after the session reopens"
+    );
     assert_eq!(app.draft(), "");
 
     let mut unrelated = home();
@@ -632,6 +631,23 @@ fn explicit_stop_is_final_only_for_the_attached_session() {
         Some(Duration::from_millis(500)),
         "another session's exit does not suppress reconnect"
     );
+}
+
+#[test]
+fn a_draft_edited_after_enter_is_not_sent_by_the_reconnect() {
+    let mut app = home();
+    linked(&mut app);
+    app.attach(contract::SessionId(S_A.to_owned()));
+    fold(&mut app, exited(S_A));
+    app.disconnected();
+    assert_eq!(enter(&mut app, "hi"), Effect::None);
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(Key::Char('!'), now);
+
+    let reopened = parsed(&fold(&mut app, hello()));
+
+    assert!(reopened.iter().all(|line| line["command"] != "prompt"));
+    assert_eq!(app.draft(), "hi!");
 }
 
 #[test]

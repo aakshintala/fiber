@@ -1437,9 +1437,8 @@ impl App {
             if self.outbox.link == Link::Down
                 && (has_image || !text.trim().is_empty())
                 && shell.is_none()
-                && self.request_stopped_resume()
             {
-                return Effect::None;
+                self.request_stopped_resume();
             }
             return Effect::None;
         }
