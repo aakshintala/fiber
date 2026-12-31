@@ -1357,7 +1357,10 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks.`. The footer
+  `", "`, and `watcher`. With none registered, it says `No hooks.`. Known
+  code bug, not yet filed as an issue: when the person has configured no
+  hooks, the `hooks` extension's own internal hook still appears as a row, so
+  `No hooks.` is not shown. The footer
   is "↑↓ move · PageUp/PageDown move · Esc close". Rows have no body action;
   the `Esc close` label closes the view, and the other footer labels are hints.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
