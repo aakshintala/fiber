@@ -22,9 +22,10 @@ impl Store {
             false => match self.wait_loaded() {
                 Some((labels, failed)) => (labels, failed),
                 // The budget expired or the session shut down with the
-                // loader still unchecked: no label resolved, so every
-                // startup label answers `unreachable` through the failure
-                // mapper, never partial and never empty as complete.
+                // loader still unchecked: no label resolved, so every label
+                // the loader found with a key answers `unreachable` from its
+                // startup snapshot, never partial and never empty as
+                // complete. The request path reads no disk here.
                 None => return self.with_threshold(self.startup_unreachable()),
             },
         };

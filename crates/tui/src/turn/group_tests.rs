@@ -3558,7 +3558,7 @@ fn the_card_entry_carries_the_opened_detail() {
 }
 
 /// Each built-in counts under its own kind: the four session tools
-/// share one count and `delegate_models` counts as a delegate.
+/// share one count and `delegate_models` counts apart from delegates.
 #[test]
 fn kinds_count_each_built_in_under_its_own_field() {
     let call = |id: usize, name: &str, arguments: serde_json::Value| Call {
@@ -3600,9 +3600,41 @@ fn kinds_count_each_built_in_under_its_own_field() {
     assert_eq!(kinds.messaged_delegates, 1);
     assert_eq!(kinds.messaged_sessions, 1);
     assert_eq!(kinds.sessions, 4);
-    assert_eq!(kinds.delegates, 1);
+    assert_eq!(kinds.delegates, 0);
+    assert_eq!(kinds.model_lookups, 1);
     assert_eq!(kinds.asked, 1);
     assert_eq!(kinds.called, 0);
+}
+
+/// `delegate_models` starts no delegate, so it does not add to the count
+/// of started ones.
+#[test]
+fn delegate_models_does_not_count_as_a_started_delegate() {
+    let call = |id: usize, name: &str| Call {
+        id,
+        action: format!("a_{id}"),
+        name: name.to_owned(),
+        arguments: json!({}),
+        status: Some(CallStatus::Completed),
+        timing: Timing::Started(0),
+        ..Call::default()
+    };
+    let group = Group {
+        sections: vec![Section {
+            step: 1,
+            calls: vec![call(1, "delegate_models"), call(2, "delegate_spawn")],
+            ..Section::default()
+        }],
+        ..Group::default()
+    };
+    let kinds = group.kinds();
+    assert_eq!(kinds.delegates, 1);
+    let summary: String = kinds
+        .summary()
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(summary, "Started 1 delegate, looked up models once");
 }
 
 /// The one-call group the mark's width tests draw.
