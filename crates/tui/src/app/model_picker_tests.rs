@@ -1657,6 +1657,30 @@ fn a_thinking_only_switch_on_codex_gpt_6_1_sol_says_no_rebuild() {
     assert!(app.notices().is_empty(), "{:?}", app.notice());
 }
 
+#[test]
+fn a_model_switch_from_codex_gpt_6_1_sol_still_says_it_rebuilds() {
+    let (mut app, _) = choosing_app();
+    app.on_line(preamble_line("codex/gpt-6.1-sol", Some("low")));
+    app.on_line(usage_line(
+        SESSION,
+        1000,
+        200000,
+        json!({"1h": 34}),
+        json!({}),
+    ));
+    sends_one(app.choose(crate::model_picker::Choice {
+        reference: "acme/m1".to_owned(),
+        level: Some("low".to_owned()),
+        level_chosen: true,
+        save_model: false,
+        session_only: false,
+    }));
+    assert_eq!(
+        app.notice(),
+        Some("switching rebuilds the cache: about 201,034 tokens")
+    );
+}
+
 /// A choice sends exactly one line.
 fn sends_one(effect: Effect) {
     let Effect::Send(lines) = effect else {
