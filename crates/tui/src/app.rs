@@ -2339,6 +2339,7 @@ impl App {
                 | Kind::Reply
                 | Kind::Shell
                 | Kind::Command
+                | Kind::Reload
                 | Kind::Import(_)),
                 draft,
             )) => {
@@ -2430,6 +2431,9 @@ impl App {
             }
             None => return None,
         };
+        if let Some((Kind::Reload, _)) = entry.as_ref() {
+            self.notices.reloaded();
+        }
         if let Some((Kind::Import(source), _)) = entry.as_ref() {
             let opened = accepted.is_some_and(|answer| {
                 self.import_answered(source.map(|s| s.name()).map(str::to_owned), answer)

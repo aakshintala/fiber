@@ -399,3 +399,50 @@ fn a_configured_file_swapped_for_a_loop_is_an_io_error() {
         "a loop swapped in after the listing was read"
     );
 }
+
+#[test]
+fn key_exists_answers_for_each_source_kind() {
+    // The listing answers from metadata only: a set variable and a regular
+    // file hold a key, an empty variable, a missing file and an unset
+    // variable do not, a command is a key without running, and a loop is
+    // an error the caller keeps the label for.
+    let key = Home::new(|root| {
+        let file = root.path().join("key");
+        fs::write(&file, "from-file\n").unwrap();
+        let loop_a = root.path().join("loop-a");
+        symlink(root.path().join("loop-b"), &loop_a).unwrap();
+        symlink(&loop_a, root.path().join("loop-b")).unwrap();
+        fs::write(
+            root.path().join("home/config.json"),
+            format!(
+                r#"{{"providers": {{"fake": {{"credentials": {{"set": {{"env": "SET_KEY"}}, "empty": {{"env": "EMPTY_KEY"}}, "unset": {{"env": "UNSET_KEY"}}, "file": {{"file": "{}"}}, "missing": {{"file": "{}"}}, "loop": {{"file": "{}"}}, "run": {{"command": ["true"]}}}}}}}}}}"#,
+                file.display(),
+                root.path().join("gone").display(),
+                loop_a.display(),
+            ),
+        )
+        .unwrap();
+    });
+    let provider = stored_provider();
+    let env = |var: &str| match var {
+        "SET_KEY" => Some("value".to_owned()),
+        "EMPTY_KEY" => Some(String::new()),
+        _ => None,
+    };
+    let exists = |label: &str| key.config.credentials().key_exists(&provider, label, &env);
+    assert!(exists("set").unwrap(), "a set variable holds a key");
+    assert!(!exists("empty").unwrap(), "an empty variable holds no key");
+    assert!(!exists("unset").unwrap(), "an unset variable holds no key");
+    assert!(exists("file").unwrap(), "a regular file holds a key");
+    assert!(!exists("missing").unwrap(), "a missing file holds no key");
+    assert!(exists("run").unwrap(), "a configured command is a key");
+    assert!(
+        !exists("none").unwrap(),
+        "a label with no source holds no key"
+    );
+    assert!(
+        matches!(exists("loop"), Err(ConfigError::Io { .. })),
+        "a loop is an error, not an absence: {:?}",
+        exists("loop")
+    );
+}

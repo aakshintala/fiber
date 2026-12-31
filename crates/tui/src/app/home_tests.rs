@@ -887,7 +887,7 @@ fn answers_and_a_left_fill_and_mark_the_list() {
             "how": "crashed",
         }]}),
     ));
-    assert_eq!(rows(&app), ["○  fix the parser", "○  old work"]);
+    assert_eq!(rows(&app), ["○  fix the parser", "✗  old work"]);
 }
 
 #[test]
@@ -4613,12 +4613,12 @@ fn a_crashed_left_marks_the_known_row_crashed() {
         "-w",
         json!({"state": "idle"}),
     ));
-    // A crash marks the known row in place; the other row keeps working.
+    // A crash moves the known row to the exited ones; the other keeps working.
     assert!(
         app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"))
             .is_empty()
     );
-    assert_eq!(rows(&app), ["✗  fix the parser", "✓  tidy docs"]);
+    assert_eq!(rows(&app), ["✓  tidy docs", "✗  fix the parser"]);
 }
 
 #[test]
