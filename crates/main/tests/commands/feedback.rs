@@ -750,7 +750,12 @@ fn seeded_shapes_section_parses_back_to_the_seed() {
         version: "0.3.0 (abc123)",
         cwd: root.path(),
         clock: clock.as_ref(),
-        doctor: &|| Ok("doctor".to_owned()),
+        doctor: &|| {
+            Ok(cli::DoctorText {
+                full: "doctor".to_owned(),
+                public: "doctor".to_owned(),
+            })
+        },
         diagnostics: &|_| String::new(),
         frames: &seed,
     };
