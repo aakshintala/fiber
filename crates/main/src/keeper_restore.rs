@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -323,6 +324,15 @@ pub(crate) fn restore(
                 owner.stop(&id);
             }))
         };
+        // The keeper's exit does not say the session stopped the job.
+        let stopped = Arc::new(AtomicBool::new(false));
+        let requested = {
+            let (stopped, Stop(stop)) = (Arc::clone(&stopped), stop());
+            Stop(Box::new(move || {
+                stopped.store(true, Ordering::SeqCst);
+                stop();
+            }))
+        };
         let input = job.tty.then(|| {
             let (owner, id) = (owner.clone(), job.id.clone());
             Input(Box::new(move |bytes, _clock, cancel| {
@@ -336,19 +346,14 @@ pub(crate) fn restore(
             }))
         });
         let opened = registry
-            .restore(started, stop(), input, job.lines)
+            .restore(started, requested, input, job.lines)
             .map_err(|failure| io::Error::other(failure.to_string()))?;
         restored.ids.push(job.job_id.clone());
         // The runner owns the execution from here: the registry's opened
         // job carries its recorded identity, files and report, and the
         // monitor's own stop, which a flood sends.
-        restored.runners.push(AdoptedRun::new(
-            opened,
-            events,
-            errors,
-            stop(),
-            Arc::clone(clock),
-        ));
+        let run = AdoptedRun::new(opened, events, errors, stop(), Arc::clone(clock));
+        restored.runners.push(run.stopped_by(stopped));
     }
     Ok(restored)
 }
