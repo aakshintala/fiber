@@ -5,7 +5,7 @@ can see. How a pass works is in `docs/agents/release-qa.md`, "Passes and
 coverage"; when a release needs one is in `docs/releasing.md`, "Cutting a
 release".
 
-- **Build** and **Date** say what a feature was last tried on. `3e5c10f` is `1.0.0-nightly.20261213`. `3f22a8f` was tried on 2026-12-25, and `7b64b3b` is `1.2.0-nightly.20261230`. "never" means nobody has tried it by hand in a recorded pass.
+- **Build** and **Date** say what a feature was last tried on. `3e5c10f` is `1.0.0-nightly.20261213`. `3f22a8f` was tried on 2026-12-25, `7b64b3b` is `1.2.0-nightly.20261230`, and `713bd9676e31` is `1.2.0-nightly.20261231`. "never" means nobody has tried it by hand in a recorded pass.
 - **Result** is `tested`, `partly tested` (the note names the gap) or `untested` for these first rows. Later passes write PASS, FAIL, PARTIAL or SKIPPED. A PARTIAL note names what was tried, and "On <build>" gives the earlier result for the whole row.
 - **platform** in the notes means the behaviour differs between macOS and Linux. The first two passes ran on Linux only.
 - The Fiber role updates the rows from the testers' reports when a pass ends, and adds a row when a feature ships.
@@ -21,10 +21,10 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `fiber update` / `upgrade`, `--channel` | `docs/user/commands.md` | 3e5c10f | 2026-12-13 | partly tested | platform; stable path fails with no stable release (#6107); a real nightly-to-newer swap of the binary not seen; macOS swap untested |
 | `fiber version`, `-v`, `fiber help [<command>]`, `-h` | `docs/user/commands.md` | 3e5c10f | 2026-12-13 | tested |  |
 | `fiber completion <shell>` and `setup --completions` | `docs/user/commands.md` | 3e5c10f | 2026-12-13 | tested | platform: shell rc paths; Linux only |
-| Update also updates installed extensions together | `docs/user/commands.md`, "fiber update" | never |  | untested |  |
+| Update also updates installed extensions together | `docs/user/commands.md`, "fiber update" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `FIBER_HOME` override | `docs/state.md`, "Override" | 3e5c10f | 2026-12-13 | tested |  |
 | File permissions of Fiber home | `docs/state.md`, "File permissions" | 7b64b3b | 2026-12-30 | PASS | #6644 passed (group-writable lock files and folders). On 3f22a8f: FAIL; platform; lock files 0664 and two kinds of folder 0775 under umask 0002 (#6602); the state directory itself is 0700 |
-| State upgrade and versioning across a binary update | `docs/state.md`, "Upgrades and versioning" | never |  | untested |  |
+| State upgrade and versioning across a binary update | `docs/state.md`, "Upgrades and versioning" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### First run, setup, import
 
@@ -32,7 +32,7 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 |---|---|---|---|---|---|
 | First run: sign-in then model picker | `docs/tui.md`, "First run" | 7b64b3b | 2026-12-30 | FAIL | #6645 failed (import offer takes a typed digit). On 3f22a8f: PARTIAL; only the import offer tried: it can take a typed digit (#6604). Before that, on 3e5c10f: tested. |
 | Logo on home (plain terminal draws none, #6115) | `docs/tui.md`, "The logo" | 3e5c10f | 2026-12-13 | tested |  |
-| Logo as an image on kitty / iTerm2 / Sixel terminals | `docs/tui.md`, "The logo" | never |  | untested | platform: terminal |
+| Logo as an image on kitty / iTerm2 / Sixel terminals | `docs/tui.md`, "The logo" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform: terminal; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | `fiber setup` (providers, model, reviewer, thinking flags) | `docs/user/commands.md`, "fiber setup" | 3e5c10f | 2026-12-13 | tested |  |
 | `fiber setup --hub` / `--no-hub` | `docs/user/commands.md` | 3e5c10f | 2026-12-13 | partly tested | flags not named in the summary |
 | `fiber import claude-code\|codex` and `setup --import` | `docs/configuration.md`, "Importing" | 7b64b3b | 2026-12-30 | PARTIAL | #7006 partly passed (nothing to import). On 3e5c10f: tested |
@@ -49,18 +49,18 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `fiber login` for anthropic, openai, gemini, opencode-go/zen, openrouter, muse, databricks (key, piped and tty) | `docs/user/login.md` | 3e5c10f | 2026-12-13 | tested |  |
 | `fiber login codex` browser flow | `docs/user/login.md`, "codex" | 3e5c10f | 2026-12-13 | partly tested | platform: opens a browser; logged in, browser launch not a person-like run in a container |
 | `fiber login codex --device` | `docs/user/login.md` | 3e5c10f | 2026-12-13 | partly tested | ran (#6113 cosmetic), full device-code success not completed |
-| Login for bedrock and vertex (#6109 shows they accept a key nothing reads) | `docs/user/login.md` | never |  | untested |  |
+| Login for bedrock and vertex (#6109 shows they accept a key nothing reads) | `docs/user/login.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `--as <label>`, labels, label collisions | `docs/user/login.md`, "Labels" | 3e5c10f | 2026-12-13 | tested |  |
 | Next login under a new label after `fiber logout` | `docs/user/commands.md` | 7b64b3b | 2026-12-30 | PASS | #6669 passed (next login under a new label). |
 | `fiber logout <provider>`, `--as`, `--all` | `docs/user/commands.md` | 3f22a8f | 2026-12-25 | PARTIAL | `--as` only: the logged-out label stays selected, so the next login is not used (#6601). On 3e5c10f: tested. |
 | `/login`, `/logout` in the terminal | `docs/tui.md`, "Logging in", "Logging out" | 3f22a8f | 2026-12-25 | PARTIAL | rejected key in `/login` tried, passes (#6514). On 3e5c10f: tested. |
 | Reviewer step in login | `docs/user/login.md`, "After the key is stored" | 3e5c10f | 2026-12-13 | tested |  |
 | Per-account host question (databricks) | `docs/model-routing.md`, "A per-account host" | 3e5c10f | 2026-12-13 | partly tested | databricks only; unreachable host #6127 |
-| Credential storage backend | `docs/model-routing.md`, "Keys, tokens and OAuth" | never |  | untested | platform: files on Linux, check macOS Keychain / file mode |
+| Credential storage backend | `docs/model-routing.md`, "Keys, tokens and OAuth" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform: files on Linux, check macOS Keychain / file mode; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | `/credential [<label>]` picker and Ctrl+S session-only | `docs/tui.md`, "Slash commands" | 7b64b3b | 2026-12-30 | PARTIAL | #7076 partly passed (prompt or `/clear` right after `/credential`). On 3e5c10f: partly tested; run once; switching a live session between labels with calls not confirmed |
 | `--credential` on resume | `docs/user/resuming.md` (stuck-to-session noted #6113) | 3e5c10f | 2026-12-13 | tested |  |
-| OAuth token refresh over time | `docs/model-routing.md`, "Keys, tokens and OAuth" | never |  | untested |  |
-| Missing or failing credential mid-turn | `docs/model-routing.md`, "When a credential is missing or fails" | never |  | untested | 401 and 402 seen at login and ask only (#6131, #6113) |
+| OAuth token refresh over time | `docs/model-routing.md`, "Keys, tokens and OAuth" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| Missing or failing credential mid-turn | `docs/model-routing.md`, "When a credential is missing or fails" | 713bd9676e31 | 2026-12-31 | PARTIAL | before 713bd9676e31, from the 13 December checklist (never tried then): 401 and 402 seen at login and ask only (#6131, #6113). round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 
 ### Models, providers, thinking
 
@@ -77,16 +77,16 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | Context overflow with compaction off (#6128) | `docs/errors.md`, "Recognising a context overflow" | 3e5c10f | 2026-12-13 | tested |  |
 | Quota / billing error recognition per provider | `docs/errors.md`, "Recognising a quota or billing error" | 3e5c10f | 2026-12-13 | partly tested | opencode-zen 402 only |
 | Images: non-vision model drop, 56 MP refusal | `docs/model-routing.md`, "Image limits" | 3e5c10f | 2026-12-13 | tested |  |
-| Image in the prompt on each provider family (anthropic, openai, gemini, codex) | `docs/model-routing.md` | never |  | untested |  |
+| Image in the prompt on each provider family (anthropic, openai, gemini, codex) | `docs/model-routing.md` | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | Model list discovery and caching (`model_lists.refresh_after`, `models_dev`) | `docs/model-routing.md`, "Model discovery" | 7b64b3b | 2026-12-30 | PARTIAL | #6664 partly passed (live Codex list); #6937 passed (omitted models of a logged-out provider); #6594 passed (no omitted-model notices when logged out). On 3f22a8f: PARTIAL; lists shown (#6425); the live Codex list always fails (#6595); refresh settings not set. Before that, on 3e5c10f: partly tested (#6110, #6133-#6136). |
-| Hosted web search | `docs/model-routing.md`, "Hosted web search" (bug #6129: never offered) | never |  | untested |  |
+| Hosted web search | `docs/model-routing.md`, "Hosted web search" (bug #6129: never offered) | 713bd9676e31 | 2026-12-31 | FAIL |  |
 | Codex context windows | `docs/model-routing.md` | 7b64b3b | 2026-12-30 | PASS | #6597 passed (Codex context windows). |
 | Provider families on the wire (anthropic, openai-completions, gemini, opencode, codex, muse, databricks, openrouter) | `docs/model-routing.md` | 3e5c10f | 2026-12-13 | partly tested | exercised |
-| Bedrock (Invoke, Converse) calls | `docs/model-routing.md`, "Bedrock Invoke wire facts" and "Bedrock Converse wire facts" (needs AWS credentials) | never |  | untested |  |
-| Vertex calls | `docs/model-routing.md`, "Google Vertex wire facts" (needs GCP credentials) | never |  | untested |  |
-| Request signing (SigV4 etc.) | `docs/model-routing.md`, "Signing a request" | never |  | untested |  |
+| Bedrock (Invoke, Converse) calls | `docs/model-routing.md`, "Bedrock Invoke wire facts" and "Bedrock Converse wire facts" (needs AWS credentials) | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| Vertex calls | `docs/model-routing.md`, "Google Vertex wire facts" (needs GCP credentials) | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| Request signing (SigV4 etc.) | `docs/model-routing.md`, "Signing a request" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | Extra request body fields / `providers.<p>.*` config | `docs/model-routing.md`, "Extra request body fields" | 3e5c10f | 2026-12-13 | partly tested | databricks `request_tags` not set |
-| Scripted provider (`scripted/<file>.json`) | `docs/model-routing.md`, "The scripted provider" | never |  | untested |  |
+| Scripted provider (`scripted/<file>.json`) | `docs/model-routing.md`, "The scripted provider" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `model_unconfigured` notice and remedies | `docs/errors.md`, "`model_unconfigured` remedies" (#6086) | 3e5c10f | 2026-12-13 | tested |  |
 | Notice when a model runs on guessed limits (`model_guessed`) | `docs/errors.md`, `docs/model-routing.md` | 7b64b3b | 2026-12-30 | SKIPPED | #6950 skipped |
 
@@ -96,8 +96,8 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 |---|---|---|---|---|---|
 | `/usage`, `/cost` | `docs/tui.md`, "Swapped views"; `docs/user/cost-and-quota.md` | 3e5c10f | 2026-12-13 | tested |  |
 | `/quota` and the quota panel card | `docs/user/cost-and-quota.md` | 3e5c10f | 2026-12-13 | partly tested | run once; per-provider quota windows depend on provider support |
-| `quota.notice_at` notice | `docs/tools.md`, "The notice" | never |  | untested |  |
-| Model-callable provider quota tool | `docs/tools.md`, "Provider quota" | never |  | untested |  |
+| `quota.notice_at` notice | `docs/tools.md`, "The notice" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Model-callable provider quota tool | `docs/tools.md`, "Provider quota" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `budget.usd` stops the turn, resume with higher budget | `docs/loop.md`, "Spending budget" | 3e5c10f | 2026-12-13 | tested |  |
 | Sub-cent costs display (#6138, #6113) | `docs/user/cost-and-quota.md` | 3e5c10f | 2026-12-13 | partly tested |  |
 | Reviewer cost | `docs/permissions.md`, "The reviewer" | 3e5c10f | 2026-12-13 | tested |  |
@@ -116,18 +116,18 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | Narrow layout and shedding at 60 columns | `docs/tui.md`, "The narrow layout", "Shedding" | 7b64b3b | 2026-12-30 | PARTIAL | #6637 partly passed (session view at 60 columns). On 3e5c10f: partly tested; cut-off text found (#6117); other widths not swept |
 | Swapped views (tools, hooks, mcp, status, context, usage, quota, release notes, call view, search results, doctor) | `docs/tui.md`, "Swapped views" | 3e5c10f | 2026-12-13 | partly tested | each opened once via slash commands, interior actions not all driven |
 | A dropped connection to the hub (banner, reconnect) | `docs/tui.md`, "A dropped connection" | 7b64b3b | 2026-12-30 | PARTIAL | #6682 partly passed (connection lost mid-fork or mid-clear) |
-| A silent remote connection | `docs/tui.md`, "A dropped connection" | 7b64b3b | 2026-12-30 | SKIPPED | #6666 skipped (silent remote connection) |
-| Working line animation and `tui.reduced_motion` | `docs/tui.md`, "Reduced motion" | never |  | untested |  |
-| Screen-reader mode | `docs/tui.md`, "Screen readers" | never |  | untested |  |
+| A silent remote connection | `docs/tui.md`, "A dropped connection" | 713bd9676e31 | 2026-12-31 | FAIL | On 7b64b3b: SKIPPED; #6666 skipped (silent remote connection) |
+| Working line animation and `tui.reduced_motion` | `docs/tui.md`, "Reduced motion" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Screen-reader mode | `docs/tui.md`, "Screen readers" | 713bd9676e31 | 2026-12-31 | SKIPPED |  |
 | Themes (`/theme`, `tui.theme`, auto/dark/light) | `docs/tui.md`, "Themes" | 3e5c10f | 2026-12-13 | tested |  |
-| Theme `auto` follows the terminal's colours | `docs/tui.md`, "Themes" | never |  | untested | platform: terminal query |
-| Mouse: click targets, hover (`tui.hover`), drag the rail edge | `docs/tui.md`, "Mouse and hover" | never |  | untested |  |
-| Inline images (`tui.inline_images`) on kitty / iTerm2 / Sixel | `docs/tui.md`, "Images" | never |  | untested | platform: terminal |
+| Theme `auto` follows the terminal's colours | `docs/tui.md`, "Themes" | 713bd9676e31 | 2026-12-31 | PASS | platform: terminal query |
+| Mouse: click targets, hover (`tui.hover`), drag the rail edge | `docs/tui.md`, "Mouse and hover" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Inline images (`tui.inline_images`) on kitty / iTerm2 / Sixel | `docs/tui.md`, "Images" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform: terminal; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | Terminal title | `docs/tui.md`, "Getting the person's attention" | 3e5c10f | 2026-12-13 | tested | platform: title escape; macOS terminals differ |
-| Desktop notification and bell (`tui.attention.notification`, `.bell`) | `docs/tui.md`, "Getting the person's attention" | never |  | untested | platform |
+| Desktop notification and bell (`tui.attention.notification`, `.bell`) | `docs/tui.md`, "Getting the person's attention" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | `/status`, `/pwd`, `/cwd` | `docs/tui.md`, "Slash commands" | 3e5c10f | 2026-12-13 | tested |  |
 | Overlay frame and key-map | `docs/tui.md`, "Overlays" | 3e5c10f | 2026-12-13 | partly tested | F1 and `/?` opened; per-area tab search not driven |
-| `tui.logo_glyph`, `tui.rail.width`, `tui.panel.width`, `tui.rail.shown` | `docs/configuration.md`, "Keys" | never |  | untested |  |
+| `tui.logo_glyph`, `tui.rail.width`, `tui.panel.width`, `tui.rail.shown` | `docs/configuration.md`, "Keys" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 
 ### Terminal: conversation
 
@@ -157,7 +157,7 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | A reopened session shows the history it continued from | `docs/tui.md`, "History and paging" | 7b64b3b | 2026-12-30 | PASS | #6674 passed (reopened session shows its history). |
 | History paging (PageUp, End, "New messages below") | `docs/tui.md`, "History and paging" | 3e5c10f | 2026-12-13 | tested |  |
 | Selection and copy, `/copy`, `y` | `docs/tui.md`, "Selection and copy" | 3e5c10f | 2026-12-13 | partly tested | platform: clipboard; command ran; the system clipboard on a container is not a real check |
-| Links: click and open in a browser | `docs/tui.md`, "Links" | never |  | untested | platform: opener |
+| Links: click and open in a browser | `docs/tui.md`, "Links" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform: opener; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | Long typed prompt, line breaks (Shift+Enter, Ctrl+J) | `docs/tui.md`, "The input box" | 3e5c10f | 2026-12-13 | tested |  |
 | Workspace picker with a path longer than the field | `docs/tui.md`, "Home" | 3f22a8f | 2026-12-25 | PASS | 160x48 and 80x24 (#6516) |
 | Bracketed paste of large text (paste token) | `docs/tui.md`, "The input box" | 3f22a8f | 2026-12-25 | PASS | 300 lines |
@@ -172,8 +172,8 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `/jobs`, `/delegates`, `/approvals`, `/panel`, `/rail`, `/rules`, `/settings`, `/skills`, `/hooks`, `/mcp`, `/tools`, `/release-notes`, `/reload`, `/sandbox`, `/feedback` | `docs/tui.md`, "Slash commands" (run once each) | 7b64b3b | 2026-12-30 | PARTIAL | #7057 partly passed (`/rules` with a bad line and other messages). On 3e5c10f: tested |
 | Two terminals on one session | `docs/invocation.md`, "The hub" | 3e5c10f | 2026-12-13 | tested |  |
 | `!` shell escape in the input box | `docs/tui.md`, "The input box" | 3e5c10f | 2026-12-13 | partly tested | "! exit line" bug #6116; other uses unclear |
-| Question form from the `ask` tool (1-4 questions, options, free text, notes) | `docs/tui.md`, "A question form"; `docs/tools.md`, "Asking the person" | never |  | untested |  |
-| Remote terminal (`--hub <name>`) configuration views from the hub's machine | `docs/tui.md`, "Swapped views" | never |  | untested |  |
+| Question form from the `ask` tool (1-4 questions, options, free text, notes) | `docs/tui.md`, "A question form"; `docs/tools.md`, "Asking the person" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Remote terminal (`--hub <name>`) configuration views from the hub's machine | `docs/tui.md`, "Swapped views" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 
 ### Approvals, permissions, sandbox
 
@@ -185,21 +185,21 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | Reviewer model setup | `docs/permissions.md`, "Setting up the notes" | 7b64b3b | 2026-12-30 | PASS | #6760 passed (failed review retried); #6685 passed (failure names the error code). On 3f22a8f: PARTIAL; the default reviewer is used; when it is skipped, the message is wrong (#6603). Before that, on 3e5c10f: tested. |
 | `reviewer.context` notes, `reviewer.block_limits.*` | `docs/permissions.md`, "What the person tells it", "What happens on a block" | 3e5c10f | 2026-12-13 | partly tested | not set to hit the limits |
 | `fiber reviewer evidence --json` | `docs/user/commands.md` | never |  | untested |  |
-| Saving reviewer notes tool | `docs/tools.md`, "Saving reviewer notes" | never |  | untested |  |
+| Saving reviewer notes tool | `docs/tools.md`, "Saving reviewer notes" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Destructive-command guard | `docs/permissions.md`, "The destructive-command guard" | 3e5c10f | 2026-12-13 | partly tested | `rm -rf`, `git push`, `curl -o` tried via the reviewer |
 | Put-aside approvals across quit and resume (⌥A) | `docs/tui.md`, "Bindings" | 3e5c10f | 2026-12-13 | tested |  |
 | Standing rules, scope global vs project, matching | `docs/permissions.md`, "Scope", "What a rule matches" | 3e5c10f | 2026-12-13 | tested |  |
-| Rule file edited by hand and reloaded | `docs/configuration.md`, "Standing rules" | never |  | untested |  |
+| Rule file edited by hand and reloaded | `docs/configuration.md`, "Standing rules" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Approval in headless (`fiber ask`) mode, no reviewer, deny by default | `docs/permissions.md`, "Headless" | 7b64b3b | 2026-12-30 | PASS | #6722 passed (headless refusal wording). On 3f22a8f: PASS; denies with no reviewer; `reviewer.enabled=false` not tried |
-| Delegate permission inheritance | `docs/permissions.md`, "Delegates" | never |  | untested |  |
+| Delegate permission inheritance | `docs/permissions.md`, "Delegates" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Credential-file protection in tools | `docs/permissions.md`, "Credentials" | 7b64b3b | 2026-12-30 | PASS | #6582 passed (`~` and `$HOME` paths) |
-| Confinement of file tools to workspace and added folders | `docs/permissions.md`, "Confinement" | never |  | untested |  |
+| Confinement of file tools to workspace and added folders | `docs/permissions.md`, "Confinement" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Shell sandbox on Linux (`sandbox.enabled`, `/sandbox on`) | `docs/sandbox.md`, "On Linux" | 7b64b3b | 2026-12-30 | PASS | #7098 passed (commit in a linked worktree); #7096 passed (finished call lock); #7083 passed (leftover processes); #7033 passed (worktrees from other processes); #7029 passed (truncation outside the folder). On 3f22a8f: PARTIAL; platform; `git add` and `git commit` pass inside it (#6515); the rest of confinement not tried |
-| Shell sandbox on macOS | `docs/sandbox.md`, "On macOS" | never |  | untested | platform |
+| Shell sandbox on macOS | `docs/sandbox.md`, "On macOS" | 713bd9676e31 | 2026-12-31 | SKIPPED | platform |
 | Sandbox unavailable fallback | `docs/sandbox.md`, "When the sandbox is unavailable" | 7b64b3b | 2026-12-30 | PARTIAL | #7099 partly passed (sandbox notice). Earlier: platform |
 | `sandbox.deny_read` | `docs/sandbox.md`, "Protected paths" | 7b64b3b | 2026-12-30 | PASS | #6624 passed (`sandbox.deny_read` paths) |
-| `sandbox.allow_write`, protected paths | `docs/sandbox.md`, "Protected paths" | never |  | untested |  |
-| Repository approval offer (`fiber approve`, offer before first request) | `docs/tui.md`, "Approving what a repository ships" | never |  | untested |  |
+| `sandbox.allow_write`, protected paths | `docs/sandbox.md`, "Protected paths" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Repository approval offer (`fiber approve`, offer before first request) | `docs/tui.md`, "Approving what a repository ships" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### Tools the model uses
 
@@ -210,13 +210,13 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `shell` foreground, timeout, output bounds | `docs/tools.md`, "Shell" | 3e5c10f | 2026-12-13 | tested |  |
 | `shell` background jobs, `detach`, monitor, `tty` jobs, the keeper | `docs/tools.md`, "Background jobs", "The keeper" | 3e5c10f | 2026-12-13 | partly tested | jobs and keeper seen; tty job view and monitor not noted |
 | Cancellation and progress of a running tool | `docs/tools.md`, "Cancellation", "Progress" | 3e5c10f | 2026-12-13 | partly tested |  |
-| Bounded results and artifact path for cut output | `docs/tools.md`, "Bounded results" | never |  | untested |  |
-| `web_fetch` (host surfacing, effects, approvals) | `docs/tools.md`, "web_fetch" | never |  | untested |  |
-| `web_search` (not offered, #6129) | `docs/tools.md`, "web_search"; `web_search.backend` | never |  | untested |  |
-| Naming the session tool | `docs/tools.md`, "Naming the session" | never |  | untested |  |
-| `session_list` and `session_message` | `docs/tools.md`, "Messaging other sessions" | never |  | untested |  |
-| Searching past sessions tool and `fiber sessions search` | `docs/tools.md`, "Searching past sessions" | never |  | untested |  |
-| Skills tool and `/skills` | `docs/tools.md`, "Skills" | 3e5c10f | 2026-12-13 | partly tested | bad header only (#6126) |
+| Bounded results and artifact path for cut output | `docs/tools.md`, "Bounded results" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `web_fetch` (host surfacing, effects, approvals) | `docs/tools.md`, "web_fetch" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `web_search` (not offered, #6129) | `docs/tools.md`, "web_search"; `web_search.backend` | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| Naming the session tool | `docs/tools.md`, "Naming the session" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `session_list` and `session_message` | `docs/tools.md`, "Messaging other sessions" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Searching past sessions tool and `fiber sessions search` | `docs/tools.md`, "Searching past sessions" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Skills tool and `/skills` | `docs/tools.md`, "Skills" | 713bd9676e31 | 2026-12-31 | FAIL | On 3e5c10f: partly tested; bad header only (#6126) |
 | Deferred tools and `tool_search` | `docs/tools.md`, "Which tools the model sees" | 3e5c10f | 2026-12-13 | partly tested | `/tools` opened; deferral set and searched not driven |
 | `/tools` project and global switch | `docs/user/extensions.md` | 3e5c10f | 2026-12-13 | partly tested | opened; switching off a tool and reload not confirmed |
 | Switching tools off (`tools."<name>".mode`, `tools_default`) | `docs/tools.md` | 7b64b3b | 2026-12-30 | PARTIAL | #6823 partly passed; #6906 partly passed (faults left by switching tools off) |
@@ -229,14 +229,14 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `fiber ask` reports a failed run as a failure | `docs/user/headless.md` | 7b64b3b | 2026-12-30 | PASS | #7015 passed (failed runs reported as failures). |
 | `fiber ask`: prompt, piped, `-`, resume, JSON out, exit codes | `docs/user/headless.md` | 3f22a8f | 2026-12-25 | PARTIAL | prompt, output and exit code only. On 3e5c10f: tested. |
 | `fiber ask` with no prompt and open stdin | `docs/invocation.md`, "Getting a prompt in" | 3e5c10f | 2026-12-13 | partly tested | doc gap noted |
-| `fiber ask --worktree` | `docs/invocation.md`, "Isolation" | never |  | untested |  |
+| `fiber ask --worktree` | `docs/invocation.md`, "Isolation" | 713bd9676e31 | 2026-12-31 | FAIL |  |
 | `-c <key>=<value>` per run | `docs/invocation.md`, "Commands and flags" | 3e5c10f | 2026-12-13 | partly tested | refused before `config get` (#6113) |
 | Recent-sessions list after its file is overwritten | `docs/user/resuming.md` | 7b64b3b | 2026-12-30 | PASS | #7070 passed (recent list after an overwrite). |
 | `fiber sessions` list (`--all`, `--archived`, `--json`) | `docs/user/resuming.md` | 3e5c10f | 2026-12-13 | tested |  |
 | `sessions export`, `delete`, `archive` | `docs/user/commands.md` | 7b64b3b | 2026-12-30 | PARTIAL | #6919 partly passed (errors name the session id). On 3e5c10f: tested |
 | `sessions delete --cascade` and `--yes` | `docs/invocation.md`, "Deleting and pruning" | 3e5c10f | 2026-12-13 | partly tested | cascade question seen; delegates as dependents unclear |
-| `sessions prune` (`--older-than`, `--dry-run`, `--force`) | `docs/invocation.md`, "Deleting and pruning" | never |  | untested |  |
-| `sessions search <text>` | `docs/user/commands.md` | never |  | untested |  |
+| `sessions prune` (`--older-than`, `--dry-run`, `--force`) | `docs/invocation.md`, "Deleting and pruning" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `sessions search <text>` | `docs/user/commands.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Time to open a session with many projects | `docs/user/resuming.md` | 7b64b3b | 2026-12-30 | PASS | #6640 passed (slow opening with many projects). |
 | `fiber resume [<id>]`, `fiber continue` | `docs/user/resuming.md` | 3f22a8f | 2026-12-25 | PARTIAL | works, but takes a minute with 193 projects (#6600); `fiber continue` not tried. On 3e5c10f: tested. |
 | Resume keeps model and thinking, change on resume, resume from another folder | `docs/user/resuming.md` | 3e5c10f | 2026-12-13 | tested |  |
@@ -248,9 +248,9 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `fiber stop`, close all | `docs/user/commands.md`; `docs/invocation.md`, "Shutdown" | 3e5c10f | 2026-12-13 | tested |  |
 | Idle exit (`session.idle_exit_ms`, `hub.idle_exit_ms`) | `docs/configuration.md`, "Keys" | 3e5c10f | 2026-12-13 | partly tested | not waited out |
 | Session files, log layout, `sessions export` contents | `docs/state.md`, "What each part holds" | 3e5c10f | 2026-12-13 | tested |  |
-| Concurrent access from two Fiber homes or two hubs | `docs/state.md`, "Concurrent access" | never |  | untested |  |
+| Concurrent access from two Fiber homes or two hubs | `docs/state.md`, "Concurrent access" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Crash recovery of a killed session process | `docs/invocation.md`, "Processes" | 7b64b3b | 2026-12-30 | PASS | #6525 passed (rail card after resume) |
-| Worktree per session (`--worktree`, new worktree switch on home) lifecycle and prune | `docs/invocation.md`, "Isolation" | never |  | untested |  |
+| Worktree per session (`--worktree`, new worktree switch on home) lifecycle and prune | `docs/invocation.md`, "Isolation" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### Configuration
 
@@ -264,13 +264,13 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | Config validation on bad value or unknown key | `docs/configuration.md`, "Keys" | 7b64b3b | 2026-12-30 | PARTIAL | #6670 partly passed (mistyped setting or failed model lookup). On 3e5c10f: partly tested; several gaps found (#6107, #6113) |
 | Reload keeps required extensions when the extension list is busy | `docs/configuration.md`, "When Fiber reads configuration" | 7b64b3b | 2026-12-30 | PASS | #6639 passed (reload with a busy extension list). |
 | `/reload` and `fiber doctor` for broken config | `docs/configuration.md`, "When Fiber reads configuration" | 3e5c10f | 2026-12-13 | tested |  |
-| Per-model keys (`models."<model>".*`) | `docs/configuration.md`, "Per model" | never |  | untested |  |
-| `retry.*`, `cache.*`, `diagnostics.level` | `docs/configuration.md`, "Keys" | never |  | untested |  |
-| The repository's `.fiber/` directory (settings, rules, extensions, skills) | `docs/configuration.md`, "The repository's `.fiber/` directory" | never |  | untested |  |
-| Secrets in configuration | `docs/configuration.md`, "Secrets" | never |  | untested |  |
-| Instruction files (`AGENTS.md`, project and home) | `docs/system-prompt.md`, "Instruction files" (unreadable file seen via doctor) | never |  | untested |  |
+| Per-model keys (`models."<model>".*`) | `docs/configuration.md`, "Per model" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `retry.*`, `cache.*`, `diagnostics.level` | `docs/configuration.md`, "Keys" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| The repository's `.fiber/` directory (settings, rules, extensions, skills) | `docs/configuration.md`, "The repository's `.fiber/` directory" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Secrets in configuration | `docs/configuration.md`, "Secrets" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Instruction files (`AGENTS.md`, project and home) | `docs/system-prompt.md`, "Instruction files" (unreadable file seen via doctor) | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Subdirectory instruction files and added folders in the opening message | `docs/system-prompt.md`, "Subdirectory files" | never |  | untested |  |
-| System prompt change on edit of an instruction file or the date | `docs/system-prompt.md`, "When something changes" | never |  | untested |  |
+| System prompt change on edit of an instruction file or the date | `docs/system-prompt.md`, "When something changes" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### Extensions, hooks, skills, memory
 
@@ -280,27 +280,27 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 | `fiber extension install`, `list`, `remove` | `docs/user/extensions.md` | 3e5c10f | 2026-12-13 | tested |  |
 | `extension update` (found #6105), `reinstall`, `test` | `docs/user/commands.md` | 7b64b3b | 2026-12-30 | PARTIAL | #6879 partly passed (process extension host removed); #6997 passed (moved git tag); #6990 passed (process extension driver removed). On 3e5c10f: tested; bugs found; repairs unverified |
 | `extension install --project` | `docs/user/extensions.md` | 3e5c10f | 2026-12-13 | partly tested |  |
-| Install from a git address or a local path; the install summary and consent | `docs/extensions.md`, "Installing", "What an install shows" | never |  | untested |  |
-| Code a repository ships (repository extensions, `repository_extensions`) | `docs/extensions.md`, "Code a repository ships" | never |  | untested |  |
-| `extensions."<name>".enabled=false` | `docs/user/extensions.md` | never |  | untested |  |
+| Install from a git address or a local path; the install summary and consent | `docs/extensions.md`, "Installing", "What an install shows" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Code a repository ships (repository extensions, `repository_extensions`) | `docs/extensions.md`, "Code a repository ships" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `extensions."<name>".enabled=false` | `docs/user/extensions.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | First-party extensions: anthropic, openai, gemini, codex, openrouter, opencode, databricks, muse | `docs/user/extensions.md` | 3e5c10f | 2026-12-13 | partly tested | exercised via login and calls |
-| First-party `bedrock` and `vertex` extensions | `docs/user/extensions.md` | never |  | untested |  |
+| First-party `bedrock` and `vertex` extensions | `docs/user/extensions.md` | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
 | Bedrock: advice for a missing named AWS profile | `docs/extensions.md` | 7b64b3b | 2026-12-30 | PASS | #6546 passed; says nothing about Bedrock calls |
 | `export` extension (`/export`) | `docs/user/extensions.md` | 7b64b3b | 2026-12-30 | PARTIAL | #7099 partly passed (export status line). On 3e5c10f: tested; result invisible (#6107) |
 | `init` extension (`/init`) | `docs/user/extensions.md` | 3e5c10f | 2026-12-13 | partly tested | run once from the command table; output not reviewed |
 | `memory` extension: save, recall, project vs machine index, second project | `docs/memory.md` | 3e5c10f | 2026-12-13 | tested |  |
 | Memory budget, bad-entry removal, remove asks first (#6125) | `docs/memory.md`, "The budget", "Finding and removing a bad entry" | 3e5c10f | 2026-12-13 | partly tested |  |
 | Approved repository hooks load, and hook failures name the entry | `docs/extensions.md`, "Hooks declared in configuration" | 7b64b3b | 2026-12-30 | PASS | #7072 passed (approved repository hook loads); #7068 passed (failures name the entry). |
-| Hooks (`config/hooks.json`, hook points, blocking, timeout) | `docs/extensions.md`, "Hooks declared in configuration" | never |  | untested | only notices on read-only commands seen |
-| `/hooks` with live hooks | `docs/tui.md`, "Swapped views" | never |  | untested |  |
+| Hooks (`config/hooks.json`, hook points, blocking, timeout) | `docs/extensions.md`, "Hooks declared in configuration" | 713bd9676e31 | 2026-12-31 | PARTIAL | before 713bd9676e31, from the 13 December checklist (never tried then): only notices on read-only commands seen. round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| `/hooks` with live hooks | `docs/tui.md`, "Swapped views" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Watchers | `docs/extensions.md`, "Watchers" | 3f22a8f | 2026-12-25 | PARTIAL | only a watcher stuck at session end: `fiber ask` still exits 0, 3 of 3 (#6429) |
 | Skill with a bad header (#6126) | `docs/tools.md`, "Skills" | 3e5c10f | 2026-12-13 | tested |  |
 | Skill added, loaded and invoked; `skills.disabled` | `docs/system-prompt.md`, "Skills" | never |  | untested |  |
-| Prompt templates and extension slash commands in `/` | `docs/tui.md`, "Slash commands" | never |  | untested |  |
+| Prompt templates and extension slash commands in `/` | `docs/tui.md`, "Slash commands" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Extension key handler results and removed view slots | `docs/tui.md`, "Extension seams" | 7b64b3b | 2026-12-30 | PASS | #7088 passed (key handler results); #6628 passed (view replacement slots removed) |
-| TUI extension seams (slots, renderers, animation, failure, two for one slot) | `docs/tui.md`, "Extension seams" | never |  | untested |  |
+| TUI extension seams (slots, renderers, animation, failure, two for one slot) | `docs/tui.md`, "Extension seams" | 713bd9676e31 | 2026-12-31 | FAIL |  |
 | A stuck extension | `docs/extensions.md`, "When an extension misbehaves" | 7b64b3b | 2026-12-30 | PASS | #6777 passed (stuck extension) |
-| Extension misbehaviour (timeouts, crash, session end) | `docs/extensions.md`, "When an extension misbehaves" | never |  | untested |  |
+| Extension misbehaviour (timeouts, crash, session end) | `docs/extensions.md`, "When an extension misbehaves" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### MCP
 
@@ -308,14 +308,14 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 |---|---|---|---|---|---|
 | `fiber mcp add` URL and stdio, `--secret`, `-e`, `list`, `remove` | `docs/user/mcp.md` | 3e5c10f | 2026-12-13 | tested |  |
 | Remote MCP: add, call, list, remove, 401 login notice | `docs/user/mcp.md` | 3e5c10f | 2026-12-13 | tested |  |
-| `fiber mcp login` OAuth full flow | `docs/user/mcp.md`, "Sign in to a remote server" | never |  | untested | platform: opens a browser |
-| `fiber mcp logout` | `docs/user/commands.md` | never |  | untested |  |
+| `fiber mcp login` OAuth full flow | `docs/user/mcp.md`, "Sign in to a remote server" | 713bd9676e31 | 2026-12-31 | PARTIAL | platform: opens a browser; round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| `fiber mcp logout` | `docs/user/commands.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Stdio MCP server call from a session, tool names, deferral | `docs/mcp.md`, "Tools and their names" | 3e5c10f | 2026-12-13 | partly tested |  |
-| MCP prompts and resources in the terminal | `docs/mcp.md`, "Prompts and resources" | never |  | untested |  |
-| Server dies and restarts; `/reload` | `docs/mcp.md`, "When a server dies", "Reload" | never |  | untested |  |
-| Elicitation, sampling and roots | `docs/mcp.md`, "Elicitation, sampling and roots" | never |  | untested |  |
-| Repository-declared server approval (`mcp add --repo`) | `docs/user/mcp.md`, "Approve a repository server" | never |  | untested |  |
-| Turn a server's tools on or off | `docs/user/mcp.md` | never |  | untested |  |
+| MCP prompts and resources in the terminal | `docs/mcp.md`, "Prompts and resources" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Server dies and restarts; `/reload` | `docs/mcp.md`, "When a server dies", "Reload" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Elicitation, sampling and roots | `docs/mcp.md`, "Elicitation, sampling and roots" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Repository-declared server approval (`mcp add --repo`) | `docs/user/mcp.md`, "Approve a repository server" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Turn a server's tools on or off | `docs/user/mcp.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `/mcp` view | `docs/tui.md`, "Swapped views" | 3e5c10f | 2026-12-13 | tested |  |
 
 ### Delegates
@@ -324,12 +324,12 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 |---|---|---|---|---|---|
 | Start, watch and read a delegate (`delegate_spawn`, `/delegates`, `/jobs`) | `docs/user/delegates.md` | 7b64b3b | 2026-12-30 | PARTIAL | #6627 partly passed (delegate and blocked-action messages). On 3e5c10f: partly tested; lightly; cancelled delegate artifact (#6107) |
 | `delegate_models` while quota loads | `docs/delegates.md`, "The tools", "Forks" | 7b64b3b | 2026-12-30 | PASS | #6873 passed (`delegate_models` while quota loads) |
-| `delegate_fork`, `delegate_models` | `docs/delegates.md`, "The tools", "Forks" | never |  | untested |  |
-| Talking to a delegate, results, events and streams | `docs/delegates.md`, "Talking to a delegate", "Results" | never |  | untested |  |
-| Delegate limits and lifetime | `docs/delegates.md`, "Limits", "Lifetime" | never |  | untested |  |
-| Delegate in its own worktree | `docs/delegates.md`, "Worktrees" | never |  | untested |  |
-| Delegates on another harness | `docs/delegates.md`, "Delegates on another harness" | never |  | untested |  |
-| Delegate view and breadcrumb in the terminal | `docs/tui.md`, "Swapped views" | never |  | untested |  |
+| `delegate_fork`, `delegate_models` | `docs/delegates.md`, "The tools", "Forks" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Talking to a delegate, results, events and streams | `docs/delegates.md`, "Talking to a delegate", "Results" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Delegate limits and lifetime | `docs/delegates.md`, "Limits", "Lifetime" | 713bd9676e31 | 2026-12-31 | PARTIAL | round 1 (t-3271): what was tried is unavailable in the ticket; needs the round 1 report |
+| Delegate in its own worktree | `docs/delegates.md`, "Worktrees" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Delegates on another harness | `docs/delegates.md`, "Delegates on another harness" | 713bd9676e31 | 2026-12-31 | SKIPPED |  |
+| Delegate view and breadcrumb in the terminal | `docs/tui.md`, "Swapped views" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### Hub and clients
 
@@ -337,22 +337,22 @@ The first 242 rows come from the [13 December checklist](https://github.com/aaks
 |---|---|---|---|---|---|
 | Hub start and stop (`fiber stop`, hub spawned by the terminal) | `docs/invocation.md`, "The hub" | 3e5c10f | 2026-12-13 | tested |  |
 | `hub add` and `hub remove` (validation, lock files) | `docs/user/commands.md` (#6107) | 3e5c10f | 2026-12-13 | partly tested |  |
-| `hub install` and `hub uninstall` | `docs/user/commands.md` | never |  | untested | platform: launchd on macOS, systemd or equivalent on Linux |
-| `hub status [--json]` | `docs/user/commands.md` | never |  | untested |  |
+| `hub install` and `hub uninstall` | `docs/user/commands.md` | 713bd9676e31 | 2026-12-31 | PASS | platform: launchd on macOS, systemd or equivalent on Linux |
+| `hub status [--json]` | `docs/user/commands.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | `hub refresh` and the hub's captured environment | `docs/invocation.md`, "A session's environment" | 3e5c10f | 2026-12-13 | partly tested | platform; doctor shows blank `PATH` (#6113); refresh not driven |
-| `hub pair`, `hub token list`, `hub token revoke`; remote websocket client | `docs/invocation.md`, "Remote clients" | never |  | untested |  |
-| `--hub <name>` on a terminal, several hubs, `hub.default` | `docs/invocation.md`, "Several hubs" | never |  | untested |  |
-| Hub socket client (the worked example) | `docs/user/hub-clients.md` (a script driving `run/hub`) | never |  | untested |  |
-| `hub.port`, `hub.allowed_origins` | `docs/configuration.md`, "Keys" | never |  | untested |  |
-| Attention across sessions | `docs/invocation.md`, "Attention" | never |  | untested |  |
+| `hub pair`, `hub token list`, `hub token revoke`; remote websocket client | `docs/invocation.md`, "Remote clients" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `--hub <name>` on a terminal, several hubs, `hub.default` | `docs/invocation.md`, "Several hubs" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Hub socket client (the worked example) | `docs/user/hub-clients.md` (a script driving `run/hub`) | 713bd9676e31 | 2026-12-31 | PASS |  |
+| `hub.port`, `hub.allowed_origins` | `docs/configuration.md`, "Keys" | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Attention across sessions | `docs/invocation.md`, "Attention" | 713bd9676e31 | 2026-12-31 | PASS |  |
 
 ### Reporting and diagnostics
 
 | Feature | Doc | Build | Date | Result | Notes |
 |---|---|---|---|---|---|
-| `fiber feedback` (#6104) and `/feedback` | `docs/user/reporting.md` | 3e5c10f | 2026-12-13 | tested |  |
-| `fiber feedback --session <id>`, `session_not_found` | `docs/user/reporting.md`, "Diagnostics" | never |  | untested |  |
+| `fiber feedback` (#6104) and `/feedback` | `docs/user/reporting.md` | 713bd9676e31 | 2026-12-31 | PASS | On 3e5c10f: tested |
+| `fiber feedback --session <id>`, `session_not_found` | `docs/user/reporting.md`, "Diagnostics" | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Logs and crash reports location | `docs/user/getting-help.md` | 3e5c10f | 2026-12-13 | partly tested |  |
-| `diagnostics.level` and the diagnostic log contents | `docs/user/getting-help.md` | never |  | untested |  |
-| Prompt-cache diagnostics (`cache.diagnostics`), cache warming (`cache.warm_idle`) | `docs/prompt-cache.md` | never |  | untested |  |
+| `diagnostics.level` and the diagnostic log contents | `docs/user/getting-help.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
+| Prompt-cache diagnostics (`cache.diagnostics`), cache warming (`cache.warm_idle`) | `docs/prompt-cache.md` | 713bd9676e31 | 2026-12-31 | PASS |  |
 | Prompt cache hit across turns and model switch | `docs/prompt-cache.md`, "Switching model" | 3e5c10f | 2026-12-13 | partly tested | cost seen; hit rate not checked |
