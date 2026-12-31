@@ -100,13 +100,14 @@ fn single_target(prompt: &Prompt, layout: &image::Layout) -> Option<crate::app::
 }
 
 /// The block an image caption is fitted to: the text's bubble block,
-/// widened to the widest image's `▣ W×H` so the size always shows, and
-/// never past the conversation's columns (`docs/tui.md`, "Images").
+/// widened to the widest image's whole `▣ <file> · W×H` so the name and
+/// size show whenever they fit, and never past the conversation's
+/// columns (`docs/tui.md`, "Images").
 fn caption_block(block: Option<u16>, images: &[image::Part], columns: u16) -> Option<u16> {
     let block = block?;
     let widest = images
         .iter()
-        .map(|part| crate::format::width(&format!("▣ {}×{}", part.width, part.height)))
+        .map(|part| crate::format::width(&part.label()))
         .max()
         .unwrap_or(0);
     u16::try_from(usize::from(block).max(widest).min(usize::from(columns))).ok()
