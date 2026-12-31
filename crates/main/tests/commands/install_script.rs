@@ -326,7 +326,12 @@ impl SetupExt for Setup {
                 }
             }
             answered = seen.len();
-            let line = format!("{answer}\n");
+            // An answer ending in the end-of-input byte is typed as it is.
+            let line = if answer.ends_with('\x04') {
+                (*answer).to_owned()
+            } else {
+                format!("{answer}\n")
+            };
             writer = support::bounded(
                 self.deadline,
                 "typing the answer on the terminal",
@@ -1261,4 +1266,23 @@ fn a_relative_directory_is_asked_again_and_a_tilde_one_lands_under_home() {
     assert!(!setup.path("relative").exists(), "{text}");
     assert!(!setup.path("~").exists(), "{text}");
     setup.assert_installed(&setup.path("home/bin"));
+}
+
+#[test]
+fn end_of_input_after_a_partial_directory_keeps_the_default() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
+    let partial = setup.path("partial");
+    // The first end-of-input byte hands over the typed text with no
+    // newline; the second ends the input.
+    let answer = format!("{}\x04\x04", partial.display());
+    let (code, text) = setup.install_on_tty(
+        &LINUX_X86_64,
+        &[],
+        &[("SHELL", "/bin/zsh")],
+        &[answer.as_str(), "n"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!partial.exists(), "{text}");
+    setup.assert_installed(&setup.dest());
 }

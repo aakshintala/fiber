@@ -144,12 +144,12 @@ if ( : </dev/tty ) 2>/dev/null && ( : >/dev/tty ) 2>/dev/null; then
 fi
 
 # Asks $1 on /dev/tty with the prompt on stderr, and prints the answer:
-# empty when the terminal is gone.
+# empty when the terminal is gone or input ends before a newline.
 ask() {
   printf 'fiber: %s ' "$1" >&2
   answer=
   if ( : </dev/tty ) 2>/dev/null; then
-    IFS= read -r answer </dev/tty || true
+    IFS= read -r answer </dev/tty || answer=
   fi
   printf '%s' "$answer"
 }
@@ -162,7 +162,7 @@ if [ -z "$dir" ] && [ "$tty" = yes ]; then
   while :; do
     answer=$(ask "Install directory (press Return for $dest, or type a full path):")
     case $answer in
-      '~' | '~/'*)
+      \~ | \~/*)
         if [ -n "${HOME:-}" ]; then answer=$HOME${answer#"~"}; fi
         ;;
     esac
