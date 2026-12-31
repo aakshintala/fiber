@@ -418,7 +418,8 @@ impl Cache {
     }
 
     /// Marks `keys` painted this frame: only the paint pass calls this,
-    /// once per frame, so dues and advancement follow painted rows.
+    /// for the rows it draws, so dues and advancement follow painted
+    /// rows.
     pub(crate) fn mark_painted(&self, keys: &[AnimKey]) {
         support::lock(&self.anim)
             .painted_this

@@ -185,9 +185,32 @@ fn main_argument(name: &str, arguments: &Value) -> String {
     match arguments {
         Value::String(text) => crate::text::controls_to_space(text),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-            crate::text::controls_to_space(&format::summary(name, arguments))
+            let shown = sent(name, arguments).unwrap_or_else(|| format::summary(name, arguments));
+            crate::text::controls_to_space(&shown)
         }
     }
+}
+
+/// What a delegate or a session message call would send, on one line: the
+/// delegate's requested reviewer mode, first so a cut never drops it, and
+/// its prompt; the message's recipient and text. `None` for any other tool,
+/// and when the arguments hold neither part (`docs/tui.md`, "An approval").
+fn sent(name: &str, arguments: &Value) -> Option<String> {
+    let [first, second] = match name {
+        "delegate_spawn" => ["reviewer", "prompt"],
+        "session_message" => ["id", "text"],
+        _ => return None,
+    };
+    let part = |key| {
+        let text = format::oneline(arguments.get(key)?.as_str()?);
+        (!text.is_empty()).then_some(text)
+    };
+    let first_part = part(first).map(|text| match first {
+        "reviewer" => format!("{first} {text}"),
+        _ => text,
+    });
+    let parts: Vec<String> = first_part.into_iter().chain(part(second)).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The card's tool row for `asked`: the rewrite when it carries

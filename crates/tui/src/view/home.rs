@@ -801,6 +801,7 @@ fn draw_home_replacement(
             break;
         }
         buf.set_line(placed.x, y, &line.line, placed.width);
+        app.pages().ext.cache.mark_painted(line.anim.as_slice());
         let text_width = placed.width.saturating_sub(line.pad);
         let text = cut(&line.line.to_string(), usize::from(text_width));
         if !text.is_empty() {

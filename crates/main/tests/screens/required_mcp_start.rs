@@ -151,3 +151,81 @@ fn required_mcp_start_failure() {
     });
     assert_eq!(run.wait().status.code(), Some(0));
 }
+
+/// `/mcp` Enter on a server that needs a login: the waiting row shows the
+/// login URL (`docs/tui.md`, "Swapped views").
+#[test]
+fn pending_mcp_login_shows_its_url() {
+    let remote = ProviderServer::start_responding(|req: &fakes::Request| {
+        let base = format!("http://{}", req.header("host").unwrap_or_default());
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET" | "POST", "/mcp") => Response::status(401, "{}").header(
+                "www-authenticate",
+                &format!("Bearer resource_metadata=\"{base}/prm\""),
+            ),
+            ("GET", "/prm") => {
+                Response::status(200, json!({"authorization_servers": [base]}).to_string())
+            }
+            ("GET", "/.well-known/oauth-authorization-server") => Response::status(
+                200,
+                json!({
+                    "issuer": base,
+                    "authorization_endpoint": format!("{base}/authorize"),
+                    "token_endpoint": format!("{base}/token"),
+                    "registration_endpoint": format!("{base}/register"),
+                    "code_challenge_methods_supported": ["S256"],
+                })
+                .to_string(),
+            ),
+            ("POST", "/register") => Response::status(200, json!({"client_id": "c1"}).to_string()),
+            _ => Response::status(404, "{}"),
+        }
+    })
+    .unwrap();
+    let setup = Setup::new();
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {"remote": {"url": format!("{}/mcp", remote.url())}}},
+        }),
+    );
+    // A browser that does nothing, as on a machine with none.
+    let bin = setup.root.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("xdg-open")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("open")).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+
+    let mut run = Run::spawn_debug_build(
+        &setup,
+        170,
+        32,
+        &[],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test"), ("PATH", &path)],
+    );
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
+    let typed = run.write(b"/mcp");
+    run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
+    let opened = run.write(b"\r");
+    run.wait_screen(opened, "the server's needs-login row", |screen| {
+        shows(screen, "global · needs-login")
+    });
+    let login = run.write(b"\r");
+    run.wait_screen(login, "the pending login's row", |screen| {
+        shows(screen, "waiting for login")
+    });
+    run.wait_screen(login, "the login URL in the waiting row", |screen| {
+        shows(screen, "waiting for login · http://")
+    });
+}

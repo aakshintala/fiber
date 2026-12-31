@@ -4,7 +4,7 @@ expression: "text.join(\"\\n\")"
 ---
  Skills  /skills                                    4 skills · 1 off · 1 hidden
 
-    Repo                                  tdd · personal · seen by the model
+    Repo                                  tdd · personal · hidden from the mod
     ● tdd ⤳                               /home/skills/tdd/SKILL.md
     Personal                              this project   [on] · everywhere   [
   › ● tdd shadowed                        rule

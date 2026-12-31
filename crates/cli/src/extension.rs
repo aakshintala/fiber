@@ -543,7 +543,49 @@ fn install_with_release_commit(
     for hit in plan.damaged() {
         writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
-    report_install(commit_plan(home, scope, plan, terminal, input, err), err)
+    // Only a plain install names what stays off: a scoped one turns the
+    // extension off elsewhere on purpose.
+    let plain = scope.is_none() && matches!(request, Request::Install(_) | Request::Path(_));
+    let planned: Vec<String> = plan.items().map(|item| item.name.clone()).collect();
+    let code = report_install(commit_plan(home, scope, plan, terminal, input, err), err)?;
+    if plain && code == 0 {
+        report_still_off(home, planned, clock, err);
+    }
+    Ok(code)
+}
+
+/// One line for each of `planned`, and of the installed extensions they
+/// depend on, whose global `enabled` key is `false`, naming the command
+/// that turns it on by default.
+fn report_still_off(home: &Path, planned: Vec<String>, clock: &dyn Clock, err: &mut dyn Write) {
+    // The install has already happened, so neither a listing nor a
+    // configuration that does not read may fail it.
+    let installed = extensions::list(home, clock).map_or_else(|_| Vec::new(), |l| l.installed);
+    // A dependency the plan left as installed is not among its items.
+    let mut names: std::collections::BTreeSet<String> = planned.iter().cloned().collect();
+    let mut unread = planned;
+    while let Some(name) = unread.pop() {
+        for ext in installed.iter().filter(|ext| ext.name == name) {
+            for dep in ext.depends.keys() {
+                if names.insert(dep.clone()) {
+                    unread.push(dep.clone());
+                }
+            }
+        }
+    }
+    for name in &names {
+        let short = config::short_name(name);
+        let key = format!("extensions.\"{short}\".enabled");
+        if let Ok(Some(serde_json::Value::Bool(false))) = config::get_global(home, &key) {
+            // Single quotes keep the shell from eating the key's own.
+            let quoted = key.replace('\'', "'\\''");
+            writeln!(
+                err,
+                "fiber: {short} is still off except in projects that turn it on; `fiber config set '{quoted}' true` turns it on by default, and a project that sets the key itself keeps its own value."
+            )
+            .unwrap_or(());
+        }
+    }
 }
 
 fn update_all(

@@ -50,6 +50,12 @@ A repository's `.fiber/config.json` sets `"model":
 Databricks model, unless the person's `projects/<key>/config.json` sets
 another, or they pass `-c model=...` for one run.
 
+`fiber config set` cannot unset a key: `null` removes only `hub.port`. To unset
+`model`, `tui.theme` or a `roles."<name>"` entry, delete its key from the file
+of the layer that sets it (`config.json`, `.fiber/config.json` or
+`projects/<key>/config.json`). The layers below it then decide, and with none
+setting it, the built-in default applies.
+
 Objects merge key by key, so a layer changes only the keys it names. Any other
 value, a list included, replaces the one below it. Each entry under a provider's
 `credentials` replaces the one below it as a whole: it does not merge key by key.
@@ -334,6 +340,10 @@ replaced, and the command says so, because logging in again is how a key is
 rotated. A name that is neither a provider nor a secret an installed extension
 declares is refused, so a mistyped name is caught rather than stored where
 nothing reads it.
+
+No command deletes an extension's secret: `fiber logout` deletes provider
+credentials only. To delete one, remove its file `credentials/<name>` from Fiber
+home.
 
 This is one namespace, not a wall between extensions. An extension runs with
 the account's full rights and could read `credentials/` with `host.fs` anyway

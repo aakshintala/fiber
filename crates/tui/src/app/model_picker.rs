@@ -268,10 +268,17 @@ impl App {
         }
         // A switch rebuilds the prompt cache: say its size before the
         // command goes out, only when the model or level changes and the
-        // session on screen has a known last call.
-        let changed = Some(choice.reference.as_str()) != self.panel_state.session_model()
-            || choice.level.as_deref() != self.panel_state.thinking();
-        if changed && let Some(tokens) = self.usage_on_screen() {
+        // session on screen has a known last call. A level change alone on
+        // codex/gpt-6.1-sol keeps the cache (`docs/prompt-cache.md`,
+        // "Switching model").
+        let same_model = Some(choice.reference.as_str()) == self.panel_state.session_model();
+        let rebuilds = if same_model {
+            choice.level.as_deref() != self.panel_state.thinking()
+                && choice.reference != "codex/gpt-6.1-sol"
+        } else {
+            true
+        };
+        if rebuilds && let Some(tokens) = self.usage_on_screen() {
             self.push_notice(
                 ErrorCode::CacheRebuild,
                 format!(
