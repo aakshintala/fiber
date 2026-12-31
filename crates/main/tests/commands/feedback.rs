@@ -182,14 +182,16 @@ fn feedback_by_argument_writes_the_report_and_prints_the_link() {
 }
 
 #[test]
-fn feedback_link_carries_no_email_shaped_credential_label() {
+fn feedback_link_carries_no_credential_label() {
     let setup = Setup::new();
-    let credential = setup.home().join("credentials/fake/alice@example.com");
-    fs::create_dir_all(credential.parent().unwrap()).unwrap();
-    fs::write(&credential, "stored credential").unwrap();
+    let credentials = setup.home().join("credentials/fake");
+    fs::create_dir_all(&credentials).unwrap();
+    for label in ["alice@example.com", "work-acme"] {
+        fs::write(credentials.join(label), "stored credential").unwrap();
+    }
     let output = run(
         &setup,
-        "feedback with an email label",
+        "feedback with stored labels",
         &["feedback", "the sound stopped"],
         None,
         None,
@@ -200,12 +202,19 @@ fn feedback_link_carries_no_email_shaped_credential_label() {
         "stderr: {}",
         stderr_text(&output)
     );
+    let saved = fs::read_to_string(report_path(&output)).unwrap();
     let link = stdout_text(&output).lines().nth(1).unwrap().to_owned();
     assert!(link.contains("%23%23%20Doctor"), "full report: {link}");
-    assert!(
-        !link.contains("alice%40example.com"),
-        "the public link names the account: {link}"
-    );
+    for (label, encoded) in [
+        ("alice@example.com", "alice%40example.com"),
+        ("work-acme", "work-acme"),
+    ] {
+        assert!(saved.contains(label), "saved file: {saved}");
+        assert!(
+            !link.contains(encoded),
+            "the public link names the account: {link}"
+        );
+    }
 }
 
 #[test]
