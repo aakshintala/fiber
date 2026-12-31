@@ -794,5 +794,11 @@ fn a_test_compiled_into_two_bin_targets_is_planned_twice() {
     let sources = [source_file(shared, "#[test] fn catches() {}\n")];
     let touched = crate::select::changed_tests(&diff, &member(&[]), &sources, &index).unwrap();
     // nextest runs one instance per bin target, and stress-check counts instances.
-    assert_eq!(plan_test_lines(&touched).len(), 2);
+    assert_eq!(
+        plan_test_lines(&touched),
+        vec![
+            "test\tlog::bin/fiber keeper::catches",
+            "test\tlog::bin/fiber-keeper keeper::catches",
+        ]
+    );
 }
