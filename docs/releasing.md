@@ -417,6 +417,12 @@ Running `install.sh` again reinstalls the first-party extensions, including
 one a person removed. `fiber update` never does: it updates only what is
 installed.
 
+`install.sh` does not stop or restart a running hub. A hub that was running
+keeps its old version until it stops, so each terminal shows the
+`hub_version` notice (`docs/tui.md`, "Notices"). `fiber stop` ends it, and the
+next launch starts the new one. Only `fiber update` restarts the hub (see
+"Updating").
+
 There is no Homebrew formula and no `cargo install`.
 
 ## Updating
