@@ -236,7 +236,7 @@ fn deny_steps<'a>(
 /// does not resolve counts as touching (fail closed). With no paths in
 /// either list it never matches. `credentials` and `files` are resolved. A
 /// refusal for containing the credentials directory names that path as
-/// declared.
+/// declared, unless its spelling passes through the directory.
 pub(crate) fn credential_why(
     declared: &DeclaredEffects,
     deny_paths: &[String],
@@ -270,8 +270,19 @@ pub(crate) fn credential_why(
         return Some("The call touches Fiber's credential directory.".to_owned());
     }
     if let Some(path) = containing(credentials) {
+        // A spelling such as `credentials/token/..` would print what it
+        // passes through.
+        let passes_through = workspace
+            .join(path)
+            .ancestors()
+            .any(|prefix| within(&super::calls::resolve(prefix), credentials));
+        let named = if passes_through {
+            "A declared path".to_owned()
+        } else {
+            format!("`{path}`")
+        };
         return Some(format!(
-            "`{path}` contains Fiber's credential directory, so the call is refused. \
+            "{named} contains Fiber's credential directory, so the call is refused. \
              Name a narrower folder."
         ));
     }

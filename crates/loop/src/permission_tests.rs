@@ -790,6 +790,15 @@ fn the_reason_names_a_containing_path_and_not_the_credentials() {
     assert_eq!(why(vec![file.as_str()]), touches);
     // With both kinds, naming a narrower folder would not help.
     assert_eq!(why(vec!["/", file.as_str()]), touches);
+    // A spelling that passes through the directory is not repeated.
+    let unnamed = narrower("x").map(|reason| reason.replace("`x`", "A declared path"));
+    std::fs::create_dir(credentials.join("sub-name")).unwrap();
+    for path in [
+        format!("{directory}/.."),
+        format!("{directory}/sub-name/../.."),
+    ] {
+        assert_eq!(why(vec![path.as_str()]), unnamed, "{path}");
+    }
     // A path only the deny is given is named too.
     assert_eq!(
         credential_why(

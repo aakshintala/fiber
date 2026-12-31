@@ -256,9 +256,10 @@ credential source.
 
 The refusal's reason says what to do. When a declared path contains the
 credential directory, the reason names that path as declared and says to use a
-narrower folder. When a declared path is the directory or is inside it, even
-beside one that contains it, the reason says only that the call touches the
-credential directory. Neither reason prints the directory's location or a file
+narrower folder; a spelling that passes through the directory, such as one
+ending in `/..` after it, is not repeated. When a declared path is the
+directory or is inside it, even beside one that contains it, the reason says
+only that the call touches the credential directory. Neither reason prints the directory's location or a file
 name in it beyond what the call declared.
 
 It refuses, the same way, every tool call whose declared paths touch a path
