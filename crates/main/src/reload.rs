@@ -540,7 +540,7 @@ impl State {
             reads.credential(command, timeout, &*clock)
         };
         providers.set_placeholder_environment(crate::placeholders::environment());
-        let lookup = crate::placeholders::lookup(&self.sources.home, &providers, clock.as_ref());
+        let lookup = crate::placeholders::lookup();
         // Join the reload's stale provider discovery before composition:
         // no detached `refresh_lists` here, or the catalogue this reload
         // publishes could keep an older model list.

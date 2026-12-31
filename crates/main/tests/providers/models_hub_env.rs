@@ -1,10 +1,11 @@
-//! `fiber models` and a session agree through the hub's captured
-//! environment (`docs/invocation.md`, "A session's environment"): with a
-//! hub whose captured environment lacks `DATABRICKS_HOST` and a client
-//! process that has it, `fiber models` leaves the Databricks models out
-//! naming `model_unconfigured`, and a session choosing one exits with the
-//! hub-environment message. The reverse child, whose hub has the variable
-//! and whose client lacks it, keeps the models.
+//! `fiber models` reads the hub's captured environment, while `fiber ask`
+//! reads its caller's (`docs/invocation.md`, "A session's environment"):
+//! with a hub whose captured environment lacks `DATABRICKS_HOST` and a
+//! client process that has it, `fiber models` leaves the Databricks models
+//! out naming the hub's environment. A hub holding the host does not reach
+//! an `ask` whose client lacks it, which exits naming the caller's
+//! environment. The reverse child for `fiber models`, whose hub has the
+//! variable and whose client lacks it, keeps the models.
 
 #![allow(
     clippy::unwrap_used,
@@ -88,14 +89,16 @@ fn run(setup: &Setup, args: &[&str], env: &[(&str, &str)]) -> std::process::Outp
     )
 }
 
-/// The hub-environment message Part 1 prints for an unset placeholder.
-fn expected_message(model: &str) -> String {
+/// The caller-environment message `fiber ask` prints for an unset
+/// placeholder while a hub runs (`docs/errors.md`, "`model_unconfigured`
+/// remedies").
+fn expected_caller_message(model: &str) -> String {
     format!(
         "The model `{model}` needs the setting `workspace` for its base URL, \
-         which has no value, and `DATABRICKS_HOST` is not set in the hub's \
-         environment (your login shell). Run `fiber login databricks`, \
-         or set `workspace` in `config/databricks.json` in Fiber home, \
-         or export it in your shell profile and run `fiber hub refresh`."
+         which has no value, and `DATABRICKS_HOST` is not set in the caller's \
+         environment. Run `fiber login databricks`, or set `workspace` in \
+         `config/databricks.json` in Fiber home, or export it in the caller's \
+         environment."
     )
 }
 
@@ -127,7 +130,7 @@ fn expected_list_notice() -> String {
 }
 
 #[test]
-fn models_leaves_out_what_the_hub_lacks_and_the_session_names_it() {
+fn models_leaves_out_what_the_hub_lacks() {
     let setup = Setup::new();
     install(&setup);
     // The hub's captured environment holds the token but not the host;
@@ -157,6 +160,24 @@ fn models_leaves_out_what_the_hub_lacks_and_the_session_names_it() {
         "the list counts the unconfigured models once"
     );
 
+    hub.kill("TERM");
+    hub.wait();
+}
+
+/// `fiber ask` reads the caller's environment, not the running hub's, so a
+/// host only the hub holds does not reach the session.
+#[test]
+fn ask_names_the_callers_environment_though_the_hub_holds_the_host() {
+    let setup = Setup::new();
+    install(&setup);
+    let hub = serve(
+        &setup,
+        &[
+            ("DATABRICKS_TOKEN", "dapi-test"),
+            ("DATABRICKS_HOST", "adb-1.example.test"),
+        ],
+    );
+
     let ask = run(
         &setup,
         &[
@@ -165,7 +186,7 @@ fn models_leaves_out_what_the_hub_lacks_and_the_session_names_it() {
             "databricks/databricks-claude-opus-5",
             "hi",
         ],
-        &client,
+        &[("DATABRICKS_TOKEN", "dapi-test")],
     );
     assert_eq!(ask.status.code(), Some(1), "ask output: {ask:?}");
     let stdout = String::from_utf8(ask.stdout.clone()).unwrap();
@@ -176,7 +197,7 @@ fn models_leaves_out_what_the_hub_lacks_and_the_session_names_it() {
     assert_eq!(line["payload"]["error"]["code"], "model_unconfigured");
     assert_eq!(
         line["payload"]["error"]["message"].as_str().unwrap(),
-        expected_message("databricks/databricks-claude-opus-5"),
+        expected_caller_message("databricks/databricks-claude-opus-5"),
         "{ask:?}"
     );
 
