@@ -4112,6 +4112,7 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: vec![],
         }),

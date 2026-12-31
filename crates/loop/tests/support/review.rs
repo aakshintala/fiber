@@ -637,6 +637,7 @@ impl Driver {
                 },
                 thinking_levels: Vec::new(),
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: u64::MAX,
             }),
             BlockLimits::default(),

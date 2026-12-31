@@ -1361,6 +1361,7 @@ fn seeded(texts: &[&str], session_log: &str) -> Carry {
                     item: 0,
                 };
                 crate::reviewer::Reviewed {
+                    outcome: None,
                     shown: crate::reviewer::Shown::Person(key),
                     input: user_input(&format!("The person: {text}")),
                 }

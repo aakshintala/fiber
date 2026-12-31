@@ -1180,6 +1180,7 @@ pub(crate) fn choose_reviewer(
                 model.model.subscription,
             ),
             cache_lifetime: settings::cache_lifetime(config, &model.reference()),
+            reviewer_history_cutting: model.model.reviewer_history_cutting,
             context_window: chosen.context_window,
             thinking_levels: model.model.thinking_levels.clone(),
         },

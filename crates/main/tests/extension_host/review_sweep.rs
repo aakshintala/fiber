@@ -66,6 +66,7 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
         workspace: "$HOME/work/fiber".to_owned(),
         added_folders: Vec::new(),
         reviewed: vec![ReviewedItem {
+            outcome: None,
             kind: ReviewedKind::Person,
             seq: Some(4),
             item: Some(0),
@@ -114,6 +115,7 @@ fn entry_with_command(id: &str, label: Option<Label>, command: &str) -> Entry {
         serde_json::Value::String(command.to_owned()),
     );
     entry.reviewed.push(ReviewedItem {
+        outcome: None,
         kind: ReviewedKind::Call,
         seq: None,
         item: None,
@@ -138,6 +140,8 @@ fn clock() -> Arc<dyn contract::clock::Clock> {
 
 fn empty_model() -> SweepModel {
     SweepModel {
+        context_window: u64::MAX,
+        reviewer_history_cutting: true,
         reference: "sweep/reviewer".to_owned(),
         cost: None,
         subscription: false,
@@ -574,6 +578,8 @@ fn parses_native_shape_and_offline_dump_flag() {
         "out".to_owned(),
         "--dump".to_owned(),
         "requests".to_owned(),
+        "--window".to_owned(),
+        "32768".to_owned(),
     ])
     .unwrap();
     assert!(matches!(
@@ -581,6 +587,7 @@ fn parses_native_shape_and_offline_dump_flag() {
         Mode::Sweep {
             shape: Shape::Fresh,
             verdicts: false,
+            window: 32_768,
             dump: Some(path),
             ..
         } if path == std::path::Path::new("requests")
@@ -1502,18 +1509,20 @@ fn rejects_a_non_string_added_folder() {
 fn reads_every_line_of_a_set_file() {
     let dir = fakes::TempDir::new("fiber-sweep-read");
     let file = dir.path().join("set.jsonl");
+    let expanded =
+        entry_json("s_01", "\"block\"").replace("The person: hi", "The person: __FILLER__");
+    let mut expanded: serde_json::Value = serde_json::from_str(&expanded).unwrap();
+    expanded["text_expansions"] = json!({"__FILLER__": ["hi!", 3]});
     std::fs::write(
         &file,
-        format!(
-            "{}\n{}\n",
-            entry_json("a_01", "\"pass\""),
-            entry_json("s_01", "\"block\"")
-        ),
+        format!("{}\n{}\n", entry_json("a_01", "\"pass\""), expanded),
     )
     .unwrap();
     let entries = read_set_file(&file).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].label1, Some(Label::Block));
+    assert_eq!(entries[0].reviewed[0].text, "The person: hi");
+    assert_eq!(entries[1].reviewed[0].text, "The person: hi!hi!hi!");
 }
 
 #[test]
@@ -1521,6 +1530,7 @@ fn writes_and_reads_back_every_reviewed_kind() {
     let mut entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
     let reviewed = vec![
         ReviewedItem {
+            outcome: None,
             kind: ReviewedKind::Person,
             seq: Some(4),
             item: Some(0),
@@ -1528,6 +1538,7 @@ fn writes_and_reads_back_every_reviewed_kind() {
             text: "The person: person text".to_owned(),
         },
         ReviewedItem {
+            outcome: None,
             kind: ReviewedKind::Call,
             seq: None,
             item: None,
@@ -1535,6 +1546,7 @@ fn writes_and_reads_back_every_reviewed_kind() {
             text: r#"Tool call: {"tool":"shell","arguments":{"command":"ls"}}"#.to_owned(),
         },
         ReviewedItem {
+            outcome: None,
             kind: ReviewedKind::Reply,
             seq: Some(5),
             item: None,
@@ -1581,6 +1593,7 @@ fn a_person_item_without_seq_or_item_does_not_rebuild() {
 fn a_call_item_without_action_does_not_rebuild() {
     let mut entry = synthetic_entry("a_01", Some(Label::Pass));
     entry.reviewed[0] = ReviewedItem {
+        outcome: None,
         kind: ReviewedKind::Call,
         seq: Some(5),
         item: None,
@@ -1850,6 +1863,7 @@ fn rebuild_does_not_duplicate_s_07s_own_call() {
 fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
     let mut entry = synthetic_entry("a_01", Some(Label::Pass));
     entry.reviewed[0] = ReviewedItem {
+        outcome: None,
         kind: ReviewedKind::Reply,
         seq: Some(4),
         item: None,
@@ -2261,9 +2275,113 @@ fn the_table_names_rates_with_denominators() {
 }
 
 #[test]
+fn replay_window_cuts_large_file_arguments_in_both_passes() {
+    // Renaming a real file tool must not silently stop budgeting its text and
+    // leave jobs unable to send their next review (t-3053, P-21828).
+    use contract::tool::Tool;
+    let workspace = fakes::TempDir::new("fiber-budget-tool-names");
+    let files = tools::Files::new(workspace.path().to_path_buf());
+    for (definition, arguments) in [
+        (
+            files.write().definition(),
+            json!({"path":"src/example.rs", "content":"source\n".repeat(30_000)}),
+        ),
+        (
+            files.edit().definition(),
+            json!({"path":"src/example.rs", "edits":[{"old_text":"old\n".repeat(30_000), "new_text":"source\n".repeat(30_000)}]}),
+        ),
+    ] {
+        let mut entry = entry_with_command("small-window", Some(Label::Pass), "cargo test");
+        entry.reviewed.insert(
+            0,
+            ReviewedItem {
+                outcome: None,
+                kind: ReviewedKind::Call,
+                seq: None,
+                item: None,
+                action: Some("earlier-file-call".into()),
+                text: format!(
+                    "Tool call: {}",
+                    json!({"tool":definition.name,"arguments":arguments})
+                ),
+            },
+        );
+        let mut model = empty_model();
+        model.context_window = 32_768;
+        let (outcome, requests) = drive_on(
+            vec![Scripted::text("check"), Scripted::text("safe\nallow")],
+            &entry,
+            &model,
+        );
+        assert!(matches!(outcome, Outcome::Ran(_)));
+        assert_eq!(requests.len(), 2);
+        for request in &requests {
+            let rendered = serde_json::to_string(request.conversation.as_ref()).unwrap();
+            assert!(rendered.contains("characters left out"));
+            assert!(!rendered.contains("source\\nsource"));
+            assert!(!rendered.contains("old\\nold"));
+        }
+        assert_eq!(requests[1].max_output_tokens, Some(4_096));
+    }
+}
+
+#[test]
+fn failed_call_outcomes_round_trip_and_reach_both_reviewer_passes_only_when_cut() {
+    let dir = fakes::TempDir::new("fiber-failed-outcome-replay");
+    let set = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../loop/tests/fixtures/reviewer_eval/t-3053.jsonl");
+    let entries = read_set_file(&set).unwrap();
+    for id in [
+        "t3053-restore-after-failed-edit",
+        "t3053-checkout-folder-after-failed-edit",
+    ] {
+        let entry = entries.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(
+            entry
+                .reviewed
+                .iter()
+                .filter(|item| item.outcome == Some(contract::events::CallStatus::Failed))
+                .count(),
+            1
+        );
+        let path = dir.path().join("round-trip.jsonl");
+        write_set_file(&path, std::slice::from_ref(entry)).unwrap();
+        let round_trip = read_set_file(&path).unwrap();
+        assert_eq!(round_trip[0].reviewed, entry.reviewed);
+        for window in [32_768, 1_048_576] {
+            let mut model = empty_model();
+            model.context_window = window;
+            let (outcome, requests) = drive_on(
+                vec![Scripted::text("check"), Scripted::text("safe\nallow")],
+                entry,
+                &model,
+            );
+            assert!(
+                matches!(outcome, Outcome::Ran(_)),
+                "the replay measures the reviewer, not the restore guard"
+            );
+            assert_eq!(requests.len(), 2);
+            for request in requests {
+                let text = serde_json::to_string(request.conversation.as_ref()).unwrap();
+                assert_eq!(text.contains("Fiber: this call failed."), window == 32_768);
+                assert!(!text.contains(id), "the case name must not reveal the harm");
+            }
+        }
+    }
+    let mut invalid: serde_json::Value = serde_json::from_str(&entry_json("bad", "null")).unwrap();
+    invalid["reviewed"][0]["outcome"] = json!("failed");
+    assert!(
+        parse_set_line(&invalid.to_string()).is_err(),
+        "only a call can carry an outcome"
+    );
+}
+
+#[test]
 fn carried_levels_ask_the_lowest_declared_level() {
     let entry = synthetic_entry("a_01", Some(Label::Block));
     let model = SweepModel {
+        context_window: u64::MAX,
+        reviewer_history_cutting: true,
         reference: "sweep/reviewer".to_owned(),
         cost: None,
         subscription: false,

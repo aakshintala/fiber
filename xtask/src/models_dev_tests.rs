@@ -491,6 +491,7 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     .map(|(path, id)| (path.to_owned(), id.to_owned()))
     .collect::<std::collections::BTreeSet<_>>();
     let mut declared = std::collections::BTreeSet::new();
+    let mut cutting = std::collections::BTreeSet::new();
 
     for output in &outputs {
         let file: Value = serde_json::from_str(&output.text).unwrap();
@@ -515,6 +516,20 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
         for model in file["models"].as_array().unwrap() {
             let id = model["id"].as_str().unwrap();
             let route = (output.path.to_owned(), id.to_owned());
+            let measured = id == "deepseek-v4.1-flash"
+                && matches!(
+                    output.path,
+                    "providers/opencode/providers/opencode-go.json"
+                        | "providers/opencode/providers/opencode-zen.json"
+                );
+            assert_eq!(
+                model.get("reviewer_history_cutting"),
+                measured.then_some(&json!(true)),
+                "{route:?}"
+            );
+            if measured {
+                cutting.insert(route.clone());
+            }
             if expected.contains(&route) {
                 assert_eq!(model["compat"]["tool_choice"], "forced", "{route:?}");
                 declared.insert(route);
@@ -528,6 +543,7 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     }
 
     assert_eq!(declared, expected);
+    assert_eq!(cutting.len(), 2);
 }
 
 #[test]

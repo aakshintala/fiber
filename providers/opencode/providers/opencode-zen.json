@@ -543,6 +543,7 @@
       "max_output_tokens": 384000,
       "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
+      "reviewer_history_cutting": true,
       "thinking_levels": [
         "off",
         "minimal",
@@ -2556,7 +2557,8 @@
         "compat"
       ],
       "deepseek-v4.1-flash": [
-        "compat"
+        "compat",
+        "reviewer_history_cutting"
       ],
       "deepseek-v4.1-flash-fast": [
         "compat"

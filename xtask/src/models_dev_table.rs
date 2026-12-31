@@ -454,7 +454,10 @@ const OPENCODE_GO: Package = Package {
     ],
     by_model: &[
         // research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json.
-        ("deepseek-v4.1-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
+        (
+            "deepseek-v4.1-flash",
+            r#"{"compat":{"cache_key_header":"x-opencode-session","max_tokens":true,"store":false,"tool_choice":"forced"},"reviewer_history_cutting":true}"#,
+        ),
         // research/reviewer-verdict-tool/raw/glm-5.3-flash.json.
         ("glm-5.3-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
     ],
@@ -662,6 +665,10 @@ const OPENCODE_ZEN: Package = Package {
         ("google-generative-ai", OPENCODE_SESSION),
     ],
     by_model: &[
+        (
+            "deepseek-v4.1-flash",
+            r#"{"reviewer_history_cutting":true}"#,
+        ),
         (
             "gpt-6.1-sol",
             r#"{"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"web_search":"web_search"}"#,
