@@ -83,6 +83,21 @@ fn process_start_advances_when_the_clock_is_equal_or_moves_back() {
 }
 
 #[test]
+fn a_resumed_session_whose_log_was_cut_mid_turn_is_idle() {
+    let mut w = world();
+    w.start();
+    w.prompt("go");
+    // The process was killed here: no `turn_completed`, no `fiber_exited`.
+    w.feed(
+        "fiber_started",
+        None,
+        &json!({"version": "0.0.1", "resumed": true}),
+    );
+    w.live();
+    assert_eq!(w.status().state, SessionState::Idle);
+}
+
+#[test]
 fn progress_counts_requests_and_keeps_the_start_and_last_step() {
     let mut w = world();
     w.start();
