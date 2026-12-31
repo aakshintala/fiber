@@ -295,7 +295,9 @@ pub(super) fn reviewer(value: &Value) -> Option<ReviewerModels> {
         models: read!(value, "models")?,
         notices: read!(value, "notices")?,
         selected: optional!(value, "selected")?,
-        saved: read!(value, "saved")?,
+        // A hub built before `saved` existed sends none: its pick is not
+        // shown as saved, rather than failing the whole reviewer step.
+        saved: optional!(value, "saved")?.unwrap_or(false),
     })
 }
 /// One presence gap per entry: its setting with its declared environment

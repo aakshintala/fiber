@@ -3740,11 +3740,14 @@ fn login_does_not_mark_the_package_default_reviewer_as_saved() {
     run.wait_screen(mark, "the key entry", |grid| shows(grid, "Key for fake:"));
     run.write(b"key");
     let mark = run.write(b"\r");
-    run.wait_screen(mark, "the reviewer step", |grid| {
-        shows(grid, "Enter/Space save") && shows(grid, "1) m")
+    let grid = run.wait_screen(mark, "the reviewer step with no reviewer saved", |grid| {
+        shows(grid, "Enter/Space save") && shows(grid, "1) m") && !shows(grid, "(saved)")
     });
-    let shown = run.screen().contents;
-    assert!(!shown.contains("(saved)"), "no reviewer is saved: {shown}");
+    // settled: `grid` is the grid the reviewer wait above returned.
+    assert!(
+        !grid.contents.contains("(saved)"),
+        "no reviewer is saved: {grid:?}"
+    );
 }
 
 #[test]
