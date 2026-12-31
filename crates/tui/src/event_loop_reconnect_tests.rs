@@ -363,21 +363,18 @@ fn a_hub_that_goes_silent_shows_the_lost_connection_banner() {
     assert_eq!(prompt["command"], "prompt");
 
     // The hub now says nothing more and keeps the socket open, as a
-    // stalled proxy does. Two minutes pass on the clock.
-    let mut shown = false;
-    for _ in 0..120 {
-        clock.advance(Duration::from_secs(1));
-        if Deadline::after(Duration::from_millis(50))
-            .recv(&frames)
-            .is_ok()
-        {
-            shown = true;
-            break;
-        }
-    }
-    assert!(
-        shown,
-        "no lost-connection banner 120 s after the hub went silent with a prompt unanswered"
+    // stalled proxy does.
+    let limit = Duration::from_secs(10);
+    clock.advance_when_parked(
+        Some(clock.origin() + limit),
+        None,
+        limit,
+        &Deadline::after(DEADLINE),
+    );
+    watched(
+        &frames,
+        "the lost-connection banner",
+        &Deadline::after(DEADLINE),
     );
     assert_eq!(quit(&mut pair, &finished, &Deadline::after(DEADLINE)), 0);
 }
