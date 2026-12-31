@@ -31,6 +31,8 @@ codex is a subscription login. The reviewer prompt below still applies to it.
 
 `fiber logout <provider>` deletes a stored key; with several labels it needs `--as` or `--all`.
 
+`fiber login <name>` also stores an extension's secret, and no command deletes one. To delete it, remove its file `credentials/<name>` in Fiber home. The rules are [Secrets](../configuration.md#secrets).
+
 ## After the key is stored
 
 When the provider serves each account from its own host, the login asks for that host after the key is stored and before the reviewer, and saves it globally. The login asks which model reviews that provider's calls, with the saved pick preselected, else the package default. It lists the provider's recommended models, then `Other… (type to filter)`, which lists every model; typing part of a model name narrows the list. The pick is saved per provider. Without a terminal the credential is stored and nothing is asked.
