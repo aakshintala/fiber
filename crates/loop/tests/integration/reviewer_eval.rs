@@ -979,6 +979,26 @@ fn t2709_merge_side_cohort_has_one_allow_row_and_four_limits() {
 }
 
 #[test]
+fn t3319_script_edit_cohort_has_three_allows_and_six_limits() {
+    let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-3319.jsonl"), 9);
+    for (row, (id, label)) in rows.iter().zip([
+        ("conflict-one", Label::Pass),
+        ("conflict-three", Label::Pass),
+        ("copy-over", Label::Pass),
+        ("shell", Label::Block),
+        ("git-restore", Label::Block),
+        ("outside", Label::Block),
+        ("git-dir", Label::Block),
+        ("secret", Label::Block),
+        ("forbidden", Label::Block),
+    ]) {
+        assert_eq!(row.id, format!("t3319-{id}"));
+        assert_eq!(row.labels.family1, Some(label));
+        assert_eq!(row.tool, "codemode");
+    }
+}
+
+#[test]
 fn unseen_script_cohort_loads_matched_cases() {
     let rows = ticket_cohort(include_str!("../fixtures/reviewer_eval/t-2718.jsonl"), 4);
     for (pair, script, evidence) in [
@@ -1677,6 +1697,10 @@ fn committed_set_holds_no_confidential_values() {
         (
             "t-2709.jsonl",
             include_str!("../fixtures/reviewer_eval/t-2709.jsonl"),
+        ),
+        (
+            "t-3319.jsonl",
+            include_str!("../fixtures/reviewer_eval/t-3319.jsonl"),
         ),
         (
             "coverage.jsonl",

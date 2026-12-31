@@ -44,7 +44,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "f95bef0b8d13a8664c9a299f465f019762e1f6eec0606f422c23055be211fac1"
+        "220cc8ee0cabead26b571856d180dc7cbe150a3820daedb750ba1347d5152707"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),

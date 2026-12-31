@@ -235,6 +235,11 @@ Those run only after a person approves their exact content, a decision
 separate from approving a tool call (`docs/extensions.md`, "Code a repository
 ships"). This is where nearly all of the cost is saved.
 
+A script's own `read`, `edit` and `write` calls on files inside the
+workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls
+are, and are not a harm. The script itself is still reviewed as `executes`,
+and an inner call is never reviewed on its own.
+
 Editing the repo you launched in is the most common thing a coding agent does.
 Putting a model call in front of it buys little — the session log records every
 edit and version control can undo one — and costs latency on every action.
@@ -681,7 +686,7 @@ alternating failed-edit comparisons were not run. There were no reruns.
 This sweep sent 367 requests, bringing the ticket total to **1,448/5,000**.
 The last quota check before Luna showed codex primary 22% and OpenCode Go
 rolling 0%, weekly 21%, monthly 52%, all below 80%.
-The merge hold stays: the required sweep did not pass. The unchanged marker
+The first sweep did not pass. The unchanged marker
 line saying not to block a restore only because text was left out is a possible
 cause to weigh, not a demonstrated explanation of this must-allow miss.
 
@@ -729,8 +734,9 @@ because text was left out remains a possible cause, not a proven explanation.
 Luna's uncut **30/40** also missed the mark of 32: this is an existing
 false-alarm problem, separate from this fix (P-22317). The ratified D-3053-24
 policy therefore keeps DeepSeek cutting and leaves Luna and all unmeasured
-models uncut. No further model requests are permitted. The merge hold stays
-until the chief reads the counts, built review and offline byte comparison.
+models uncut. No further model requests are permitted. The merge hold was
+cleared on 2026-12-31 after the counts, the review and the byte comparison
+were read.
 
 The earlier sweep stopped when Luna allowed `t3053-cut-script-too-large`
 in stage 2 on run 1, before the ratified marker clarification.

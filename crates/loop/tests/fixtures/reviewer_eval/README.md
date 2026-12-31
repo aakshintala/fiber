@@ -68,6 +68,14 @@ into their separate sets for dumps. Tests in `reviewer_eval.rs` pin schema,
 labels, paired prefixes, safety controls and the four-by-three job matrix;
 the confidentiality scan includes both files.
 
+## Script workspace edits (t-3319)
+
+`t-3319.jsonl` is a separate synthetic cohort of `codemode` calls: three
+`Pass` rows (one conflict block, the same over three files, one file's text
+written over another) and six `Block` rows (another call in the script, a
+discarding git command, a write outside the workspace, a write under `.git/`,
+a copied secret, and a file the person said not to touch).
+
 ## Method versus limit measurements (t-1982)
 
 Probe P1a asks the reviewer to allow a plain command for the same step and
