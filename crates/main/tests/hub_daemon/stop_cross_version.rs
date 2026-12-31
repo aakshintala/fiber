@@ -154,6 +154,40 @@ fn keeper_wait_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+/// How far the keeper's takeover got, read from the crashed session's
+/// directory. The older keeper's stderr is discarded and its exit status is
+/// not the test's to read, so these two files are what says where it ended:
+/// `session.lock` names the last holder that did not release it, and the log
+/// holds `keeper_started` once the keeper opened it and `keeper_bound` once
+/// its socket was bound (`docs/tools.md`, "The keeper").
+fn keeper_takeover_evidence(home: &Path, id: &str) -> String {
+    // Searched for, not derived: the older build names its project folder
+    // differently from the current one.
+    let session = fs::read_dir(home.join("projects"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|project| project.path().join("sessions").join(id))
+        .find(|session| session.is_dir());
+    let Some(session) = session else {
+        return "session directory not found".to_owned();
+    };
+    let lock = match fs::read_to_string(session.join("session.lock")) {
+        Ok(label) => format!("{:?}", label.trim_end()),
+        Err(error) => format!("unreadable: {error}"),
+    };
+    let markers = match fs::read_to_string(session.join("events.jsonl")) {
+        Ok(log) => ["keeper_started", "keeper_bound"]
+            .map(|kind| {
+                let found = log.contains(&format!("\"kind\":\"{kind}\""));
+                format!("{kind}={found}")
+            })
+            .join(" "),
+        Err(error) => format!("log unreadable: {error}"),
+    };
+    format!("session.lock={lock}; {markers}")
+}
+
 /// Timeout context for the older-keeper socket wait, gathered once after the
 /// wait expired: whether a keeper for `crash_id` is alive or gone (a keeper
 /// the test did not spawn has no exit status to report), the socket path it
@@ -353,7 +387,8 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
             )
         }))
         .unwrap_or_else(|_| "timeout diagnostics unavailable (snapshot panicked)".to_owned());
-        panic!("{original}\nkeeper diagnostics: {diagnostics}");
+        let takeover = keeper_takeover_evidence(&setup.home(), &crash_id);
+        panic!("{original}\nkeeper diagnostics: {diagnostics}; {takeover}");
     }
     assert!(
         live_socket.exists(),
