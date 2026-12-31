@@ -20,4 +20,4 @@ Type `/review src/parser.rs`. Fiber sends the skill's instructions, then a blank
 
 ## See and switch off skills
 
-Type `/skills` to see the skills Fiber found. You can switch a skill off there, for this project or everywhere. See [the `/skills` view](../tui.md#swapped-views).
+Type `/skills` to see the skills Fiber found. The list is what your current turn sees: a skill added during a session appears at the next turn start. You can switch a skill off there, for this project or everywhere. See [the `/skills` view](../tui.md#swapped-views).

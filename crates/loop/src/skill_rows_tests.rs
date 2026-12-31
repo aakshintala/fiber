@@ -91,7 +91,7 @@ fn a_shadowed_skill_follows_its_winner_and_each_names_the_other() {
     let won = skill(&tree.top().join(".agents/skills"), "a", "same", "first");
     let lost = skill(&tree.person().join(".agents/skills"), "a", "same", "second");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].name, "same");
     assert_eq!(got[0].description, "first");
@@ -115,7 +115,7 @@ fn two_winners_each_list_only_their_own_shadowed_skill() {
     let lost_a = skill(&tree.person().join(".agents/skills"), "a", "a", "d");
     let lost_b = skill(&tree.person().join(".agents/skills"), "b", "b", "d");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(
         got.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
         ["a", "a", "b", "b"]
@@ -134,7 +134,7 @@ fn a_three_way_clash_gives_one_winner_shadowing_two_in_discovery_order() {
     let (inputs, extension) = tree.with_extension("acme");
     let third = skill(&extension.join("skills"), "a", "same", "d");
     let found = discover(&inputs, &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 3);
     assert_eq!(
         got[0].shadows,
@@ -153,7 +153,7 @@ fn a_switched_off_name_marks_the_winner_and_its_shadowed_skill() {
     skill(&tree.person().join(".agents/skills"), "a", "off", "d");
     skill(&tree.person().join(".agents/skills"), "b", "on", "d");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &["off".to_owned()]);
+    let got = rows(&found.skills, &found.shadowed, &["off".to_owned()]);
     assert_eq!(got.len(), 3);
     assert!(got[0].disabled, "the winner is marked");
     assert!(got[1].disabled, "its shadowed skill is marked");
@@ -166,7 +166,7 @@ fn a_name_not_switched_off_is_not_marked() {
     skill(&tree.top().join(".agents/skills"), "a", "off", "d");
     skill(&tree.person().join(".agents/skills"), "a", "on", "d");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &["off".to_owned()]);
+    let got = rows(&found.skills, &found.shadowed, &["off".to_owned()]);
     assert_eq!(got.len(), 2);
     assert!(!got.iter().any(|row| row.name == "on" && row.disabled));
     assert!(got.iter().any(|row| row.name == "on" && !row.disabled));
@@ -179,7 +179,7 @@ fn switching_off_the_winner_never_promotes_the_shadowed_skill() {
     let won = skill(&tree.top().join(".agents/skills"), "a", "same", "first");
     skill(&tree.person().join(".agents/skills"), "a", "same", "second");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &["same".to_owned()]);
+    let got = rows(&found.skills, &found.shadowed, &["same".to_owned()]);
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].path, won.display().to_string());
     assert!(got[0].disabled);
@@ -196,7 +196,7 @@ fn an_extensions_skill_names_its_extension_and_no_other_source_does() {
     let (inputs, dir) = tree.with_extension("acme");
     skill(&dir.join("skills"), "a", "ext", "d");
     let found = discover(&inputs, &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 4);
     let by_name = |name: &str| got.iter().find(|row| row.name == name).unwrap();
     assert_eq!(by_name("repo").source, SkillSource::Repository);
@@ -221,7 +221,7 @@ fn a_prompts_skill_and_a_disable_model_invocation_skill_are_not_model_invocable(
     let (inputs, dir) = tree.with_extension("acme");
     skill(&dir.join("prompts"), "a", "prompted", "d");
     let found = discover(&inputs, &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     let by_name = |name: &str| got.iter().find(|row| row.name == name).unwrap();
     assert!(by_name("plain").model_invocable);
     assert!(!by_name("hidden").model_invocable);
@@ -235,7 +235,7 @@ fn model_invocable_is_unchanged_by_disabled_or_shadowing() {
     skill(&tree.top().join(".agents/skills"), "a", "same", "d");
     skill(&tree.person().join(".agents/skills"), "a", "same", "d");
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &["same".to_owned()]);
+    let got = rows(&found.skills, &found.shadowed, &["same".to_owned()]);
     assert_eq!(got.len(), 2);
     assert!(got[0].model_invocable);
     assert!(got[1].model_invocable);
@@ -252,7 +252,7 @@ fn an_invalid_skill_has_no_row_and_shadows_nothing() {
         "---\nname: same\n---\nBody.\n",
     );
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].description, "first");
     assert!(got[0].shadows.is_empty());
@@ -269,7 +269,7 @@ fn an_invalid_skill_has_no_row_and_shadows_nothing() {
         "---\nname: same\n---\nBody.\n",
     );
     let found = discover(&tree.inputs(), &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].path, won.display().to_string());
     assert!(got[0].shadows.is_empty());
@@ -288,7 +288,7 @@ fn a_place_reached_twice_gives_one_row() {
     let mut inputs = tree.inputs();
     inputs.agents_home = Some(link);
     let found = discover(&inputs, &tree.top());
-    let got = rows(&found, &[]);
+    let got = rows(&found.skills, &found.shadowed, &[]);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].path, path.display().to_string());
     assert!(got[0].shadows.is_empty());
@@ -299,8 +299,8 @@ fn a_place_reached_twice_gives_one_row() {
 fn no_place_means_no_rows() {
     let tree = Tree::new();
     let found = tree_inputs_discover(&tree);
-    assert!(rows(&found, &[]).is_empty());
-    assert!(rows(&found, &["missing".to_owned()]).is_empty());
+    assert!(rows(&found.skills, &found.shadowed, &[]).is_empty());
+    assert!(rows(&found.skills, &found.shadowed, &["missing".to_owned()]).is_empty());
 }
 
 fn tree_inputs_discover(tree: &Tree) -> super::Discovered {
