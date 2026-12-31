@@ -451,7 +451,7 @@ pub(super) fn run_reload(app: &mut App, _rest: &str) -> Option<Effect> {
             app.push_notice(ErrorCode::from_name(&code), text);
         }
     }
-    Some(app.send_command(Command::Reload).0)
+    Some(app.send_kind(Kind::Reload, Command::Reload).0)
 }
 
 /// `/sandbox on|off`: sends the session sandbox switch, `on` or `off`
@@ -1437,9 +1437,8 @@ impl App {
             if self.outbox.link == Link::Down
                 && (has_image || !text.trim().is_empty())
                 && shell.is_none()
-                && self.request_stopped_resume()
             {
-                return Effect::None;
+                self.request_stopped_resume();
             }
             return Effect::None;
         }

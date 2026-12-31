@@ -15,6 +15,7 @@ use contract::{CommandId, SessionId};
 use serde_json::Value;
 
 use super::{App, Link, Phase, Sent, Waiting, hub_line};
+use crate::input::Draft;
 use contract::commands::SubscribeLevel;
 use contract::commands::hub::{HubCommand, SessionsArgs};
 
@@ -47,6 +48,9 @@ pub(crate) struct Reconnect {
     prompt_requested: bool,
     /// The loop has not yet granted the prompt's immediate retry permit.
     prompt_resume_pending: bool,
+    /// The session and draft Enter asked to send while stopped: the
+    /// reconnect sends the draft if both still match.
+    owed: Option<(SessionId, Draft)>,
 }
 
 impl App {
@@ -54,6 +58,7 @@ impl App {
     /// disconnects.
     pub(super) fn note_stopped(&mut self) {
         self.reconnect.stopped = true;
+        self.reconnect.owed = None;
         self.reconnect.prompt_requested = false;
         self.reconnect.prompt_resume_pending = false;
     }
@@ -66,15 +71,20 @@ impl App {
         self.reconnect.prompt_resume_pending = false;
     }
 
-    /// Whether one prompt may grant the stopped session an immediate
+    /// Enter on a prompt after an explicit stop: the reconnect owes the
+    /// draft a send, and the first such Enter grants an immediate
     /// connection attempt.
-    pub(super) fn request_stopped_resume(&mut self) -> bool {
-        if !self.reconnect.stopped || self.reconnect.prompt_requested {
-            return false;
+    pub(super) fn request_stopped_resume(&mut self) {
+        if !self.reconnect.stopped {
+            return;
         }
-        self.reconnect.prompt_requested = true;
-        self.reconnect.prompt_resume_pending = true;
-        true
+        self.reconnect.owed = self
+            .session()
+            .map(|session| (session.clone(), self.draft.clone()));
+        if !self.reconnect.prompt_requested {
+            self.reconnect.prompt_requested = true;
+            self.reconnect.prompt_resume_pending = true;
+        }
     }
 
     /// Takes the pending reconnect intent for the event loop to turn into
@@ -91,6 +101,7 @@ impl App {
             return None;
         }
         if self.reconnect.stopped {
+            self.reconnect.owed = None;
             self.reconnect.prompt_requested = false;
             self.reconnect.prompt_resume_pending = false;
             return None;
@@ -176,11 +187,14 @@ impl App {
     /// the draft, home's state for the old connection resets, the attached
     /// session opens again with the draft kept, and each kept command goes
     /// out again in its order, after a `summary` subscribe for a session
-    /// not on screen. Home's feed and `recent` follow from `on_line`.
+    /// not on screen. A draft Enter sent after an explicit stop goes out
+    /// last, unless it or the session on screen changed since. Home's
+    /// feed and `recent` follow from `on_line`.
     /// The link is not up yet when this runs: a second `hub_hello` on a
     /// live connection reopens nothing.
     pub(super) fn reconnected(&mut self) -> Vec<String> {
         let again = self.reconnect.was_up && !self.outbox.is_up();
+        let owed = self.reconnect.owed.take();
         self.hub_reached();
         self.reconnect.was_up = true;
         if !again {
@@ -212,6 +226,13 @@ impl App {
                 subscribed.push(session);
             }
             lines.push(line);
+        }
+        if let Some((session, asked)) = owed
+            && attached.as_ref() == Some(&session)
+            && self.draft.same_content(&asked)
+        {
+            let draft = std::mem::take(&mut self.draft);
+            lines.push(self.first_prompt(&session, draft));
         }
         self.reconnect.sessions_due = true;
         lines

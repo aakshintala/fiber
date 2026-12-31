@@ -26,7 +26,7 @@ mod scripted;
 mod suggest;
 
 pub(crate) use declared::{first_undeclared, provider_scripts};
-pub use placeholders::{Unconfigured, UnconfiguredModel};
+pub use placeholders::{Environment, Unconfigured, UnconfiguredModel};
 pub use scripted::START_ONLY;
 pub use suggest::{closest_refs, distance, roles_line};
 
@@ -98,6 +98,9 @@ pub struct Providers {
     /// provider name: its id and its `model_unconfigured` message, in
     /// model order. Never listed: only `resolve` reads it.
     unconfigured: BTreeMap<String, Vec<(String, String)>>,
+    /// Whose environment an absent placeholder variable is read from, for
+    /// the wording of its notice; set by the session that loads these.
+    placeholder_environment: Environment,
     /// Each loaded extension's manifest `providers` map, by extension
     /// name: what its registrations are admitted against.
     declared: BTreeMap<String, BTreeMap<String, Vec<String>>>,
@@ -1568,6 +1571,14 @@ impl Providers {
         }))
     }
 
+    /// Sets whose environment the notices of an absent placeholder variable
+    /// name, as [`Providers::fill_placeholders`] fills them. A session the
+    /// hub starts reads the hub's; one `fiber ask` starts in process reads
+    /// its caller's (`docs/model-routing.md`, "A per-account host").
+    pub fn set_placeholder_environment(&mut self, environment: Environment) {
+        self.placeholder_environment = environment;
+    }
+
     /// Fills every `{name}` in every model's `base_url` from the provider's
     /// extension's setting `name`, never the repository's file, else the
     /// environment variable `placeholders.<name>.env` names, read through
@@ -1638,6 +1649,7 @@ impl Providers {
                 .map(|data| data.placeholders.clone())
                 .unwrap_or_default();
             let mut left_out = Vec::new();
+            let environment = self.placeholder_environment;
             if let Some(data) = self.by_name.get_mut(&provider_name) {
                 let login = !matches!(data.credential_from, config::CredentialFrom::Function(_));
                 let mut kept = Vec::new();
@@ -1662,6 +1674,7 @@ impl Providers {
                                 &name,
                                 variable,
                                 login,
+                                environment,
                             );
                             left_out.push((model.id.clone(), notice.message.clone()));
                             out.push(LeftOut {

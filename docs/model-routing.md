@@ -836,8 +836,11 @@ fixes, login first: run `fiber login <provider>`, which asks for the host;
 set the named setting in `config/<extension>.json` in Fiber home, for every
 project at once; or, when it names an environment variable, export that
 variable in the shell profile and run `fiber hub refresh`, since the hub
-reads its environment when it starts. For a provider whose data declares
-`credential_label` it names only the last two: its `fiber login` would store
+reads its environment when it starts. A session `fiber ask` starts in process
+names its caller's environment instead, and offers exporting the variable
+there, with no refresh (`docs/invocation.md`, "A session's environment").
+For a provider whose data declares `credential_label` it names only the last
+two: its `fiber login` would store
 a key the provider never reads ("What a provider extension declares").
 
 `fiber login <provider>` asks for each missing value after the credential

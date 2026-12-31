@@ -51,12 +51,14 @@ pub(crate) struct Hub {
     diagnostics: Mutex<Option<Arc<dyn DebugLog>>>,
     /// Host replies supplied only by the case runner (`docs/testing.md`, "Testing an extension").
     host_script: Mutex<Option<Arc<HostScript>>>,
+    /// Held by the one thread writing queued events (`Hub::flush`).
+    pub(super) writing: Mutex<()>,
     /// A test's pause inside the hub lock where a run's delivery is routed.
     #[cfg(test)]
     window: Mutex<Option<WindowHook>>,
 }
 
-/// Where a test may pause an extension delivery, inside the hub lock:
+/// Where a test may pause an extension delivery, inside the hub lock unless said otherwise:
 /// `send` has chosen the sender or the buffer, or `set_inbox` has
 /// set the sender and taken the buffer but not yet flushed it. `cfg(test)`:
 /// no public API reaches these points inside the hub lock, so the window is
@@ -66,8 +68,8 @@ pub(crate) struct Hub {
 pub(super) enum Window {
     Selected,
     Flushing,
+    /// A queued event is about to be written, outside the hub lock.
     Emitting,
-    EmitFlushing,
     LoadRecorded,
     /// The drain's pre-replay wait parked with a watcher delivery still
     /// queued or running: the test's proof the wait engaged, fired under
@@ -114,6 +116,7 @@ impl Hub {
             clock: Arc::clone(&clock),
             diagnostics: Mutex::new(None),
             host_script: Mutex::new(None),
+            writing: Mutex::new(()),
             #[cfg(test)]
             window: Mutex::new(None),
         });
@@ -288,6 +291,7 @@ impl Hub {
             shared.http_status.remove(&id);
         }
         drop(shared);
+        self.flush();
         self.notify();
     }
 
@@ -1190,6 +1194,7 @@ impl Shared {
                         .abandon_worker
                         .store(false, std::sync::atomic::Ordering::Relaxed);
                     drop(shared);
+                    hub.flush();
                     drop(unsent);
                     hub.notify();
                     return;
@@ -1231,9 +1236,8 @@ impl Shared {
         Some((error, unsent))
     }
 
-    /// Emits the one notice for an abandon before the phase changes. The
-    /// emitter is the log, which takes only its own lock and never calls back
-    /// into the hub, so hub-then-log cannot reverse lock order.
+    /// Queues the one notice for an abandon before the phase changes. The
+    /// caller runs `Hub::flush` once the hub lock is released.
     fn emit_abandoned_notice(&mut self, name: &str, callback: &str) {
         if matches!(self.phase, Phase::Stopped(_)) {
             return;

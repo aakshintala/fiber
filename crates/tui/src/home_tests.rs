@@ -31,8 +31,15 @@ pub(crate) fn home_test_rows(screen: &HomeScreen) -> Vec<(u64, String)> {
                 Some((*key, line))
             }
             ListLine::Exited {
-                key, glyph, name, ..
-            } => Some((*key, format!("{glyph}  {name}"))),
+                key,
+                glyph,
+                name,
+                wait,
+                ..
+            } => {
+                let note = wait.as_ref().map_or_else(String::new, |w| format!("  {w}"));
+                Some((*key, format!("{glyph}  {name}{note}")))
+            }
             ListLine::ArchivedHead { .. } => None,
             ListLine::Head { .. } | ListLine::ExitedHead { .. } | ListLine::More { .. } => None,
         })
@@ -230,7 +237,7 @@ fn projects_sort_by_earliest_start_whether_live_or_exited() {
 }
 
 #[test]
-fn a_crashed_feed_row_is_live_in_counts_and_spend() {
+fn a_crashed_feed_row_is_exited_not_live() {
     let mut sessions = Sessions::default();
     for (id, spend) in [
         ("s_a", 1.35),
@@ -245,12 +252,12 @@ fn a_crashed_feed_row_is_live_in_counts_and_spend() {
     }
     sessions.left(&SessionId("s_c".into()), Left::Crashed);
     let sections = sessions.sections(Some(PROJECT));
-    assert_eq!(sections[0].live.len(), 5);
+    assert_eq!(sections[0].live.len(), 4);
     assert_eq!(
         crate::format::money(sections[0].live.iter().map(|r| r.spend).sum()),
-        "$3.92"
+        "$3.87"
     );
-    assert!(sections[0].exited.is_empty());
+    assert_eq!(sections[0].exited.len(), 1);
 }
 
 #[test]

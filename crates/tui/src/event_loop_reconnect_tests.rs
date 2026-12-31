@@ -476,7 +476,7 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         &Deadline::after(DEADLINE),
     );
     let reader = BufReader::new(theirs_again);
-    let (_reader, reconnect) = commands_past_mcp_progress(reader, 5, "the reconnect commands");
+    let (_reader, reconnect) = commands_past_mcp_progress(reader, 6, "the reconnect commands");
     assert_eq!(
         command_names(&reconnect),
         BTreeSet::from(["subscribe", "prompt", "feed", "recent", "sessions"])
@@ -493,10 +493,14 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
     assert!(command_at("subscribe") < command_at("prompt"));
     let subscribe = &reconnect[command_at("subscribe")];
     assert_eq!(subscribe["session_id"], "s_aaaaaaaaaaaaaaaa");
-    let resent = &reconnect[command_at("prompt")];
-    assert_eq!(resent, &prompt);
-    // The retained draft is still present after reconnect. Ctrl+C clears it,
-    // then quits without a close question because the session exited.
+    // The unanswered first prompt is resent, then the one Enter's draft.
+    let prompts: Vec<_> = reconnect
+        .iter()
+        .filter(|line| line["command"] == "prompt")
+        .collect();
+    assert_eq!(prompts.len(), 2, "{reconnect:?}");
+    assert_eq!(prompts[0], &prompt);
+    assert_eq!(prompts[1]["args"]["content"][0]["text"], "draft text");
     pair.main
         .write_all(&[0x03, 0x03, 0x03])
         .unwrap_or_else(|err| panic!("write: {err}"));
@@ -504,6 +508,88 @@ fn explicit_stop_waits_for_a_prompt_before_one_reconnect() {
         Ok(code) => assert_eq!(code, 0),
         Err(err) => panic!("waited {DEADLINE:?} for run to return: {err}"),
     }
+}
+
+#[test]
+fn one_enter_after_an_explicit_stop_sends_the_draft() {
+    let (ours, mut theirs) = pair();
+    let (again, theirs_again) = pair();
+    let clock = FakeClock::new();
+    let (connect, called, _gone) = dial(vec![(ours, hello()), (again, hello())]);
+    let mut pair = open();
+    let stopped = b"Fiber was stopped \xc2\xb7 send a prompt to start it again";
+    let frames = watch(
+        &pair.main,
+        vec![b"shortcuts" as &[u8], b"zebra" as &[u8], stopped],
+    );
+    let finished = spawn_run(connect, &clock, &pair);
+    watched(&frames, "the first frame", &Deadline::after(DEADLINE));
+    signalled(&called, "the first connect", &Deadline::after(DEADLINE));
+    let reader = BufReader::new(
+        theirs
+            .try_clone()
+            .unwrap_or_else(|err| panic!("dup: {err}")),
+    );
+    let (reader, _) = commands_past_mcp_progress(reader, 2, "the initial feed and recent commands");
+    pair.main
+        .write_all(b"hi\r")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, start) = command(reader, "the start");
+    theirs
+        .write_all(started(&start["id"], "s_aaaaaaaaaaaaaaaa").as_bytes())
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    let (reader, _) = commands_past_mcp_progress(reader, 2, "subscribe and commands");
+    let (_, prompt) = commands_past_mcp_progress(reader, 1, "the first prompt");
+    assert_eq!(prompt[0]["command"], "prompt");
+
+    // The first prompt is answered, so nothing is left to resend.
+    theirs
+        .write_all(
+            session_event(
+                "s_aaaaaaaaaaaaaaaa",
+                "command_accepted",
+                0,
+                serde_json::json!({"command_id": prompt[0]["id"]}),
+            )
+            .as_bytes(),
+        )
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    pair.main
+        .write_all(b"zebra")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    watched(&frames, "the typed draft", &Deadline::after(DEADLINE));
+    theirs
+        .write_all(
+            session_event(
+                "s_aaaaaaaaaaaaaaaa",
+                "fiber_exited",
+                1,
+                serde_json::json!({"exit_code":0,"usage":contract::shapes::Usage::default()}),
+            )
+            .as_bytes(),
+        )
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    drop(theirs);
+    watched(&frames, "the stop banner", &Deadline::after(DEADLINE));
+
+    // One Enter.
+    pair.main
+        .write_all(b"\r")
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    signalled(&called, "the reconnect", &Deadline::after(DEADLINE));
+    let (_, sent) = commands_past_mcp_progress(
+        BufReader::new(theirs_again),
+        5,
+        "subscribe, feed, recent, sessions and the draft's prompt",
+    );
+    assert!(
+        command_names(&sent).contains("prompt"),
+        "the draft is sent: {sent:?}"
+    );
+    pair.main
+        .write_all(&[0x03, 0x03, 0x03])
+        .unwrap_or_else(|err| panic!("write: {err}"));
+    assert_eq!(Deadline::after(DEADLINE).recv(&finished).ok(), Some(0));
 }
 
 #[test]

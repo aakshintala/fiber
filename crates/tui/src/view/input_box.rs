@@ -80,15 +80,17 @@ fn put_shell_label(buf: &mut Buffer, area: Rect, y: u16, label: &str) {
 }
 
 /// The item view's input hint while its draft is empty and no queued
-/// message is edited: steering for a delegate, job input for a job;
-/// `None` anywhere else (`docs/tui.md`, "Swapped views").
+/// message is edited: steering for a running delegate, job input for a
+/// job; `None` for a finished delegate, whose view is read-only, and
+/// anywhere else (`docs/tui.md`, "Swapped views").
 fn item_hint(app: &App) -> Option<String> {
     if !app.item_open() || app.steering_selected().is_some() || !app.input().expand().is_empty() {
         return None;
     }
     let view = app.item_view()?;
     if view.kind_glyph == "◆" {
-        Some(format!("steering goes to ◆ {}", view.description))
+        view.running
+            .then(|| format!("steering goes to ◆ {}", view.description))
     } else {
         Some("type into the job".to_owned())
     }

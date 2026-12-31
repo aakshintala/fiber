@@ -3117,18 +3117,9 @@ impl Settings {
                 ),
             ])
         } else {
-            let horizontal = if self.selected().is_some_and(|row| {
-                number_slider(&row.key).is_some()
-                    || number_list(&row.key).is_some()
-                    || text_list(&row.key).is_some()
-            }) {
-                "value"
-            } else {
-                "tab"
-            };
             footer(&[
                 ("↑↓/PgUp/PgDn", " move · "),
-                ("←→", &format!(" {horizontal} · ")),
+                ("←→", " tab · "),
                 ("/", " search · "),
                 ("Enter/Space", " change · "),
                 ("Tab", " layer · "),

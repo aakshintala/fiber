@@ -15,6 +15,10 @@ use crate::swapped::{Frame, Ink, List, Spot, compact};
 pub(crate) struct UsageFold {
     spend: Spend,
     turns: Vec<TurnId>,
+    /// The turn that takes a line naming none.
+    running: Option<TurnId>,
+    /// The last exit left its turn waiting, so a resume keeps it running.
+    suspended: bool,
     delegates: Vec<(SessionId, String)>,
     jobs: BTreeMap<JobId, String>,
 }
@@ -23,7 +27,25 @@ impl UsageFold {
     /// Keeps a turn once, in arrival order.
     pub(crate) fn turn_started(&mut self, turn: TurnId) {
         if !self.turns.contains(&turn) {
-            self.turns.push(turn);
+            self.turns.push(turn.clone());
+        }
+        self.running = Some(turn);
+    }
+
+    /// The running turn completed.
+    pub(crate) fn turn_completed(&mut self) {
+        self.running = None;
+    }
+
+    /// Notes whether the process exited with its turn suspended.
+    pub(crate) fn fiber_exited(&mut self, suspended: bool) {
+        self.suspended = suspended;
+    }
+
+    /// A resume cuts the running turn short, unless it was suspended.
+    pub(crate) fn fiber_started(&mut self, resumed: bool) {
+        if !std::mem::take(&mut self.suspended) && resumed {
+            self.running = None;
         }
     }
 
@@ -52,9 +74,12 @@ impl UsageFold {
         ));
     }
 
-    /// Keeps the first turn for a generation and its latest usage line.
+    /// Keeps the first turn for a generation and its latest usage line. A
+    /// line naming no turn, such as a delegate's, is in the running one, as
+    /// on that turn's ▣ line.
     pub(crate) fn recorded(&mut self, turn: Option<TurnId>, line: UsageRecorded) {
-        self.spend.record(turn, line);
+        self.spend
+            .record(turn.or_else(|| self.running.clone()), line);
     }
 }
 

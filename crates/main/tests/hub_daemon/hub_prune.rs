@@ -268,6 +268,26 @@ fn remote_delete_confirms_only_the_displayed_cascade() {
 }
 
 #[test]
+fn a_declined_delete_exits_one_as_a_declined_removal_does() {
+    let world = world(true);
+    let root = hub_session(&world.a.home(), "p", ROOT, None);
+    fs::write(
+        world.a.home().join("recent.jsonl"),
+        format!("{}\n", recent_row(ROOT)),
+    )
+    .unwrap();
+    let mut run = pty(&world, &["sessions", "delete", ROOT]);
+    run.wait_screen_any("the delete prompt", |grid| {
+        grid.contents.contains("delete? [y/N]")
+    });
+    let _mark = run.write(b"n\r");
+    let result = run.wait();
+    assert!(root.exists());
+    assert_eq!(result.status.code(), Some(1));
+    reap(world);
+}
+
+#[test]
 fn remote_delete_refuses_a_changed_cascade() {
     let world = world(true);
     let root = hub_session(&world.a.home(), "p", ROOT, None);

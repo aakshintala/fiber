@@ -564,6 +564,7 @@ impl LuaExtension {
             shared.http_status.remove(&id);
             self.hub.notify();
             drop(shared);
+            self.hub.flush();
             drop(unsent);
             return returned;
         }

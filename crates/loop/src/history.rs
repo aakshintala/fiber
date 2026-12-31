@@ -438,8 +438,11 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
         );
     }
     resumed.known_hosts.fold(&event);
-    pass.orphans.fold(&event);
     if pass.own_segment {
+        // A parent segment's jobs stopped or stayed with the parent: the new
+        // session owns none, so a later resume marks none orphaned
+        // (`docs/events.md`, "Rewind").
+        pass.orphans.fold(&event);
         if let Event::JobStarted(started) = &event {
             resumed.delegate_finished.remove(&started.job_id);
             resumed.completed_jobs.remove(&started.job_id);

@@ -553,15 +553,20 @@ fn layer_file(
 /// the table, since `keys` names no reason of its own. Only called with a
 /// notice in hand, so a known key that is not repository-settable was
 /// written to a repository, a global-only key was written to another layer,
-/// a person-files key was written outside the person's own files, and any
-/// other known key is repository-only.
+/// a person-files key was written outside the person's own files, a
+/// repository's role was given a credential (the one notice `walk` gives a
+/// repository-settable key), and any other known key is repository-only.
 fn refused_why(segments: &[String], source: &Source) -> &'static str {
-    match keys::leaf(segments) {
-        None => "this Fiber does not know it",
-        Some(found) if !found.scope.repo() && matches!(source, Source::Repository(_)) => {
-            "a repository may not set it"
-        }
-        Some(found) => match found.scope {
+    let Some(found) = keys::leaf(segments) else {
+        return "this Fiber does not know it";
+    };
+    // A repository's role is matched as a pattern, not a `&&` guard: the
+    // only notice a role can get is the repository's credential, so a guard
+    // that also fired elsewhere would be a mutant no test can tell apart.
+    match (&found.kind, source) {
+        (_, Source::Repository(_)) if !found.scope.repo() => "a repository may not set it",
+        (keys::Kind::Role, Source::Repository(_)) => "a repository's role cannot name a credential",
+        _ => match found.scope {
             keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
                 "only Fiber home's `config.json` may set it"
             }
@@ -749,6 +754,23 @@ pub fn insert_entry(
     name: &str,
     value: Value,
 ) -> Result<bool, ConfigError> {
+    let taken = |_: &Value| true;
+    fill_entry(home, workspace, project, layer, (key, name), value, &taken).map(|w| w.is_some())
+}
+
+/// [`insert_entry`] of `name` under `key`, but an object already at `name` that `taken` turns
+/// down is not in the way: `value`'s keys are written into it and its
+/// other keys are kept (`fiber mcp add` over a lone tool switch). The
+/// entry as written, or `None` when `name` is taken.
+pub fn fill_entry(
+    home: &Path,
+    workspace: &Path,
+    project: &ProjectKey,
+    layer: Layer,
+    (key, name): (&str, &str),
+    value: Value,
+    taken: &dyn Fn(&Value) -> bool,
+) -> Result<Option<Value>, ConfigError> {
     refuse_overlapping_repository(home, workspace, layer)?;
     let (file, source) = layer_file(home, workspace, project, layer)?;
     let mut segments = path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?;
@@ -770,12 +792,18 @@ pub fn insert_entry(
     }
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
-    if path::get(&root, &segments).is_some() {
-        return Ok(false);
-    }
-    path::set(&mut root, &segments, value);
+    let written = match (path::get(&root, &segments), value) {
+        (None, value) => value,
+        (Some(Value::Object(held)), Value::Object(new)) if !taken(&Value::Object(held.clone())) => {
+            let mut held = held.clone();
+            held.extend(new);
+            Value::Object(held)
+        }
+        (Some(_), _) => return Ok(None),
+    };
+    path::set(&mut root, &segments, written.clone());
     write_root(&file, &root)?;
-    Ok(true)
+    Ok(Some(written))
 }
 
 /// Removes one named entry from under `key` in a layer's file (`fiber mcp

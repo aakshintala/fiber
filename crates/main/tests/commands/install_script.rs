@@ -256,7 +256,8 @@ impl SetupExt for Setup {
     /// Runs install.sh with stdio on a new pseudo-terminal the child
     /// controls, answering each question once its prompt arrives:
     /// `/dev/tty` opens, so the directory and `PATH` questions are
-    /// asked. Returns the exit and everything the run printed.
+    /// asked. The last of `answers` goes to the `PATH` question and each
+    /// one before it to the directory question, asked again. Returns the exit and everything the run printed.
     #[track_caller]
     fn install_on_tty(
         &self,
@@ -265,12 +266,9 @@ impl SetupExt for Setup {
         env: &[(&str, &str)],
         answers: &[&str],
     ) -> (Option<i32>, String) {
-        const PROMPTS: [&str; 2] = ["install to [", "to PATH in"];
-        assert_eq!(
-            answers.len(),
-            PROMPTS.len(),
-            "one answer per question install.sh asks on a terminal"
-        );
+        assert!(answers.len() >= 2, "a directory answer and a PATH answer");
+        let mut prompts = vec!["Install directory ("; answers.len() - 1];
+        prompts.push("to PATH in");
         let terminal = support::pty::open(120, 32);
         let slave = terminal.terminal;
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh");
@@ -316,9 +314,10 @@ impl SetupExt for Setup {
         let mut seen = Vec::new();
         // Each answer is typed only after its prompt arrives: pasted
         // input must not precede the read.
-        for (prompt, answer) in PROMPTS.iter().zip(answers.iter()) {
+        let mut answered = 0;
+        for (prompt, answer) in prompts.iter().zip(answers.iter()) {
             loop {
-                if contains(&seen, prompt) {
+                if contains(seen.get(answered..).unwrap_or_default(), prompt) {
                     break;
                 }
                 match self.deadline.recv(&chunks) {
@@ -326,7 +325,13 @@ impl SetupExt for Setup {
                     Err(_) => panic!("waited until the deadline for the {prompt} prompt"),
                 }
             }
-            let line = format!("{answer}\n");
+            answered = seen.len();
+            // An answer ending in the end-of-input byte is typed as it is.
+            let line = if answer.ends_with('\x04') {
+                (*answer).to_owned()
+            } else {
+                format!("{answer}\n")
+            };
             writer = support::bounded(
                 self.deadline,
                 "typing the answer on the terminal",
@@ -1204,7 +1209,7 @@ fn the_terminal_answers_put_the_binary_where_typed_and_path_on_the_line() {
         );
         assert_eq!(code, Some(0), "{text}");
         assert!(
-            text.find("install to [").unwrap() < text.find("to PATH in").unwrap(),
+            text.find("Install directory (").unwrap() < text.find("to PATH in").unwrap(),
             "{text}"
         );
     }
@@ -1234,4 +1239,50 @@ fn answering_no_to_path_prints_the_line_to_add() {
     let line = format!("export PATH='{}':$PATH", custom.display());
     assert!(text.contains(&line), "{text}");
     assert!(!setup.path("home/.zshrc").exists());
+}
+
+#[test]
+fn answering_y_to_the_directory_question_keeps_the_default() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
+    let (code, text) =
+        setup.install_on_tty(&LINUX_X86_64, &[], &[("SHELL", "/bin/zsh")], &["y", "n"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!setup.path("y").exists(), "{text}");
+    setup.assert_installed(&setup.dest());
+}
+
+#[test]
+fn a_relative_directory_is_asked_again_and_a_tilde_one_lands_under_home() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
+    let (code, text) = setup.install_on_tty(
+        &LINUX_X86_64,
+        &[],
+        &[("SHELL", "/bin/zsh")],
+        &["relative", "~/bin", "n"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!setup.path("relative").exists(), "{text}");
+    assert!(!setup.path("~").exists(), "{text}");
+    setup.assert_installed(&setup.path("home/bin"));
+}
+
+#[test]
+fn end_of_input_after_a_partial_directory_keeps_the_default() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
+    let partial = setup.path("partial");
+    // The first end-of-input byte hands over the typed text with no
+    // newline; the second ends the input.
+    let answer = format!("{}\x04\x04", partial.display());
+    let (code, text) = setup.install_on_tty(
+        &LINUX_X86_64,
+        &[],
+        &[("SHELL", "/bin/zsh")],
+        &[answer.as_str(), "n"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!partial.exists(), "{text}");
+    setup.assert_installed(&setup.dest());
 }

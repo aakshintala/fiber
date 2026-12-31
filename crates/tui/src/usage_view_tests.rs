@@ -579,6 +579,7 @@ fn calls_without_a_known_turn_are_listed_last() {
     let mut fold = UsageFold::default();
     fold.turn_started(turn("t1"));
     fold.recorded(Some(turn("t1")), recorded("g1", "m", 1, Some(0.1), None));
+    fold.turn_completed();
     fold.recorded(None, recorded("g2", "m", 2, Some(0.2), None));
     fold.recorded(
         Some(turn("unknown")),
