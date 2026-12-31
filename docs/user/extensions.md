@@ -6,7 +6,7 @@ Use `fiber extension` commands to install, remove and manage extensions. An exte
 
 Run `fiber extension install <name>` to install an extension and its dependencies. A terminal install shows a summary and asks before it continues. Fiber prints `installed <name>` for each extension it installs. Add `--project` to install only for the current project.
 
-`--project` also turns the extension off everywhere else, for an extension it installs for the first time. A later plain `fiber extension install <name>` does not turn it back on. To enable it everywhere, run `fiber config set extensions."<name>".enabled true`.
+`--project` also turns the extension's non-provider parts off everywhere else, for an extension it installs for the first time. A later plain `fiber extension install <name>` does not turn them back on. To enable them everywhere, run `fiber config set extensions."<name>".enabled true`. A provider's data and discovery do not follow that key: they depend on credential presence, so a project-installed provider with credentials stays discoverable in other projects.
 
 See [installing extensions](../extensions.md#installing) and [extension commands](../invocation.md#commands-and-flags) for the full rules.
 

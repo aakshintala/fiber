@@ -886,9 +886,12 @@ the session rejects the choice, the rejection's notice replaces it. When
 all" toggle on Tab. A provider hidden by `scoped_models` has no section and no count row, and does not by itself make the picker show "No models match". Typing filters the list on every letter: each
 space-separated word of the query must match, in order but not
 necessarily next to each other and ignoring case, the model's provider,
-id or display name. A word matches one of those fields alone, so a `/` in the
-query matches nothing: `openai/gpt` finds no model, while `openai gpt` finds
-the models whose provider is `openai` and whose id or name holds `gpt`. A left-out count row matches the same way, against
+id or display name. A word matches one of those fields alone, so the `/` between a
+provider and a model cannot join two fields. A `/` inside one field is
+ordinary text, though: an id such as `anthropic/claude-sonnet-5.5` (OpenRouter
+names its models this way) matches `anthropic/claude`. To narrow by provider
+and model, write two words, as in `openai gpt`, which finds the models where
+`openai` and `gpt` each appear in the provider, the id or the name. A left-out count row matches the same way, against
 each left-out model's provider, id or display name, and shows only the
 matched count; no row shows when none matches. The filter keeps the
 list's order and only drops rows. Backspace removes a letter; Esc clears the query first and closes
