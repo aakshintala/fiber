@@ -38,6 +38,7 @@ fn test(package: &str, binary: &str, unit: bool, name: &str) -> TestRef {
         binary: (!unit).then(|| binary.to_owned()),
         name: name.to_owned(),
         unit,
+        shared_by: Vec::new(),
     }
 }
 

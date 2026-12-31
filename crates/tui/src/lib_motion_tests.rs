@@ -116,14 +116,18 @@ fn an_idle_terminal_arms_nothing() {
 }
 
 #[test]
-fn under_reduced_motion_a_running_group_arms_nothing() {
+fn under_reduced_motion_a_running_group_arms_its_next_second() {
     let (mut lp, clock) = running();
-    let _origin = clock.origin();
+    let origin = clock.origin();
     lp.app.set_reduced_motion(true);
     assert_eq!(step(&mut lp, Input::Resize), None);
-    // With no home the working line never draws and asks no wall second,
-    // so this stays true after the line lands.
-    assert_eq!(lp.tick.armed(), None);
+    // The group's time is a wall-clock display, so it keeps its one-second
+    // wake under reduced motion, as the working line does. No frame
+    // boundary is armed: reduced motion stops the 120 ms ticks.
+    assert_eq!(
+        lp.tick.armed(),
+        origin.checked_add(Duration::from_millis(1_000))
+    );
 }
 
 #[test]

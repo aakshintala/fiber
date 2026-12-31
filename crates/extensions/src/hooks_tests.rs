@@ -4327,6 +4327,35 @@ fn start_provider_with_no_script_starts_no_vm() {
 }
 
 #[test]
+fn a_failing_notice_watchers_own_notice_reaches_the_log() {
+    let home = Home::new();
+    home.install(
+        "failing",
+        Some(
+            "fiber.watch({\"step_started\", \"notice\"}, { timeout = 5000, run = function() error(\"boom\") end })\n",
+        ),
+        &[],
+    );
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let (_logs, log, _dir) = empty_log();
+    let (notice_tx, notice_rx) = mpsc::channel();
+    let delivering = Arc::clone(&session);
+    let _watchers = log.subscribe(Arc::new(move |event: &contract::events::Event, line| {
+        // The failure's notice comes back here on the watcher's own thread.
+        delivering.deliver(event, line.seq);
+        if matches!(event, contract::events::Event::Notice(_)) {
+            let _ignored = notice_tx.send(());
+        }
+    }));
+    session.emit_to(log.clone());
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&notice_rx)
+        .expect("waited for the failure notice to reach the watchers");
+}
+
+#[test]
 fn a_watcher_of_its_own_extensions_notice_does_not_deadlock_delivery() {
     let home = Home::new();
     home.install(

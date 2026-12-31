@@ -893,8 +893,12 @@ the session rejects the choice, the rejection's notice replaces it. When
 all" toggle on Tab. A provider hidden by `scoped_models` has no section and no count row, and does not by itself make the picker show "No models match". Typing filters the list on every letter: each
 space-separated word of the query must match, in order but not
 necessarily next to each other and ignoring case, the model's provider,
-id or display name. A word with a `/` may also match the model's
-`provider/id`, so a model reference finds its model. A left-out count row
+id or display name. A word without a `/` matches one of those fields alone.
+A word with a `/` may also match the model's `provider/id`, so `openrouter/claude`
+finds the OpenRouter model `anthropic/claude-sonnet-5.5`, and a `/` inside an
+id is ordinary text: `anthropic/claude` finds it by its id. To narrow by provider
+and model, write two words, as in `openai gpt`, which finds the models where
+`openai` and `gpt` each appear in the provider, the id or the name. A left-out count row
 matches the same way, against each left-out model, and shows only the
 matched count; no row shows when none matches. The filter keeps the
 list's order and only drops rows. Backspace removes a letter; Esc clears the query first and closes
@@ -1867,8 +1871,12 @@ the banner above.
   and the calls after it start a new group below it. The asking call and its
   count stay in the group above its answers. Collapsed, it is one line: what was done by kind ("Read 34 files,
   searched 84 patterns, edited 24 files +175 −83, ran 9 commands"), how many
-  times the model thought, and how long it took. While it runs, the line shows
-  the calls in flight. A call the model is still emitting shows its raw
+  times the model thought, and how long it took. While it runs, its duration counts
+  up each second from the group's first event, and the line shows the calls in
+  flight. The count asks for its next second only while the line draws, so a
+  line scrolled off, clipped or under the "new messages" notice asks for
+  nothing; under reduced motion it still counts each second, as the working
+  line does. A call the model is still emitting shows its raw
   argument text from `tool_call_arguments_delta`, because arguments are parsed
   only once the call finishes streaming (`docs/events.md`). The counts of changed lines come from
   `tool_call_completed`'s `changes`.
@@ -3290,10 +3298,14 @@ widening it. Esc goes back to the provider list.
   its credential, the provider's models with the saved pick preselected,
   else the package default: "1) fast-1", the saved row marked
   " (saved)", or "Saved reviewer `gone` is not listed; Enter keeps it."
-  when the pick left the list. With nothing preselected no row is
-  highlighted until the person moves or clicks; Enter or Space saves the
-  highlighted row, or the kept pick, and stays open otherwise. An empty list
-  keeps the login with a note naming the provider; a failed save keeps it with
+  when the pick left the list. A package default that left the list reads
+  "Default reviewer `gone` is not listed; Enter keeps it." Only a saved pick
+  is marked: the package default is preselected with no mark, and with no
+  reviewer configured no row is marked at all. With nothing preselected no
+  row is highlighted until the person moves or clicks; Enter or Space saves
+  the highlighted row, or the kept pick, and stays open otherwise. An empty
+  list keeps the login with a note naming the provider; a failed save keeps
+  it with
   an error naming the key. Footer: "↑↓ move · Enter/Space save · Esc back".
   Esc returns to the provider list writing nothing.
 

@@ -6,13 +6,23 @@ Use `fiber extension` commands to install, remove and manage extensions. An exte
 
 Run `fiber extension install <name>` to install an extension and its dependencies. A terminal install shows a summary and asks before it continues. Fiber prints `installed <name>` for each extension it installs. Add `--project` to install only for the current project.
 
+`--project` also turns the extension's non-provider parts off everywhere else, for an extension it installs for the first time. A later plain `fiber extension install <name>` does not turn them back on. To enable them everywhere, run `fiber config set extensions."<name>".enabled true`. A provider's data and discovery do not follow that key: they depend on credential presence, so a project-installed provider with credentials stays discoverable in other projects.
+
 See [installing extensions](../extensions.md#installing) and [extension commands](../invocation.md#commands-and-flags) for the full rules.
 
 ## Remove an extension
 
-Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no when it asks, nothing is removed and the command exits 1.
+Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no at the question, Fiber prints `nothing was removed.` and exits 1, unlike `fiber sessions delete`, which exits 0 (see [deleting a session](../invocation.md#deleting-and-pruning)).
 
 See [removing extensions](../extensions.md#installing) for what removal deletes and [extension commands](../invocation.md#commands-and-flags) for the full command reference.
+
+## The model picker with no provider installed
+
+With no provider extension installed, the model picker has no models and shows `No models. Install a provider: fiber extension install <name>.` Choose a provider row in the picker to install it, or run that command. See [the model picker](../tui.md#swapped-views) and [installing a provider](../model-routing.md#logging-in).
+
+## Export a transcript
+
+`/export [path]` writes the session's transcript as Markdown. Without a path it writes `<session id>.md` in the workspace. It never overwrites: if the path already exists, it writes nothing and reports `already exists; nothing was written`. Give a new path to export again.
 
 ## See the first-party extensions
 

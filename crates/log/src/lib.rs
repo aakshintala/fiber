@@ -69,7 +69,10 @@ pub use read::{
     legacy_slug, lines, lines_from, read, tail_lines,
 };
 pub use resolve::activity_ts;
-pub use resolve::{explain_missing, most_recent, most_recent_in, opening_ts, resolve};
+pub use resolve::{
+    explain_missing, explain_missing_removable, most_recent, most_recent_in, opening_ts, resolve,
+    resolve_removable,
+};
 pub use scan::workspace_identified;
 pub use scan::{
     FirstLineError, Hold, MalformedWorktree, SessionLock, SessionStarted, Started, last_line_where,

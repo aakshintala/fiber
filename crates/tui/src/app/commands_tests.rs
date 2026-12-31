@@ -92,6 +92,7 @@ fn first_run_enter_login(model: Option<String>) {
         crate::login_worker::LoginStep::Reviewer(Ok(crate::configure::ReviewerModels {
             models: vec!["m1".to_owned()],
             selected: Some("m1".to_owned()),
+            saved: false,
             notices: Vec::new(),
         })),
     );

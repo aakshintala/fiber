@@ -117,6 +117,7 @@ pub(super) fn reviewer_models(
     Ok(tui::ReviewerModels {
         models: choices.models,
         selected: choices.selected,
+        saved: choices.saved,
         notices: choices.notices,
     })
 }

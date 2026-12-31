@@ -603,6 +603,7 @@ fn a_mark_at_or_past_the_width_does_not_spin() {
                 rows: 1,
                 count: 1,
             },
+            None,
         );
         assert!(
             !text(&buf).contains(SPINNER[0]),
@@ -631,6 +632,7 @@ fn a_mark_with_no_drawn_rows_does_not_spin() {
             rows: 1,
             count: 0,
         },
+        None,
     );
     assert!(!text(&buf).contains(SPINNER[0]), "{}", text(&buf));
     assert_eq!(app.take_wake(), None);
@@ -656,6 +658,7 @@ fn a_mark_at_column_zero_can_spin_when_its_line_wraps() {
             rows: 2,
             count: 1,
         },
+        None,
     );
     assert_eq!(buf.cell((0, 0)).map(|cell| cell.symbol()), Some(SPINNER[0]));
     assert_eq!(
@@ -691,6 +694,7 @@ fn a_zero_height_area_does_not_reserve_a_new_messages_row() {
             rows: 1,
             count: 1,
         },
+        None,
     );
     assert_eq!(
         app.take_wake(),
@@ -724,6 +728,7 @@ fn a_mark_at_or_two_past_the_overlay_clamp_does_not_spin() {
                 rows: 1,
                 count: 1,
             },
+            None,
         );
         assert!(!text(&buf).contains(SPINNER[0]), "y={y}: {}", text(&buf));
         assert_eq!(app.take_wake(), None, "y={y}");

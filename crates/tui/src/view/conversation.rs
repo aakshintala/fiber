@@ -223,6 +223,7 @@ fn conversation_rows(
                     rows,
                     count,
                 },
+                texts.get(at).and_then(|text| text.wall),
             );
         }
         if let Some(open) = open {

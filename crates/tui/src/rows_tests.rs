@@ -105,6 +105,7 @@ fn push_text_keeps_its_text() {
         clicks: Vec::new(),
         scopes: Vec::new(),
         spin: None,
+        wall: None,
         anim: None,
     };
     rows.push_text(row("a"), text.clone());
@@ -332,6 +333,7 @@ fn on_surface_keeps_each_rows_text() {
             clicks: Vec::new(),
             scopes: Vec::new(),
             spin: None,
+            wall: None,
             anim: None,
         },
     );
@@ -369,6 +371,7 @@ fn pad_prefixes_blank_cells_and_shifts_text_marks() {
             clicks: Vec::new(),
             scopes: Vec::new(),
             spin: Some(0),
+            wall: None,
             join: Join::Break,
             anim: None,
         },

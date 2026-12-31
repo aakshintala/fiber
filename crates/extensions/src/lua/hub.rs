@@ -261,6 +261,7 @@ impl Hub {
         // Decide between the live notice and the drain's retained failure
         // under the routing lock, so sealing cannot lose either report.
         let mut shared = self.lock();
+        let mut noticed = false;
         if shared.keep_watcher_done == Some(id) {
             if let Some(progress) = shared.calls.get_mut(&id) {
                 *progress = Progress::Done(result);
@@ -280,10 +281,18 @@ impl Hub {
                     ),
                     extension: Some(name.to_owned()),
                 }));
+                noticed = true;
             }
         }
         if shared.abandon.as_ref().is_some_and(|watch| watch.id == id) {
             shared.abandon = None;
+        }
+        if noticed {
+            // Written while the watcher is still busy, so it is not offered
+            // its own failure notice, and the drain's idle wait covers it.
+            drop(shared);
+            self.flush();
+            shared = self.lock();
         }
         shared.watcher_busy.remove(&index);
         if shared.keep_watcher_done != Some(id) {

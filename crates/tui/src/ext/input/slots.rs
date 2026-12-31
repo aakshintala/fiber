@@ -78,7 +78,8 @@ pub struct GroupLine<'a> {
     pub failed: Vec<TurnFailed<'a>>,
     /// The earliest timestamp the group spans.
     pub first: u64,
-    /// The latest timestamp the group spans.
+    /// The latest timestamp the group spans; while it runs, the frame's
+    /// wall time, so its duration counts up.
     pub last: u64,
     /// Whether the group's ledger is open.
     pub open: bool,
