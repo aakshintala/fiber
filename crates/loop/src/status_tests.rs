@@ -1336,6 +1336,14 @@ fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
         &json!({"version": "0.0.1", "resumed": true})
     ));
     assert_eq!(w.status().state, SessionState::Idle);
+    w.prompt("unanswered");
+    w.ask("a2", "r0");
+    w.feed(
+        "fiber_started",
+        None,
+        &json!({"version": "0.0.1", "resumed": true}),
+    );
+    assert_eq!(w.status().state, SessionState::Idle);
     w.prompt("again");
     w.ask("a3", "r1");
     w.suspend("r1");
@@ -1351,6 +1359,67 @@ fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
         &json!({"request_id": "r1", "decision": "allow", "decided_by": "person"}),
     );
     assert_eq!(w.status().state, SessionState::Streaming);
+}
+
+/// `suspended_on` may name a request an earlier process left, so the process
+/// start in between must not lose it. A later turn ends that.
+#[test]
+fn an_exit_suspended_on_an_earlier_process_s_request_resumes_its_turn() {
+    for new_turn in [false, true] {
+        let mut w = world();
+        w.start();
+        w.prompt("go");
+        w.ask("a1", "r1");
+        let started = json!({"version": "0.0.1", "resumed": true});
+        w.feed("fiber_started", None, &started);
+        if new_turn {
+            w.prompt("again");
+            w.finish();
+        }
+        w.suspend("r1");
+        w.feed("fiber_started", None, &started);
+        if new_turn {
+            assert_eq!(w.status().state, SessionState::Idle);
+        } else {
+            assert_eq!(waiting_of(&w).request_id.0, "r1");
+        }
+    }
+}
+
+/// `docs/events.md`, "Resume": only a question logged `resumes: true`, raised
+/// by no extension, naming exactly one started call, is raised again. Any
+/// other leaves its turn cut short, whatever `suspended_on` says.
+#[test]
+fn a_suspended_exit_keeps_only_a_question_a_resume_raises_again() {
+    let question = json!({"request_id": "q1", "kind": "confirm", "prompt": "Sure?",
+        "resumes": true, "action_ids": ["a1"]});
+    for (change, value, waits) in [
+        ("prompt", json!("Sure?"), true),
+        ("resumes", json!(false), false),
+        ("extension", json!("notes"), false),
+        ("action_ids", json!(["a1", "a2"]), false),
+        ("action_ids", json!(["never_started"]), false),
+    ] {
+        let mut w = world();
+        w.start();
+        w.prompt("go");
+        w.call("a1", "ask_user");
+        w.call("a2", "shell");
+        let mut asked = question.clone();
+        asked[change] = value.clone();
+        w.feed("interaction_requested", None, &asked);
+        w.suspend("q1");
+        w.feed(
+            "fiber_started",
+            None,
+            &json!({"version": "0.0.1", "resumed": true}),
+        );
+        let waiting = matches!(w.status().state, SessionState::Waiting { .. });
+        assert_eq!(waiting, waits, "{change}: {value}");
+        if !waits {
+            assert_eq!(w.status().state, SessionState::Idle, "{change}: {value}");
+        }
+    }
 }
 
 #[test]
