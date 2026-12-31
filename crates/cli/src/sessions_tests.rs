@@ -480,7 +480,7 @@ fn run_delete(
     yes: bool,
     terminal: bool,
     input: impl BufRead + Send + 'static,
-) -> (String, String, Result<(), CliError>, usize, Option<Value>) {
+) -> (String, String, Result<i32, CliError>, usize, Option<Value>) {
     let home = setup.home();
     let workspace = setup.workspace();
     let answers = answers.to_owned();
@@ -662,7 +662,7 @@ fn a_declined_answer_sends_nothing() {
         true,
         io::Cursor::new(b"n\n".to_vec()),
     );
-    got.unwrap();
+    assert_eq!(got.unwrap(), 1);
     assert!(err.ends_with("nothing deleted\n"), "{err}");
     assert_eq!(connects, 0);
 }
@@ -1129,7 +1129,7 @@ fn an_accepted_delete_with_a_failing_writer_is_io_failed_and_stays_deleted() {
         let sent = hub.sent();
         tx.send((got, sent, hub.connects)).unwrap_or(());
     });
-    let (got, sent, connects): (Result<(), CliError>, Value, usize) =
+    let (got, sent, connects): (Result<i32, CliError>, Value, usize) =
         Deadline::after(HUB_DEADLINE).recv(&rx).unwrap();
     let error = got.unwrap_err();
     assert!(matches!(&error, CliError::StandardOutput(_)), "{error:?}");
@@ -1203,7 +1203,7 @@ fn run_delete_listed(
     yes: bool,
     terminal: bool,
     input: impl BufRead + Send + 'static,
-) -> (String, String, Result<(), CliError>, usize, Vec<Value>) {
+) -> (String, String, Result<i32, CliError>, usize, Vec<Value>) {
     let answers = answers.to_owned();
     let selector = selector.to_owned();
     let (tx, rx) = mpsc::channel();
@@ -1270,6 +1270,26 @@ fn hub_delete_without_yes_confirms_the_dry_run_set_exactly() {
                     "expect": [HUB_ROOT, HUB_FORK]}}),
         ]
     );
+}
+
+#[test]
+fn a_declined_hub_delete_exits_one_and_sends_no_confirm() {
+    let (_, err, got, _, sent) = run_delete_listed(
+        &[
+            sessions_answer(&[HUB_ROOT]),
+            archived_sessions_answer(&[]),
+            dry_answer(&[HUB_ROOT]),
+        ],
+        HUB_ROOT,
+        false,
+        false,
+        true,
+        io::Cursor::new(b"n\n".to_vec()),
+    );
+    assert_eq!(got.unwrap(), 1);
+    assert!(err.ends_with("nothing deleted\n"), "{err}");
+    let last = sent.last().unwrap();
+    assert_eq!(last["args"]["dry_run"], true, "{sent:?}");
 }
 
 #[test]
