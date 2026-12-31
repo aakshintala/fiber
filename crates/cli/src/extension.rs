@@ -543,7 +543,33 @@ fn install_with_release_commit(
     for hit in plan.damaged() {
         writeln!(err, "fiber: {}", hit.skipped()).unwrap_or(());
     }
-    report_install(commit_plan(home, scope, plan, terminal, input, err), err)
+    // Only a plain install names what stays off: a scoped one turns the
+    // extension off elsewhere on purpose.
+    let plain = scope.is_none() && matches!(request, Request::Install(_) | Request::Path(_));
+    let planned: Vec<String> = plan.items().map(|item| item.name.clone()).collect();
+    let code = report_install(commit_plan(home, scope, plan, terminal, input, err), err)?;
+    if plain && code == 0 {
+        report_still_off(home, &planned, err);
+    }
+    Ok(code)
+}
+
+/// One line for each of `names` whose global `enabled` key is `false`,
+/// naming the command that turns it on everywhere.
+fn report_still_off(home: &Path, names: &[String], err: &mut dyn Write) {
+    for name in names {
+        let short = config::short_name(name);
+        let key = format!("extensions.\"{short}\".enabled");
+        // The install has already happened, so a configuration that does
+        // not read must not fail it.
+        if let Ok(Some(serde_json::Value::Bool(false))) = config::get_global(home, &key) {
+            writeln!(
+                err,
+                "fiber: {short} is still off except in projects that turn it on; `fiber config set {key} true` turns it on everywhere."
+            )
+            .unwrap_or(());
+        }
+    }
 }
 
 fn update_all(

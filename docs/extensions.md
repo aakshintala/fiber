@@ -2237,7 +2237,8 @@ extension that is on elsewhere. It writes the keys before it installs, so a
 failed install leaves nothing loading outside the project. A plain `install` or
 `update` never writes or clears the key, and `remove` clears it in every layer;
 `fiber config set extensions."<name>".enabled true` enables a scoped extension
-everywhere.
+everywhere. A plain `install` of an extension whose global key is `false`,
+or of one that depends on it, prints one line for it naming that command.
 
 ### What an install shows
 
