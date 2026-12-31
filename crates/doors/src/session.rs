@@ -523,6 +523,19 @@ impl Session {
         *lock(&self.gate.skills) = skills;
     }
 
+    /// A weak handle replacing the stored `skills` rows: the loop's
+    /// turn-start check calls it with the rows its discovery read. It
+    /// holds the gate weakly and does nothing once the session closed.
+    pub fn skills_replacer(&self) -> Arc<dyn Fn(Vec<SkillInfo>) + Send + Sync> {
+        let gate = Arc::downgrade(&self.gate);
+        Arc::new(move |skills| {
+            let Some(gate) = gate.upgrade() else {
+                return;
+            };
+            *lock(&gate.skills) = skills;
+        })
+    }
+
     /// Wires the non-waiting cached quota reader before the session runs.
     pub fn quota(&self, read: QuotaRead) {
         let stored = self.gate.quota.set(read);
