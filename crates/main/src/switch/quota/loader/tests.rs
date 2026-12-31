@@ -1470,3 +1470,90 @@ fn a_label_logged_out_after_the_first_read_gets_no_entry() {
         .collect();
     assert_eq!(notice_labels, ["broken", "home"]);
 }
+
+#[test]
+fn logging_out_a_silent_or_failed_label_removes_its_row_and_keeps_the_rest() {
+    let fixture = fixture(false, false, &[]);
+    let root = fixture._root.path();
+    let home = root.join("home");
+    let provider = |name: &str| json!({"name":name, "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]});
+    // `blank` registers no quota (silent rows); `gone` fails to load, so its
+    // labels are failed rows.
+    install_provider(
+        root,
+        &home,
+        "blank",
+        provider("blank"),
+        "fiber.provider('blank', {})",
+    );
+    install_provider(
+        root,
+        &home,
+        "gone",
+        provider("gone"),
+        "error('broken provider')",
+    );
+    for name in ["blank", "gone"] {
+        std::fs::create_dir_all(home.join("credentials").join(name)).unwrap();
+        std::fs::write(home.join("credentials").join(name).join("work"), "key").unwrap();
+    }
+    let config =
+        crate::test_support::load(&home, &root.join("workspace"), "test", Vec::<&str>::new());
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    load(&store);
+    let QuotaView::Loaded(before) = store.entries() else {
+        panic!("the loaded view lists every label");
+    };
+    let silent = LabelQuota {
+        provider: "blank".to_owned(),
+        credential: "work".to_owned(),
+        entry: QuotaEntry::NoQuota,
+        pending: false,
+    };
+    let failed_row = LabelQuota {
+        provider: "gone".to_owned(),
+        credential: "work".to_owned(),
+        entry: QuotaEntry::Unreachable { last: None },
+        pending: false,
+    };
+    assert!(before.contains(&silent), "{before:?}");
+    assert!(before.contains(&failed_row), "{before:?}");
+    let names = |rows: Vec<QuotaInfo>| -> Vec<String> {
+        rows.into_iter()
+            .map(|row| format!("{}/{}", row.provider, row.credential))
+            .collect()
+    };
+    let answered_before = names(store.answer().0);
+    let noticed_before = names(store.cached().0);
+    assert!(answered_before.contains(&"gone/work".to_owned()));
+    assert!(noticed_before.contains(&"gone/work".to_owned()));
+    for name in ["blank", "gone", "qp"] {
+        assert!(config::delete_credential(&home, name, "work").unwrap());
+    }
+    // Each reader drops the logged-out labels' rows, silent and failed
+    // alike, and keeps the other labels' rows exactly as they were.
+    // Compared by label, not by value: a value of a label still in flight
+    // from the first read can differ between two reads.
+    let kept_names = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|name| !name.ends_with("/work"))
+            .cloned()
+            .collect()
+    };
+    let QuotaView::Loaded(after) = store.entries() else {
+        panic!("the loaded view stays loaded");
+    };
+    let view_before: Vec<String> = before
+        .iter()
+        .map(|row| format!("{}/{}", row.provider, row.credential))
+        .collect();
+    let view_after: Vec<String> = after
+        .iter()
+        .map(|row| format!("{}/{}", row.provider, row.credential))
+        .collect();
+    assert_eq!(view_after, kept_names(&view_before));
+    assert_eq!(names(store.answer().0), kept_names(&answered_before));
+    assert_eq!(names(store.cached().0), kept_names(&noticed_before));
+}
