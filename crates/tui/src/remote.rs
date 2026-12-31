@@ -123,6 +123,25 @@ impl Remote {
         }
         Err(decode::io_error("workspace"))
     }
+    /// The client's own rows, read from its global file with its own
+    /// `--set` overrides. Asks the hub nothing, so it answers before the
+    /// link is up.
+    pub(crate) fn client_settings(
+        &self,
+        overrides: &[String],
+    ) -> Result<Vec<SettingRow>, ConfigureError> {
+        let overrides: Vec<String> = overrides
+            .iter()
+            .filter(|arg| {
+                arg.split_once('=')
+                    .is_some_and(|(key, _)| client_owned(key))
+            })
+            .cloned()
+            .collect();
+        let mut rows = self.local.settings(&self.client_dir, &overrides)?;
+        rows.retain(|row| client_owned(&row.key));
+        Ok(rows)
+    }
     /// The hub-global parent a no-workspace call sends: the parent of the
     /// hub's global file, read through the `Result` hub-global read, never
     /// the `global_file` fallback. The loop path asks, so the read rides
