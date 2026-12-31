@@ -2993,6 +2993,27 @@ impl App {
     /// PageUp and PageDown move by the conversation height less one.
     /// The input boundary owns the layout pass. While an opening pass
     /// runs, the screen stays as it was, so the page is dropped.
+    /// PageUp and PageDown on a question whose preview overflows move the
+    /// preview a page of its visible rows; `false` when the key goes on
+    /// (`docs/tui.md`, "PageUp and PageDown move one screen").
+    pub(crate) fn scroll_panel_preview(&mut self, key: &Key) -> bool {
+        let up = match key {
+            Key::PageUp => true,
+            Key::PageDown => false,
+            _ => return false,
+        };
+        let width = self.screen.width();
+        let room = usize::from(self.screen.height());
+        let Some(panel) = self.panel_at(width) else {
+            return false;
+        };
+        if panel.preview == 0 {
+            return false;
+        }
+        let (total, page) = crate::view::request::preview_extent(&panel, width, room);
+        self.queue.scroll_preview(up, total, page)
+    }
+
     fn page_inner(&mut self, up: bool) {
         if self.pass_open() {
             return;

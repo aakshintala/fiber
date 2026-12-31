@@ -367,12 +367,17 @@ impl App {
             Surface::ExtensionOverlay | Surface::ExtensionView => self.extension_surface_key(key),
             Surface::DeleteQuestion => self.question_key(key),
             Surface::WorkspacePicker => self.picker_key(key),
-            Surface::Panel => match self.queue.on_key(key) {
-                Some(PanelKey::Handled) => Some(Effect::None),
-                Some(PanelKey::Answer) => Some(self.answer()),
-                Some(PanelKey::Decline) => Some(self.decline()),
-                None => None,
-            },
+            Surface::Panel => {
+                if self.scroll_panel_preview(key) {
+                    return Some(Effect::None);
+                }
+                match self.queue.on_key(key) {
+                    Some(PanelKey::Handled) => Some(Effect::None),
+                    Some(PanelKey::Answer) => Some(self.answer()),
+                    Some(PanelKey::Decline) => Some(self.decline()),
+                    None => None,
+                }
+            }
             Surface::Offer => self.offer_key(key),
             Surface::Search => self.history_key(key),
             Surface::Results => self.results_key(key),
