@@ -1161,7 +1161,14 @@ impl App {
                         .then(|| project.to_owned())
                     };
                     let row = from_status(envelope);
+                    let exited = self.home.sessions.is_exited(&session);
                     self.home.sessions.status(row);
+                    // A status that folds an exited row live revives it; a
+                    // late status the fold refused leaves it exited, and
+                    // changes no count. A fresh project's asks already go
+                    // out below.
+                    let revived =
+                        exited && !self.home.sessions.is_exited(&session) && fresh.is_none();
                     self.home.refill_picker();
                     // A live status for the session supersedes an exit
                     // that arrived after attach: it is live again.
@@ -1196,6 +1203,21 @@ impl App {
                                 self.outbox.note_hub_sent(&sent.id, &sent.line);
                                 self.home.subs.queue(sent.line);
                             }
+                        }
+                    }
+                    // A revived session leaves the exited count it held, so
+                    // its project asks for that count again; the terminal
+                    // never adjusts a count itself.
+                    if revived
+                        && let Some(project) = self
+                            .home
+                            .sessions
+                            .row(&session)
+                            .map(|row| row.project.clone())
+                    {
+                        for sent in self.scoped_first(&project) {
+                            self.outbox.note_hub_sent(&sent.id, &sent.line);
+                            self.home.subs.queue(sent.line);
                         }
                     }
                     self.note_feed(&session);

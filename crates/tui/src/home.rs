@@ -1253,6 +1253,17 @@ impl Sessions {
         self.feed.push(row);
     }
 
+    /// Whether `id` is an exited row: one from `recent`, or a feed row
+    /// marked left. A status that folds such a row live revives it, which
+    /// changes its project's exited count.
+    pub(crate) fn is_exited(&self, id: &SessionId) -> bool {
+        self.recent.iter().any(|row| row.id == *id)
+            || self
+                .feed
+                .iter()
+                .any(|row| row.id == *id && row.left.is_some())
+    }
+
     /// Marks `id` left, keeping its position; an unknown id changes
     /// nothing, except that an archived id leaves the archived map, so
     /// no id ever shows in both lists.

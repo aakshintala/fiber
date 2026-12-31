@@ -1405,7 +1405,11 @@ fn a_resumed_session_re_asks_the_projects_exited_count() {
     ]);
     let asks = answer_value(&mut app, &recent, json!({"sessions": rows, "total": 2}));
     let scoped = asks.iter().find(|line| !is_archived(line)).unwrap();
-    answer_value(&mut app, line_id(scoped), json!({"sessions": rows, "total": 2}));
+    answer_value(
+        &mut app,
+        line_id(scoped),
+        json!({"sessions": rows, "total": 2}),
+    );
     assert_eq!(list_shapes(&app), ["section w", "head 2", "row", "row"]);
     // One is resumed: its live status arrives.
     let sent = commands(app.on_line(status("s_aaaaaaaaaaaaaaaa")));
@@ -1420,6 +1424,10 @@ fn a_resumed_session_re_asks_the_projects_exited_count() {
         list_shapes(&app)
     );
     let rows = json!([exited_in("s_bbbbbbbbbbbbbbbb", "two", "/w", "-w")]);
-    answer_value(&mut app, line_id(again[0]), json!({"sessions": rows, "total": 1}));
+    answer_value(
+        &mut app,
+        line_id(again[0]),
+        json!({"sessions": rows, "total": 1}),
+    );
     assert_eq!(list_shapes(&app), ["section w", "row", "head 1", "row"]);
 }
