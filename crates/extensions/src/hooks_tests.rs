@@ -4383,3 +4383,69 @@ fn a_watcher_of_its_own_extensions_notice_does_not_deadlock_delivery() {
         .recv(&rx)
         .expect("waited for the failure notice to reach its own extension's watcher");
 }
+
+/// A clock under which an install that is replacing one extension ends a
+/// second after a session start begins waiting for it.
+struct InstallEnds {
+    inner: Arc<FakeClock>,
+    sleeps: std::sync::atomic::AtomicU32,
+    held: std::sync::Mutex<Option<(crate::installed::Lock, PathBuf, PathBuf)>>,
+}
+
+impl contract::clock::Clock for InstallEnds {
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.inner.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        self.inner.sleep(d);
+        if self.sleeps.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 99
+            && let Some((lock, aside, target)) = self.held.lock().unwrap().take()
+        {
+            fs::rename(aside, target).unwrap();
+            drop(lock);
+        }
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        self.inner.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
+        self.inner.subscribe(waker);
+    }
+}
+
+#[test]
+fn a_start_between_removal_and_replacement_loads_the_extension() {
+    let home = Home::new();
+    home.install("noted", None, &[]);
+    let config = home.config(&[]);
+    let root = home.home().join("extensions");
+    let lock = crate::installed::lock(&home.home(), &*FakeClock::new()).unwrap();
+    let (target, aside) = (root.join("fiber.test-noted"), root.join(".noted.old"));
+    fs::rename(&target, &aside).unwrap();
+    let clock = Arc::new(InstallEnds {
+        inner: FakeClock::new(),
+        sleeps: std::sync::atomic::AtomicU32::new(0),
+        held: std::sync::Mutex::new(Some((lock, aside, target))),
+    });
+    let dir = home.home();
+    let session = bounded(move || {
+        SessionExtensions::load(&dir, &config, clock, Arc::new(FakeLock::new()), None)
+    });
+    assert_eq!(
+        session.loaded_names(),
+        ["fiber.test/noted"],
+        "notices: {:?}",
+        session.notices()
+    );
+}
