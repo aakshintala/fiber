@@ -1058,6 +1058,10 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  A call, a delegate's included, is in the turn running when its spend first
+  reaches the session, the turn whose ▣ line counts it. One that arrives
+  between turns is "outside a turn" unless a correction arrives during a later
+  turn, which then holds it.
   Nonzero costs below one cent use two significant digits, such as `$0.0018`;
   zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on

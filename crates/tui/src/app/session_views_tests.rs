@@ -5303,3 +5303,35 @@ fn delegate_spend_during_a_turn_is_in_that_turn_in_usage() {
     let (shown, _) = screen(&app, 80, 24);
     assert!(!shown.contains("outside a turn"), "{shown}");
 }
+
+#[test]
+fn usage_places_a_late_delegate_line_where_the_closing_line_does() {
+    let mut app = attached(80, 24);
+    let delegate = |cost: f64| {
+        session_line(
+            SESSION,
+            "usage_recorded",
+            json!({"generation_id": "g1", "model": "model/d",
+                "tokens": {"input": 12, "cache_read": 0, "cache_write": {}, "output": 0},
+                "input_bytes": 0, "cost": cost, "origin_session_id": OTHER}),
+            None,
+        )
+    };
+    app.on_line(turn_started("t1"));
+    // The process died mid-turn, so the resume cuts the turn short.
+    app.on_line(session_line(
+        SESSION,
+        "fiber_started",
+        json!({"version": "1", "pid": 1, "resumed": true}),
+        None,
+    ));
+    app.on_line(delegate(0.25));
+    open_usage(&mut app);
+    let (shown, _) = screen(&app, 80, 24);
+    assert!(shown.contains("outside a turn"), "{shown}");
+    // A correction during the next turn is counted on that turn's ▣ line.
+    app.on_line(turn_started("t2"));
+    app.on_line(delegate(0.5));
+    let (shown, _) = screen(&app, 80, 24);
+    assert!(!shown.contains("outside a turn"), "{shown}");
+}
