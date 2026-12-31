@@ -4305,3 +4305,55 @@ fn start_provider_with_no_script_starts_no_vm() {
         "a failed provider start keeps no VM"
     );
 }
+
+#[test]
+fn a_failing_watchers_notice_does_not_deadlock_a_second_delivery() {
+    let home = Home::new();
+    home.install(
+        "failing",
+        Some(
+            "fiber.watch({\"step_started\"}, { timeout = 5000, run = function() error(\"boom\") end })\n",
+        ),
+        &[],
+    );
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let (_logs, log, _dir) = empty_log();
+    // Runs first for the failure's notice, on the watcher's thread: starts
+    // a second delivery and returns only once it holds the cursor lock.
+    let (second_tx, second_rx) = mpsc::channel();
+    let racing = Arc::clone(&session);
+    let _gate = log.subscribe(Arc::new(move |event: &contract::events::Event, _line| {
+        if !matches!(event, contract::events::Event::Notice(_)) {
+            return;
+        }
+        let second = Arc::clone(&racing);
+        let done = second_tx.clone();
+        thread::spawn(move || {
+            second.deliver(&stepped(), Some(contract::Seq(1)));
+            let _ignored = done.send(());
+        });
+        while !matches!(
+            racing.cursors.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        ) {
+            thread::yield_now();
+        }
+    }));
+    let (first_tx, first_rx) = mpsc::channel();
+    let delivering = Arc::clone(&session);
+    let _watchers = log.subscribe(Arc::new(move |event: &contract::events::Event, line| {
+        delivering.deliver(event, line.seq);
+        if matches!(event, contract::events::Event::Notice(_)) {
+            let _ignored = first_tx.send(());
+        }
+    }));
+    session.emit_to(log.clone());
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&second_rx)
+        .expect("waited for the second delivery to return");
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&first_rx)
+        .expect("waited for the failure notice to reach the watchers");
+}
