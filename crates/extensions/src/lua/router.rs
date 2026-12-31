@@ -192,8 +192,9 @@ impl Hub {
     /// A later emitter replaces the last, as `set_inbox` does. Holds the hub
     /// lock through the flush, so `seal` cannot return between the choice
     /// and the last write: `fiber_exited` follows every flushed line. The
-    /// emitter is the log, which takes only its own lock and never calls
-    /// back into the hub, so the order hub-then-log never reverses.
+    /// log offers each to the watchers on this thread:
+    /// `SessionExtensions::deliver` takes no lock for an event none of them
+    /// asked for.
     pub(crate) fn set_emit(&self, emit: std::sync::Arc<dyn contract::emit::Emit>) {
         let mut shared = self.lock();
         if shared.router.disposed || shared.router.sealed {
@@ -204,9 +205,8 @@ impl Hub {
         #[cfg(test)]
         self.at_window(Window::EmitFlushing);
         for event in buffered {
-            // Ephemeral only, so the log takes its own lock and fans out
-            // without file I/O and never calls back into the hub; held
-            // under the hub lock so a concurrent `seal` cannot interleave.
+            // Ephemeral only, so no file I/O; held under the hub lock so a
+            // concurrent `seal` cannot interleave.
             emit.emit(&event);
         }
     }
@@ -215,9 +215,7 @@ impl Hub {
     /// it in call order when none arrived yet. After the drop or `seal`,
     /// it is dropped. Holds the hub lock through the emission, so `seal`
     /// under the same lock drops every later emission and `fiber_exited`
-    /// follows every emitted line. The emitter is the log, which takes only
-    /// its own lock and never calls back into the hub, so the order
-    /// hub-then-log never reverses.
+    /// follows every emitted line.
     pub(crate) fn emit(&self, event: contract::events::Event) {
         let mut shared = self.lock();
         #[cfg(test)]

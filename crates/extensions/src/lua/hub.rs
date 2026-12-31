@@ -1231,9 +1231,10 @@ impl Shared {
         Some((error, unsent))
     }
 
-    /// Emits the one notice for an abandon before the phase changes. The
-    /// emitter is the log, which takes only its own lock and never calls back
-    /// into the hub, so hub-then-log cannot reverse lock order.
+    /// Emits the one notice for an abandon before the phase changes, under
+    /// the hub lock. The log offers it to the watchers on this thread:
+    /// `SessionExtensions::deliver` takes no lock for an event none of them
+    /// asked for.
     fn emit_abandoned_notice(&mut self, name: &str, callback: &str) {
         if matches!(self.phase, Phase::Stopped(_)) {
             return;
