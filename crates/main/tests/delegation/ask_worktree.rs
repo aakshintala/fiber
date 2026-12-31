@@ -1134,3 +1134,40 @@ fn an_interrupted_ask_worktree_keeps_its_uncommitted_edit() {
     );
     watchdog.stand_down(setup.deadline.cleanup_phase());
 }
+
+#[test]
+fn ask_resume_of_a_kept_worktree_writes_in_it() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([
+        write_call("note.txt", "hi\n"),
+        hello(),
+        write_call("new.txt", "more\n"),
+        hello(),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    init_repo(setup.deadline, &setup.workspace());
+    // The reply writes, so the worktree is kept.
+    let first = first_run(&setup);
+
+    let out = run_to_exit(
+        setup.deadline,
+        "`fiber ask --resume` of a kept worktree to exit",
+        ask_command(
+            &setup,
+            &setup.workspace(),
+            &[],
+            &["ask", "--resume", &first.id, "write"],
+        ),
+    );
+    assert!(
+        first.path.join("new.txt").is_file() && out.status.success(),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(
+        !String::from_utf8_lossy(&out.stdout).contains("another project identity"),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
