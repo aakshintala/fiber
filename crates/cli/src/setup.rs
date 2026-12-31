@@ -318,7 +318,8 @@ pub(crate) fn import_offered(home_env: &Path, home: &Path, source: ImportSource)
 
 /// Whether Fiber home holds a completed receipt for `source`: the
 /// documented file parses as JSON and its `source` names the source
-/// (`docs/configuration.md`, "Importing").
+/// (`docs/configuration.md`, "Importing"). One that lists nothing copied
+/// is not completed.
 pub(crate) fn receipt_completed(home: &Path, source: ImportSource) -> bool {
     let file = home.join(format!("import-{}.json", source.name()));
     let Ok(text) = std::fs::read_to_string(&file) else {
@@ -333,6 +334,7 @@ pub(crate) fn receipt_completed(home: &Path, source: ImportSource) -> bool {
                 .map(str::to_owned)
         })
         .is_some_and(|name| name == source.name())
+        && !config::empty_receipt(home, source)
 }
 
 /// The shell `$SHELL` names: zsh, bash or fish by its basename. Anything

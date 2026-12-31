@@ -800,6 +800,19 @@ fn resolve_reference(
                 .switched_on(config)
                 .any(|name| name == model.provider.name)
         {
+            // A second suffix the model does take means the fault is that
+            // there are two, not the level.
+            if let Some(level) = model.thinking
+                && model
+                    .model
+                    .thinking_levels
+                    .iter()
+                    .any(|taken| taken.to_string() == suffix)
+            {
+                return Err(format!(
+                    "`{reference}` names two thinking levels, `{level}` and `{suffix}`; name one."
+                ));
+            }
             return Err(format!(
                 "The thinking level `{suffix}` is not one model `{}` takes: it {}.",
                 model.reference(),

@@ -148,6 +148,10 @@ fn a_root_alone_is_one_segment_holding_all_of_it() {
     let segments = history(&sessions.join("s_aaaaaaaaaaaaaaaa")).unwrap();
     assert_eq!(ids(&segments), ["s_aaaaaaaaaaaaaaaa"]);
     assert_eq!(tos(&segments), [None]);
+    assert_eq!(
+        segments[0].events(),
+        sessions.join("s_aaaaaaaaaaaaaaaa/events.jsonl")
+    );
 }
 
 #[test]

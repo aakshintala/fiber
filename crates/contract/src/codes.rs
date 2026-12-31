@@ -212,6 +212,8 @@ codes! {
     PermissionsTightened = "permissions_tightened",
     /// A reply was still paused after 5 continuations in a row.
     PausedTooLong = "paused_too_long",
+    /// Tools asked for a sixth compaction in a row.
+    CompactedTooOften = "compacted_too_often",
     /// A protected path changed while a confined call ran and startup
     /// recovery could not restore it.
     ProtectedPathsRestoreFailed = "protected_paths_restore_failed",

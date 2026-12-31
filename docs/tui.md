@@ -88,13 +88,15 @@ items apply on the next `/reload` with the reload's usual cache cost
 (`docs/mcp.md`, "Reload"). Accepting the offer opens one import report
 overlay ("Look", "Overlays") and adds no notices. The offer waits until the
 input box is empty and home has no other question; keys typed into a nonempty
-box stay there. With an empty box, a `1` or `2` pressed before the hub connects
+box stay there. Over an empty box, `1`, `2` and Esc answer the offer; any other
+typed character or a paste goes into the box, which puts the offer away until
+the box is empty again, so a `1` or `2` inside a prompt never imports. With an empty box, a `1` or `2` pressed before the hub connects
 still imports once it does, so an early answer is never lost. Esc puts the offer
 aside until the next launch without writing a receipt. Over a
 remote hub connection the receipts are the hub machine's, where that
 import runs (`docs/configuration.md`, "Importing"). The offer shows on each
 launch until an import completes, from the offer or from `fiber import`; that
-writes the receipt, and the offer never shows again.
+writes the receipt (a run that copied nothing writes none), and the offer never shows again.
 
 **The workspace chip** names the workspace in use: the one last picked, else
 the directory the terminal was launched in. Clicking it opens the workspace
@@ -151,7 +153,7 @@ the session starts in a new worktree of the workspace, by the same rules a
 delegate's worktree follows (`docs/invocation.md`, "Isolation"). Outside a git
 repository the switch is not shown.
 
-**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
+**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. A level the running session accepts for that model shows on the chip at once. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
 
 **The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
 `[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
@@ -172,7 +174,10 @@ model picker, the thinking chip opens it at the model's thinking chips, and the
 reviewer switch toggles reviewer mode.
 The chip stays focused behind the picker. With no session, ↑ on the entry bar
 does nothing. Typing while a chip or a row is focused goes to the entry bar,
-and so does Backspace on a chip; Backspace on a row acts as "The session
+`j`, `k` and `y` included, so of the unmodified keys only ↑ and ↓ move between
+rows (Shift+↓ and Shift+↑ still move between projects, "Bindings") and `y`
+copies no row, and no key steps onto a row's ✕ (Backspace and Delete on the row
+act instead); and so does Backspace on a chip; Backspace on a row acts as "The session
 list" says. A focused chip is drawn as a hovered one ("Mouse and hover").
 
 The first frame draws at once. The session list fills in when the hub's feed
@@ -275,7 +280,8 @@ aside; other footer labels are keyboard hints.
 ### The session list
 
 Home lists every project, in the rail's order: the launch project first, then
-the others in the order their first session started. Each project is a
+the others in the order their first session started, counting sessions on
+pages not yet loaded (`first_started`, `docs/invocation.md`, "The hub"). Each project is a
 section, and the sections scroll when they outgrow the screen. When the
 list is one row tall, it shows the focused row's first line.
 
@@ -1805,6 +1811,8 @@ so a stalled hub can't freeze the screen or input.
   throughout, the dot and the +/− counts included. Replies carry the full text
   colour.
 - **A streaming reply renders in place,** formatted as it arrives.
+  Some providers, such as Codex, send the reply at once at the end, so it
+  appears all at once (`docs/model-routing.md`, "Protocols and providers").
   Text streamed before Esc interrupts the turn remains in the transcript and can
   be reached by scrolling or PageUp, until the session is reopened
   (`docs/events.md`). The conversation follows new output and

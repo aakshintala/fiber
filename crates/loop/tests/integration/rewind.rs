@@ -4162,3 +4162,57 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
         assert_eq!(tool.ran().len(), 1);
     }
 }
+
+#[test]
+fn a_compaction_straight_after_a_fork_or_rewind_reports_the_context_size() {
+    let mut session = Session::new(
+        vec![support::with_tokens(Scripted::text("one-done"), 4_700, 0)],
+        None,
+    );
+    session.inbox.send(delivery("one")).unwrap();
+    assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+    let lines = log::read(&session.dir).unwrap();
+    let from = Point {
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+        // The last line of the parent's one turn.
+        seq: Seq(lines.last().unwrap().seq.unwrap().0),
+        project: None,
+    };
+    let fork = Continuation::Fork {
+        parent: None,
+        name: None,
+    };
+    let rewound = Continuation::Rewind {
+        note: String::new(),
+        summary: None,
+        name: None,
+    };
+    let sizes = [
+        ("s_7265776f756e6433", fork),
+        ("s_7265776f756e6434", rewound),
+    ]
+    .map(|(id, how)| {
+        let (mut b, tx, _provider, dir) = start_b_with_continuation(
+            &session,
+            id,
+            from.clone(),
+            None,
+            how,
+            vec![Scripted::text("The note.")],
+        );
+        tx.send(support::compaction("c_now", None)).unwrap();
+        b.turn().unwrap();
+        log::read(&dir)
+            .unwrap()
+            .iter()
+            .find(|line| line.kind() == EventKind::CompactionCompleted)
+            .unwrap()
+            .payload["tokens_before"]
+            .as_u64()
+            .unwrap()
+    });
+    assert!(
+        sizes.iter().all(|size| *size >= 4_700),
+        "[fork, rewind] tokens_before: {sizes:?}, the parent's last reply held 4700"
+    );
+}

@@ -349,7 +349,10 @@ the same way: git before 2.50, as some Linux distributions ship it, reads it
 to name its temporary files, and it gives out random bytes and nothing about
 the machine or the person. A `sandbox.deny_read` path that covers it
 withholds the read. No other device is granted, except the shell's
-inherited terminal, which keeps working.
+inherited terminal, which keeps working. So on Linux a confined command
+cannot open a new pseudo-terminal, which can fail as "out of pty devices";
+such a command needs `unconfined: true`, and the `shell` definition tells
+the model so.
 
 Commits keep working on main checkouts and on worktrees: the worktree's own
 git directory stays writable, as do the shared `objects/`, `refs/` and

@@ -526,8 +526,17 @@ impl Tool for Shell {
                 " When the session sandbox is on and available, the call runs confined \
                  with no sockets and writes limited to the workspace, temp and granted paths; \
                  a call with `unconfined: true` or `detach` set runs outside the sandbox \
-                 and is reviewed as with the sandbox off.",
+                 and is reviewed as with the sandbox off",
             );
+            // Linux only: Landlock refuses opening `/dev/ptmx`
+            // (`docs/sandbox.md`, "On both platforms").
+            if cfg!(target_os = "linux") {
+                description.push_str(
+                    "; a confined command cannot open a new pseudo-terminal, which can \
+                     fail as \"out of pty devices\", so such a command needs `unconfined: true`",
+                );
+            }
+            description.push('.');
         }
         ToolDefinition {
             name: "shell".to_owned(),

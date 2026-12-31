@@ -97,6 +97,13 @@ pub(crate) fn recent_for_hub(
     } else {
         BTreeSet::new()
     };
+    // A project's order on home comes from its first session, which a page
+    // may not reach: every row counts, archived or not.
+    let first_started = project.and_then(|_| {
+        rows.iter()
+            .filter_map(|row| row.status.as_ref().map(|status| status.started))
+            .min()
+    });
     let answer = if archived {
         recent::page_from_rows(rows, before, &running, true)
     } else {
@@ -140,6 +147,11 @@ pub(crate) fn recent_for_hub(
     match answer {
         Ok((rows, total)) => {
             let mut result = serde_json::json!({"sessions": rows, "total": total});
+            if let Some(at) = first_started
+                && let Some(object) = result.as_object_mut()
+            {
+                object.insert("first_started".to_owned(), serde_json::json!(at));
+            }
             if !archived_projects.is_empty()
                 && let Some(object) = result.as_object_mut()
             {
@@ -1075,6 +1087,14 @@ impl Feed {
         if entry.is_some() || closing {
             let line = self.left_line(id, left);
             closers = state.fanout.broadcast(&line);
+            // A directory that is gone leaves nothing to resume: clients
+            // drop the row too.
+            if let Some((project, dir, _)) = &found
+                && !log::dir_exists(dir)
+            {
+                let line = self.forgot_line(id, project, Forgotten::Deleted);
+                closers.extend(state.fanout.broadcast(&line));
+            }
         }
         if let Some(Entry::Running(status) | Entry::Left(status, _)) = entry {
             let stays = match how {

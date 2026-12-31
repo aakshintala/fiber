@@ -72,6 +72,9 @@ pub struct Manifest {
     /// The terminal half's session compatibility.
     #[serde(default, deserialize_with = "present")]
     pub tui: Option<TuiManifest>,
+    /// Not run; kept so an install can say such a package does nothing.
+    #[serde(default)]
+    pub process: Option<Value>,
 }
 
 /// The terminal half's manifest settings.

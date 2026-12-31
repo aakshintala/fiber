@@ -1703,3 +1703,52 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     );
     hubbed.finish();
 }
+
+#[test]
+fn a_forked_session_moves_to_another_folder() {
+    let setup = Setup::new();
+    let layout = Layout::new(&setup);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup, &[layout.repo_a.clone(), layout.repo_b.clone()]);
+    let (source, _sub) = hubbed.start_in("c_start", "c_sub", &layout.repo_a, "one");
+    hubbed.client().send(&command(
+        "c_fork",
+        Some(&source),
+        "fork",
+        json!({"workspace": layout.repo_a}),
+    ));
+    let ack = wait_for_effect_after_accept(
+        "the fork acknowledgement",
+        "c_fork",
+        |what, got| hubbed.client().next(what, got),
+        |line| line["payload"].get("result").is_some(),
+    );
+    let result = &ack.last().unwrap()["payload"]["result"];
+    let fork = result["session_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("fork answer: {ack:?}"))
+        .to_owned();
+    hubbed.client().send(&subscribe_line("c_sub_fork", &fork));
+    until_ack(hubbed.client(), "the fork's subscription", "c_sub_fork");
+    let child = hubbed.move_to("c_mv", &fork, &layout.repo_b);
+    until_child_started(hubbed.client(), &child);
+    let fork_log = session_log(&setup, &fork);
+    let moved = fork_log
+        .iter()
+        .find(|line| line["kind"] == "moved")
+        .unwrap();
+    assert_eq!(moved["payload"]["new_session_id"], child);
+    assert!(
+        session_log(&setup, &source)
+            .iter()
+            .all(|line| line["kind"] != "moved")
+    );
+    assert_eq!(
+        session_log(&setup, &child)[0]["payload"]["forked_from"]["session_id"],
+        fork
+    );
+    hubbed.close("c_close_source", &source, None);
+    hubbed.close("c_close", &child, None);
+    hubbed.finish();
+}

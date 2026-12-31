@@ -284,6 +284,13 @@ pub(crate) fn plan(
         // code").
         ("test_linux", test),
         ("test", !pr && test),
+        // The collector of the split macOS test run, so also whether it is
+        // split: on a push that selects the binary-level tests, which are
+        // most of the run (`docs/ci.md`, "Test partitions").
+        (
+            "test_macos_merge",
+            !pr && packages.iter().any(|package| package == BINARY_TESTS),
+        ),
         // On the backstop the macOS leg of `test` runs only the tests; this
         // job runs the rest of the macOS checks.
         ("platform_checks_macos", !pr && test),
@@ -317,6 +324,25 @@ pub(crate) fn plan(
         shards,
         test_runners: TEST_RUNNERS.to_vec(),
     }
+}
+
+/// One entry of the `test` job's matrix: its runner and, when its tests are
+/// split, which part of how many it runs.
+pub(crate) type TestLeg = (&'static str, Option<(u8, u8)>);
+
+/// The `test` job's matrix: one leg per runner, two for macOS when the plan
+/// splits its run.
+pub(crate) fn test_legs(plan: &Plan) -> Vec<TestLeg> {
+    let split = plan.jobs.get("test_macos_merge") == Some(&true);
+    let mut legs = Vec::new();
+    for &runner in &plan.test_runners {
+        if split && MACOS_TEST_RUNNERS.contains(&runner) {
+            legs.extend([(runner, Some((1, 2))), (runner, Some((2, 2)))]);
+        } else {
+            legs.push((runner, None));
+        }
+    }
+    legs
 }
 
 /// Inputs used to decide the final mutants selection.

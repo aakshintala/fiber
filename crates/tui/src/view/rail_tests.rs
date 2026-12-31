@@ -260,6 +260,32 @@ fn groups_put_the_launch_project_first_then_first_appearance() {
 }
 
 #[test]
+fn groups_follow_homes_order_not_card_order() {
+    let site = row(0, "-site", "/src/site", 0.0, None);
+    let hub = row(1, "-hub", "/work/hub", 0.0, None);
+    let section = |project| Section {
+        project,
+        name: String::new(),
+        path: "",
+        start: None,
+        live: Vec::new(),
+        exited: Vec::new(),
+        shown_exited: 0,
+        total: None,
+        archived: Vec::new(),
+        shown_archived: 0,
+        archived_total: None,
+    };
+    // "-hub" started first; its first card arrived after "-site"'s.
+    let sections = [section("-hub"), section("-site")];
+    let order: Vec<u64> = groups(&[&site, &hub], None, &sections)
+        .iter()
+        .flat_map(|group| group.cards.iter().map(|card| card.key))
+        .collect();
+    assert_eq!(order, [1, 0]);
+}
+
+#[test]
 fn a_group_is_named_by_its_first_cards_workspace() {
     let first = row(0, "-p", "/work/one/", 0.0, None);
     let second = row(1, "-p", "/work/two", 0.0, None);

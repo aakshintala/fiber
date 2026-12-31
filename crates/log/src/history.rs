@@ -223,6 +223,11 @@ static SEGMENT_TABLES: LazyLock<Mutex<SegmentTables>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 impl Segment {
+    /// The log in this session's directory.
+    pub fn events(&self) -> PathBuf {
+        self.dir.join(EVENTS)
+    }
+
     /// This log's durable lines from `seq` `from` up to `to` inclusive, in
     /// order. Empty when `from` is past `to`. Reads only to `to` and
     /// stops: lines past the point are never parsed (`docs/events.md`,

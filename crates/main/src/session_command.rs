@@ -644,9 +644,9 @@ pub(crate) fn run_new(
             // comes from the continuation: a fork folds `Latest` as of the
             // point, a rewind at the parent's end.
             let seed = if start.how.is_fork() {
-                crate::resume::fork_seed(&sessions, &segments)
+                crate::resume::fork_seed(&segments)
             } else {
-                crate::resume::chain_seed(&sessions, &segments)
+                crate::resume::chain_seed(&segments)
             }
             .map_err(|error| failed(error.code(), error))?;
             let mut composed = parts_with_session(

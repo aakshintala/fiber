@@ -1567,9 +1567,8 @@ impl App {
     }
 
     /// A key for home's own screen, once no question or picker holds
-    /// the keyboard: the chip row's and the list's arrows, and j at the
-    /// last drawn list stop paging below the fold. `None` for anything
-    /// else, so focused stops keep moving as they do on the conversation.
+    /// the keyboard: the chip row's and the list's arrows. `None` for
+    /// anything else.
     /// ↓ from the entry bar focuses the last chip; ↑ from an empty bar
     /// focuses the last drawn list stop. Typing on a row returns to the box.
     pub(super) fn home_screen_key(&mut self, key: &Key) -> Option<Effect> {
@@ -1589,11 +1588,6 @@ impl App {
         if self.focused_chip().is_some() {
             return self.chip_key(key);
         }
-        // With the box focused, j is still draft text. On a row, j/k
-        // remain focus movement keys rather than draft text.
-        if matches!(key, Key::Char('j')) && self.focus.is_none() {
-            return None;
-        }
         if matches!(key, Key::Up | Key::Down) {
             if self.focus.is_some() {
                 if let Some(effect) = self.list_key(key) {
@@ -1610,49 +1604,20 @@ impl App {
         if matches!(key, Key::ShiftUp | Key::ShiftDown) {
             return self.project_key(key);
         }
-        if !matches!(key, Key::Char('j')) {
-            if matches!(key, Key::Backspace) {
-                return self.archive_key();
-            }
-            if matches!(key, Key::Char(ch) if !matches!(ch, 'k' | 'y'))
-                && matches!(
-                    self.focus,
-                    Some(TargetId::Home(
-                        Spot::Entry(_) | Spot::Stop(_) | Spot::More(_) | Spot::Archived(_)
-                    ))
-                )
-            {
-                self.focus = None;
-            }
-            return None;
+        if matches!(key, Key::Backspace) {
+            return self.archive_key();
         }
-        // j follows the drawn list order; when it reaches the last drawn
-        // stop it advances into the next logical row, or pages recents.
-        let Some(TargetId::Home(
-            spot @ (Spot::Entry(_) | Spot::Stop(_) | Spot::More(_) | Spot::Archived(_)),
-        )) = self.focus
-        else {
-            return None;
-        };
-        let current = spot.list_stop()?;
-        if matches!(spot, Spot::Entry(key) if self.stops.iter().any(|target| target.id == TargetId::Home(Spot::Stop(key))))
-            || self.list_stops().last().copied() != Some(current)
+        if matches!(key, Key::Char(_))
+            && matches!(
+                self.focus,
+                Some(TargetId::Home(
+                    Spot::Entry(_) | Spot::Stop(_) | Spot::More(_) | Spot::Archived(_)
+                ))
+            )
         {
-            return None;
+            self.focus = None;
         }
-        let stops = self.all_list_stops();
-        let at = stops.iter().position(|stop| *stop == current)?;
-        if let Some(next) = stops.get(at.saturating_add(1)) {
-            self.focus = Some(TargetId::Home(*next));
-            return Some(Effect::None);
-        }
-        if let Spot::Entry(key) = current
-            && let Some(effect) = self.page_recent(key)
-        {
-            return Some(effect);
-        }
-        self.focus = None;
-        Some(Effect::None)
+        None
     }
 
     /// Shift+↑ Shift+↓ on a focused home row: focus the next or
@@ -1864,8 +1829,13 @@ impl App {
         if self.hooks_offer_open() {
             return Some(Effect::None);
         }
+        // The import offer takes every edit but a paste, which is typing
+        // and so takes the focus from a row or chip.
         if self.import_offer_open() {
-            return Some(Effect::None);
+            if !matches!(edit, Edit::Paste(_)) {
+                return Some(Effect::None);
+            }
+            self.focus = None;
         }
         if !self.on_home() {
             return None;

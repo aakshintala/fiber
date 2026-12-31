@@ -174,7 +174,34 @@ fn sections_put_the_launch_project_first_then_first_start_order() {
 }
 
 #[test]
-fn an_exited_only_project_sorts_after_live_projects_by_earliest_started() {
+fn a_project_keeps_its_place_when_its_last_live_session_leaves() {
+    let mut sessions = Sessions::default();
+    for (id, project, started) in [
+        ("s_a", "first", 1),
+        ("s_b", "first", 2),
+        ("s_c", "second", 3),
+    ] {
+        sessions.status(section_row(id, project, started));
+    }
+    // "first" keeps an exited session once its live one is deleted.
+    sessions.left(&SessionId("s_a".into()), Left::Exited);
+    sessions.left(&SessionId("s_b".into()), Left::Exited);
+    sessions.remove(&SessionId("s_b".into()));
+    // Deleting the project's first session moves nothing either.
+    sessions.status(section_row("s_d", "first", 4));
+    sessions.remove(&SessionId("s_a".into()));
+    assert_eq!(
+        sessions
+            .sections(Some("absent"))
+            .iter()
+            .map(|s| s.project)
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+}
+
+#[test]
+fn projects_sort_by_earliest_start_whether_live_or_exited() {
     let mut sessions = Sessions::default();
     for (id, project, started) in [
         ("s_a", "late", 3),
@@ -197,7 +224,7 @@ fn an_exited_only_project_sorts_after_live_projects_by_earliest_started() {
             .iter()
             .map(|s| s.project)
             .collect::<Vec<_>>(),
-        ["live", "early", "late", "tie", "missing"]
+        ["early", "late", "tie", "live", "missing"]
     );
     assert_eq!(sessions.sections(Some("late"))[0].project, "late");
 }

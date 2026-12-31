@@ -51,6 +51,7 @@ jobs:
       packages: ${{ steps.select.outputs.packages }}
       package_specs: ${{ steps.select.outputs.package_specs }}
       jobs: ${{ steps.plan.outputs.jobs }}
+      test_legs: ${{ steps.plan.outputs.test_legs }}
       test_runners: ${{ steps.plan.outputs.test_runners }}
       shards: ${{ steps.plan.outputs.shards }}
       shard_total: ${{ steps.plan.outputs.shard_total }}
@@ -555,6 +556,9 @@ jobs:
     strategy:
       matrix:
         runner: [ubuntu-24.04]
+        # The steps are shared with `test`, whose macOS legs name a part.
+        part: ['']
+        total: ['']
     runs-on: ${{ matrix.runner }}
     # Cold 16m27s with the 1.99.1 toolchain (run 39564649711 on this PR,
     # which missed every cache). The pull-request rerun builds the base
@@ -583,7 +587,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: ci-opt-deps
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name == 'push' && matrix.part != 2 }}
       # The cache can hold target/nextest/ci/junit.xml from an earlier run.
       # Remove it before any step can fail, so the if: always() upload below
       # only ever sees XML this run wrote.
@@ -656,6 +660,9 @@ jobs:
         # after the run that produced it.
         env:
           NEXTEST_PROFILE: ci
+          PART: ${{ matrix.part }}
+          TOTAL: ${{ matrix.total }}
+          PACKAGE_SPECS: ${{ needs.select.outputs.package_specs }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ matrix.runner }}" = ubuntu-24.04 ]; then
             mkdir -p "$RUNNER_TEMP/parts" target/nextest/ci
@@ -675,6 +682,19 @@ jobs:
             test -f "$RUNNER_TEMP/parts/head-failures.txt"
             exit "$code"
           fi
+          # One part of the split macOS run (docs/ci.md, "Test partitions").
+          # Each machine builds the tests itself. The leak probe runs once.
+          if [ -n "$PART" ]; then
+            archive="$RUNNER_TEMP/tests.tar.zst"
+            scripts/check --base "$BASE" --archive "$archive"
+            if [ "$PART" = 1 ]; then
+              args=()
+              for package in $PACKAGE_SPECS; do args+=(-p "$package"); done
+              scripts/test-leak-probe "${args[@]}"
+            fi
+            scripts/check --partition "$PART/$TOTAL" --archive-file "$archive" --results "$RUNNER_TEMP/macos-parts"
+            exit 0
+          fi
           # On a push, platform_checks_macos runs the macOS leg's self-tests,
           # clippy, extension cases and doc tests beside this job.
           scope=--platform-only
@@ -682,6 +702,14 @@ jobs:
             scope=--platform-tests-only
           fi
           scripts/check --base "$BASE" "$scope"
+      - name: Upload this part's result
+        if: always() && matrix.part
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-test-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/macos-parts
+          if-no-files-found: ignore
+          retention-days: 7
       # The tests that passed after a retry, one per line, for the
       # flake_report job (docs/testing.md, "Flaky tests"). This records the
       # scripts/check run above; the hub_service run below overwrites the
@@ -797,8 +825,9 @@ jobs:
       # platforms, while pull requests keep the compile check in the lint
       # job. The default profile retries nothing, so there is no retry list
       # to record here.
+      # A split run makes these three extra runs on its first part only.
       - name: The alloc-stats unit tests
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.part != 2
         run: cargo nextest run -p diag --lib --features alloc-stats
       # One ticket test inside the `integration` binary, not the whole feature
       # suite: the two profiling features cannot be combined, because each
@@ -809,7 +838,7 @@ jobs:
       # overwrites it.
       - name: The alloc-stats timings test
         id: alloc_tests
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.part != 2
         env:
           NEXTEST_PROFILE: ci
         run: |
@@ -836,7 +865,7 @@ jobs:
           fi
       - name: The dhat-heap timings test
         id: dhat_tests
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.part != 2
         env:
           NEXTEST_PROFILE: ci
         run: |
@@ -925,7 +954,8 @@ jobs:
         if: always() && (matrix.runner != 'ubuntu-24.04' || steps.flaky.outputs.found == 'true' || steps.flaky_hub.outputs.found == 'true' || steps.flaky_alloc.outputs.found == 'true' || steps.flaky_dhat.outputs.found == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: flaky-tests-${{ matrix.runner }}
+          # test_macos_merge joins the parts' lists under the runner's name.
+          name: flaky-tests-${{ matrix.runner }}${{ matrix.part && format('-part-{0}', matrix.part) || '' }}
           path: |
             ${{ runner.temp }}/flaky/flaky-tests-${{ matrix.runner }}.txt
             ${{ runner.temp }}/flaky/collection-complete-${{ matrix.runner }}.txt
@@ -1112,14 +1142,15 @@ jobs:
 
   # A pull request that changes a target_os line or worktree code runs only the macOS test leg (`docs/ci.md`, "Runners").
   test:
-    name: Tests (${{ matrix.runner }})
+    name: Tests (${{ matrix.runner }}${{ matrix.part && format(', part {0}', matrix.part) || '' }})
     needs: select
     if: fromJSON(needs.select.outputs.jobs).test
     strategy:
       fail-fast: false
       matrix:
-        # The selector chooses the runners (`docs/ci.md`, "Runners").
-        runner: ${{ fromJSON(needs.select.outputs.test_runners) }}
+        # The selector chooses the runners (`docs/ci.md`, "Runners"), and
+        # whether the macOS one is split into parts ("Test partitions").
+        include: ${{ fromJSON(needs.select.outputs.test_legs) }}
     runs-on: ${{ matrix.runner }}
     # Backstop medians 21m on arm64 and 36m on macOS over the recent runs;
     # twice each, rounded up (docs/ci.md, "Job time limits").
@@ -1131,6 +1162,65 @@ jobs:
     env:
       BASE: ${{ needs.select.outputs.base }}
     steps: *test-steps
+
+  # Joins the split macOS test run of a push: fails unless both parts ran
+  # every selected test once, and gives flake_decide one retry list
+  # (docs/ci.md, "Test partitions"). It takes no macOS slot.
+  test_macos_merge:
+    name: Tests (macos-26, both parts)
+    needs: [select, test]
+    if: ${{ !cancelled() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).test_macos_merge }}
+    runs-on: ubuntu-24.04
+    # No history; it builds nothing.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: macos-test-part-*
+          path: ${{ runner.temp }}/macos-parts
+          merge-multiple: true
+      - name: Every selected test ran once
+        run: |
+          mkdir -p "$RUNNER_TEMP/macos-parts"
+          scripts/partition-results merge "$RUNNER_TEMP/macos-parts"
+      # A missing list is reported as partial by flake_decide.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: flaky-tests-macos-26-part-1
+          path: ${{ runner.temp }}/flaky-part-1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: flaky-tests-macos-26-part-2
+          path: ${{ runner.temp }}/flaky-part-2
+      - name: Join the tests that passed on retry
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/flaky"
+          list="$RUNNER_TEMP/flaky/flaky-tests-macos-26.txt"
+          : >"$list"
+          complete=true
+          for part in 1 2; do
+            dir="$RUNNER_TEMP/flaky-part-$part"
+            if [ -f "$dir/flaky-tests-macos-26.txt" ]; then
+              cat "$dir/flaky-tests-macos-26.txt" >>"$list"
+            fi
+            if [ "$(cat "$dir/collection-complete-macos-26.txt" 2>/dev/null)" != true ]; then
+              complete=false
+            fi
+          done
+          echo "$complete" >"$RUNNER_TEMP/flaky/collection-complete-macos-26.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: flaky-tests-macos-26
+          path: ${{ runner.temp }}/flaky
 
   # The half of the macOS platform checks that the push backstop's macOS test
   # leg leaves out (docs/ci.md, "On every pull request that changes code").
@@ -1436,7 +1526,7 @@ jobs:
   # merge.
   flake_decide:
     name: Decide flake report actions
-    needs: [select, test_linux, test]
+    needs: [select, test_linux, test, test_macos_merge]
     if: always() && (fromJSON(needs.select.outputs.jobs).test_linux || fromJSON(needs.select.outputs.jobs).test)
     runs-on: ubuntu-24.04
     # No history: checkout, a cold xtask build and paginated API lookups
@@ -2760,7 +2850,7 @@ jobs:
   ci:
     # On a draft the required `CI` check stays pending, so a draft's partial run never satisfies it.
     name: ${{ github.event.pull_request.draft && 'CI (draft)' || 'CI' }}
-    needs: [select, lint, test_archive, test_parts, platform_checks, test_linux, test, platform_checks_macos, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
+    needs: [select, lint, test_archive, test_parts, platform_checks, test_linux, test, test_macos_merge, platform_checks_macos, clippy_macos, scripts_self_test_macos, mutants, bug_red, release, stress, arm64_static_pie]
     if: always()
     runs-on: ubuntu-24.04
     # Median 46 s; floor.

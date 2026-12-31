@@ -29,6 +29,13 @@ impl Loop {
     /// they are dropped, and a call that next touches the directory sends
     /// the file again (`docs/system-prompt.md`, "Subdirectory files").
     pub(crate) fn after_calls(&mut self, turn: &TurnId) -> Result<Option<TurnCompleted>, Error> {
+        if let Some(failed) = self.take_compacted_too_often() {
+            // The old context stays, so the queued lines are still its own.
+            for event in self.changes.take_queued() {
+                self.append(&event, turn, None)?;
+            }
+            return Ok(Some(failed));
+        }
         let asked = self.compaction.carry.asked();
         if asked.is_empty() {
             self.compaction_from_tools(turn)?;

@@ -898,10 +898,12 @@ impl App {
         // run ahead of every other key path. The delete question swallows
         // edits too, over the attached session as on home.
         let top = self.top_surface();
-        if matches!(
-            top,
-            Surface::Quit | Surface::Clear | Surface::Report | Surface::DeleteQuestion
-        ) {
+        // The import offer shares the delete question's surface but
+        // lets a paste, which is typing, through to the box.
+        let import_paste = matches!(edit, Edit::Paste(_)) && self.import_offer_open();
+        if matches!(top, Surface::Quit | Surface::Clear | Surface::Report)
+            || top == Surface::DeleteQuestion && !import_paste
+        {
             return Effect::None;
         }
         // The key map above the picker takes the edit: Left and Right
