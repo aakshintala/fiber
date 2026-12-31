@@ -557,18 +557,16 @@ fn layer_file(
 /// repository's role was given a credential (the one notice `walk` gives a
 /// repository-settable key), and any other known key is repository-only.
 fn refused_why(segments: &[String], source: &Source) -> &'static str {
-    match keys::leaf(segments) {
-        None => "this Fiber does not know it",
-        Some(found) if !found.scope.repo() && matches!(source, Source::Repository(_)) => {
-            "a repository may not set it"
-        }
-        Some(found)
-            if matches!(found.kind, keys::Kind::Role)
-                && matches!(source, Source::Repository(_)) =>
-        {
-            "a repository's role cannot name a credential"
-        }
-        Some(found) => match found.scope {
+    let Some(found) = keys::leaf(segments) else {
+        return "this Fiber does not know it";
+    };
+    // A repository's role is matched as a pattern, not a `&&` guard: the
+    // only notice a role can get is the repository's credential, so a guard
+    // that also fired elsewhere would be a mutant no test can tell apart.
+    match (&found.kind, source) {
+        (_, Source::Repository(_)) if !found.scope.repo() => "a repository may not set it",
+        (keys::Kind::Role, Source::Repository(_)) => "a repository's role cannot name a credential",
+        _ => match found.scope {
             keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
                 "only Fiber home's `config.json` may set it"
             }
