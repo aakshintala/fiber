@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use fakes::ustar::{archive, gzip, header, sha256};
 use serde_json::json;
@@ -218,11 +219,21 @@ fn another_version_is_refused_and_creates_no_home() {
     assert!(!setup.home().exists());
 }
 
-/// Runs `command` to a successful exit under the test's deadline.
+/// The bound on each packing step. `pack-target` gzips this build's binaries,
+/// about 140 MB in a debug build: 2.3 s of processor time on a quiet Mac, but
+/// past one 40 s wait in a full-suite run on a loaded host.
+const PACK: Duration = Duration::from_secs(100);
+
+/// Runs `command`, in its own process group, to a successful exit within
+/// [`PACK`].
 #[track_caller]
-fn succeed(setup: &Setup, what: &str, mut command: Command) {
-    command.stdin(Stdio::null());
-    let done = crate::support::run_to_exit(setup.deadline, what, command);
+fn succeed(what: &str, mut command: Command) {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let done = crate::support::run_to_exit(Deadline::after(PACK), what, command);
     assert!(
         done.status.success(),
         "{what}: {}",
@@ -291,7 +302,7 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
             .env_clear()
             .envs(fakes::child_env())
             .env("PATH", "/usr/bin:/bin");
-        succeed(setup, step, command);
+        succeed(step, command);
     };
     pack("pack-target", &[bin.as_os_str(), target.as_ref()]);
     pack("pack-docs", &[tree.as_os_str()]);
@@ -339,9 +350,12 @@ fn publish_release(setup: &Setup, model: &str) -> (fakes::ProviderServer, PathBu
 /// installed `fiber` answers a prompt with the installed provider.
 #[test]
 fn a_downloaded_release_installs_and_starts() {
-    let setup = Setup::new();
+    let mut setup = Setup::new();
     let model = fakes::ProviderServer::start([crate::support::hello()]).unwrap();
     let (release, installer) = publish_release(&setup, &model.url());
+    // Packing is the fixture, not the install: it has its own bound, so a slow
+    // pack on a loaded host leaves the waits below their whole deadline.
+    setup.deadline = Deadline::start();
     let dest = setup.root.path().join("dest");
     let mut install = Command::new("/bin/sh");
     install
