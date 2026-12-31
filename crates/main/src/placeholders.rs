@@ -33,6 +33,6 @@ pub(crate) fn environment() -> extensions::Environment {
 /// here does not move its placeholders. An in-process `fiber ask` reads its
 /// caller's environment, as the docs and the notice both say, even when a
 /// running hub holds different values.
-pub(crate) fn lookup() -> Box<dyn Fn(&str) -> Option<String>> {
-    Box::new(|name: &str| std::env::var(name).ok())
+pub(crate) fn lookup() -> impl Fn(&str) -> Option<String> {
+    |name: &str| std::env::var(name).ok()
 }
