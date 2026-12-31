@@ -188,6 +188,47 @@ fn keeper_takeover_evidence(home: &Path, id: &str) -> String {
     format!("session.lock={lock}; {markers}")
 }
 
+#[test]
+fn keeper_takeover_evidence_reports_what_the_session_directory_holds() {
+    let setup = Setup::new();
+    let home = setup.home();
+    let id = "s_crashed";
+    assert_eq!(
+        keeper_takeover_evidence(&home, id),
+        "session directory not found"
+    );
+
+    // Another session's directory in the first project is not this one's.
+    fs::create_dir_all(home.join("projects/a/sessions/s_other")).unwrap();
+    let session = home.join("projects/b/sessions").join(id);
+    fs::create_dir_all(&session).unwrap();
+    let missing = keeper_takeover_evidence(&home, id);
+    assert!(
+        missing.starts_with("session.lock=unreadable: "),
+        "{missing}"
+    );
+    assert!(missing.contains("; log unreadable: "), "{missing}");
+
+    fs::write(session.join("session.lock"), "keeper 42\n").unwrap();
+    for (log, markers) in [
+        ("", "keeper_started=false keeper_bound=false"),
+        (
+            "{\"kind\":\"keeper_started\"}\n",
+            "keeper_started=true keeper_bound=false",
+        ),
+        (
+            "{\"kind\":\"keeper_started\"}\n{\"kind\":\"keeper_bound\"}\n",
+            "keeper_started=true keeper_bound=true",
+        ),
+    ] {
+        fs::write(session.join("events.jsonl"), log).unwrap();
+        assert_eq!(
+            keeper_takeover_evidence(&home, id),
+            format!("session.lock=\"keeper 42\"; {markers}")
+        );
+    }
+}
+
 /// Timeout context for the older-keeper socket wait, gathered once after the
 /// wait expired: whether a keeper for `crash_id` is alive or gone (a keeper
 /// the test did not spawn has no exit status to report), the socket path it
