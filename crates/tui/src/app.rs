@@ -1285,6 +1285,15 @@ impl App {
         self.outbox.is_up()
     }
 
+    /// Whether a prompt or a steering message written to the hub still
+    /// has no answer.
+    pub(crate) fn awaiting_prompt_answer(&self) -> bool {
+        self.connected()
+            && self.outbox.pending.iter().any(|(id, (kind, _))| {
+                matches!(kind, Kind::Prompt | Kind::Steer) && self.outbox.is_kept(id)
+            })
+    }
+
     /// The attached session, if any.
     pub(crate) fn session(&self) -> Option<&SessionId> {
         match &self.phase {
