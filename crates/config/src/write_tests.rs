@@ -801,6 +801,33 @@ fn a_global_role_with_a_model_takes_a_credential() {
 }
 
 #[test]
+fn a_global_role_written_as_a_model_string_takes_a_credential() {
+    let dir = TempDir::new("fiber-role-string-credential");
+    let home = dir.path().join("home");
+    let workspace = dir.path().join("workspace");
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let file = home.join("config.json");
+    fs::write(&file, br#"{"roles":{"rev":"a/b"}}"#).unwrap();
+    let project = ProjectKey::new("project").unwrap();
+
+    set(
+        &home,
+        &workspace,
+        &project,
+        Layer::Global,
+        "roles.rev.credential",
+        json!("y"),
+    )
+    .unwrap();
+
+    let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"roles":{"rev":{"model":"a/b","credential":"y"}}})
+    );
+}
+
+#[test]
 fn a_global_role_without_a_model_asks_for_the_model_first() {
     let dir = TempDir::new("fiber-role-credential-first");
     let home = dir.path().join("home");
