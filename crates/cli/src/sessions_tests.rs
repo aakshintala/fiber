@@ -199,6 +199,22 @@ fn an_explicit_relative_path_lands_under_the_workspace() {
 }
 
 #[test]
+fn a_delegate_whose_parent_is_gone_exports_by_its_own_id() {
+    let setup = Setup::new();
+    let id = "s_eeeeeeeeeeeeeeee";
+    setup.session(id);
+    let line = started(id, &setup.workspace(), None);
+    let mut line: Value = serde_json::from_str(&line).unwrap();
+    line["payload"]["parent"] = json!({"session_id": "s_ffffffffffffffff", "delegate_id": "j_1"});
+    fs::write(
+        setup.sessions().join(id).join("events.jsonl"),
+        format!("{line}\n"),
+    )
+    .unwrap();
+    run(&setup.home(), &setup.workspace(), id, None, &mut Vec::new()).unwrap();
+}
+
+#[test]
 fn an_unknown_id_is_not_found() {
     let setup = Setup::new();
     setup.session("s_dddddddddddddddd");
