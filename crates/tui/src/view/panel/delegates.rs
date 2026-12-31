@@ -128,7 +128,7 @@ pub(crate) fn running_rows(app: &App, started: &DelegateStarted, description: &s
     let second = match app.delegate_row(&started.delegate_session_id) {
         Some(row) => match &row.status {
             Some(status) => progress_line(
-                status.calls,
+                Some(status.calls),
                 crate::view::item::elapsed_ms(app, status.started, None),
                 Some((status.spend.cost, status.spend.subscription_cost)),
                 status.step.as_deref(),
@@ -207,20 +207,21 @@ fn finished_rows(
 
 /// The same cost-bearing detail row for a live summary and finished delegate.
 fn progress_line(
-    calls: u64,
+    calls: Option<u64>,
     elapsed: u64,
     cost: Option<(Option<f64>, f64)>,
     tail: Option<&str>,
 ) -> Line<'static> {
     let muted = style(Role::Muted);
-    let mut spans = vec![Span::styled(
-        format!(
-            "  {} · {}",
-            crate::format::count(calls, "call", "calls"),
-            crate::format::duration(elapsed)
+    let elapsed = crate::format::duration(elapsed);
+    let head = match calls {
+        Some(calls) => format!(
+            "  {} · {elapsed}",
+            crate::format::count(calls, "call", "calls")
         ),
-        muted,
-    )];
+        None => format!("  {elapsed}"),
+    };
+    let mut spans = vec![Span::styled(head, muted)];
     if let Some((billed, subscription)) = cost {
         if let Some(billed) = billed.filter(|amount| *amount > 0.0) {
             spans.push(Span::styled(

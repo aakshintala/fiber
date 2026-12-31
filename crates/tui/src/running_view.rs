@@ -114,11 +114,14 @@ fn finished_delegate_rows(
     let spot = app.serial_of_job(&started.job_id).map(Spot::Item);
     let second = match app.panel_state().finished_figures(&started.job_id) {
         Some((calls, elapsed)) => {
-            let mut line = format!(
-                "  {} · {}",
-                crate::format::count(calls, "call", "calls"),
-                crate::format::duration(elapsed)
-            );
+            let elapsed = crate::format::duration(elapsed);
+            let mut line = match calls {
+                Some(calls) => format!(
+                    "  {} · {elapsed}",
+                    crate::format::count(calls, "call", "calls")
+                ),
+                None => format!("  {elapsed}"),
+            };
             append_cost(&mut line, app.panel_state().finished_cost(&started.job_id));
             line.push_str(&format!(" · {word}"));
             line

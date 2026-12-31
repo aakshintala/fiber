@@ -639,7 +639,7 @@ fn delegate_input<'a>(
     let finished = panel.finished_figures(&started.job_id);
     let calls = status
         .map(|status| status.calls)
-        .or_else(|| finished.map(|(calls, _)| calls))
+        .or_else(|| finished.and_then(|(calls, _)| calls))
         .unwrap_or_default();
     let ended = outcome.and_then(|_| {
         let status_started = status?.started;
@@ -689,7 +689,7 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
         .and_then(|view| (!view.running).then(|| view.word.clone()));
     let mut figures = vec![Span::styled(permission_mode(app), style(Role::Attention))];
     if let Some(outcome) = finished.as_deref() {
-        figures.push(Span::styled(outcome.to_owned(), style(Role::Muted)));
+        figures.push(Span::styled(format!(" · {outcome}"), style(Role::Muted)));
     }
     out.push(title_row(&name, figures, text));
     let workspace = match followed.as_ref() {

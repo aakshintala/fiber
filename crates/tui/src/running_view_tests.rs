@@ -688,9 +688,9 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     );
     // Each outcome keeps its word: done, failed, cancelled. Finished
     // rows never take attention: the delegate no longer works.
-    assert_eq!(text(&frame.rows[3]), "  done");
-    assert_eq!(text(&frame.rows[5]), "  failed");
-    assert_eq!(text(&frame.rows[7]), "  cancelled");
+    assert_eq!(text(&frame.rows[3]), "  8s · done");
+    assert_eq!(text(&frame.rows[5]), "  8s · failed");
+    assert_eq!(text(&frame.rows[7]), "  8s · cancelled");
     assert!(
         frame
             .rows

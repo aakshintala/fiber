@@ -2728,7 +2728,10 @@ fn a_finished_delegate_is_read_only_and_keeps_figures_for_a_late_terminal() {
     open_delegate(&mut app);
     let view = screen(&app, 160, 40);
     let wrong: Vec<&str> = [
-        (!card.contains("48s · $0.50 · done"), "card lost time and spend"),
+        (
+            !card.contains("48s · $0.50 · done"),
+            "card lost time and spend",
+        ),
         (view.contains("autocompleted"), "title parts run together"),
         (view.contains("steering goes to"), "view offers steering"),
     ]
