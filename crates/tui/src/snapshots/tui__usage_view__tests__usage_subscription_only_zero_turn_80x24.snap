@@ -1,20 +1,21 @@
 ---
 source: crates/tui/src/usage_view_tests.rs
+assertion_line: 806
 expression: "rendered_usage_screen(&fold, None)"
 ---
  Usage  /usage
 
-    session total         1k     1k         6k         100        $0.42
+    session total      1k  1k         6k         100        $0.42
     By turn · all on subscription · nothing billed
-                       input output cache read cache write         cost
-    turn 1                1k     1k         6k         100        $0.42
-    turn 2                 –      –          –           –            –
-    ───────────────────────────────────────────────────────────────────
-    total                 1k     1k         6k         100        $0.42
+                       in out cache read cache write         cost
+    turn 1             1k  1k         6k         100        $0.42
+    turn 2              –   –          –           –            –
+    ─────────────────────────────────────────────────────────────
+    total              1k  1k         6k         100        $0.42
 
     By model · all on subscription · nothing billed
-                       input output cache read cache write         cost
-    anthropic/claude-x    1k     1k         6k         100        $0.42
+                       in out cache read cache write         cost
+    anthropic/claude-x 1k  1k         6k         100        $0.42
     no budget set (budget.usd)
 
 

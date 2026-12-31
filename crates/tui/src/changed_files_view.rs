@@ -752,6 +752,7 @@ pub(crate) fn frame(
         field: None,
         footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
             .to_owned(),
+        narrow: None,
     }
 }
 
@@ -930,6 +931,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         below,
         field: None,
         footer: "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close".to_owned(),
+        narrow: None,
     }
 }
 

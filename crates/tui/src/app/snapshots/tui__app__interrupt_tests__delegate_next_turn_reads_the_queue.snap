@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/app/interrupt_tests.rs
+assertion_line: 805
 expression: next
 ---
   Delegate  ◆ task j_1
@@ -7,6 +8,7 @@ expression: next
  model test/model
  0 calls · elapsed 0s · session s_dddddddddddddddd
  ⏸ interrupt · ■ stop s_dddddddddddddddd
+
   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
    ▣ interrupted
   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -15,10 +17,10 @@ expression: next
                                                                                     use the parser ▐
                                                                                    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                                                                                           you 00:00
-
+⋮
 ⋮                                                                                  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 ⋮                                                                                   then the tests ▐
-⋮                                                                                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+                                                                                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                                                                                           you 00:00
 
  Esc close
@@ -29,6 +31,5 @@ expression: next
  ▌ ›                                                                     steering goes to ◆ task j_1
  ▌─────────────────────────────────────────────────────────────────────────────────────────────────
  ▌auto                                                                           ctx ▆▆▆▆▆▆▆▆ — · —
- ▌0 waiting
  ▌◆ 1 delegate running
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

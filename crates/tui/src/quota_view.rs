@@ -420,6 +420,7 @@ pub(crate) fn frame(
         below: Vec::new(),
         field: None,
         footer: "↑↓/PgUp/PgDn scroll".to_owned(),
+        narrow: None,
     }
 }
 

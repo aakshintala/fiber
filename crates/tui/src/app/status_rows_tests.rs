@@ -246,6 +246,7 @@ fn the_hidden_panel_keeps_its_status_line_inside_the_box() {
     // inside the input box under its status row, so its rows count
     // below the conversation past the rule and the row.
     let mut hidden = attached(100, 30);
+    hidden.on_line(idle(SESSION, "one"));
     hidden.on_key(Key::AltP, fakes::clock::FakeClock::new().now());
     let layout = hidden.chrome().layout().expect("a laid-out session");
     assert!(!layout.narrow);

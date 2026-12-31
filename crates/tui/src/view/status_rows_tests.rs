@@ -263,7 +263,7 @@ fn row_one_follows_the_card_order_and_is_cut_at_the_edge() {
         .trim_start()
         .trim_start_matches('\u{258c}');
     assert!(
-        row.starts_with("\u{00b1} 2 files +13 \u{2212}5  \u{2502}  0 waiting  \u{2502}  $1.50  \u{2502}  cache 0%"),
+        row.starts_with("\u{00b1} 2 files +13 \u{2212}5  \u{2502}  $1.50  \u{2502}  cache 0%"),
         "{row}"
     );
     assert!(!row.contains("and-going"), "{row}");
@@ -1380,38 +1380,40 @@ fn the_narrow_bar_fills_without_a_marker() {
     );
 }
 
-/// Without a status the row count matches the base's: the waiting
-/// segment draws one row, and nothing held draws no row. The model
-/// lives in the input box's status row ("The input box"), not here.
+/// Without a status the row count matches the base's: with nothing
+/// waiting, the rail not drawn draws no row, and nothing held draws
+/// none either. The model lives in the input box's status row ("The
+/// input box"), not here.
 #[test]
 fn without_a_status_the_row_count_matches_the_base() {
-    // The preamble's model with no status: one row with the waiting
-    // segment, while the rail is not drawn.
+    // The preamble's model with no status: no row, since no session
+    // waits.
     let mut app = attached(100, 30);
     app.on_line(preamble("test/model", 100));
     let rows = crate::view::status_rows::status(&app, 100);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].line.to_string(), "0 waiting");
-    // The waiting segment opens the row and carries its target.
-    assert_eq!(waiting_spots(&app, 100), vec![(0, 9)]);
-    // Nothing held: only the waiting segment's row, while the rail is
-    // not drawn.
+    assert!(rows.is_empty(), "{} rows", rows.len());
+    assert!(waiting_spots(&app, 100).is_empty());
+    // Nothing held: no row either.
     let app = attached(100, 30);
     let rows = crate::view::status_rows::status(&app, 100);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].line.to_string(), "0 waiting");
+    assert!(rows.is_empty(), "{} rows", rows.len());
 }
 
-/// A status with nothing else takes one row: the waiting segment
-/// opens it. The working directory names its segment in the input
-/// box's status row ("The input box"), not here ("The narrow layout").
+/// A status with nothing else takes one row, the spend and cache, with
+/// no waiting segment: nothing waits, and the rail is not drawn. The
+/// working directory names its segment in the input box's status row
+/// ("The input box"), not here ("The narrow layout").
 #[test]
-fn a_status_with_nothing_else_takes_one_row() {
+fn a_status_with_nothing_else_shows_no_waiting_segment() {
     let mut app = attached(100, 30);
     app.on_line(idle(SESSION, "one"));
     let rows = crate::view::status_rows::status(&app, 100);
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].line.to_string().starts_with("0 waiting"));
+    assert!(
+        !rows[0].line.to_string().contains("waiting"),
+        "{}",
+        rows[0].line
+    );
     assert!(!rows[0].line.to_string().contains("/w"));
 }
 
@@ -2372,4 +2374,80 @@ fn narrow_card_widget_caps_replacement_at_builtin_count() {
         assert_eq!(app.narrow_fit(), Some(fit));
         assert_eq!(fake.calls.borrow().len(), 1);
     }
+}
+
+/// At 60 columns: no "0 waiting", a bubble caption keeps the image's
+/// size, and `/usage` draws its cost column (`docs/tui.md`).
+#[test]
+fn at_sixty_columns_the_screen_matches_the_doc() {
+    let mut wrong = Vec::new();
+
+    let app = attached(60, 30);
+    for row in crate::view::status_rows::status(&app, 60) {
+        if row.line.to_string().contains("0 waiting") {
+            wrong.push(format!("status row: {}", row.line));
+        }
+    }
+
+    let session = contract::SessionId(SESSION.to_owned());
+    let part = crate::image::Part::from_content(
+        &session,
+        &contract::shapes::ContentPart::Image {
+            path: "artifacts/i_88e0123456789abc.png".to_owned(),
+            mime_type: "image/png".to_owned(),
+            width: 1280,
+            height: 800,
+        },
+    )
+    .expect("an image part");
+    let mut out = crate::rows::Rows::default();
+    // The block a prompt of "hi look" gives its caption.
+    crate::image::rows(
+        &part,
+        &crate::image::Layout::default(),
+        60,
+        crate::image::Align::Right,
+        Some(10),
+        &mut out,
+    );
+    for (line, _) in out.into_parts().0 {
+        if !line.to_string().contains("1280\u{00d7}800") {
+            wrong.push(format!("caption: {line}"));
+        }
+    }
+
+    let mut fold = crate::usage_view::UsageFold::default();
+    fold.turn_started(contract::TurnId("t1".to_owned()));
+    fold.recorded(
+        Some(contract::TurnId("t1".to_owned())),
+        contract::events::UsageRecorded {
+            generation_id: contract::GenerationId("g1".to_owned()),
+            model: "anthropic/claude-sonnet-5".to_owned(),
+            tokens: contract::shapes::Tokens {
+                input: 120_000,
+                cache_read: 5_678,
+                cache_write: [("5m".to_owned(), 90)].into_iter().collect(),
+                output: 1_000,
+            },
+            input_bytes: 0,
+            input_media: None,
+            web_searches: None,
+            cost: Some(1.35),
+            subscription: None,
+            extension: None,
+            origin_session_id: None,
+            reviewer: None,
+            warming: None,
+        },
+    );
+    let frame = crate::usage_view::frame(&fold, None, crate::swapped::List::default());
+    let area = Rect::new(0, 0, 60, 24);
+    let mut buffer = Buffer::empty(area);
+    crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
+    let screen: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    if !screen.contains("$1.35") {
+        wrong.push("/usage draws no cost".to_owned());
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

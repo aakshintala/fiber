@@ -2463,6 +2463,7 @@ impl Settings {
                 draft: None,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3008,6 +3009,7 @@ impl Settings {
                 split_body: None,
                 title_accessory: None,
                 chrome: None,
+                narrow: None,
             },
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
         }
@@ -3077,6 +3079,7 @@ impl Settings {
                 draft,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3410,6 +3413,7 @@ impl Settings {
                 draft,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3477,6 +3481,7 @@ impl Settings {
                 draft: None,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 }

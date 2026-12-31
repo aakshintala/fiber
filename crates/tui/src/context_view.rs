@@ -701,6 +701,7 @@ fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16
         },
         footer_action: true,
         chrome: None,
+        narrow: None,
     }
 }
 
@@ -907,6 +908,7 @@ fn tool_results_frame(
         },
         footer_action: true,
         chrome: None,
+        narrow: None,
     }
 }
 
@@ -943,6 +945,7 @@ fn tool_definition_frame(fold: &ContextFold, at: usize, list: List, width: u16) 
         footer: "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
         footer_action: true,
         chrome: None,
+        narrow: None,
     }
 }
 
@@ -979,6 +982,7 @@ fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -
         footer: "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
         footer_action: true,
         chrome: None,
+        narrow: None,
     }
 }
 
@@ -1200,6 +1204,7 @@ pub(crate) fn frame(
         } else {
             "↑↓/PgUp/PgDn move · Esc close".to_owned()
         },
+        narrow: None,
     }
 }
 

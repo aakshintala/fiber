@@ -264,6 +264,7 @@ impl Rules {
             field: None,
             footer: "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
                 .to_owned(),
+            narrow: None,
         }
     }
 

@@ -392,6 +392,7 @@ fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Ve
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     };
     let bound = notice_rows::frame_bound(app);
     let Some((_, projected)) = app.extension_view_input(bound.flat) else {

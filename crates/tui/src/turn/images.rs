@@ -59,7 +59,7 @@ pub(crate) fn bubble_rows(prompt: &Prompt, width: u16, layout: &image::Layout, o
         }
         let mut scratch = Rows::default();
         crate::bubble::rows(&prompt.text, w, &mut scratch);
-        let block = bubble_block_width(&prompt.text, w);
+        let block = caption_block(bubble_block_width(&prompt.text, w), &prompt.images, w);
         for part in &prompt.images {
             image::rows(part, layout, w, image::Align::Right, block, &mut scratch);
         }
@@ -75,7 +75,11 @@ pub(crate) fn bubble_rows(prompt: &Prompt, width: u16, layout: &image::Layout, o
         }
         None => {
             crate::bubble::rows(&prompt.text, width, out);
-            let block = bubble_block_width(&prompt.text, width);
+            let block = caption_block(
+                bubble_block_width(&prompt.text, width),
+                &prompt.images,
+                width,
+            );
             for part in &prompt.images {
                 image::rows(part, layout, width, image::Align::Right, block, out);
             }
@@ -93,6 +97,20 @@ fn single_target(prompt: &Prompt, layout: &image::Layout) -> Option<crate::app::
     layout
         .id(&part.session, &part.path)
         .map(crate::app::Target::Image)
+}
+
+/// The block an image caption is fitted to: the text's bubble block,
+/// widened to the widest image's whole `▣ <file> · W×H` so the name and
+/// size show whenever they fit, and never past the conversation's
+/// columns (`docs/tui.md`, "Images").
+fn caption_block(block: Option<u16>, images: &[image::Part], columns: u16) -> Option<u16> {
+    let block = block?;
+    let widest = images
+        .iter()
+        .map(|part| crate::format::width(&part.label()))
+        .max()
+        .unwrap_or(0);
+    u16::try_from(usize::from(block).max(widest).min(usize::from(columns))).ok()
 }
 
 /// The prompt bubble's width for image rows: `Some(columns)` when its

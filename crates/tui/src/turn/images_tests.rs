@@ -101,8 +101,9 @@ fn bubble_rows_put_each_image_line_under_the_text_right_aligned() {
     let (rows, _) = out.into_parts();
     assert!(!rows.is_empty());
     let (line, target) = rows.last().unwrap_or_else(|| panic!("an image row"));
-    // "look" wraps to a block 7 wide, so the 19-wide caption is cut.
-    assert_eq!(line.to_string(), "▣ b.pn…");
+    // "look" wraps to a block 7 wide, too narrow for the caption's
+    // 18-column `▣ b.png · 1280×800`, so the block widens to it.
+    assert_eq!(line.to_string(), "▣ b.png · 1280×800");
     assert_eq!(line.alignment, Some(Alignment::Right));
     assert!(matches!(target, Some(Target::Image(_))));
 }
@@ -275,7 +276,8 @@ fn bubble_rows_draw_the_shared_grid_right_aligned() {
         .find(|(line, _)| line.to_string().contains('▣'))
         .unwrap_or_else(|| panic!("a caption row"));
     assert_eq!(caption.alignment, Some(Alignment::Right));
-    assert!(crate::format::width(&caption.to_string()) <= 7);
+    // The bubble widens to the whole caption, so it draws uncut.
+    assert_eq!(caption.to_string(), "▣ b.png · 1280×800");
     assert!(matches!(target, Some(Target::Image(_))));
     // The bubble grid matches the call grid at the same conversation
     // width: the shared 40%/12/proportion sizing (`docs/tui.md`,
@@ -317,10 +319,11 @@ fn bubble_rows_draw_the_shared_grid_right_aligned() {
 }
 
 #[test]
-fn a_short_prompt_caps_its_caption_at_its_bubble_block() {
+fn a_short_prompt_widens_its_bubble_to_keep_the_caption_size() {
     use ratatui::layout::Alignment;
-    // "hi" wraps to a block 5 wide, so the caption ends there even
-    // though the conversation is 60 columns wide.
+    // "hi" wraps to a block 5 wide, too narrow for `▣ b.png · 1280×800`,
+    // so the bubble widens to the whole caption and it keeps the name and
+    // size (`docs/tui.md`, "Images"), not cut to `▣ b.png…`.
     let prompt = prompt_of(&session(), &[text("hi"), image("artifacts/b.png")]);
     let layout = inline_layout(&["artifacts/b.png"], (10, 20));
     let mut out = Rows::default();
@@ -328,10 +331,7 @@ fn a_short_prompt_caps_its_caption_at_its_bubble_block() {
     let (rows, _) = out.into_parts();
     let (caption, target) = rows.last().unwrap_or_else(|| panic!("a caption row"));
     assert_eq!(caption.alignment, Some(Alignment::Right));
-    assert!(
-        crate::format::width(&caption.to_string()) <= 5,
-        "the caption stays inside the short bubble: {caption:?}"
-    );
+    assert_eq!(caption.to_string(), "▣ b.png · 1280×800");
     assert!(matches!(target, Some(Target::Image(_))));
 }
 

@@ -30,6 +30,7 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
         below: Vec::new(),
         field: None,
         footer: "↑↓ move · PageUp/PageDown move · Esc close".to_owned(),
+        narrow: None,
     }
 }
 
