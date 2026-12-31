@@ -243,9 +243,11 @@ pub(crate) struct Drawn {
 }
 
 /// Spins a marked conversation line's cell: the line's first row, while
-/// that row shows above the "new messages" overlay. Anything else stays
-/// as drawn and asks for no frame, so a hidden mark draws no timer.
-pub(crate) fn spin(app: &App, buf: &mut Buffer, area: Rect, drawn: Drawn) {
+/// that row shows above the "new messages" overlay. A running line that
+/// draws also asks for its next wall second (`wall`), so its time counts
+/// up only while it shows. Anything else stays as drawn and asks for no
+/// frame, so a hidden mark draws no timer.
+pub(crate) fn spin(app: &App, buf: &mut Buffer, area: Rect, drawn: Drawn, wall: Option<u64>) {
     if !drawn.first_row_shown
         || drawn.count == 0
         || drawn.col >= area.width
@@ -258,6 +260,9 @@ pub(crate) fn spin(app: &App, buf: &mut Buffer, area: Rect, drawn: Drawn) {
         .saturating_sub(u16::from(app.has_new() && area.height > 0));
     if drawn.y >= last {
         return;
+    }
+    if let Some(due) = wall {
+        app.motion().ask_wall(due);
     }
     app.motion()
         .spin(buf, area.x.saturating_add(drawn.col), drawn.y);

@@ -219,25 +219,25 @@ struct CallTreeRender<'a> {
 }
 
 impl Group {
-    /// Where the group's span ends in this frame. A running group ends at
-    /// the frame's wall time, so its duration counts up with the clock;
-    /// the frame is asked for the group's next whole second, as the item
-    /// row asks for its own (`docs/tui.md`, "Tool groups and the ledger").
-    /// Otherwise, and with no frame time, it ends at its last event.
-    fn span_end(&self, running: bool, out: &Rows) -> u64 {
+    /// Where the group's span ends in this frame, and the wall moment its
+    /// next whole second shows. A running group ends at the frame's wall
+    /// time, so its duration counts up with the clock; its line carries
+    /// that moment, and the paint asks for it only when the line draws
+    /// (`docs/tui.md`, "Tool groups and the ledger"). Otherwise, and with
+    /// no frame time, it ends at its last event and asks for nothing.
+    fn span_end(&self, running: bool, out: &Rows) -> (u64, Option<u64>) {
         let Some(seam) = out.seam.as_ref().filter(|_| running) else {
-            return self.last;
+            return (self.last, None);
         };
         let Some(wall) = seam.now else {
-            return self.last;
+            return (self.last, None);
         };
         let end = wall.max(self.last);
         let elapsed = end.saturating_sub(self.first);
         let next = self
             .first
             .saturating_add((elapsed / 1000 + 1).saturating_mul(1000));
-        seam.cache.note_wall_due(next);
-        end
+        (end, Some(next))
     }
 
     /// Widens the group's span to `ts`.
@@ -556,7 +556,7 @@ impl Group {
         }
         // An empty summary draws no row and consults no renderer, as
         // before.
-        let end = self.span_end(running, out);
+        let (end, due) = self.span_end(running, out);
         let Some(spans) = self.summary_spans(running, width, end) else {
             return;
         };
@@ -594,6 +594,7 @@ impl Group {
                             links: line.links.clone(),
                             clicks: line.clicks.clone(),
                             spin,
+                            wall: due,
                             anim: line.anim.clone(),
                             ..RowText::plain()
                         },
@@ -605,6 +606,7 @@ impl Group {
                     (Line::from(spans), target),
                     RowText {
                         spin,
+                        wall: due,
                         ..RowText::plain()
                     },
                 );
