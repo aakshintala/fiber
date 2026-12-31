@@ -1261,7 +1261,7 @@ fn the_docs_class_every_notice_code_as_the_code_table_does() {
 #[test]
 fn every_successful_reload_shows_its_notice_again() {
     let mut notices = Notices::default();
-    let start = std::time::Instant::now();
+    let start = fakes::clock::FakeClock::new().now();
     notices.reloaded();
     notices.sweep(start);
     notices.sweep(start + FADE);
