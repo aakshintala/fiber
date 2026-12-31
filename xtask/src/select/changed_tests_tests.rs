@@ -41,6 +41,7 @@ fn fixture_index(members: &Members, sources: &[RustFile]) -> TestIndex {
                 binary: None,
                 name: function.name,
                 unit: true,
+                shared_by: Vec::new(),
             })
             .collect();
         entries.push((source.path.clone(), TestBinary { tests }));
@@ -81,6 +82,7 @@ fn refer(package: &str, binary: Option<&str>, unit: bool, name: &str) -> TestRef
         binary: binary.map(str::to_owned),
         name: name.to_owned(),
         unit,
+        shared_by: Vec::new(),
     }
 }
 

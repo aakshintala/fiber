@@ -1505,6 +1505,7 @@ fn binary_entry_sources_map_only_main_and_mod_to_the_binary_root() {
         binary: None,
         name: name.to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     };
     let paths = [
         (
@@ -1564,6 +1565,7 @@ fn rules_test_filter_selects_only_the_changed_module_tests() {
         binary: None,
         name: name.to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     };
     let index = TestIndex::from_fixtures(vec![(
         "crates/main/src/cache.rs".to_owned(),
@@ -1600,6 +1602,7 @@ fn rules_test_filter_includes_only_changed_test_functions() {
         binary: Some("cache".to_owned()),
         name: name.to_owned(),
         unit: false,
+        shared_by: Vec::new(),
     };
     let sources = vec![RustFile {
         krate: "main".to_owned(),
@@ -1639,12 +1642,14 @@ fn rules_test_filter_unions_module_tests_with_changed_test_files() {
         binary: None,
         name: name.to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     };
     let integration_test = |name: &str| TestRef {
         package: "main".to_owned(),
         binary: Some("cache-integration".to_owned()),
         name: name.to_owned(),
         unit: false,
+        shared_by: Vec::new(),
     };
     let sources = vec![RustFile {
         krate: "main".to_owned(),
@@ -1704,6 +1709,7 @@ fn rules_test_filter_limits_a_crate_root_change_to_root_tests() {
         binary: None,
         name: name.to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     };
     let index = TestIndex::from_fixtures(vec![
         (
