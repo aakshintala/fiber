@@ -439,9 +439,10 @@ mod tests {
         ] {
             let setup = Setup::new();
             setup.install("acme", None);
-            setup.write_config(&json!({"providers": {"acme": {"credentials": {
-                "work": source,
-            }}}}));
+            setup.write_config(&json!({"providers": {"acme": {
+                "credential": "work",
+                "credentials": {"work": source},
+            }}}));
             let seam = setup.seam();
             let config = seam.load(&setup.home()).unwrap();
             let rows = super::rows_in(&setup.home(), &config, &|var| {
@@ -459,6 +460,11 @@ mod tests {
                     .collect::<Vec<_>>(),
                 [("acme", Some("work"), false, Some(origin))],
                 "{source:?}"
+            );
+            // The selected label is marked, though nothing can delete it.
+            assert!(
+                matches!(rows[..], [tui::LogoutRow::Provider { default: true, .. }]),
+                "{rows:?}"
             );
             // A command's arguments may hold a key: only its program shows.
             assert!(
