@@ -425,4 +425,10 @@ fn a_tool_switched_off_everywhere_does_not_list_the_server_in_another_project() 
     )
     .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "");
+    // Nor does `remove` name a layer as declaring it.
+    assert!(
+        super::declaring_layers(&setup.home(), &other, &load(&other).1, "docs")
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -477,8 +477,7 @@ fn declaring_layers(
     for layer in [Layer::Global, Layer::Project, Layer::Repository] {
         let declares = config
             .in_layer("mcp.servers", layer)
-            .and_then(|servers| servers.as_object()?.contains_key(name).then_some(()))
-            .is_some();
+            .is_some_and(|servers| servers.get(name).is_some_and(declares_server));
         if declares {
             layers.push(layer);
         }
@@ -537,6 +536,15 @@ fn has_value(entry: &Value) -> bool {
             true
         }
     }
+}
+
+/// Whether a layer's entry declares a server: it holds a value under
+/// `command`, `args`, `env` or `url`. Tool switches and other settings
+/// for a server declared elsewhere do not.
+fn declares_server(entry: &Value) -> bool {
+    ["command", "args", "env", "url"]
+        .iter()
+        .any(|key| entry.get(key).is_some_and(has_value))
 }
 
 /// A layer's place in the listing: global, then project, then repository.
@@ -614,7 +622,7 @@ pub fn declared_servers(
     for layer in [Layer::Global, Layer::Project, Layer::Repository] {
         if let Some(Value::Object(servers)) = config.in_layer("mcp.servers", layer) {
             for (name, entry) in &servers {
-                if has_value(entry) {
+                if declares_server(entry) {
                     rows.push((name.clone(), layer));
                 }
             }
