@@ -1980,8 +1980,9 @@ any fetch in flight. Concurrent readers share one fetch. What the person is
 shown reads the same cache, and shows no age.
 
 The first `quota` driver command or `delegate_models` call starts a loader on
-its own thread. It starts
-providers that have a credential label with a key, and checks whether they register
+its own thread. It first finds
+the labels with a key by a presence test that reads no key bytes (`docs/model-routing.md`, "Credentials"), then starts
+providers that have one, and checks whether they register
 `quota()` before reading any key. Each label's key is read once per process,
 as a model switch to that label reads it. A provider whose `quota()` is asked
 for at least one label stays loaded for the rest of the process. A provider
@@ -2002,7 +2003,10 @@ one of these happens:
 `/quota` always fetches. Nothing refetches on a timer, so an idle Fiber does
 no work, and a person returning to the terminal gets a fresh figure on focus.
 A fetch times out after 8 seconds. A failure is reported as `unreachable`,
-never as an error.
+never as an error. If the loader has not checked every provider within 30
+seconds, a waiting fetch answers `unreachable` for each label the loader had
+found with a key, and omits labels with no key. That answer comes from the
+loader's own record, so the request path reads no disk.
 
 ## Skills
 
