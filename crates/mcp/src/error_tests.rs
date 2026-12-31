@@ -54,7 +54,7 @@ fn rows() -> Vec<Row> {
                 server: "fx".to_owned(),
             },
             code: ErrorCode::McpServerUnavailable,
-            message: "The MCP server `fx` exited again; its tools fail until the next session.",
+            message: "The MCP server `fx` exited again; its tools fail until `/reload` restarts it.",
         },
         Row {
             name: "stopped answering",
@@ -70,7 +70,7 @@ fn rows() -> Vec<Row> {
                 server: "fx".to_owned(),
             },
             code: ErrorCode::McpServerUnavailable,
-            message: "The MCP server `fx` stopped answering again; its tools fail until the next session.",
+            message: "The MCP server `fx` stopped answering again; its tools fail until `/reload` restarts it.",
         },
         Row {
             name: "start failed, optional stdio",

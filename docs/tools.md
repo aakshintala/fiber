@@ -1453,11 +1453,15 @@ confirm. The confirm never suspends: the person is already deciding. The confirm
 question, then each file and each diff line on its own line. On yes
 the call writes the files of the layers that changed and names each written file with its
 added and removed counts; on no, or when nothing changed, it reports
-`unchanged` and writes nothing. A declined confirm is the single line
+`unchanged` and writes nothing. A "no" is `unchanged`, never `declined`. A
+confirm the person cancels, instead of answering, is the single line
 `declined`.
 
 The tool needs the person's confirm, so in a program-driven session it
-refuses naming `fiber ask`. The tool declares no effect, so it never
+refuses naming `fiber ask`. That advice is circular: a `fiber ask` run is
+itself the program-driven session, so the caller cannot follow it. The
+save works only from an interactive session. This is a known code bug, not
+yet filed as an issue. The tool declares no effect, so it never
 reaches a reviewer (`docs/permissions.md`, "Fast paths").
 
 `reviewer_notes_save` is strict: its schema uses only the strict keywords.
