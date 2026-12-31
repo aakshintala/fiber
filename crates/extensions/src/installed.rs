@@ -45,7 +45,7 @@ const SESSION_LOCK_TRIES: u32 = 200;
 
 /// The lock on the `extensions/` directory itself, held exclusively only
 /// while directories in it are renamed or deleted, and shared while they are
-/// read. It is never held across a fetch, a question or an install step, so
+/// read, for as long as an [`Entries`] lives. It is never held across a fetch, a question or an install step, so
 /// a reader sees the set before or after a change, never between. Locking the
 /// directory adds no file to it.
 pub(crate) fn swap_lock(root: &Path) -> Result<File, Error> {
@@ -174,6 +174,10 @@ pub(crate) struct Entry {
 pub(crate) struct Entries {
     pub(crate) found: Vec<Entry>,
     pub(crate) damaged: Vec<Damaged>,
+    /// The shared lock on the `extensions/` directory. A caller that reads
+    /// files under an entry's `dir` keeps this value until it has read them,
+    /// so no directory is renamed or deleted between.
+    _swap: Option<File>,
 }
 
 /// The installed extensions, without taking the lock. The caller holds it
@@ -198,7 +202,7 @@ pub(crate) fn read_entries(home: &Path) -> Result<Entries, Error> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Entries::default()),
         Err(e) => return Err(io(&root)(e)),
     };
-    // Held until every entry is read. The listing is taken again under it.
+    // Held as long as the entries are. The listing is taken again under it.
     let swap = File::open(&root).map_err(io(&root))?;
     swap.lock_shared().map_err(io(&root))?;
     drop(entries);
@@ -247,7 +251,11 @@ pub(crate) fn read_entries(home: &Path) -> Result<Entries, Error> {
     }
     found.sort_by(|a, b| a.dir.file_name().cmp(&b.dir.file_name()));
     damaged.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Entries { found, damaged })
+    Ok(Entries {
+        found,
+        damaged,
+        _swap: Some(swap),
+    })
 }
 
 /// The installed extensions with their manifests, for a session's load.

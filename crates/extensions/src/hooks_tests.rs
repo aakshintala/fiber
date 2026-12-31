@@ -4452,3 +4452,154 @@ fn a_start_between_removal_and_replacement_loads_the_extension() {
         session.notices()
     );
 }
+
+/// A real swap of `noted` for a copy whose hook tags `new`, run on its own
+/// thread. With `pause`, it stops between its two renames until released.
+struct Swap {
+    between: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Swap {
+    fn start(home: &Home, pause: bool) -> Self {
+        let root = home.home().join("extensions");
+        let paths = crate::install::Paths {
+            target: root.join("fiber.test-noted"),
+            fresh: root.join(".noted.fresh"),
+            old: root.join(".noted.old"),
+        };
+        fs::create_dir(&paths.fresh).unwrap();
+        for file in fs::read_dir(&paths.target).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), paths.fresh.join(file.file_name())).unwrap();
+        }
+        fs::write(paths.fresh.join("init.lua"), tagging("new", "transform")).unwrap();
+        let (between_tx, between) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let (done_tx, done) = mpsc::channel();
+        thread::spawn(move || {
+            let fresh = paths.fresh.clone();
+            crate::install::commit_all(
+                &[paths],
+                |from, to| {
+                    if pause && from == fresh {
+                        between_tx.send(()).unwrap();
+                        release_rx.recv().unwrap();
+                    }
+                    fs::rename(from, to)
+                },
+                |_, _| Ok(()),
+            )
+            .unwrap();
+            let _sent = done_tx.send(());
+        });
+        Self {
+            between,
+            release,
+            done,
+        }
+    }
+}
+
+/// How long a step that must be blocked is given to finish anyway.
+const BLOCKED_FOR: Duration = Duration::from_millis(200);
+
+#[test]
+fn a_start_past_the_lock_wait_waits_out_a_swap_between_its_renames() {
+    let home = Home::new();
+    home.install("noted", Some(&tagging("old", "transform")), &[]);
+    let config = home.config(&[]);
+    let lock = crate::installed::lock(&home.home(), &*FakeClock::new()).unwrap();
+    let swap = Swap::start(&home, true);
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&swap.between)
+        .expect("the swap to remove the old copy");
+    let (dir, clock) = (home.home(), FakeClock::new());
+    let (loaded_tx, loaded) = mpsc::channel();
+    thread::spawn(move || {
+        let locks = Arc::new(FakeLock::new());
+        let _sent = loaded_tx.send(SessionExtensions::load(&dir, &config, clock, locks, None));
+    });
+    let early = loaded.recv_timeout(BLOCKED_FOR);
+    assert!(early.is_err(), "loaded between the two renames");
+    swap.release.send(()).unwrap();
+    let session = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&loaded)
+        .expect("the session to load");
+    drop(lock);
+    assert_eq!(session.loaded_names(), ["fiber.test/noted"]);
+    let answer = after_tool(&Arc::new(session), "x");
+    assert_eq!(changed_content(&answer), Some("x|new"));
+}
+
+/// A clock whose first timed wait, the load of an entry script, stops until
+/// released.
+struct HeldLoad {
+    inner: Arc<FakeClock>,
+    held: std::sync::Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
+}
+
+impl contract::clock::Clock for HeldLoad {
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.inner.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        self.inner.sleep(d);
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        if let Some((arrived, release)) = self.held.lock().unwrap().take() {
+            arrived.send(()).unwrap();
+            release.recv().unwrap();
+        }
+        self.inner.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
+        self.inner.subscribe(waker);
+    }
+}
+
+#[test]
+fn a_swap_waits_for_a_session_that_is_loading() {
+    let home = Home::new();
+    home.install("noted", Some(&tagging("old", "transform")), &[]);
+    let config = home.config(&[]);
+    let (arrived_tx, arrived) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let clock = Arc::new(HeldLoad {
+        inner: FakeClock::new(),
+        held: std::sync::Mutex::new(Some((arrived_tx, release_rx))),
+    });
+    let dir = home.home();
+    let (loaded_tx, loaded) = mpsc::channel();
+    thread::spawn(move || {
+        let locks = Arc::new(FakeLock::new());
+        let _sent = loaded_tx.send(SessionExtensions::load(&dir, &config, clock, locks, None));
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&arrived)
+        .expect("the load to reach an entry script");
+    let swap = Swap::start(&home, false);
+    let early = swap.done.recv_timeout(BLOCKED_FOR);
+    assert!(early.is_err(), "swapped under a loading session");
+    release.send(()).unwrap();
+    let session = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&loaded)
+        .expect("the session to load");
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&swap.done)
+        .expect("the swap to finish");
+    let answer = after_tool(&Arc::new(session), "x");
+    assert_eq!(changed_content(&answer), Some("x|old"));
+}

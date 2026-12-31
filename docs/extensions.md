@@ -2003,7 +2003,7 @@ Installed extensions live in [Fiber home](state.md), one directory each, at
 two seconds for a running `install`, `update`, `remove` or `fiber update`, then
 reads what is installed anyway, since that operation may be fetching or waiting
 for an answer. It loads the old extensions or the new ones, never none:
-directories are only renamed or deleted while readers are kept out.
+a directory is not renamed or deleted while a session is reading it, so the operation waits for a session that is loading.
 
 **A damaged extension does not block the others.** Each extension's directory
 holds an install record, `.fiber.json`, which says what was installed and from

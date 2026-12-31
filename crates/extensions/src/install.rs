@@ -197,7 +197,7 @@ impl Drop for Scratch {
 pub(crate) struct Paths {
     pub(crate) fresh: PathBuf,
     pub(crate) target: PathBuf,
-    old: PathBuf,
+    pub(crate) old: PathBuf,
 }
 
 /// Stages only a retained extension's record. Its files never move and its
