@@ -550,6 +550,17 @@ impl World {
         changed
     }
 
+    /// The process exits suspended on `request`.
+    fn suspend(&mut self, request: &str) {
+        self.feed(
+            "fiber_exited",
+            None,
+            &json!({"exit_code": 0, "suspended_on": request, "usage": {
+                "tokens": {"input": 0, "cache_read": 0, "cache_write": {}, "output": 0},
+                "cost": 0.0, "subscription_cost": 0.0}}),
+        );
+    }
+
     fn live(&mut self) {
         self.fold.go_live();
         self.refresh_git();
@@ -1304,8 +1315,9 @@ fn a_turn_streams_and_a_started_call_is_a_tool_until_it_completes() {
     assert_eq!(w.status().state, SessionState::Idle);
 }
 
-/// A crash leaves a call started and never completed; the resumed process
-/// is not running it, but an approval the crash left pending still waits.
+/// A crash leaves a call started and never completed, or an approval
+/// unanswered; the resumed process has neither. A process that exited
+/// suspended on an approval leaves it waiting, and its turn goes on.
 #[test]
 fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
     let mut w = world();
@@ -1323,15 +1335,22 @@ fn a_resumed_process_does_not_report_the_crashed_process_s_running_call() {
         None,
         &json!({"version": "0.0.1", "resumed": true})
     ));
-    assert_eq!(w.status().state, SessionState::Streaming);
-    w.call("a2", "read");
+    assert_eq!(w.status().state, SessionState::Idle);
+    w.prompt("again");
     w.ask("a3", "r1");
+    w.suspend("r1");
     w.feed(
         "fiber_started",
         None,
         &json!({"version": "0.0.1", "resumed": true}),
     );
     assert_eq!(waiting_of(&w).request_id.0, "r1");
+    w.feed(
+        "permission_resolved",
+        Some("a3"),
+        &json!({"request_id": "r1", "decision": "allow", "decided_by": "person"}),
+    );
+    assert_eq!(w.status().state, SessionState::Streaming);
 }
 
 #[test]
@@ -3107,6 +3126,7 @@ fn an_offer_shows_before_an_approval_an_earlier_process_left() {
     w.start();
     w.prompt("go");
     w.ask("a1", "r1");
+    w.suspend("r1");
     w.feed(
         "fiber_started",
         None,

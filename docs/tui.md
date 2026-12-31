@@ -1686,7 +1686,8 @@ The working line ("⠋ Working 11m 14s · Esc to interrupt") sits at the bottom 
 the conversation, above the steering queue, not in the input box. It is
 indented two columns: a braille spinner (⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏) in
 `attention`, "Working", then the elapsed time dim and " · Esc to interrupt"
-dim, the hint only while nothing is open ("Keys").
+dim, the hint only while nothing is open ("Keys"). The line goes away when the
+session's process ends, whether it exited or crashed.
 
 A glimmer runs across its word: a band three cells wide sweeps left to right,
 its centre bold in `attention`, its two sides in `attention`, the rest of the

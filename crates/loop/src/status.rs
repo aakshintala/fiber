@@ -150,6 +150,9 @@ pub(crate) struct Fold {
     /// Requests waiting on a person, in the order requested.
     pending: Vec<Waiting>,
     turn_running: bool,
+    /// The last process exited suspended on a pending approval or question:
+    /// the next one finishes its turn.
+    resumes_turn: bool,
     retrying: bool,
     /// True once the session accepted `close`: nothing clears it.
     closing: bool,
@@ -233,6 +236,7 @@ impl Fold {
             running_calls: Vec::new(),
             pending: Vec::new(),
             turn_running: false,
+            resumes_turn: false,
             retrying: false,
             closing: false,
             context: None,
@@ -619,9 +623,15 @@ impl Fold {
                 self.delegates.remove(&finished.job_id);
             }
             // A process boundary: a call the last process left running is
-            // not running now. A pending approval stays: the resumed turn
-            // finishes it.
+            // not running now. A turn goes on only when that process
+            // exited suspended on a request the resumed one raises again;
+            // any other open turn was cut short, and its requests with it.
             Event::FiberStarted(_) => {
+                if !std::mem::take(&mut self.resumes_turn) {
+                    self.turn_running = false;
+                    self.output_at = None;
+                    self.pending.retain(|p| p.kind == WaitingKind::Offer);
+                }
                 self.process_started = Some(
                     self.process_started
                         .map_or(line.ts, |previous| line.ts.max(previous.saturating_add(1))),
@@ -632,8 +642,14 @@ impl Fold {
             }
             Event::WorkspaceIdentified(_) => {}
             Event::ReviewerDisabled(_) => {}
-            Event::FiberExited(_)
-            | Event::Rewound(_)
+            Event::FiberExited(exited) => {
+                self.resumes_turn = exited.suspended_on.as_ref().is_some_and(|id| {
+                    self.pending
+                        .iter()
+                        .any(|p| p.request_id == *id && p.kind != WaitingKind::Offer)
+                });
+            }
+            Event::Rewound(_)
             | Event::Moved(_)
             | Event::SteeringApplied(_)
             | Event::SteeringQueue(_)

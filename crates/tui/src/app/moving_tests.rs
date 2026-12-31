@@ -121,25 +121,22 @@ fn the_line_shows_only_with_home_a_busy_turn_and_no_wait() {
     );
     running(&mut waiting, 0);
     assert!(waiting.working_line().is_none());
-    // Busy with a waiting row that left: a stale waiting state with an
-    // exited row still shows the line while the phase stays busy.
+    // Busy when the session's process dies: no `turn_completed` comes, and
+    // the line ends with the session.
     let mut left = app();
-    fed(
-        &mut left,
-        json!({"state": "waiting", "waiting": {"request_id": "r_1",
-            "kind": "approval", "summary": "shell cargo test"}}),
-    );
+    fed(&mut left, json!({"state": "streaming"}));
     running(&mut left, 0);
+    assert!(left.working_line().is_some());
     left.on_line(Line::Hub(contract::HubLine {
         kind: HubEventKind::SessionLeft,
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
-        payload: json!({"session_id": SESSION, "how": "exited"})
+        payload: json!({"session_id": SESSION, "how": "crashed"})
             .as_object()
             .cloned()
             .unwrap_or_default(),
     }));
-    assert!(left.working_line().is_some());
+    assert!(left.working_line().is_none());
     // Busy with the banner: the banner wins the row.
     let mut bannered = app();
     fed(&mut bannered, json!({"state": "streaming"}));
