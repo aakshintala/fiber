@@ -221,15 +221,25 @@ GIT_EOF
 # and `cargo` is a function that runs the built binary. STUB_CARGO_FAIL
 # fails the call instead.
 "$real_cargo" build --quiet --package xtask || fail "cargo could not build xtask"
+# Nothing after the build may run the real cargo: its absolute path is
+# dropped here, and the runners put a failing `cargo` first on PATH.
+unset real_cargo
+mkdir "$tmp/no-cargo"
+printf '#!/bin/sh\necho "a classify case ran the real cargo: $*" >&2\nexit 1\n' >"$tmp/no-cargo/cargo"
+chmod +x "$tmp/no-cargo/cargo"
 target=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)
 xtask=$target${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/xtask
 [ -x "$xtask" ] || fail "the built xtask was not found at $xtask"
-cat >"$tmp/cargo-stub.sh" <<CARGO_EOF
+# The stub runs xtask through a link whose name holds a `$`, as a target
+# directory may, so every classify case proves the path is not expanded.
+ln -s "$xtask" "$tmp/"'xtask$unexpanded'
+printf 'xtask_bin=%q\n' "$tmp/"'xtask$unexpanded' >"$tmp/cargo-stub.sh"
+cat >>"$tmp/cargo-stub.sh" <<'CARGO_EOF'
 cargo() {
-  if [ -n "\${STUB_CARGO_FAIL:-}" ]; then echo "forced cargo failure" >&2; return 101; fi
-  [ "\$1" = xtask ] || { echo "stub cargo: unexpected call: \$*" >&2; return 1; }
+  if [ -n "${STUB_CARGO_FAIL:-}" ]; then echo "forced cargo failure" >&2; return 101; fi
+  [ "$1" = xtask ] || { echo "stub cargo: unexpected call: $*" >&2; return 1; }
   shift
-  "$xtask" "\$@"
+  "$xtask_bin" "$@"
 }
 CARGO_EOF
 
@@ -405,7 +415,7 @@ classify_case() {
   cp "$dir/decisions.jsonl" "$dir/temp/report-data/decisions.jsonl"
   # The inner bash expands $1 to $3, so the -c script is single-quoted.
   # shellcheck disable=SC2086,SC2016
-  env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
+  env -i PATH="$tmp/no-cargo:$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$dir/temp" GITHUB_SHA="$sha" GITHUB_EVENT_NAME="$event" \
     GH_REPO=aakshintala/fiber \
     STUB_PARENTS="$parents" STUB_COMPARE="$compare" STUB_PR_FILES="$pr_files" \
@@ -1006,7 +1016,7 @@ classify_real() {
   # checkout is the working directory; git is the real git.
   cd "$rdir/work" || fail "classify-real-git: cannot enter the throwaway repo"
   # shellcheck disable=SC2016 # the inner bash expands $1 and $2
-  env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
+  env -i PATH="$tmp/no-cargo:$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$rdir/temp" GITHUB_SHA="$rsha" GITHUB_EVENT_NAME=pull_request \
     GH_REPO=aakshintala/fiber \
     bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$tmp/cargo-stub.sh" "$tmp/classify.sh" >"$rdir/classify-out" 2>"$rdir/classify-err" || code=$?
