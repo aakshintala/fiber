@@ -215,6 +215,46 @@ git() {
 }
 GIT_EOF
 
+# Both classify runners call the block under `env -i`, where a `cargo run`
+# would lose the caller's build settings and could relink xtask while a
+# self-test running beside this one is about to execute it. So xtask is
+# built once here, with those settings, and copied, and `cargo` is a
+# function that runs the copy. The copy can find the binary gone for the
+# same reason, so it builds and copies again. STUB_CARGO_FAIL fails the
+# call instead.
+xtask_built=${CARGO_TARGET_DIR:-target}${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/xtask
+# The copy's name holds a `$`, as a target directory may, so every
+# classify case proves the stub does not expand the path.
+xtask="$tmp/xtask\$unexpanded"
+copied=
+for attempt in 1 2 3 4 5; do
+  if "$real_cargo" build --quiet --package xtask 2>"$tmp/build-err" &&
+    cp "$xtask_built" "$xtask" 2>>"$tmp/build-err"; then
+    copied=1
+    break
+  fi
+  [ "$attempt" = 5 ] || sleep 1
+done
+[ -n "$copied" ] || {
+  cat "$tmp/build-err" >&2
+  fail "cannot build and copy xtask"
+}
+# Nothing after the build may run the real cargo: its absolute path is
+# dropped here, and the runners put a failing `cargo` first on PATH.
+unset real_cargo
+mkdir "$tmp/no-cargo"
+printf '#!/bin/sh\necho "a classify case ran the real cargo: $*" >&2\nexit 1\n' >"$tmp/no-cargo/cargo"
+chmod +x "$tmp/no-cargo/cargo"
+printf 'xtask_bin=%q\n' "$xtask" >"$tmp/cargo-stub.sh"
+cat >>"$tmp/cargo-stub.sh" <<'CARGO_EOF'
+cargo() {
+  if [ -n "${STUB_CARGO_FAIL:-}" ]; then echo "forced cargo failure" >&2; return 101; fi
+  [ "$1" = xtask ] || { echo "stub cargo: unexpected call: $*" >&2; return 1; }
+  shift
+  "$xtask_bin" "$@"
+}
+CARGO_EOF
+
 # `jq` is absent on the Linux runners (`docs/testing/running.md`, "Running
 # tests"), so the writer's fixed queries run against this minimal fake. It
 # answers only the exact filters the step uses and fails any other filter,
@@ -370,7 +410,7 @@ setup_case() {
 # classify_case DIR EVENT PARENTS COMPARE PR_FILES EXTRA...: runs the real
 # extracted classify block with the git shim answering history from the
 # case fixtures (the main-side diff is the call whose range ends in
-# origin/main) and cargo xtask for real, then lays out the writer's
+# origin/main) and the built xtask for real, then lays out the writer's
 # artifact: the produced flake-classes.jsonl plus the case's
 # decisions.jsonl, both under $dir/temp/report-data. Prints the block's
 # exit code. STUB_REVPARSE_FAIL, STUB_DIFF_FAIL and STUB_NO_ORIGIN_MAIN
@@ -385,14 +425,14 @@ classify_case() {
   code=0
   mkdir -p "$dir/temp/flake-report-data" "$dir/temp/report-data"
   cp "$dir/decisions.jsonl" "$dir/temp/report-data/decisions.jsonl"
-  # The inner bash expands $1 and $2, so the -c script is single-quoted.
+  # The inner bash expands $1 to $3, so the -c script is single-quoted.
   # shellcheck disable=SC2086,SC2016
-  env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
+  env -i PATH="$tmp/no-cargo:$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$dir/temp" GITHUB_SHA="$sha" GITHUB_EVENT_NAME="$event" \
     GH_REPO=aakshintala/fiber \
     STUB_PARENTS="$parents" STUB_COMPARE="$compare" STUB_PR_FILES="$pr_files" \
     "$@" \
-    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$tmp/git-stub.sh" "$tmp/classify.sh" >"$dir/classify-out" 2>"$dir/classify-err" || code=$?
+    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"; . "$3"' classify "$tmp/git-stub.sh" "$tmp/cargo-stub.sh" "$tmp/classify.sh" >"$dir/classify-out" 2>"$dir/classify-err" || code=$?
   if [ "$code" -ne 0 ]; then
     echo "$code"
     return 0
@@ -935,14 +975,13 @@ code=$(run_step "$tmp/pr-missing-origin-main" pull_request 12 "$empty_open" "" d
 expect_exit pr-missing-origin-main "$code" 1
 expect_summary "$tmp/pr-missing-origin-main" "flake_decide found flakes but their classification is missing: no write"
 
-# A classify assertion that fails shows the failed command's stderr. The
-# imported cargo function forces the block's cargo call to fail, and the
+# A classify assertion that fails shows the failed command's stderr.
+# STUB_CARGO_FAIL forces the block's cargo call to fail, and the
 # second setup_case leaves `dir` naming another case, as a case that builds
 # its sandbox by hand does.
 setup_case forced-cargo-failure
 printf '%s\n' "$decide_new" >"$tmp/forced-cargo-failure/decisions.jsonl"
-code=$(classify_case "$tmp/forced-cargo-failure" push "" "" "" \
-  'BASH_FUNC_cargo%%=() { echo "forced cargo failure" >&2; return 101; }')
+code=$(classify_case "$tmp/forced-cargo-failure" push "" "" "" STUB_CARGO_FAIL=1)
 setup_case forced-cargo-failure-other
 got=$( (expect_exit forced-cargo-failure "$code" 0 "$tmp/forced-cargo-failure") 2>&1) &&
   fail "forced-cargo-failure: the exit check must fail"
@@ -981,34 +1020,6 @@ g update-ref refs/remotes/origin/main "$m2"
 g checkout -qb mg1 "$m1"
 g merge -q --no-ff -m "merge pr" "$p1"
 mg1=$(g rev-parse HEAD)
-# Build xtask here, with the script's own environment, and copy the binary.
-# A `cargo run` under `env -i` loses CI's build settings and can relink
-# target/debug/xtask while a self-test running beside this one is about to
-# execute it. The copy can find the binary gone for the same reason, so it
-# builds and copies again.
-xtask_built=${CARGO_TARGET_DIR:-target}${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/xtask
-copied=
-for attempt in 1 2 3 4 5; do
-  if "$real_cargo" build --quiet --package xtask 2>"$realgit/build-err" &&
-    cp "$xtask_built" "$realgit/xtask" 2>>"$realgit/build-err"; then
-    copied=1
-    break
-  fi
-  [ "$attempt" = 5 ] || sleep 1
-done
-[ -n "$copied" ] || {
-  cat "$realgit/build-err" >&2
-  fail "classify-real-git: cannot build and copy xtask"
-}
-# cargo is a function the block's bash sources first, not an executable
-# on PATH (`docs/testing.md`, "Waits and timeouts").
-cat >"$realgit/cargo-stub.sh" <<CARGO_EOF
-cargo() {
-  [ "\$1" = xtask ] || { echo "stub cargo: unexpected call: \$*" >&2; return 1; }
-  shift
-  "$realgit/xtask" "\$@"
-}
-CARGO_EOF
 classify_real() {
   rdir=$1
   rsha=$2
@@ -1019,10 +1030,10 @@ classify_real() {
   # the copied xtask, and git is the real git.
   cd "$rdir/work" || fail "classify-real-git: cannot enter the throwaway repo"
   # shellcheck disable=SC2016 # the inner bash expands $1 and $2
-  env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
+  env -i PATH="$tmp/no-cargo:$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$rdir/temp" GITHUB_SHA="$rsha" GITHUB_EVENT_NAME=pull_request \
     GH_REPO=aakshintala/fiber \
-    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$realgit/cargo-stub.sh" "$tmp/classify.sh" >"$rdir/classify-out" 2>"$rdir/classify-err" || code=$?
+    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$tmp/cargo-stub.sh" "$tmp/classify.sh" >"$rdir/classify-out" 2>"$rdir/classify-err" || code=$?
   cd "$toplevel" || fail "classify-real-git: cannot return to the checkout"
   [ "$code" = 0 ] || { cat "$rdir/classify-err" >&2; fail "classify-real-git: the classify block exited $code"; }
 }
