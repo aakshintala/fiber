@@ -1393,8 +1393,9 @@ install still running.
   reconnects that one server; Enter on one that needs a login runs the login
   `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it
   opens the browser and waits for the loopback callback, and the row shows
-  the wait with the login URL cut to fit, then success or the failure
-  reason. Enter on a ready, starting or not-started row does nothing. A
+  the wait with the login URL cut to fit; when the cut leaves part of it
+  out, the whole URL wraps on the lines under the row, joined with nothing
+  so a copy gives it unbroken. Then success or the failure reason. Enter on a ready, starting or not-started row does nothing. A
   repository's server nobody approved shows `not approved`, and Enter says to
   run `fiber approve` in the repository;
   the view never approves it. Rows sort by server name. The last row is
