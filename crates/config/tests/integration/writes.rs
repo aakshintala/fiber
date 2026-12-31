@@ -265,6 +265,8 @@ fn a_write_out_of_range_is_refused() {
     let setup = Setup::new();
     for (name, value) in [
         ("compaction.tokens", json!(0)),
+        ("models.\"a/b\".compaction.tokens", json!(0)),
+        ("quota.notice_at", json!(-1)),
         ("quota.notice_at", json!(300)),
     ] {
         let written = set(
@@ -280,6 +282,17 @@ fn a_write_out_of_range_is_refused() {
             Some(ErrorCode::ConfigInvalid),
             "`{name}` accepted {value}"
         );
+    }
+    for endpoint in [0, 100] {
+        set(
+            &setup.home(),
+            &setup.workspace(),
+            &key(),
+            Layer::Global,
+            "quota.notice_at",
+            json!(endpoint),
+        )
+        .unwrap();
     }
 }
 
