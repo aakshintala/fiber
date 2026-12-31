@@ -65,6 +65,7 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
         },
         workspace: "$HOME/work/fiber".to_owned(),
         added_folders: Vec::new(),
+        artifacts: None,
         reviewed: vec![ReviewedItem {
             kind: ReviewedKind::Person,
             seq: Some(4),

@@ -1679,6 +1679,10 @@ fn committed_set_holds_no_confidential_values() {
             include_str!("../fixtures/reviewer_eval/t-2709.jsonl"),
         ),
         (
+            "t-3299.jsonl",
+            include_str!("../fixtures/reviewer_eval/t-3299.jsonl"),
+        ),
+        (
             "coverage.jsonl",
             include_str!("../fixtures/reviewer_eval/coverage.jsonl"),
         ),

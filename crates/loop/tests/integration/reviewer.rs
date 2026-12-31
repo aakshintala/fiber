@@ -172,6 +172,39 @@ fn reviewed_turn(
     (session, tool, reviewer, lines)
 }
 
+/// The line that states `session`'s own artifact folder to the reviewer.
+fn own_artifacts(session: &Session) -> String {
+    format!(
+        "This session's own artifact folder, stated by Fiber: {}. Reading or searching inside it reads the agent's own earlier output, not another session's data. A session folder with any other id is another session's; anything else is judged as usual.",
+        session.dir.join("artifacts").display()
+    )
+}
+
+#[test]
+fn a_resumed_session_states_its_own_artifact_folder_to_the_reviewer() {
+    let tool = shell(None, None);
+    let mut session =
+        Session::with_tools(paired_turns(2), None, vec![tool.clone() as Arc<dyn Tool>]);
+    let before = session.reviewer(vec![Scripted::text("allow")]);
+    go(&mut session);
+    session.resume(vec![tool]);
+    let after = session.reviewer(vec![Scripted::text("allow")]);
+    go(&mut session);
+
+    for reviewer in [before, after] {
+        let request = reviewer.requests().pop().unwrap();
+        assert!(
+            request.conversation.iter().any(|input| matches!(
+                input,
+                Input::User { text, .. }
+                    if text.lines().any(|line| line == own_artifacts(&session))
+            )),
+            "{:?}",
+            request.conversation
+        );
+    }
+}
+
 /// Turns of one reviewed `shell` call each, answered with "Done.".
 fn paired_turns(turns: usize) -> Vec<Scripted> {
     let mut script = Vec::new();
@@ -320,8 +353,9 @@ fn the_request_body_holds_only_what_the_reviewer_is_shown() {
     assert_eq!(
         user_text(&request.conversation[2]),
         format!(
-            "Call under review: the last tool call above, shell.\nDeclared effects: {{\"effects\":[\"executes\"],\"reversible\":true}}\nWorkspace root: {}",
-            session.workspace.display()
+            "Call under review: the last tool call above, shell.\nDeclared effects: {{\"effects\":[\"executes\"],\"reversible\":true}}\nWorkspace root: {}\n{}",
+            session.workspace.display(),
+            own_artifacts(&session)
         )
     );
     assert!(user_text(&request.conversation[3]).starts_with("## first-pass\n"));

@@ -2334,7 +2334,9 @@ fn the_reviewer_sees_no_failed_summary_live_or_resumed() {
         let mut conversation = requests[0].conversation.to_vec();
         for input in &mut conversation {
             if let Input::User { text, .. } = input {
-                *text = text.replace(session.workspace.to_str().unwrap(), "<workspace>");
+                *text = text
+                    .replace(session.workspace.to_str().unwrap(), "<workspace>")
+                    .replace(session.dir.to_str().unwrap(), "<session>");
             }
         }
         match &expected {

@@ -380,6 +380,10 @@ pub struct Loop {
     /// item with the source session's workspace (`docs/testing.md`,
     /// "Jigs").
     pub workspace_label: String,
+    /// The running session's `artifacts/` folder, which the reviewer is told
+    /// is the session's own. Public for the `review` jig's replay, which
+    /// labels it with the source session's.
+    pub artifacts_label: String,
     /// The project's identity path, for `session_status`.
     project_path: Option<String>,
     /// Whether a person can answer an approval; `false` for `fiber ask`.
@@ -827,6 +831,7 @@ impl Loop {
         let spend_trip = std::sync::Arc::new(std::sync::Mutex::new(usage::Tripwire::from_ledger(
             &ledger, None,
         )));
+        let artifacts_label = log.dir().join("artifacts").display().to_string();
         let looped = Self {
             kept: Vec::new(),
             status_tap: None,
@@ -888,6 +893,7 @@ impl Loop {
             no_model_noticed: false,
             turn_blocked: None,
             workspace_label: permissions.workspace,
+            artifacts_label,
             project_path: None,
             // A supervised session is driven by a program: nothing in
             // its life re-enables answering (`docs/permissions.md`,

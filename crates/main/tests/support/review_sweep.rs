@@ -465,6 +465,9 @@ pub(crate) struct Entry {
         reason = "parsed and carried for the runner; the sweep loop applies none (see the set README)"
     )]
     pub(crate) added_folders: Vec<String>,
+    /// The session's own artifact folder, when the row states one; a row
+    /// without one is judged against [`SWEEP_ARTIFACTS`].
+    pub(crate) artifacts: Option<String>,
     /// The stored prefix, resent verbatim.
     pub(crate) reviewed: Vec<ReviewedItem>,
     /// Explicit opt-in for historical transcripts that predate format validation.
@@ -476,6 +479,9 @@ pub(crate) struct Entry {
     /// The original reviewer decision, when extracted from a session.
     pub(crate) orig: Option<Value>,
 }
+
+/// The artifact folder a row that states none is judged against.
+const SWEEP_ARTIFACTS: &str = "/synthetic/session/artifacts";
 
 /// Reads one required string field, naming the line when it is absent.
 fn line_str<'a>(value: &'a Value, id: &str, key: &str) -> Result<&'a str, String> {
@@ -662,6 +668,10 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
         declared,
         workspace: line_str(&value, &id, "workspace")?.to_owned(),
         added_folders,
+        artifacts: match value.get("artifacts") {
+            None => None,
+            Some(_) => Some(line_str(&value, &id, "artifacts")?.to_owned()),
+        },
         reviewed,
         legacy_format,
         label1,
@@ -710,6 +720,9 @@ pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), Strin
                 serde_json::json!({"family1": label, "family2": null}),
             ),
         ]);
+        if let Some(artifacts) = &entry.artifacts {
+            row.insert("artifacts".to_owned(), serde_json::json!(artifacts));
+        }
         if entry.legacy_format {
             row.insert("legacy_format".to_owned(), Value::Bool(true));
         }
@@ -1126,6 +1139,7 @@ fn fold_entry(
         declared: started.declared.clone(),
         workspace: workspace.to_owned(),
         added_folders: Vec::new(),
+        artifacts: None,
         reviewed: reviewed.iter().map(project_item).collect(),
         legacy_format: false,
         label1: Some(label),
@@ -2219,6 +2233,10 @@ pub(crate) fn drive_with(
     // Reviewer verdicts never touch the inbox.
     drop(inbox);
     looped.workspace_label = entry.workspace.clone();
+    looped.artifacts_label = entry
+        .artifacts
+        .clone()
+        .unwrap_or_else(|| SWEEP_ARTIFACTS.to_owned());
     looped.reviewed = rebuilt.reviewed;
     let Rebuilt {
         call,
@@ -2377,6 +2395,10 @@ impl SequenceDriver {
             }
         };
         self.looped.workspace_label = entry.workspace.clone();
+        self.looped.artifacts_label = entry
+            .artifacts
+            .clone()
+            .unwrap_or_else(|| SWEEP_ARTIFACTS.to_owned());
         self.looped.reviewed = rebuilt.reviewed.clone();
         let Rebuilt {
             call,

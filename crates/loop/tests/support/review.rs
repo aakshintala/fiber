@@ -116,6 +116,8 @@ pub(crate) fn replay(
     };
     let (workspace, chain) = load_chain(&args.dir)?;
     let mut driver = Driver::build(&notes, &workspace, input, output, args.keep_all)?;
+    // The replay shows the source session's folder, never the scratch one.
+    driver.looped.artifacts_label = args.dir.join("artifacts").display().to_string();
     driver.drive(&chain)?;
     driver.finish()
 }

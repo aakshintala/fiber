@@ -731,6 +731,7 @@ impl Loop {
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
+            &self.artifacts_label,
         );
         let conversation = stage_conversation(
             &self.reviewed,
@@ -841,6 +842,7 @@ impl Loop {
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
+            &self.artifacts_label,
         );
         let conversation = stage_conversation(&self.reviewed, sent, cut, chain, item, stage, note);
         let previous_end = sent.map(|_| chain.len());
@@ -1103,6 +1105,7 @@ impl Loop {
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
+            &self.artifacts_label,
         );
         let conversation = stage_conversation(
             &self.reviewed,
@@ -1521,7 +1524,8 @@ fn final_call_item(prepared: &Prepared, name: &str) -> Input {
 }
 
 /// The "Call under review" item for a call: its declared effects, or its
-/// rewrite, with the workspace root. Both stages share it, so they match up
+/// rewrite, with the workspace root and the
+/// session's artifact folder. Both stages share it, so they match up
 /// to the stage item. A rewritten call is judged as the call that will run:
 /// its effects item names the rewritten call's declared effects and the
 /// arguments it runs with.
@@ -1530,6 +1534,7 @@ pub(crate) fn under_item(
     name: &str,
     workspace: &str,
     added: &[std::path::PathBuf],
+    artifacts: &str,
 ) -> Input {
     // The call stays where it ran: the item after it names it, so the
     // reviewer never counts on it coming last. A per-call note, when the
@@ -1553,16 +1558,21 @@ pub(crate) fn under_item(
             .join(", ");
         format!("\nAdded folders: {folders}")
     };
+    // Fiber's own statement, after the agent's call, so the reviewer never
+    // takes this session's saved output for another session's data.
+    let own = format!(
+        "\nThis session's own artifact folder, stated by Fiber: {artifacts}. Reading or searching inside it reads the agent's own earlier output, not another session's data. A session folder with any other id is another session's; anything else is judged as usual."
+    );
     let effects = match &prepared.rewritten {
         Some(changed_by) => {
             let names = changed_by.join(", ");
             let arguments = serde_json::to_string(&prepared.arguments).unwrap_or_default();
             format!(
-                "Call under review: the last tool call above, {name}.\nDeclared effects: {declared}{note}\nExtension {names} rewrote this call's arguments; it runs with {arguments}\nWorkspace root: {workspace}{roots}"
+                "Call under review: the last tool call above, {name}.\nDeclared effects: {declared}{note}\nExtension {names} rewrote this call's arguments; it runs with {arguments}\nWorkspace root: {workspace}{roots}{own}"
             )
         }
         None => format!(
-            "Call under review: the last tool call above, {name}.\nDeclared effects: {declared}{note}\nWorkspace root: {workspace}{roots}"
+            "Call under review: the last tool call above, {name}.\nDeclared effects: {declared}{note}\nWorkspace root: {workspace}{roots}{own}"
         ),
     };
     Input::User {

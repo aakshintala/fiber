@@ -2586,7 +2586,7 @@ fn a_review_note_follows_the_declared_effects_in_both_branches() {
             },
             rewritten,
         };
-        let lines = match super::under_item(&prepared, "shell", "/work", &[]) {
+        let lines = match super::under_item(&prepared, "shell", "/work", &[], "/s/artifacts") {
             Input::User { text, .. } => text.lines().map(str::to_owned).collect::<Vec<_>>(),
             Input::Assistant { .. }
             | Input::Reasoning { .. }
@@ -2614,6 +2614,12 @@ fn a_review_note_follows_the_declared_effects_in_both_branches() {
         }
         assert!(
             rest.next().unwrap().starts_with("Workspace root: "),
+            "{lines:?}"
+        );
+        assert!(
+            rest.next()
+                .unwrap()
+                .starts_with("This session's own artifact folder, stated by Fiber: /s/artifacts. "),
             "{lines:?}"
         );
         assert!(rest.next().is_none(), "{lines:?}");
@@ -2651,6 +2657,7 @@ fn the_effects_item_names_the_added_folders_beside_the_workspace_root() {
             std::path::PathBuf::from("/other"),
             std::path::PathBuf::from("/shared"),
         ],
+        "/s/artifacts",
     ) {
         Input::User { text, .. } => text,
         Input::Assistant { .. }
@@ -2664,8 +2671,8 @@ fn the_effects_item_names_the_added_folders_beside_the_workspace_root() {
         lines[0],
         "Call under review: the last tool call above, shell."
     );
-    assert_eq!(lines[lines.len() - 2], "Workspace root: /work");
-    assert_eq!(lines[lines.len() - 1], "Added folders: /other, /shared");
+    assert_eq!(lines[lines.len() - 3], "Workspace root: /work");
+    assert_eq!(lines[lines.len() - 2], "Added folders: /other, /shared");
 }
 
 mod supervised {

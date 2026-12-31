@@ -379,6 +379,12 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
         "Extension fiber.test/guard rewrote this call's arguments; it runs with {\"path\":\"b.txt\"}"
     );
     assert!(lines.next().unwrap().starts_with("Workspace root: "));
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .starts_with("This session's own artifact folder")
+    );
     assert!(lines.next().is_none());
     let event_lines = session.lines();
     let event_kinds = turn_kinds(&event_lines);
@@ -548,7 +554,7 @@ fn an_unrewritten_reviewed_call_has_no_rewrite_line() {
     let users = user_inputs(&requests[0].conversation);
     let effects = user_text(users[users.len() - 2]);
     assert!(!effects.contains("rewrote"), "{effects}");
-    assert_eq!(effects.lines().count(), 3);
+    assert_eq!(effects.lines().count(), 4);
     let event_lines = session.lines();
     let event_kinds = turn_kinds(&event_lines);
     fakes::event_kinds::assert_kinds_multiset(

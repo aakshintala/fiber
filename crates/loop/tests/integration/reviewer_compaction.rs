@@ -459,12 +459,15 @@ fn a_resume_rebuilds_the_reviewers_input_from_the_selection() {
     let request_a = &reviewer_a.requests()[2];
     let request_b = &reviewer_b.requests()[0];
     // The two sessions live in different temporary workspaces, so the
-    // effects item's workspace root is normalized before comparing.
-    let normalized = |conversation: &[Input], workspace: &str| {
+    // effects item's workspace root and session folder are normalized before
+    // comparing.
+    let normalized = |conversation: &[Input], workspace: &str, dir: &std::path::Path| {
         conversation
             .iter()
             .map(|input| match input {
-                Input::User { text, .. } => text.replace(workspace, "<workspace>"),
+                Input::User { text, .. } => text
+                    .replace(workspace, "<workspace>")
+                    .replace(&dir.display().to_string(), "<session>"),
                 Input::Assistant { .. }
                 | Input::Reasoning { .. }
                 | Input::ToolCall { .. }
@@ -478,11 +481,13 @@ fn a_resume_rebuilds_the_reviewers_input_from_the_selection() {
     assert_eq!(
         normalized(
             &request_a.conversation,
-            &session_a.workspace.display().to_string()
+            &session_a.workspace.display().to_string(),
+            &session_a.dir
         ),
         normalized(
             &request_b.conversation,
-            &session_b.workspace.display().to_string()
+            &session_b.workspace.display().to_string(),
+            &session_b.dir
         )
     );
     assert_eq!(request_a.system_prompt, request_b.system_prompt);
