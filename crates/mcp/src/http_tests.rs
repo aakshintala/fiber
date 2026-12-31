@@ -2961,6 +2961,21 @@ fn a_refused_exchange_writes_a_statusless_line() {
 }
 
 #[test]
+fn a_refused_connection_says_the_server_could_not_be_reached() {
+    let setup = Setup::new();
+    // A port nothing listens on: the initialize POST is refused.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("the listener binds");
+    let port = listener.local_addr().expect("the address").port();
+    drop(listener);
+    let error = setup.start_err(
+        &format!("http://127.0.0.1:{port}/mcp"),
+        Duration::from_secs(5),
+    );
+    let message = error.to_string();
+    assert!(message.contains("could not reach"), "got: {message}");
+}
+
+#[test]
 fn an_initialize_4xx_writes_the_post_and_probe_lines() {
     let setup = Setup::new();
     let server = ProviderServer::start(vec![
