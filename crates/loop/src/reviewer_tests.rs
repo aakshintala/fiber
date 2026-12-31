@@ -1894,6 +1894,12 @@ fn budget_stage_chain_equality_and_rebuild() {
             images: Vec::new(),
         },
     });
+    let sentinel = Input::User {
+        text: "small first-stage prefix that must not survive a new cut".into(),
+        images: Vec::new(),
+    };
+    let chain = vec![sentinel.clone()];
+    assert!(looped.reviewer_cuts.is_empty());
     let (cut, _) = looped.build_stage2_conversation(&chain, &under, &prompt.second, None);
     assert!(!cut.contains(&sentinel));
     assert!(!looped.reviewer_cuts.is_empty());
@@ -4427,6 +4433,24 @@ mod supervised {
         }
     }
 
+    fn batch_reply(first: &str, second: &str) -> fakes::Scripted {
+        let mut batch = call_reply(json!({"city": first}));
+        batch.deltas.push(Delta::ToolCallArguments(
+            contract::events::ToolCallArgumentsDelta {
+                index: 1,
+                name: Some("probe".into()),
+                text: json!({"city": second}).to_string(),
+            },
+        ));
+        batch
+            .end
+            .as_mut()
+            .unwrap()
+            .actions
+            .extend(call_reply(json!({"city": second})).end.unwrap().actions);
+        batch
+    }
+
     fn kinds(lines: &[contract::Envelope]) -> Vec<EventKind> {
         lines.iter().map(|line| line.kind()).collect()
     }
@@ -4715,7 +4739,7 @@ mod supervised {
             let tool = Arc::new(ProbeTool::new());
             let mut session = harness(
                 vec![
-                    call_reply(json!({"city":"Paris"})),
+                    batch_reply("Paris", "London"),
                     fakes::Scripted::text("Done."),
                 ],
                 Arc::clone(&tool),
@@ -4728,6 +4752,7 @@ mod supervised {
             let mut script = Vec::new();
             if second {
                 script.push(fakes::Scripted::text("check"));
+                script.push(fakes::Scripted::text("allow"));
             }
             script.push(fakes::Scripted::failed(contract::shapes::Failure {
                 code: contract::ErrorCode::ProviderUnavailable,
@@ -4745,6 +4770,9 @@ mod supervised {
             } else {
                 "allow"
             }));
+            if !second {
+                script.insert(1, fakes::Scripted::text("allow"));
+            }
             let reviewer = session.reviewer(script);
             let source = "source\n".repeat(100_000);
             session
@@ -4765,19 +4793,20 @@ mod supervised {
                 });
             session.prompt("go");
             assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-            assert_eq!(tool.ran().len(), 1);
+            assert_eq!(tool.ran().len(), 2);
             let requests = reviewer.requests();
-            let at = usize::from(second);
-            assert_eq!(requests.len(), at + 2);
+            let at = if second { 2 } else { 0 };
+            let resent = if second { 3 } else { 2 };
+            assert_eq!(requests.len(), usize::from(second) + 3);
             // Resends append the stage/effects to their cache chain. The
             // evidence must remain a full prefix, not be cut as on overflow.
             assert!(
-                requests[at + 1]
+                requests[resent]
                     .conversation
                     .starts_with(&requests[at].conversation)
             );
             assert!(
-                requests[at + 1].conversation.iter().any(
+                requests[resent].conversation.iter().any(
                     |input| matches!(input, Input::User { text, .. } if text.contains(&"source\\n".repeat(100_000)))
                 )
             );
@@ -4792,13 +4821,15 @@ mod supervised {
             let tool = Arc::new(ProbeTool::new());
             let mut session = harness(
                 vec![
-                    call_reply(json!({"city":"Paris"})),
+                    batch_reply("Paris", "London"),
                     fakes::Scripted::text("Done."),
                 ],
                 Arc::clone(&tool),
             );
             let reviewer = session.reviewer(vec![
                 fakes::Scripted::text("check"),
+                fakes::Scripted::text("check"),
+                fakes::Scripted::text("safe\nallow"),
                 fakes::Scripted::text("safe\nallow"),
             ]);
             let looped = session.looped.as_mut().unwrap();
@@ -4832,10 +4863,14 @@ mod supervised {
             }
             session.prompt("go");
             assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-            assert_eq!(tool.ran().len(), 1);
+            assert_eq!(tool.ran().len(), 2);
             let requests = reviewer.requests();
-            assert_eq!(requests.len(), 2);
-            assert!(!requests[1].conversation.contains(&stale));
+            assert_eq!(requests.len(), 4);
+            assert!(
+                requests[2..]
+                    .iter()
+                    .all(|request| !request.conversation.contains(&stale))
+            );
             if cuts_change {
                 assert!(!session.looped.as_ref().unwrap().reviewer_cuts.is_empty());
             } else {
@@ -4849,31 +4884,35 @@ mod supervised {
         let tool = Arc::new(ProbeTool::new());
         let mut session = harness(
             vec![
-                call_reply(json!({"city":"Paris"})),
-                call_reply(json!({"city":"London"})),
+                batch_reply("Paris", "London"),
+                batch_reply("Berlin", "Rome"),
                 fakes::Scripted::text("Done."),
             ],
             Arc::clone(&tool),
         );
         let reviewer = session.reviewer(vec![
             fakes::Scripted::text("check"),
+            fakes::Scripted::text("check"),
+            fakes::Scripted::text("safe\nallow"),
             fakes::Scripted::text("safe\nallow"),
             fakes::Scripted::text("check"),
+            fakes::Scripted::text("check"),
+            fakes::Scripted::text("safe\nallow"),
             fakes::Scripted::text("safe\nallow"),
         ]);
         session.prompt("go");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
-        assert_eq!(tool.ran().len(), 2);
+        assert_eq!(tool.ran().len(), 4);
         let requests = reviewer.requests();
-        assert_eq!(requests.len(), 4);
+        assert_eq!(requests.len(), 8);
         assert!(
-            requests[3]
+            requests[6]
                 .conversation
-                .starts_with(&requests[1].conversation)
+                .starts_with(&requests[3].conversation)
         );
         assert_eq!(
-            requests[3].previous_end,
-            Some(requests[1].conversation.len())
+            requests[6].previous_end,
+            Some(requests[3].conversation.len())
         );
     }
 
