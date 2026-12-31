@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use contract::Envelope;
-use contract::events::{Event, Notice, SkillListed, SkillsChanged};
+use contract::events::{Event, Notice, SkillInfo, SkillListed, SkillsChanged};
 use support::lock;
 
 use crate::Error;
@@ -51,6 +51,10 @@ pub(crate) struct SkillCheck {
     /// The exact winners this check discovered (including its unreadable
     /// fallbacks), for a `commands` refresh that must not rediscover them.
     pub(crate) found: Vec<skills::Found>,
+    /// The `skills` answer's rows for this check's discovery, shadowed
+    /// skills included, so the answer moves with the listing
+    /// (`docs/invocation.md`, "What each command does").
+    pub(crate) answer: Vec<SkillInfo>,
 }
 
 /// What the set holds: the inputs the opening message reads, the
@@ -329,6 +333,7 @@ impl SkillSet {
             .filter_map(|name| winners.remove(&name))
             .collect();
         let runnable = runnable_commands(&found, &disabled);
+        let answer = skills::rows(&found, &discovered.shadowed, &disabled);
         let commands_changed = match &inner.commands {
             None => false,
             Some(baseline) => *baseline != runnable,
@@ -363,6 +368,7 @@ impl SkillSet {
             commands_changed,
             inputs,
             found,
+            answer,
         }
     }
 
