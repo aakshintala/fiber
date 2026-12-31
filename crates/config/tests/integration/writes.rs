@@ -1219,3 +1219,22 @@ fn get_global_reads_only_fiber_homes_file() {
         Some(json!(4040))
     );
 }
+
+#[test]
+fn set_of_a_repository_role_credential_says_a_repository_role_cannot_name_one() {
+    let setup = Setup::new();
+    let e = set(
+        &setup.home(),
+        &setup.workspace(),
+        &key(),
+        Layer::Repository,
+        "roles.rev",
+        json!({"model": "codex/gpt-6.1-sol", "credential": "z"}),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("a repository's role cannot name a credential"),
+        "{e}"
+    );
+}
