@@ -2373,3 +2373,79 @@ fn narrow_card_widget_caps_replacement_at_builtin_count() {
         assert_eq!(fake.calls.borrow().len(), 1);
     }
 }
+
+/// At 60 columns: no "0 waiting", a bubble caption keeps the image's
+/// size, and `/usage` draws its cost column (`docs/tui.md`).
+#[test]
+fn at_sixty_columns_the_screen_matches_the_doc() {
+    let mut wrong = Vec::new();
+
+    let app = attached(60, 30);
+    for row in crate::view::status_rows::status(&app, 60) {
+        if row.line.to_string().contains("0 waiting") {
+            wrong.push(format!("status row: {}", row.line));
+        }
+    }
+
+    let session = contract::SessionId(SESSION.to_owned());
+    let part = crate::image::Part::from_content(
+        &session,
+        &contract::shapes::ContentPart::Image {
+            path: "artifacts/i_88e0123456789abc.png".to_owned(),
+            mime_type: "image/png".to_owned(),
+            width: 1280,
+            height: 800,
+        },
+    )
+    .expect("an image part");
+    let mut out = crate::rows::Rows::default();
+    // The block a prompt of "hi look" gives its caption.
+    crate::image::rows(
+        &part,
+        &crate::image::Layout::default(),
+        60,
+        crate::image::Align::Right,
+        Some(10),
+        &mut out,
+    );
+    for (line, _) in out.into_parts().0 {
+        if !line.to_string().contains("1280\u{00d7}800") {
+            wrong.push(format!("caption: {line}"));
+        }
+    }
+
+    let mut fold = crate::usage_view::UsageFold::default();
+    fold.turn_started(contract::TurnId("t1".to_owned()));
+    fold.recorded(
+        Some(contract::TurnId("t1".to_owned())),
+        contract::events::UsageRecorded {
+            generation_id: contract::GenerationId("g1".to_owned()),
+            model: "anthropic/claude-sonnet-5".to_owned(),
+            tokens: contract::shapes::Tokens {
+                input: 120_000,
+                cache_read: 5_678,
+                cache_write: [("5m".to_owned(), 90)].into_iter().collect(),
+                output: 1_000,
+            },
+            input_bytes: 0,
+            input_media: None,
+            web_searches: None,
+            cost: Some(1.35),
+            subscription: None,
+            extension: None,
+            origin_session_id: None,
+            reviewer: None,
+            warming: None,
+        },
+    );
+    let frame = crate::usage_view::frame(&fold, None, crate::swapped::List::default());
+    let area = Rect::new(0, 0, 60, 24);
+    let mut buffer = Buffer::empty(area);
+    crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
+    let screen: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+    if !screen.contains("$1.35") {
+        wrong.push("/usage draws no cost".to_owned());
+    }
+
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
