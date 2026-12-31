@@ -14,10 +14,10 @@ use contract::JobId;
 use contract::SessionId;
 use contract::events::Outcome;
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, DelegateStarted, ExtensionUi, FiberStarted,
-    FileChange, JobCompleted, JobKind, JobStarted, McpServerFailed, McpServerReady, ModelChanged,
-    PreambleBuilt, SessionStarted, SessionState, SessionStatus, ToolCallCompleted, Ui,
-    UsageRecorded,
+    CommandAccepted, CommandRejected, CommandResult, CompactionCompleted, DelegateStarted,
+    ExtensionUi, FiberStarted, FileChange, JobCompleted, JobKind, JobStarted, McpServerFailed,
+    McpServerReady, ModelChanged, PreambleBuilt, SessionStarted, SessionState, SessionStatus,
+    ToolCallCompleted, Ui, UsageRecorded,
 };
 
 use super::{App, Effect, Kind};
@@ -131,6 +131,9 @@ enum ReviewerState {
 #[derive(Debug, Default)]
 struct SessionFigures {
     status: Option<SessionStatus>,
+    /// A completed compaction came after the latest `session_status`, so
+    /// that status's context is the old context's, not the new one's.
+    status_predates_compaction: bool,
     model: Option<String>,
     thinking: Option<String>,
     thinking_state: ThinkingState,
@@ -179,6 +182,7 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
             contract::events::SessionAndTurnKind::SessionStatus => {
                 if let Some(status) = super::read!(envelope, SessionStatus) {
                     figures.status = Some(status);
+                    figures.status_predates_compaction = false;
                     figures.usage_is_latest = false;
                     figures.context_is_latest = false;
                 }
@@ -322,7 +326,24 @@ fn fold_session_figures(figures: &mut SessionFigures, envelope: &Envelope) {
             }
         },
         contract::events::Section::OpeningMessage(_) => {}
-        contract::events::Section::Compaction(_) => {}
+        contract::events::Section::Compaction(kind) => match kind {
+            // A completed compaction starts a new context, so the context
+            // the usage and the status last reported is gone. A failed or
+            // cancelled one leaves the context as it was (`docs/events.md`,
+            // "Compaction").
+            contract::events::CompactionKind::CompactionCompleted => {
+                if let Some(done) = super::read!(envelope, CompactionCompleted)
+                    && done.outcome == Outcome::Completed
+                {
+                    figures.context_tokens = None;
+                    figures.context_is_latest = false;
+                    figures.status_predates_compaction = true;
+                }
+            }
+            contract::events::CompactionKind::CompactionStarted
+            | contract::events::CompactionKind::ContextNudged
+            | contract::events::CompactionKind::ReviewerKept => {}
+        },
         contract::events::Section::McpServers(kind) => match kind {
             contract::events::McpServerKind::McpServerFailed => {
                 if let Some(failed) = super::read!(envelope, McpServerFailed) {
@@ -673,6 +694,29 @@ impl PanelState {
             usage_is_latest: figures.usage_is_latest,
             context_is_latest: figures.context_is_latest,
         })
+    }
+
+    /// The delegate's context tokens: its `usage_recorded` context once
+    /// that is the latest, else its status context, else its usage
+    /// context. A finished delegate opened from its log has no status
+    /// (`session_status` is never logged), so the usage context shows.
+    /// The Session status card and the input box row both read this.
+    pub(crate) fn delegate_context_tokens_for(&self, session: &SessionId) -> Option<u64> {
+        let delegate = self.delegate_for(session)?;
+        // A status logged before a completed compaction names the old
+        // context, so it does not count.
+        let status_context = delegate
+            .figures
+            .status
+            .as_ref()
+            .filter(|_| !delegate.figures.status_predates_compaction)
+            .and_then(|status| status.context.as_ref())
+            .map(|context| context.tokens);
+        match self.delegate_usage_for(session) {
+            Some(usage) if usage.context_is_latest => usage.context_tokens,
+            Some(usage) => status_context.or(usage.context_tokens),
+            None => status_context,
+        }
     }
 
     /// The model the delegate runs on: its latest `session_status`
