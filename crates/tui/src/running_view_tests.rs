@@ -610,6 +610,18 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     start_delegate(&mut app, "j_3", "s_ffffffffffffffff");
     start_delegate(&mut app, "j_4", "s_0000000000000000");
     start_job(&mut app, "j_9");
+    // j_2 reports its spend only in the parent's log, as a terminal that
+    // attached after the finish replays it.
+    let mut spent = session_line(
+        "delegate_finished",
+        json!({"job_id": "j_2", "text": "done",
+            "usage": {"tokens": {"input": 1, "cache_read": 0, "cache_write": {},
+                "output": 2}, "cost": 0.5, "subscription_cost": 0.0}}),
+    );
+    if let Line::Session(envelope) = &mut spent {
+        envelope.ts = 8_000;
+    }
+    app.on_line(spent);
     complete(&mut app, "j_2", "completed", 8_000);
     complete(&mut app, "j_3", "failed", 8_000);
     complete(&mut app, "j_4", "cancelled", 8_000);
@@ -688,7 +700,7 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     );
     // Each outcome keeps its word: done, failed, cancelled. Finished
     // rows never take attention: the delegate no longer works.
-    assert_eq!(text(&frame.rows[3]), "  8s · done");
+    assert_eq!(text(&frame.rows[3]), "  8s · $0.50 · done");
     assert_eq!(text(&frame.rows[5]), "  8s · failed");
     assert_eq!(text(&frame.rows[7]), "  8s · cancelled");
     assert!(
