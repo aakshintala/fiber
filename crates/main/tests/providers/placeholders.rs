@@ -76,6 +76,32 @@ fn an_unconfigured_model_exits_model_unconfigured_naming_the_setting() {
 }
 
 #[test]
+fn ask_names_the_callers_environment_for_an_unset_placeholder_variable() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([]).unwrap();
+    setup.provider(&server);
+    write_json(
+        &setup.home().join("extensions/fake/extension.json"),
+        &json!({"name": "fake", "version": "v0.0.0", "fiber": "0.0.0", "api": 1,
+                "providers": {"fake": ["https://{region}/v1"]}}),
+    );
+    write_json(
+        &setup.home().join("extensions/fake/providers/fake.json"),
+        &json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_FAKE_KEY"},
+            "placeholders": {"region": {"env": "FIBER_TEST_3327_UNSET_REGION"}},
+            "models": [{"id": "m", "protocol": "openai-responses",
+                        "base_url": "https://{region}/v1", "context_window": 1000}],
+        }),
+    );
+    let output = run_to_exit(setup.deadline, "fiber ask", setup.fiber(&["ask", "hi"]));
+    let message = assert_pre_session(&output, 1, "model_unconfigured");
+    assert!(message.contains("caller's environment"), "{message}");
+    assert!(!message.contains("hub"), "{message}");
+}
+
+#[test]
 fn a_host_value_that_is_not_a_host_never_reaches_the_provider() {
     let setup = Setup::new();
     let server = ProviderServer::start([]).unwrap();
