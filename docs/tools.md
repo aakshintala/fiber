@@ -1938,15 +1938,18 @@ quota. No provider's quota is read from response headers.
 ### What the model sees
 
 `delegate_models` returns one quota entry per provider credential label
-beside the models it lists (`docs/delegates.md`, "The tools"). There is no separate quota tool.
+beside the models it lists (`docs/delegates.md`, "The tools"). A label with
+no key (nothing stored, configured or set in the environment) gets no entry,
+not `unreachable`. There is no separate quota tool.
 Each entry is one of:
 
 - windows, each with its name, percent used and reset time where the provider
   reports one
 - credit remaining and the limit
 - `no quota reported`, for a provider without `quota()`
-- `unreachable`, when the fetch failed or timed out, with the last value and
-  its age if there is one
+- `unreachable`, when the fetch failed or timed out, or the key could not be
+  read, with the last value and its age if there is one; a label with no key
+  has no entry at all
 - `no value yet`, for a label whose first fetch is still in flight, with no
   last value
 
@@ -1978,7 +1981,7 @@ shown reads the same cache, and shows no age.
 
 The first `quota` driver command or `delegate_models` call starts a loader on
 its own thread. It starts
-providers that have a credential label and checks whether they register
+providers that have a credential label with a key, and checks whether they register
 `quota()` before reading any key. Each label's key is read once per process,
 as a model switch to that label reads it. A provider whose `quota()` is asked
 for at least one label stays loaded for the rest of the process. A provider

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Duration;
 
-use config::{Config, ProviderData, Secret};
+use config::{Config, Presence, ProviderData, Secret};
 use contract::ErrorCode;
 use contract::events::{QuotaCredit, QuotaInfo, QuotaWindow};
 use contract::shapes::{Failure, True};
@@ -53,6 +53,26 @@ pub(super) struct Silent {
 }
 
 type LoadRows = (Vec<Label>, Vec<QuotaInfo>, Vec<Silent>);
+
+/// The labels of `data` that have a key to read. `labels` lists the
+/// `default` label of a declared source whether or not anything is there, so
+/// a label with no key (nothing stored, configured or set in the environment)
+/// is left out: it is never read and gets no row. A label whose presence
+/// cannot be tested stays, so its read says why it failed.
+fn labels_with_key(config: &Config, data: &ProviderData) -> Vec<String> {
+    let env = |var: &str| std::env::var(var).ok();
+    config
+        .credentials()
+        .labels(data)
+        .into_iter()
+        .filter(|label| {
+            !matches!(
+                config.credentials().key_presence(data, label, &env),
+                Ok(Presence::Absent)
+            )
+        })
+        .collect()
+}
 
 fn failed(provider: &str, label: &str) -> QuotaInfo {
     QuotaInfo {
@@ -403,13 +423,14 @@ impl Store {
         }
     }
 
-    /// Every startup credential label as `unreachable`: the loader never
-    /// resolved any of them, so none may answer a value and none may go
-    /// missing. Providers with no labels contribute none, as in loading.
+    /// Every startup credential label that has a key as `unreachable`: the
+    /// loader never resolved any of them, so none may answer a value and none
+    /// may go missing. Providers with no such labels contribute none, as in
+    /// loading.
     pub(super) fn startup_unreachable(&self) -> Vec<QuotaInfo> {
         let mut rows = Vec::new();
         for (_, data) in &self.providers {
-            for label in self.startup_config.credentials().labels(data) {
+            for label in labels_with_key(&self.startup_config, data) {
                 rows.push(failed(&data.name, &label));
             }
         }
@@ -438,7 +459,7 @@ impl Store {
         let _ended = Loaded(self);
         let loader = support::lock(&self.now).loader.clone();
         for (extension, data) in &self.providers {
-            let labels = self.startup_config.credentials().labels(data);
+            let labels = labels_with_key(&self.startup_config, data);
             if labels.is_empty() {
                 continue;
             }

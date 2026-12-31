@@ -1324,8 +1324,12 @@ fn an_installed_provider_with_no_credential_is_not_listed() {
     .unwrap()
     .commit()
     .unwrap();
-    let config =
-        crate::test_support::load(&home, &fixture._root.path().join("workspace"), "test", Vec::<&str>::new());
+    let config = crate::test_support::load(
+        &home,
+        &fixture._root.path().join("workspace"),
+        "test",
+        Vec::<&str>::new(),
+    );
     let switching = assembled(&home, config, BTreeMap::new(), &[]);
     let store = switching.quota_store();
     load(&store);
