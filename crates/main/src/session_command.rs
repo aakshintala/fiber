@@ -214,6 +214,7 @@ fn command_update_wiring(
             move || current.get().commands()
         }),
         replace: session.commands_replacer(),
+        replace_skills: session.skills_replacer(),
     };
     // A reload's install syncs the same baseline its rows replace, so
     // the next turn-start check measures against the installed answer.
