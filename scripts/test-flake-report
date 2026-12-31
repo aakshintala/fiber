@@ -215,6 +215,24 @@ git() {
 }
 GIT_EOF
 
+# Both classify runners call the block under `env -i`, where a `cargo run`
+# would not see the caller's build settings and could relink xtask beside
+# the other self-tests. So xtask is built once here, with those settings,
+# and `cargo` is a function that runs the built binary. STUB_CARGO_FAIL
+# fails the call instead.
+"$real_cargo" build --quiet --package xtask || fail "cargo could not build xtask"
+target=$(cd "${CARGO_TARGET_DIR:-target}" && pwd)
+xtask=$target${CARGO_BUILD_TARGET:+/$CARGO_BUILD_TARGET}/debug/xtask
+[ -x "$xtask" ] || fail "the built xtask was not found at $xtask"
+cat >"$tmp/cargo-stub.sh" <<CARGO_EOF
+cargo() {
+  if [ -n "\${STUB_CARGO_FAIL:-}" ]; then echo "forced cargo failure" >&2; return 101; fi
+  [ "\$1" = xtask ] || { echo "stub cargo: unexpected call: \$*" >&2; return 1; }
+  shift
+  "$xtask" "\$@"
+}
+CARGO_EOF
+
 # `jq` is absent on the Linux runners (`docs/testing/running.md`, "Running
 # tests"), so the writer's fixed queries run against this minimal fake. It
 # answers only the exact filters the step uses and fails any other filter,
@@ -370,7 +388,7 @@ setup_case() {
 # classify_case DIR EVENT PARENTS COMPARE PR_FILES EXTRA...: runs the real
 # extracted classify block with the git shim answering history from the
 # case fixtures (the main-side diff is the call whose range ends in
-# origin/main) and cargo xtask for real, then lays out the writer's
+# origin/main) and the built xtask for real, then lays out the writer's
 # artifact: the produced flake-classes.jsonl plus the case's
 # decisions.jsonl, both under $dir/temp/report-data. Prints the block's
 # exit code. STUB_REVPARSE_FAIL, STUB_DIFF_FAIL and STUB_NO_ORIGIN_MAIN
@@ -385,14 +403,14 @@ classify_case() {
   code=0
   mkdir -p "$dir/temp/flake-report-data" "$dir/temp/report-data"
   cp "$dir/decisions.jsonl" "$dir/temp/report-data/decisions.jsonl"
-  # The inner bash expands $1 and $2, so the -c script is single-quoted.
+  # The inner bash expands $1 to $3, so the -c script is single-quoted.
   # shellcheck disable=SC2086,SC2016
   env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$dir/temp" GITHUB_SHA="$sha" GITHUB_EVENT_NAME="$event" \
     GH_REPO=aakshintala/fiber \
     STUB_PARENTS="$parents" STUB_COMPARE="$compare" STUB_PR_FILES="$pr_files" \
     "$@" \
-    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$tmp/git-stub.sh" "$tmp/classify.sh" >"$dir/classify-out" 2>"$dir/classify-err" || code=$?
+    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"; . "$3"' classify "$tmp/git-stub.sh" "$tmp/cargo-stub.sh" "$tmp/classify.sh" >"$dir/classify-out" 2>"$dir/classify-err" || code=$?
   if [ "$code" -ne 0 ]; then
     echo "$code"
     return 0
@@ -935,14 +953,13 @@ code=$(run_step "$tmp/pr-missing-origin-main" pull_request 12 "$empty_open" "" d
 expect_exit pr-missing-origin-main "$code" 1
 expect_summary "$tmp/pr-missing-origin-main" "flake_decide found flakes but their classification is missing: no write"
 
-# A classify assertion that fails shows the failed command's stderr. The
-# imported cargo function forces the block's cargo call to fail, and the
+# A classify assertion that fails shows the failed command's stderr.
+# STUB_CARGO_FAIL forces the block's cargo call to fail, and the
 # second setup_case leaves `dir` naming another case, as a case that builds
 # its sandbox by hand does.
 setup_case forced-cargo-failure
 printf '%s\n' "$decide_new" >"$tmp/forced-cargo-failure/decisions.jsonl"
-code=$(classify_case "$tmp/forced-cargo-failure" push "" "" "" \
-  'BASH_FUNC_cargo%%=() { echo "forced cargo failure" >&2; return 101; }')
+code=$(classify_case "$tmp/forced-cargo-failure" push "" "" "" STUB_CARGO_FAIL=1)
 setup_case forced-cargo-failure-other
 got=$( (expect_exit forced-cargo-failure "$code" 0 "$tmp/forced-cargo-failure") 2>&1) &&
   fail "forced-cargo-failure: the exit check must fail"
@@ -955,8 +972,7 @@ grep -Fq 'forced cargo failure' <<<"$got" || fail "forced-cargo-failure: the com
 # lists only the rebased changes, and a force-pushed head that rewrites
 # the PR commit lists only the rewritten head's files. The ref layout
 # matches a full-history checkout: refs/remotes/origin/main at the new
-# main tip. cargo runs from the real checkout, since the block's working
-# directory is the throwaway repo.
+# main tip.
 realgit=$tmp/real-git
 mkdir -p "$realgit/work" "$realgit/temp/flaky"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com
@@ -981,29 +997,19 @@ g update-ref refs/remotes/origin/main "$m2"
 g checkout -qb mg1 "$m1"
 g merge -q --no-ff -m "merge pr" "$p1"
 mg1=$(g rev-parse HEAD)
-# cargo is a function the block's bash sources first, not an executable
-# on PATH (`docs/testing.md`, "Waits and timeouts").
-cat >"$realgit/cargo-stub.sh" <<CARGO_EOF
-cargo() {
-  [ "\$1" = xtask ] || { echo "stub cargo: unexpected call: \$*" >&2; return 1; }
-  shift
-  "$real_cargo" run --quiet --manifest-path "$toplevel/xtask/Cargo.toml" -- "\$@"
-}
-CARGO_EOF
 classify_real() {
   rdir=$1
   rsha=$2
   code=0
   mkdir -p "$rdir/temp/flake-report-data"
   # The block's working directory is the throwaway repo, as in CI the
-  # checkout is the working directory; the sourced cargo function
-  # redirects cargo to the real checkout, and git is the real git.
+  # checkout is the working directory; git is the real git.
   cd "$rdir/work" || fail "classify-real-git: cannot enter the throwaway repo"
   # shellcheck disable=SC2016 # the inner bash expands $1 and $2
   env -i PATH="$orig_path" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" FIBER_CHECK_RUN="${FIBER_CHECK_RUN:-}" \
     RUNNER_TEMP="$rdir/temp" GITHUB_SHA="$rsha" GITHUB_EVENT_NAME=pull_request \
     GH_REPO=aakshintala/fiber \
-    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$realgit/cargo-stub.sh" "$tmp/classify.sh" >"$rdir/classify-out" 2>"$rdir/classify-err" || code=$?
+    bash --noprofile --norc -eo pipefail -c '. "$1"; . "$2"' classify "$tmp/cargo-stub.sh" "$tmp/classify.sh" >"$rdir/classify-out" 2>"$rdir/classify-err" || code=$?
   cd "$toplevel" || fail "classify-real-git: cannot return to the checkout"
   [ "$code" = 0 ] || { cat "$rdir/classify-err" >&2; fail "classify-real-git: the classify block exited $code"; }
 }
