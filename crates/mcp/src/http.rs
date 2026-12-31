@@ -513,6 +513,9 @@ fn http_status(status: u16) -> String {
     format!("The server answered HTTP {status}.")
 }
 const LOGIN: &str = "The server answered HTTP 401 and needs a login.";
+/// The start's sentence when the connection to the server failed before
+/// any reply (refused, DNS, reset, TLS).
+const UNREACHABLE: &str = "Fiber could not reach the server. Check its `url`.";
 
 fn media_sentence(media: &str) -> String {
     format!("The server answered with media type `{media}`, not JSON or an event stream.")
@@ -752,7 +755,14 @@ fn exchange(
             // the server dying; the post reached no head, so the line
             // carries no status, headers time or body bytes.
             link.observe(start, None, None, posted, 0);
-            shared.gone_if_awaiting(id);
+            if is_init {
+                // The start never got a reply, so it says the server
+                // could not be reached, not that its reply was bad. The
+                // server still dies, as any refused connection does.
+                shared.fail_if_awaiting(id, Outcome::Http(UNREACHABLE.into()));
+            } else {
+                shared.gone_if_awaiting(id);
+            }
             return;
         }
     };
