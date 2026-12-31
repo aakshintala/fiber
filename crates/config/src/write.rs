@@ -553,13 +553,20 @@ fn layer_file(
 /// the table, since `keys` names no reason of its own. Only called with a
 /// notice in hand, so a known key that is not repository-settable was
 /// written to a repository, a global-only key was written to another layer,
-/// a person-files key was written outside the person's own files, and any
-/// other known key is repository-only.
+/// a person-files key was written outside the person's own files, a
+/// repository's role was given a credential (the one notice `walk` gives a
+/// repository-settable key), and any other known key is repository-only.
 fn refused_why(segments: &[String], source: &Source) -> &'static str {
     match keys::leaf(segments) {
         None => "this Fiber does not know it",
         Some(found) if !found.scope.repo() && matches!(source, Source::Repository(_)) => {
             "a repository may not set it"
+        }
+        Some(found)
+            if matches!(found.kind, keys::Kind::Role)
+                && matches!(source, Source::Repository(_)) =>
+        {
+            "a repository's role cannot name a credential"
         }
         Some(found) => match found.scope {
             keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
