@@ -2990,12 +2990,9 @@ impl App {
         }
     }
 
-    /// PageUp and PageDown move by the conversation height less one.
-    /// The input boundary owns the layout pass. While an opening pass
-    /// runs, the screen stays as it was, so the page is dropped.
     /// PageUp and PageDown on a question whose preview overflows move the
     /// preview a page of its visible rows; `false` when the key goes on
-    /// (`docs/tui.md`, "PageUp and PageDown move one screen").
+    /// (`docs/tui.md`, "Keys").
     pub(crate) fn scroll_panel_preview(&mut self, key: &Key) -> bool {
         let up = match key {
             Key::PageUp => true,
@@ -3014,6 +3011,9 @@ impl App {
         self.queue.scroll_preview(up, total, page)
     }
 
+    /// PageUp and PageDown move by the conversation height less one.
+    /// The input boundary owns the layout pass. While an opening pass
+    /// runs, the screen stays as it was, so the page is dropped.
     fn page_inner(&mut self, up: bool) {
         if self.pass_open() {
             return;
