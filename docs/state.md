@@ -145,7 +145,8 @@ so resuming from `docs/` or from another worktree just works. Outside git,
 only the exact launch directory counts.
 
 A resumed session keeps the workspace recorded on its `session_started`.
-Resuming from elsewhere never moves or narrows it. A moved repository or
+Resuming from elsewhere never moves or narrows it, headless or not: the resumed
+session runs there and reads its configuration there. A moved repository or
 directory leaves its old sessions under the old key.
 
 The session directory is unchanged from `docs/events.md`:

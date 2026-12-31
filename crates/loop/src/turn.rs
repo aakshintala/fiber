@@ -366,6 +366,9 @@ impl Loop {
         }
         self.skills.set_skill_on(self.lists_skills());
         let skills = self.skills.check();
+        if let Some(refresh) = self.commands_refresh.as_ref() {
+            (refresh.replace_skills)(skills.answer);
+        }
         // One pass's notices, grouped by code: the instruction files',
         // the skills', and the refreshed commands', so one pass raises
         // one notice per code (`docs/errors.md`, "Registry").
