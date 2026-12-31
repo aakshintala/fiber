@@ -178,6 +178,36 @@ impl Drop for StopGuard {
 }
 
 #[test]
+fn a_delegate_left_by_a_cascade_is_exported_and_deleted_by_its_own_id() {
+    let setup = setup();
+    let parent = session(&setup, ROOT, None);
+    let fork = session(&setup, FORK, Some(ROOT));
+    let delegate = session(&setup, MOVED, None);
+    let log = delegate.join("events.jsonl");
+    let mut first: Value = serde_json::from_str(&fs::read_to_string(&log).unwrap()).unwrap();
+    first["payload"]["parent"] = json!({"session_id": ROOT, "delegate_id": "j_1"});
+    fs::write(&log, format!("{first}\n")).unwrap();
+
+    let output = self::delete(&setup, &["--cascade", "--yes", ROOT]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!parent.exists() && !fork.exists() && delegate.exists());
+
+    let mut export = setup.fiber(&["sessions", "export", MOVED, "out"]);
+    export.current_dir(setup.workspace());
+    let output = run_to_exit(setup.deadline, "fiber sessions export", export);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(
+        fs::read_to_string(setup.workspace().join("out/events.jsonl")).unwrap(),
+        format!("{first}\n")
+    );
+
+    let output = self::delete(&setup, &["--yes", MOVED]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(!delegate.exists());
+    stop_hub(&setup);
+}
+
+#[test]
 fn a_delete_that_meets_an_exiting_hub_waits_and_starts_a_new_one() {
     let setup = setup();
     let dir = session(&setup, ROOT, None);

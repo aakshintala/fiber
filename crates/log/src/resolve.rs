@@ -97,11 +97,32 @@ pub fn resolve_removable(
 }
 
 /// Whether no project of `home` holds a directory for `parent`. A directory
-/// counts whether or not its log can be read.
+/// counts whether or not its log can be read. Only a confirmed absence is
+/// gone: a lookup that fails for any other reason leaves the parent existing,
+/// so nothing is deleted on a guess.
 fn parent_gone(home: &Path, parent: &str) -> bool {
-    SessionId::parse(parent)
-        .ok()
-        .is_none_or(|id| crate::find_session_dir(home, &id).is_none())
+    let absent = |error: &std::io::Error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        )
+    };
+    if SessionId::parse(parent).is_err() {
+        return true;
+    }
+    let mut projects = match std::fs::read_dir(home.join("projects")) {
+        Ok(projects) => projects,
+        Err(error) => return absent(&error),
+    };
+    projects.all(|project| {
+        let Ok(project) = project else {
+            return false;
+        };
+        match std::fs::symlink_metadata(project.path().join("sessions").join(parent)) {
+            Ok(found) => !found.is_dir(),
+            Err(error) => absent(&error),
+        }
+    })
 }
 
 fn select(
@@ -369,6 +390,15 @@ mod tests {
             Err(Error::Delegate { .. })
         ));
         fs::remove_dir(&stored).unwrap();
+        // A project that cannot be searched may hold the parent. A link to
+        // itself fails the lookup even for root.
+        let looped = home.join("projects/looped");
+        std::os::unix::fs::symlink(&looped, &looped).unwrap();
+        assert!(matches!(
+            resolve_removable(home, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
+        fs::remove_file(&looped).unwrap();
         assert_eq!(
             resolve_removable(home, &sessions, child, &|_| true)
                 .unwrap()
