@@ -17,6 +17,15 @@ use contract::shapes::Failure;
 use contract::{ErrorCode, SessionId, clock};
 use doors::failure;
 
+/// The doctor output in its two forms.
+pub struct DoctorText {
+    /// As `fiber doctor` prints it, for the saved file.
+    pub full: String,
+    /// Without credential labels or email addresses, for the issue link,
+    /// which is filed publicly.
+    pub public: String,
+}
+
 /// What the report writer reads: the version text, the directory the
 /// report lands in, the clock for the file stamp, and the doctor-output
 /// and diagnostics capturers. Tests inject stub capturers; both doors
@@ -29,7 +38,7 @@ pub struct ReportContext<'a> {
     /// The clock for the file stamp.
     pub clock: &'a dyn clock::Clock,
     /// The doctor output, or its capture failure.
-    pub doctor: &'a dyn Fn() -> Result<String, FeedbackError>,
+    pub doctor: &'a dyn Fn() -> Result<DoctorText, FeedbackError>,
     /// The diagnostics section for the selected session, or none.
     pub diagnostics: &'a dyn Fn(Option<&SessionId>) -> String,
     /// The screen's captured frame shapes, oldest first: the ring's
@@ -580,8 +589,8 @@ fn shapes_section(frames: &[FrameShape]) -> String {
 }
 
 /// Builds the report in memory, writes it once, and returns its path
-/// with the issue link. The link carries the report without its
-/// Diagnostics, which only the file holds. The file is
+/// with the issue link. The link carries the report with the public doctor
+/// text and without its Diagnostics, which only the file holds. The file is
 /// `fiber-feedback-<ms>.md` in the context's directory, bumped with `-2`,
 /// `-3` while the name exists, so a same-millisecond rerun never
 /// overwrites. A write failure removes any partial file and writes
@@ -596,16 +605,13 @@ pub fn write(
         return Err(FeedbackError::EmptyDescription);
     }
     let doctor = (ctx.doctor)()?;
-    let report = build_report(
-        ctx.version,
-        &platform(),
-        install_method(ctx.version, option_env!("FIBER_RELEASE_BUILD").is_some()),
-        description,
-        &doctor,
-    );
-    let (link, attach) = issue_link(&title(description), &report, description);
+    let platform = platform();
+    let install = install_method(ctx.version, option_env!("FIBER_RELEASE_BUILD").is_some());
+    let build = |doctor: &str| build_report(ctx.version, &platform, install, description, doctor);
+    let (link, attach) = issue_link(&title(description), &build(&doctor.public), description);
     let report = format!(
-        "{report}\n{}{}",
+        "{}\n{}{}",
+        build(&doctor.full),
         (ctx.diagnostics)(session),
         shapes_section(ctx.frames)
     );

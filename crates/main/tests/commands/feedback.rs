@@ -182,6 +182,42 @@ fn feedback_by_argument_writes_the_report_and_prints_the_link() {
 }
 
 #[test]
+fn feedback_link_carries_no_credential_label() {
+    let setup = Setup::new();
+    let credentials = setup.home().join("credentials/fake");
+    fs::create_dir_all(&credentials).unwrap();
+    for label in ["alice@example.com", "work-acme"] {
+        fs::write(credentials.join(label), "stored credential").unwrap();
+    }
+    let output = run(
+        &setup,
+        "feedback with stored labels",
+        &["feedback", "the sound stopped"],
+        None,
+        None,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&output)
+    );
+    let saved = fs::read_to_string(report_path(&output)).unwrap();
+    let link = stdout_text(&output).lines().nth(1).unwrap().to_owned();
+    assert!(link.contains("%23%23%20Doctor"), "full report: {link}");
+    for (label, encoded) in [
+        ("alice@example.com", "alice%40example.com"),
+        ("work-acme", "work-acme"),
+    ] {
+        assert!(saved.contains(label), "saved file: {saved}");
+        assert!(
+            !link.contains(encoded),
+            "the public link names the account: {link}"
+        );
+    }
+}
+
+#[test]
 fn feedback_by_stdin_with_trailing_dash_writes_the_same_report() {
     let setup = Setup::new();
     home_with_session_marker(&setup);
@@ -723,7 +759,12 @@ fn seeded_shapes_section_parses_back_to_the_seed() {
         version: "0.3.0 (abc123)",
         cwd: root.path(),
         clock: clock.as_ref(),
-        doctor: &|| Ok("doctor".to_owned()),
+        doctor: &|| {
+            Ok(cli::DoctorText {
+                full: "doctor".to_owned(),
+                public: "doctor".to_owned(),
+            })
+        },
         diagnostics: &|_| String::new(),
         frames: &seed,
     };
