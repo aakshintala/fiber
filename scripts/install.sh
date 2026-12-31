@@ -155,12 +155,26 @@ ask() {
 }
 
 # The install directory: a flag answers it, a terminal is asked with the
-# default offered, and anything else keeps the default.
+# default offered, and anything else keeps the default. An empty answer,
+# also what end of input gives, or a yes keeps it. Any other answer must be
+# a full path, after a leading `~` is expanded, or it is asked again.
 if [ -z "$dir" ] && [ "$tty" = yes ]; then
-  answer=$(ask "install to [$dest]:")
-  if [ -n "$answer" ]; then
-    dest=$answer
-  fi
+  while :; do
+    answer=$(ask "Install directory (press Return for $dest, or type a full path):")
+    case $answer in
+      '~' | '~/'*)
+        if [ -n "${HOME:-}" ]; then answer=$HOME${answer#"~"}; fi
+        ;;
+    esac
+    case $answer in
+      '' | y | Y | yes) break ;;
+      /*)
+        dest=$answer
+        break
+        ;;
+    esac
+    printf 'fiber: %s is not a full path. Type one that starts with /.\n' "$answer" >&2
+  done
 fi
 
 if [ -n "$version" ]; then

@@ -256,7 +256,8 @@ impl SetupExt for Setup {
     /// Runs install.sh with stdio on a new pseudo-terminal the child
     /// controls, answering each question once its prompt arrives:
     /// `/dev/tty` opens, so the directory and `PATH` questions are
-    /// asked. Returns the exit and everything the run printed.
+    /// asked. The last of `answers` goes to the `PATH` question and each
+    /// one before it to the directory question, asked again. Returns the exit and everything the run printed.
     #[track_caller]
     fn install_on_tty(
         &self,
@@ -265,12 +266,9 @@ impl SetupExt for Setup {
         env: &[(&str, &str)],
         answers: &[&str],
     ) -> (Option<i32>, String) {
-        const PROMPTS: [&str; 2] = ["install to [", "to PATH in"];
-        assert_eq!(
-            answers.len(),
-            PROMPTS.len(),
-            "one answer per question install.sh asks on a terminal"
-        );
+        assert!(answers.len() >= 2, "a directory answer and a PATH answer");
+        let mut prompts = vec!["Install directory ("; answers.len() - 1];
+        prompts.push("to PATH in");
         let terminal = support::pty::open(120, 32);
         let slave = terminal.terminal;
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh");
@@ -316,9 +314,10 @@ impl SetupExt for Setup {
         let mut seen = Vec::new();
         // Each answer is typed only after its prompt arrives: pasted
         // input must not precede the read.
-        for (prompt, answer) in PROMPTS.iter().zip(answers.iter()) {
+        let mut answered = 0;
+        for (prompt, answer) in prompts.iter().zip(answers.iter()) {
             loop {
-                if contains(&seen, prompt) {
+                if contains(&seen[answered..], prompt) {
                     break;
                 }
                 match self.deadline.recv(&chunks) {
@@ -326,6 +325,7 @@ impl SetupExt for Setup {
                     Err(_) => panic!("waited until the deadline for the {prompt} prompt"),
                 }
             }
+            answered = seen.len();
             let line = format!("{answer}\n");
             writer = support::bounded(
                 self.deadline,
@@ -1204,7 +1204,7 @@ fn the_terminal_answers_put_the_binary_where_typed_and_path_on_the_line() {
         );
         assert_eq!(code, Some(0), "{text}");
         assert!(
-            text.find("install to [").unwrap() < text.find("to PATH in").unwrap(),
+            text.find("Install directory (").unwrap() < text.find("to PATH in").unwrap(),
             "{text}"
         );
     }
@@ -1240,13 +1240,25 @@ fn answering_no_to_path_prints_the_line_to_add() {
 fn answering_y_to_the_directory_question_keeps_the_default() {
     let setup = Setup::new_with_stub_version("0.0.9");
     setup.publish("latest/download", &TARGETS);
+    let (code, text) =
+        setup.install_on_tty(&LINUX_X86_64, &[], &[("SHELL", "/bin/zsh")], &["y", "n"]);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!setup.path("y").exists(), "{text}");
+    setup.assert_installed(&setup.dest());
+}
+
+#[test]
+fn a_relative_directory_is_asked_again_and_a_tilde_one_lands_under_home() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
     let (code, text) = setup.install_on_tty(
         &LINUX_X86_64,
         &[],
         &[("SHELL", "/bin/zsh")],
-        &["y", "n"],
+        &["relative", "~/bin", "n"],
     );
     assert_eq!(code, Some(0), "{text}");
-    assert!(!setup.path("y").exists(), "{text}");
-    setup.assert_installed(&setup.dest());
+    assert!(!setup.path("relative").exists(), "{text}");
+    assert!(!setup.path("~").exists(), "{text}");
+    setup.assert_installed(&setup.path("home/bin"));
 }

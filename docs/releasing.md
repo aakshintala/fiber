@@ -338,7 +338,11 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
    renames `fiber-keeper` first and `fiber` last. The pair is not an atomic
    filesystem operation.
 5. installs to the directory the person picks, offered as
-   `$FIBER_INSTALL_DIR`, or `~/.local/bin` if that is unset. A directory
+   `$FIBER_INSTALL_DIR`, or `~/.local/bin` if that is unset. The question
+   says that Return accepts the offered directory; `y`, `Y`, `yes` and end of
+   input accept it too. A typed `~` or `~/...` means under `$HOME`. Any other
+   answer that is not a full path creates nothing and is asked again. A
+   directory
    already on `PATH` needs no change. Otherwise, for `zsh`, `bash` or
    `fish`, `--path` appends one line to the login shell's startup file
    (`~/.zshrc`, `~/.bashrc`, or `fish_add_path` in
