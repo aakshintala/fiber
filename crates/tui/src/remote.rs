@@ -124,7 +124,7 @@ impl Remote {
         Err(decode::io_error("workspace"))
     }
     /// The client's own rows, read from its global file with its own
-    /// `--set` overrides. Asks the hub nothing, so it answers before the
+    /// `-c` overrides. Asks the hub nothing, so it answers before the
     /// link is up.
     pub(crate) fn client_settings(
         &self,

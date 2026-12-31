@@ -4701,13 +4701,28 @@ fn reading_the_editor_before_the_link_is_up_says_nothing() {
 #[test]
 fn a_remote_terminal_reads_the_clients_editor_before_the_link_is_up() {
     let router = crate::remote::Router::new();
+    let client = fake_with_text("tui.editor");
     let remote = Arc::new(crate::remote::Remote::new(
-        fake_with_text("tui.editor"),
+        Arc::clone(&client) as Arc<dyn Configure>,
         "/client".into(),
         router,
     ));
     let mut app = App::new(None);
     app.set_configure(Arc::clone(&remote) as Arc<dyn Configure>);
     app.set_remote(remote);
+    app.launch_overrides = ["tui.editor=first", "model=hub/m", "tui.editor=last"]
+        .map(str::to_owned)
+        .to_vec();
     assert_eq!(app.editor_setting().as_deref(), Some("vim"));
+    // The client's own `-c` values reach its file read, in order.
+    assert_eq!(
+        *client
+            .settings_queries
+            .lock()
+            .expect("fixture queries mutex"),
+        vec![(
+            std::path::PathBuf::from("/client"),
+            vec!["tui.editor=first".to_owned(), "tui.editor=last".to_owned()],
+        )]
+    );
 }
