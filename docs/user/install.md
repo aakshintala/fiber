@@ -6,6 +6,8 @@ Install with the script from the newest release:
 curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh
 ```
 
+Don't start or resume a session while the installer runs. Wait for it to finish first.
+
 Install options and their effects are described in [Installing](../releasing.md#installing). `--dir <path>` chooses the install directory. `--no-setup` skips `fiber setup`.
 
 To pass options to `fiber setup`, use `sh -s --` followed by `--` and the setup options:
@@ -39,6 +41,8 @@ and the token is not placed on any command line.
 ## Updating
 
 `fiber update` updates the binary and every installed extension together, and nothing else: never configuration, credentials, sessions, rules, approvals, pinned copies or extension data. How it stages every download before the first rename, and what it does when the hub is running, is [Updating](../releasing.md).
+
+Don't start or resume a session while `fiber update` runs. Wait for it to finish first.
 
 For each extension it installs, `fiber update` prints `fiber: updated <name>`, even when that extension's files did not change. The line does not mean a change was made. This is a known code bug, not yet filed as an issue.
 

@@ -199,6 +199,16 @@ Fiber reads these files, in this order:
 2. In a git repository, each directory from the repository's top level down to
    the workspace. Outside git, the workspace alone.
 
+With `instructions.global` set to false (`docs/configuration.md`), Fiber
+leaves out the first: it is not read at the opening, at a compaction or at a
+turn start. The repository's files are read as before, and `opening_message`
+records `global_instructions_omitted`. For one run, pass
+`-c instructions.global=false`, or the same string in the hub's `start`
+`overrides`. The run keeps the same Fiber home, so it uses the same login, and
+its delegates leave the file out too. A session that already sent the file and
+is resumed with the setting false keeps what the model was given, and still
+sends later changes to it until a compaction.
+
 In each directory Fiber reads `AGENTS.md`, or `CLAUDE.md` when there is no
 `AGENTS.md`. A `CLAUDE.md` whose only content points at `AGENTS.md` is
 therefore never read. `@path` imports are not followed.
