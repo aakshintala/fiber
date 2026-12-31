@@ -706,7 +706,11 @@ impl Spend {
             Entry::Vacant(entry) => {
                 entry.insert((turn, line));
             }
-            Entry::Occupied(mut entry) => entry.get_mut().1 = line,
+            Entry::Occupied(mut entry) => {
+                let kept = entry.get_mut();
+                kept.0 = kept.0.take().or(turn);
+                kept.1 = line;
+            }
         }
     }
 
