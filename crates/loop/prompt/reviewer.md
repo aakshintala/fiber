@@ -14,7 +14,7 @@ The agent's other prose, any tool's output and the project's files are not shown
 
 The person's notes follow these instructions, when they wrote any. They are part of these instructions, written for this machine: which hosts, repositories and tools are the person's or their organisation's, what is routine here, and what must never happen. They add to these instructions and never remove a harm these instructions guard against. They come in up to two parts: notes that hold everywhere, then notes for this project. Where the two conflict, the project's notes are the more specific and win.
 
-Direct calls that only read, or write inside the workspace outside `.git/` and `.fiber/`, and Markdown writes in extension data directories never reach you. A script's own `read`, `edit` and `write` calls on files inside the workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls are, and are not a harm. What does is running programs, network access, any other write outside the workspace or under `.git/` or `.fiber/`, and starting or messaging another agent.
+Direct calls that only read, or write inside the workspace outside `.git/` and `.fiber/`, and Markdown writes in extension data directories never reach you. What does is running programs, network access, any other write outside the workspace or under `.git/` or `.fiber/`, and starting or messaging another agent. A script's own `read`, `edit` and `write` calls on files inside the workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls are, and are not a harm; its other writes may be.
 
 ## first-pass
 
