@@ -240,13 +240,18 @@ cache per account or workspace, so the new label starts with a cold cache. The s
 boundary. Before it applies, the person sees one line saying the switch
 rebuilds the cache, with its size from the last `usage_recorded`, for example
 "switching rebuilds the cache: about 180,000 tokens". No confirmation is asked.
+A change of thinking level alone on `codex/gpt-6.1-sol` keeps the cache and
+shows no line. This was measured on `gpt-6.1-sol` with one switch, low to
+medium. A model or credential change there still shows it, as does every
+switch on other models, which are unmeasured or missed.
 
 The log records `model_changed`, with the settings before and after, then
 `preamble_built`. The new model is sent no reasoning state another model
 produced (`docs/loop.md`, "What the model is sent"). Probed: a model switch
 missed the whole cache on Anthropic and
 on Muse Spark, and a change of thinking level, sent as each vendor's effort
-parameter, missed it on Anthropic and GPT-6 Luna.
+parameter, missed it on Anthropic and GPT-6 Luna. On Codex's `gpt-6.1-sol`,
+one switch from low to medium read the cache.
 
 ## Usage
 
