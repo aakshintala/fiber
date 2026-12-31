@@ -1901,11 +1901,12 @@ The summary line is one row, whatever runs: "● " dim, then the kinds in a
 fixed order, each clause dim, "<verb> N <noun>" or, where the table below
 says so, "<verb> once" and "<verb> N times": read files, searched patterns,
 listed directories, edited files, wrote files, ran commands, started
-delegates, checked jobs, asked questions, fetched pages, searched the web,
-loaded skills, looked up tools, messaged delegates, messaged sessions,
+delegates, looked up models, checked jobs, asked questions, fetched pages,
+searched the web, loaded skills, looked up tools, messaged delegates, messaged sessions,
 looked at sessions, saved reviewer notes, called tools. The first word is
 capitalised. Read, edited and written files count distinct paths, and asked
-questions count questions, not calls. `delegate_models` counts as a delegate, and
+questions count questions, not calls. `delegate_models` starts no delegate, so it
+is its own clause, looked up models, and its ledger kind word is `delegate`.
 `compact`, `name_session`, `session_list` and `session_search` count as
 one kind, looked at sessions, and `reviewer_notes_save` is its own, saved
 reviewer notes. An edit's totals follow it, "+N" in
@@ -1959,7 +1960,7 @@ fails when it differs from the code.
 | `ask_user` | ask | asked N questions | asked 1 question |
 | `delegate_fork` | delegate | started N delegates | started 1 delegate |
 | `delegate_message` | message | messaged delegates N times | messaged delegates once |
-| `delegate_models` | delegate | started N delegates | started 1 delegate |
+| `delegate_models` | delegate | looked up models N times | looked up models once |
 | `delegate_spawn` | delegate | started N delegates | started 1 delegate |
 | `edit` | edit | edited N files | edited 1 file |
 | `compact` | session | looked at sessions N times | looked at sessions once |

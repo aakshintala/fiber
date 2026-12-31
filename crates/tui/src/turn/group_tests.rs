@@ -3558,7 +3558,7 @@ fn the_card_entry_carries_the_opened_detail() {
 }
 
 /// Each built-in counts under its own kind: the four session tools
-/// share one count and `delegate_models` counts as a delegate.
+/// share one count and `delegate_models` counts apart from delegates.
 #[test]
 fn kinds_count_each_built_in_under_its_own_field() {
     let call = |id: usize, name: &str, arguments: serde_json::Value| Call {
@@ -3600,7 +3600,8 @@ fn kinds_count_each_built_in_under_its_own_field() {
     assert_eq!(kinds.messaged_delegates, 1);
     assert_eq!(kinds.messaged_sessions, 1);
     assert_eq!(kinds.sessions, 4);
-    assert_eq!(kinds.delegates, 1);
+    assert_eq!(kinds.delegates, 0);
+    assert_eq!(kinds.model_lookups, 1);
     assert_eq!(kinds.asked, 1);
     assert_eq!(kinds.called, 0);
 }
@@ -3626,7 +3627,14 @@ fn delegate_models_does_not_count_as_a_started_delegate() {
         }],
         ..Group::default()
     };
-    assert_eq!(group.kinds().delegates, 1);
+    let kinds = group.kinds();
+    assert_eq!(kinds.delegates, 1);
+    let summary: String = kinds
+        .summary()
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(summary, "Started 1 delegate, looked up models once");
 }
 
 /// The one-call group the mark's width tests draw.
