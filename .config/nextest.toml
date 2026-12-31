@@ -14,6 +14,14 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 [profile.mutants]
 fail-fast = { max-fail = 1, terminate = "immediate" }
 
+# guardian.rs close_all_but replaced by (), or `>=` by `<` in it: a confined
+# spawn then blocks, so tests that spawn one hang. Run the test that fails on
+# it first, before they fill every slot for the 120 s mutant timeout. This stays above
+# the unit-test override: nextest takes a setting from the first match.
+[[profile.mutants.overrides]]
+filter = 'test(=shell::command::keeper_lock_tests::the_spawn_returns_while_the_confined_command_still_runs)'
+priority = 100
+
 # Run in-source unit tests first so they catch mutants before integration
 # binaries spend time on their longer waits (docs/testing/mutants.md,
 # "Proving a test bites").
@@ -25,13 +33,6 @@ priority = 99
 # test before other unit tests consume the mutant's 120 s timeout.
 [[profile.mutants.overrides]]
 filter = 'test(=remote::tests::delete_stored_carries_selection_note_separately)'
-priority = 100
-
-# guardian.rs close_all_but replaced by (), or `>=` by `<` in it: a confined
-# spawn then blocks, so tests that spawn one hang. Run the test that fails on
-# it first, before they fill every slot for the 120 s mutant timeout.
-[[profile.mutants.overrides]]
-filter = 'test(=shell::command::keeper_lock_tests::the_spawn_returns_while_the_confined_command_still_runs)'
 priority = 100
 
 # continue_session.rs:46:5 replace session_continues -> i32 with 1.
