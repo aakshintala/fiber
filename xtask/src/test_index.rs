@@ -64,6 +64,9 @@ impl TestIndex {
             .and_then(Value::as_object)
             .ok_or("nextest list: no rust-suites")?;
         let mut index = Self::default();
+        let mut compiled = Vec::new();
+        // The unit-test binaries that list each (package, test name).
+        let mut unit_binaries = BTreeMap::<(String, String), Vec<String>>::new();
         for suite in suites.values() {
             let package = text_field(suite, "package-name");
             let binary_id = text_field(suite, "binary-id");
@@ -84,6 +87,22 @@ impl TestIndex {
                 .map_err(|error| format!("{}: {error}", dep_info.display()))?;
             let sources = dep_info_sources(root, &dep_info, &dep_info_text)?;
             let tests = listed_tests(suite, package, binary_id, kind);
+            for test in tests.iter().filter(|test| test.unit) {
+                unit_binaries
+                    .entry((test.package.clone(), test.name.clone()))
+                    .or_default()
+                    .push(binary_id.to_owned());
+            }
+            compiled.push((sources, tests));
+        }
+        for (sources, mut tests) in compiled {
+            for test in tests.iter_mut().filter(|test| test.unit) {
+                if let Some(ids) = unit_binaries.get(&(test.package.clone(), test.name.clone()))
+                    && ids.len() > 1
+                {
+                    test.shared_by.clone_from(ids);
+                }
+            }
             let binary = TestBinary { tests };
             for source in sources {
                 let binaries = index.by_source.entry(source).or_default();
@@ -149,6 +168,7 @@ fn listed_tests(suite: &Value, package: &str, binary_id: &str, kind: &str) -> Ve
             binary: (!unit).then(|| binary_id.to_owned()),
             name: name.clone(),
             unit,
+            shared_by: Vec::new(),
         };
         if !tests.contains(&test) {
             tests.push(test);

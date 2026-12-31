@@ -32,6 +32,7 @@ fn binary_test() -> TestRef {
         binary: Some("main::completion".to_owned()),
         name: "bash::registers".to_owned(),
         unit: false,
+        shared_by: Vec::new(),
     }
 }
 
@@ -41,6 +42,7 @@ fn unit_test() -> TestRef {
         binary: None,
         name: "writer::tests::flushes_on_drop".to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     }
 }
 
@@ -372,18 +374,21 @@ fn stress_plan_emits_one_test_line_per_distinct_test() {
             binary: None,
             name: "hub_start::tests::starts".to_owned(),
             unit: false,
+            shared_by: Vec::new(),
         },
         TestRef {
             package: "main".to_owned(),
             binary: None,
             name: "hub_start::tests::offers".to_owned(),
             unit: false,
+            shared_by: Vec::new(),
         },
         TestRef {
             package: "main".to_owned(),
             binary: None,
             name: "hub_start::tests::offers".to_owned(),
             unit: true,
+            shared_by: Vec::new(),
         },
     ];
     assert_eq!(
@@ -705,6 +710,7 @@ fn large_stress_filter() -> String {
             binary: Some("xtask::stress".to_owned()),
             name: format!("stress_case_{index:04}"),
             unit: false,
+            shared_by: Vec::new(),
         })
         .collect::<Vec<_>>();
     filter(&tests)

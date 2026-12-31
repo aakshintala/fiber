@@ -193,13 +193,19 @@ pub(crate) fn touched_retries(list: &str, touched: &[TestRef]) -> Vec<String> {
     failures
 }
 
-/// One sorted `test` line per distinct planned test.
+/// One sorted `test` line per planned test instance: stress-check compares
+/// these with the instances nextest runs.
 fn plan_test_lines(touched: &[TestRef]) -> Vec<String> {
     let mut lines: Vec<String> = touched
         .iter()
-        .map(|test| {
-            let id = test.binary.as_deref().unwrap_or(&test.package);
-            format!("test\t{id} {}", test.name)
+        .flat_map(|test| {
+            let ids = if test.shared_by.is_empty() {
+                vec![test.binary.as_deref().unwrap_or(&test.package)]
+            } else {
+                test.shared_by.iter().map(String::as_str).collect()
+            };
+            ids.into_iter()
+                .map(|id| format!("test\t{id} {}", test.name))
         })
         .collect();
     lines.sort();

@@ -591,7 +591,9 @@ plan, named in the job output and not stressed. It still runs in the
 macOS leg on the backstop. A plan left empty by that intersection skips
 the run. A run whose
 filter matches no test, or whose iteration runs a different number of tests
-than the plan names, fails the job. The count is read from the linked issue's
+than the plan names, fails the job. The plan names one test per instance:
+a unit test that more than one `lib` or `bin` binary of its package lists is
+named once for each. The count is read from the linked issue's
 labels, which decide whether the pull request fixes a flaky test. Which tests
 run 100 times is decided by the names: each test the linked flake issue names
 runs 100 times and every other selected test runs 30; when the issue names no
