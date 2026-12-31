@@ -40,6 +40,7 @@ impl Track {
             clicks: Vec::new(),
             scopes: Vec::new(),
             spin: None,
+            wall: None,
             anim: None,
         });
     }
