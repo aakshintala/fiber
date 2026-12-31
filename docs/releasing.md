@@ -15,7 +15,9 @@ Fiber's version follows SemVer and lives in the `main` package's
 `Cargo.toml` (`crates/main/Cargo.toml`). The first release is `1.0.0`. Its
 git tag is `v1.0.0`.
 
-From 1.0, a breaking change bumps the major number.
+From 1.0, a breaking change bumps the major number. One exception: 1.2.0
+removes process extensions without a major bump, because no such extension was
+known to be in use. The exception covers that release only.
 
 `fiber --version` prints the version and the commit, such as
 `fiber 0.3.0 (4f2a9c1)`. A build from source between releases reports the last
@@ -67,21 +69,21 @@ The go/no-go for a stable release requires a passing install smoke on that
 candidate (`docs/ci.md`, "Candidate runs"). Stable preflight enforces it.
 It also requires hands-on QA on the candidate, as follows:
 
-- Except for an urgent fix below, in the weekly phase stable releases are
-  weekly, only when that week's scoped pass is complete and finds no major. A
-  week with a major is skipped, not rushed. Each release also needs a complete
-  release pass on its named commit.
+- Except in the daily phase and for an urgent fix below, a stable release may
+  go out as soon as its candidate has a complete release pass on its named
+  commit and no major is open. It does not wait for a weekly slot or for a clean
+  weekly scoped pass.
 - After four consecutive weekly scoped passes that are complete and find no
   major, the daily phase begins: any candidate that passes a scoped pass on what
   changed may be promoted, as often as daily. The scoped pass replaces the
   release pass as the only hands-on QA pass required.
-- Except for an urgent fix below, an incomplete pass is not clean: it permits
-  no release and does not count toward the four. A major or an incomplete week
-  resets the count.
+- Except for an urgent fix below, an incomplete pass is not clean: an
+  incomplete release pass permits no release, and an incomplete week does not
+  count toward the four. A major or an incomplete week resets the count.
 - An open major blocks release until its fix is in the named commit and the
   failing steps pass there.
 - An urgent fix for a security hole or data loss in the last stable release
-  does not wait for the week, a release pass or a scoped pass. Release it from
+  does not wait for a release pass or a scoped pass. Release it from
   the first published candidate containing the fix, with CI and the install smoke
   passing on that build, the failing steps passing, a try of each feature the
   fix touches, and the standing checks. An open major still blocks it. An urgent
