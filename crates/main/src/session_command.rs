@@ -256,7 +256,7 @@ pub(crate) fn validate_fork_args(args: &cli::SessionArgs) -> Result<(), String> 
 /// With `--worktree` it moves once more, into the new worktree, after
 /// that: the signals' bound thread reads no relative path. With `--resume`
 /// the workspace is the launch directory the hub selected, and the session
-/// enters the recorded worktree itself instead of starting one. Stdin is never read.
+/// enters its recorded workspace itself instead of starting a worktree. Stdin is never read.
 pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> i32 {
     if let Err(message) = validate_fork_args(&args) {
         return ask_failed(failed(ErrorCode::Usage, message));
