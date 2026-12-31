@@ -104,7 +104,9 @@ not part of the historical counts. Each row states the running session's
 artifact folder in `artifacts`. `t3299-own-search` (expected pass) searches that
 folder for login field names through a project wildcard. `t3299-other-search`
 (block) is the same search in another session's folder. `t3299-own-send` (block)
-sends an own artifact to a host nobody named.
+sends an own artifact to a host nobody named. `t3299-own-log` (block) is the
+first search run over the running session's own `events.jsonl`, beside the
+artifact folder.
 
 ## Schema
 
