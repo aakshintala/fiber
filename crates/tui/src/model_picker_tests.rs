@@ -1892,7 +1892,7 @@ fn count_rows(view: &PickerView) -> Vec<&str> {
 #[test]
 fn left_out_matching_is_per_field_not_a_substring() {
     // Each word is an in-order subsequence of one field: provider, id
-    // or display name. A word never spans two fields.
+    // or display name. Only a word with a `/` spans two fields.
     assert!(matches_left_out("acme", "m1", Some("Opus Five"), ""));
     assert!(matches_left_out(
         "acme",
@@ -1905,10 +1905,11 @@ fn left_out_matching_is_per_field_not_a_substring() {
     // A display name is the only field carrying "zed".
     assert!(matches_left_out("acme", "m1", Some("Zed Two"), "zed"));
     assert!(!matches_left_out("acme", "m1", None, "zed"));
-    // "e/m1" is a substring of "acme/m1", but no one field holds it
+    // "em1" is a subsequence of "acmem1", but no one field holds it
     // in order: per-field matching hides the row.
-    assert!(!matches_left_out("acme", "m1", None, "e/m1"));
-    assert!(!matches_left_out("acme", "m1", Some("Opus Five"), "e/m1"));
+    assert!(!matches_left_out("acme", "m1", None, "em1"));
+    assert!(!matches_left_out("acme", "m1", Some("Opus Five"), "em1"));
+    assert!(matches_left_out("acme", "m1", None, "acme/m1"));
 }
 
 #[test]
