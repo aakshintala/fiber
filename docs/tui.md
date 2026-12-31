@@ -1076,7 +1076,10 @@ install still running.
   subscription · nothing billed", "nothing on subscription" or "nothing
   billed · nothing on subscription". A zero in a kept column reads "–". An
   unknown billed cost reads "unknown" dim; totals with unknown rows show the
-  known sum plus dim " + unknown". A bold total row follows a `rule` line,
+  known sum plus dim " + unknown". On a 60-column screen a table with both
+  cost columns cuts its right edge: the label column narrows first, and the
+  subscription column is still cut, its heading drawn as "sub" and its values
+  not drawn, with no mark. A bold total row follows a `rule` line,
   except for a one-row table, and blank rows separate sections. Selection uses
   the shared list style. Enter on a turn row closes the view and scrolls to
   that turn's start (turns start at 1); Enter elsewhere does nothing, and a

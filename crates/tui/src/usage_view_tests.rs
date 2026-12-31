@@ -963,3 +963,29 @@ fn subcent_costs_and_budgets_match_documentation() {
         "sub-cent budget and remaining amount are visible: {shown}"
     );
 }
+
+#[test]
+fn at_sixty_columns_the_subscription_column_is_cut_as_the_doc_says() {
+    // Both cost columns at 60 columns: the subscription column is cut
+    // at the right edge, its heading drawn as "sub" and its values not
+    // drawn (`docs/tui.md`, "Swapped views").
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.recorded(
+        Some(turn("t1")),
+        recorded("g1", "anthropic/claude-x", 1_234, Some(0.42), None),
+    );
+    let mut call = recorded("g2", "anthropic/claude-sub", 1_234, Some(0.10), None);
+    call.subscription = Some(true);
+    fold.recorded(Some(turn("t1")), call);
+    let frame = frame(&fold, Some(5.0), List::default());
+    let area = Rect::new(0, 0, 60, 24);
+    let (buffer, _) = render_screen(&frame, area);
+    let shown = screen_text(&buffer, area);
+    let heading = shown
+        .lines()
+        .find(|line| line.contains("billed"))
+        .unwrap_or_else(|| panic!("a heading row: {shown}"));
+    assert!(heading.ends_with("billed sub"), "{heading:?}");
+    assert!(!shown.contains("$0.10"), "{shown}");
+}
