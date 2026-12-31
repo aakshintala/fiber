@@ -1431,3 +1431,48 @@ fn a_resumed_session_re_asks_the_projects_exited_count() {
     );
     assert_eq!(list_shapes(&app), ["section w", "row", "head 1", "row"]);
 }
+
+#[test]
+fn a_resumed_unloaded_session_re_asks_the_projects_exited_count() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    // Three exited sessions: the hub counts all three, but the first page
+    // holds two, so the third is unloaded (`docs/tui.md`, "The session list").
+    let loaded = json!([
+        exited_in("s_aaaaaaaaaaaaaaaa", "one", "/w", "-w"),
+        exited_in("s_bbbbbbbbbbbbbbbb", "two", "/w", "-w"),
+    ]);
+    let asks = answer_value(&mut app, &recent, json!({"sessions": loaded, "total": 3}));
+    let scoped = asks.iter().find(|line| !is_archived(line)).unwrap();
+    answer_value(
+        &mut app,
+        line_id(scoped),
+        json!({"sessions": loaded, "total": 3}),
+    );
+    assert_eq!(
+        list_shapes(&app),
+        ["section w", "head 3", "row", "row", "more 1"]
+    );
+    // The unloaded one is resumed: its live status arrives, for an id
+    // the terminal has never seen.
+    let sent = commands(app.on_line(status("s_cccccccccccccccc")));
+    let again: Vec<&Value> = sent
+        .iter()
+        .filter(|line| line["command"] == "recent" && !is_archived(line))
+        .collect();
+    assert_eq!(
+        again.len(),
+        1,
+        "home drew {:?}, sent {sent:?}",
+        list_shapes(&app)
+    );
+    answer_value(
+        &mut app,
+        line_id(again[0]),
+        json!({"sessions": loaded, "total": 2}),
+    );
+    assert_eq!(
+        list_shapes(&app),
+        ["section w", "row", "head 2", "row", "row"]
+    );
+}
