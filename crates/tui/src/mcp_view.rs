@@ -10,14 +10,22 @@ use std::time::Instant;
 
 use contract::events::{McpServerLayer, McpServerRow, McpServerState};
 
-use crate::format::{cut, width};
+use crate::format::{cut, width, wrap_joined};
 use crate::keys::Key;
+use crate::rows::Join;
 use crate::settings_view::{Act, Ctx};
 use crate::swapped::{Frame, Ink, List, Spot, rows_height};
 use crate::theme::Role;
 
 /// A server name's column.
 const NAME: usize = 18;
+
+/// The columns the frame's body keeps free: two on each side of the text.
+const INSET: usize = 4;
+
+/// One display line of the frame: its cells, and how it joins the line
+/// before.
+type Line = (Vec<(String, Option<Spot>, Ink)>, Join);
 
 /// The last row: per-tool switches stay in `/tools`.
 const NOTE: &str = "Per-tool on/off switches stay in `/tools`.";
@@ -62,8 +70,9 @@ pub(crate) struct Mcp {
     /// When to query again for a pending login's URL: the hub learns it
     /// after the login starts and sends no event.
     poll: Option<Instant>,
-    /// The answering view's width: the login URL is cut to fit it, as
-    /// the frame has no width to cut by.
+    /// The answering view's width: the login URL is cut to fit it, and
+    /// wraps beneath its row when the cut leaves part of it out, as the
+    /// frame has no width to cut by.
     columns: usize,
     list: List,
     /// What the last action said, shown below the rows.
@@ -164,8 +173,11 @@ impl Mcp {
         match spot {
             Spot::Close => Act::Close,
             Spot::Row(at) => {
+                // The display line clicked: a wrapped URL line selects
+                // the server it belongs to.
                 let shown = self.shown(ctx);
-                self.list.select(at, self.len(), shown);
+                let logical = self.lines().logical_of(at);
+                self.list.select(logical, self.len(), shown);
                 self.enter()
             }
             Spot::Esc
@@ -257,15 +269,36 @@ impl Mcp {
         true
     }
 
+    /// The frame's display lines: each server's row and any wrapped login
+    /// URL beneath it, then the note naming where the per-tool switches
+    /// stay. The selection and scroll are rows of `self.list`; the frame
+    /// draws them at the lines those rows start on.
+    fn lines(&self) -> Lines {
+        let mut lines = Lines::default();
+        for row in &self.servers {
+            lines.starts.push(lines.rows.len());
+            for (cells, join) in self.server_lines(row) {
+                lines.rows.push(cells);
+                lines.joins.push(join);
+            }
+        }
+        lines.starts.push(lines.rows.len());
+        lines
+            .rows
+            .push(vec![(format!("  {NOTE}"), None, Ink::Muted)]);
+        lines.joins.push(Join::Break);
+        lines
+    }
+
     /// The frame to draw: server rows sorted by name, then the note
     /// naming where the per-tool switches stay.
     pub(crate) fn frame(&self, _usage: Option<u64>) -> Frame {
-        let mut rows: Vec<Vec<(String, Option<Spot>, Ink)>> = self
-            .servers
-            .iter()
-            .map(|row| self.server_cells(row))
-            .collect();
-        rows.push(vec![(format!("  {NOTE}"), None, Ink::Muted)]);
+        let lines = self.lines();
+        let mut list = self.list;
+        list.set_line_window(
+            lines.line_of(self.list.selected()),
+            lines.line_of(self.list.top()),
+        );
         let below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the servers…".to_owned()];
             below.extend(self.said.clone());
@@ -275,14 +308,14 @@ impl Mcp {
         };
         Frame {
             footer_action: false,
-            joins: Vec::new(),
+            joins: lines.joins,
             split_body: None,
             title_accessory: None,
             chrome: None,
             title: "MCP servers".to_owned(),
             command: "/mcp".to_owned(),
-            rows,
-            list: self.list,
+            rows: lines.rows,
+            list,
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
@@ -292,20 +325,25 @@ impl Mcp {
         }
     }
 
-    /// One server's cells: its name, layer and state, with the login wait
-    /// and its URL while one is in flight. A repository's server nobody
+    /// One server's display lines: its name, layer and state, with the
+    /// login wait and its URL while one is in flight. When the row's cut
+    /// leaves part of the URL out, the whole URL wraps beneath the row, so
+    /// the screen and a copy give all of it. A repository's server nobody
     /// approved never starts: its row says so, and Enter gives the
     /// `fiber approve` advice.
-    fn server_cells(&self, row: &McpServerRow) -> Vec<(String, Option<Spot>, Ink)> {
+    fn server_lines(&self, row: &McpServerRow) -> Vec<Line> {
         if !row.approved {
             return vec![(
-                format!(
-                    "  {} · {} · not approved",
-                    fit_name(&row.name),
-                    layer_word(row.layer)
-                ),
-                None,
-                Ink::Role(Role::Attention),
+                vec![(
+                    format!(
+                        "  {} · {} · not approved",
+                        fit_name(&row.name),
+                        layer_word(row.layer)
+                    ),
+                    None,
+                    Ink::Role(Role::Attention),
+                )],
+                Join::Break,
             )];
         }
         let waiting_login = self.waiting.get(&row.name).is_some_and(|wait| wait.login);
@@ -346,11 +384,54 @@ impl Mcp {
             fit_name(&row.name),
             layer_word(row.layer)
         );
+        let mut under = Vec::new();
         if let Some(url) = login_url {
             text.push_str(" · ");
-            text.push_str(&cut(url, self.columns.saturating_sub(width(&text))));
+            let shown = cut(url, self.columns.saturating_sub(width(&text)));
+            if shown != url {
+                // The wrapped lines carry no indent: a copy of a wrapped
+                // URL joins them with nothing, so an indent would land
+                // inside it.
+                under = wrap_joined(url, self.columns.saturating_sub(INSET).max(1));
+            }
+            text.push_str(&shown);
         }
-        vec![(text, None, ink)]
+        let mut lines = vec![(vec![(text, None, ink)], Join::Break)];
+        lines.extend(
+            under
+                .into_iter()
+                .map(|(line, join)| (vec![(line, None, ink)], join)),
+        );
+        lines
+    }
+}
+
+/// Where each logical row of `/mcp` starts among the frame's display
+/// lines: each server's row, then the note.
+#[derive(Debug, Default)]
+struct Lines {
+    /// The display lines' cells, one entry per line.
+    rows: Vec<Vec<(String, Option<Spot>, Ink)>>,
+    /// How each line joins the one before.
+    joins: Vec<Join>,
+    /// The display line each logical row starts on.
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    /// The display line logical row `logical` starts on; the first line
+    /// for a row past the end.
+    fn line_of(&self, logical: usize) -> usize {
+        self.starts.get(logical).copied().unwrap_or(0)
+    }
+
+    /// The logical row a display line `line` belongs to: the row it
+    /// starts, or the row whose wrapped lines it is.
+    fn logical_of(&self, line: usize) -> usize {
+        self.starts
+            .iter()
+            .rposition(|start| *start <= line)
+            .unwrap_or(0)
     }
 }
 

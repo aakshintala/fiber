@@ -8,6 +8,7 @@ use std::path::Path;
 use super::{Act, Mcp, fit_name};
 use crate::configure_fake::Fake;
 use crate::keys::Key;
+use crate::rows::Join;
 use crate::settings_view::Ctx;
 use crate::swapped::{Ink, Spot};
 use crate::theme::Role;
@@ -371,7 +372,6 @@ fn the_wait_shows_with_the_url_cut_to_fit() {
     )]);
     mcp.sent("remote", "c_9".to_owned(), true);
     let rows = texts(&mcp);
-    assert_eq!(rows.len(), 2);
     let row = &rows[0];
     assert!(
         row.starts_with(&format!(
@@ -382,7 +382,24 @@ fn the_wait_shows_with_the_url_cut_to_fit() {
     );
     assert_eq!(row.chars().count(), 80);
     assert_eq!(inks(&mcp)[0], Ink::Role(Role::Attention));
+    assert_whole_url_under_row(&mcp, &url);
     let _ = &fake;
+}
+
+/// The URL the wait's row cuts is wrapped beneath it, whole, between the
+/// row and the note; its lines join with nothing, so a copy gives the URL
+/// unbroken.
+fn assert_whole_url_under_row(mcp: &Mcp, url: &str) {
+    let rows = texts(mcp);
+    assert_eq!(rows.last(), Some(&format!("  {}", super::NOTE)));
+    assert_eq!(rows[1..rows.len() - 1].concat(), url);
+    let joins = mcp.frame(None).joins;
+    assert_eq!(joins[1], Join::Break);
+    assert!(
+        joins[2..joins.len() - 1]
+            .iter()
+            .all(|join| *join == Join::Wrap)
+    );
 }
 
 #[test]
@@ -421,7 +438,6 @@ fn another_clients_login_url_shows_as_a_wait_cut_to_fit() {
         Some(&url),
     )]);
     let rows = texts(&mcp);
-    assert_eq!(rows.len(), 2);
     let row = &rows[0];
     assert!(
         row.starts_with(&format!(
@@ -432,6 +448,7 @@ fn another_clients_login_url_shows_as_a_wait_cut_to_fit() {
     );
     assert_eq!(row.chars().count(), 80);
     assert_eq!(inks(&mcp)[0], Ink::Role(Role::Attention));
+    assert_whole_url_under_row(&mcp, &url);
 }
 
 #[test]
