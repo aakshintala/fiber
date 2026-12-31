@@ -101,28 +101,9 @@ pub fn resolve_removable(
 /// gone: a lookup that fails for any other reason leaves the parent existing,
 /// so nothing is deleted on a guess.
 fn parent_gone(home: &Path, parent: &str) -> bool {
-    let absent = |error: &std::io::Error| {
-        matches!(
-            error.kind(),
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-        )
-    };
-    if SessionId::parse(parent).is_err() {
-        return true;
-    }
-    let mut projects = match std::fs::read_dir(home.join("projects")) {
-        Ok(projects) => projects,
-        Err(error) => return absent(&error),
-    };
-    projects.all(|project| {
-        let Ok(project) = project else {
-            return false;
-        };
-        match std::fs::symlink_metadata(project.path().join("sessions").join(parent)) {
-            Ok(found) => !found.is_dir(),
-            Err(error) => absent(&error),
-        }
-    })
+    SessionId::parse(parent)
+        .ok()
+        .is_none_or(|id| crate::read::ProjectDirs::read(home).lacks_session_dir(&id))
 }
 
 fn select(
