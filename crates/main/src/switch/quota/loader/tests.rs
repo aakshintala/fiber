@@ -1293,3 +1293,45 @@ fn a_fetched_no_quota_stays_absent() {
     );
     assert_eq!(fixture.server.requests().len(), 2);
 }
+
+#[test]
+fn an_installed_provider_with_no_credential_is_not_listed() {
+    let fixture = fixture(false, false, &[]);
+    let home = fixture._root.path().join("home");
+    let src = fixture._root.path().join("nocred");
+    install_extension(
+        fixture._root.path(),
+        "nocred",
+        json!({"name":"nocred", "version":"v0.0.0", "fiber":"0.0.0", "api":1}),
+        &[(
+            "nocred",
+            json!({"name":"nocred", "credential":{"env":"FIBER_T3324_UNSET_KEY"}, "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
+        )],
+    );
+    std::fs::create_dir_all(src.join("providers")).unwrap();
+    std::fs::write(
+        src.join("providers/nocred.lua"),
+        "fiber.provider('nocred', { quota = { timeout = 1000, run = function() return {} end } })",
+    )
+    .unwrap();
+    extensions::plan(
+        &home,
+        &extensions::Request::Path(src),
+        "0.1.0",
+        &extensions::Origin::github(),
+        &*fakes::clock::FakeClock::new(),
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+    let config =
+        crate::test_support::load(&home, &fixture._root.path().join("workspace"), "test", Vec::<&str>::new());
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    load(&store);
+    let listed: Vec<_> = cached(&store)
+        .into_iter()
+        .filter(|row| row.provider == "nocred")
+        .collect();
+    assert_eq!(listed, []);
+}
