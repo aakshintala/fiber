@@ -4689,7 +4689,12 @@ mod supervised {
                         Input::User { text, .. } if text.contains("Arguments (compact JSON)") => {
                             Some(text.clone())
                         }
-                        _ => None,
+                        Input::User { .. }
+                        | Input::Assistant { .. }
+                        | Input::Reasoning { .. }
+                        | Input::ToolCall { .. }
+                        | Input::ToolResult { .. }
+                        | Input::ToolSearchResult { .. } => None,
                     })
                     .unwrap()
             };
