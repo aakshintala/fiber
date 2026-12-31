@@ -4082,9 +4082,29 @@ fn a_watcher_entry_missing_timeout_names_the_entry_and_field() {
     assert!(
         notices[0]
             .message
-            .contains("`timeout` hook not registered for entry `broken`"),
+            .contains("entry `broken`: missing `timeout`"),
         "{notices:?}"
     );
+}
+
+/// A watcher entry missing `timeout` gives a notice that says so, naming
+/// the entry and the field (`docs/extensions.md`, "Hooks declared in
+/// configuration").
+#[test]
+fn a_watcher_entry_missing_timeout_says_the_field_is_missing() {
+    let home = Home::new();
+    install_hooks(&home, include_str!("../../../extensions/hooks/init.lua"));
+    let session = load_with_hooks(
+        &home,
+        r#"{"h-badwatch":{"watch":["turn_completed"],"command":"true"}}"#,
+    );
+    assert!(session.lua[0].watchers().unwrap().watchers.is_empty());
+    let notices = session.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let message = &notices[0].message;
+    assert!(message.contains("`h-badwatch`"), "{message}");
+    assert!(message.contains("missing `timeout`"), "{message}");
+    assert!(!message.contains("is not a hook point"), "{message}");
 }
 
 /// The person's `hook_timeout_ms` override reaches watcher entries the
@@ -4304,4 +4324,33 @@ fn start_provider_with_no_script_starts_no_vm() {
         !support::lock(&session.provider_vms).contains_key("fiber.test/data"),
         "a failed provider start keeps no VM"
     );
+}
+
+#[test]
+fn a_watcher_of_its_own_extensions_notice_does_not_deadlock_delivery() {
+    let home = Home::new();
+    home.install(
+        "failing",
+        Some(
+            "fiber.watch({\"step_started\"}, { timeout = 5000, run = function() error(\"boom\") end })\n\
+             fiber.watch({\"notice\"}, { timeout = 5000, run = function() end })\n",
+        ),
+        &[],
+    );
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let (_logs, log, _dir) = empty_log();
+    let (tx, rx) = mpsc::channel();
+    let delivering = Arc::clone(&session);
+    let _watchers = log.subscribe(Arc::new(move |event: &contract::events::Event, line| {
+        delivering.deliver(event, line.seq);
+        if matches!(event, contract::events::Event::Notice(_)) {
+            let _ignored = tx.send(());
+        }
+    }));
+    session.emit_to(log.clone());
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&rx)
+        .expect("waited for the failure notice to reach its own extension's watcher");
 }

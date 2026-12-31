@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 use crate::CliError;
 use crate::approve::{confirmed, say};
-use crate::{project_of, resolve_listed, with_dirs, write_line};
+use crate::{project_of, resolve_listed, with_dirs, with_dirs_code, write_line};
 
 /// What the delete prompt asks.
 const DELETE_PROMPT: &str = "delete? [y/N]";
@@ -134,7 +134,7 @@ pub fn delete(
 ) -> i32 {
     let stdin = io::stdin();
     let terminal = stdin.is_terminal();
-    with_dirs(|home, workspace| {
+    with_dirs_code(|home, workspace| {
         let ask = Ask {
             yes,
             terminal,
@@ -221,7 +221,8 @@ pub(crate) struct Ask<'a> {
 /// Resolves `selector` in the current directory's project, lists what the
 /// delete removes on `out` and asks unless `yes`, then sends `delete` and
 /// prints each id it sent once the hub accepts. Without `yes` and without
-/// a terminal nothing is read and the hub is never reached.
+/// a terminal nothing is read and the hub is never reached. Gives the exit
+/// code: 1 when the person declines, else 0.
 fn delete_run(
     home: &Path,
     workspace: &Path,
@@ -230,7 +231,7 @@ fn delete_run(
     ask: Ask<'_>,
     out: &mut dyn Write,
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
-) -> Result<(), CliError> {
+) -> Result<i32, CliError> {
     if !ask.yes && !ask.terminal {
         return Err(CliError::DeleteNobody);
     }
@@ -250,13 +251,13 @@ fn delete_run(
             ask.err,
         )? {
             say(ask.err, "nothing deleted\n");
-            return Ok(());
+            return Ok(1);
         }
     }
     let (stream, _) = connect().map_err(CliError::Hub)?;
     let mut read = BufReader::new(stream);
     delete_value(&mut read, DELETE_ID, &id, cascade).map_err(|e| how_to_stop(e, &id, None))?;
-    print_ids(out, &listed)
+    print_ids(out, &listed).map(|()| 0)
 }
 
 /// Deletes `selector` on hub `name`: resolves it against that hub's
@@ -265,6 +266,7 @@ fn delete_run(
 /// run, prints the answered set and asks, then sends `delete` with that
 /// exact set as `expect`. With `yes` sends one `delete` with no `expect`.
 /// Nobody to ask fails before connecting; hub refusals keep their codes.
+/// Gives the exit code as [`delete_run`] does.
 fn delete_listed(
     hub: &str,
     selector: &str,
@@ -272,7 +274,7 @@ fn delete_listed(
     ask: Ask<'_>,
     out: &mut dyn Write,
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
-) -> Result<(), CliError> {
+) -> Result<i32, CliError> {
     if !ask.yes && !ask.terminal {
         return Err(CliError::DeleteNobody);
     }
@@ -281,7 +283,7 @@ fn delete_listed(
     let mut read = BufReader::new(stream);
     if ask.yes {
         confirm(&mut read, &id, cascade, None).map_err(|e| how_to_stop(e, &id, Some(hub)))?;
-        return print_ids(out, &[id]);
+        return print_ids(out, &[id]).map(|()| 0);
     }
     let set = dry_run(&mut read, &id, cascade).map_err(|e| how_to_stop(e, &id, Some(hub)))?;
     print_ids(out, &set)?;
@@ -293,11 +295,11 @@ fn delete_listed(
         ask.err,
     )? {
         say(ask.err, "nothing deleted\n");
-        return Ok(());
+        return Ok(1);
     }
     confirm(&mut read, &id, cascade, Some(set.clone()))
         .map_err(|e| how_to_stop(e, &id, Some(hub)))?;
-    print_ids(out, &set)
+    print_ids(out, &set).map(|()| 0)
 }
 
 /// The hub's dry-run answer: the sessions the delete would remove and

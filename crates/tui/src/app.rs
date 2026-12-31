@@ -2339,6 +2339,7 @@ impl App {
                 | Kind::Reply
                 | Kind::Shell
                 | Kind::Command
+                | Kind::Reload
                 | Kind::Import(_)),
                 draft,
             )) => {
@@ -2430,6 +2431,9 @@ impl App {
             }
             None => return None,
         };
+        if let Some((Kind::Reload, _)) = entry.as_ref() {
+            self.notices.reloaded();
+        }
         if let Some((Kind::Import(source), _)) = entry.as_ref() {
             let opened = accepted.is_some_and(|answer| {
                 self.import_answered(source.map(|s| s.name()).map(str::to_owned), answer)
@@ -2999,6 +3003,29 @@ impl App {
                 self.notices.clear_code_all(ErrorCode::SwitchPending);
             }
         }
+    }
+
+    /// PageUp and PageDown on a question whose preview overflows move the
+    /// preview a page of its visible rows; `false` when the key goes on
+    /// (`docs/tui.md`, "Keys").
+    pub(crate) fn scroll_panel_preview(&mut self, key: &Key) -> bool {
+        let up = if *key == Key::PageUp {
+            true
+        } else if *key == Key::PageDown {
+            false
+        } else {
+            return false;
+        };
+        let width = self.screen.width();
+        let room = usize::from(self.screen.height());
+        let Some(panel) = self.panel_at(width) else {
+            return false;
+        };
+        if panel.preview == 0 {
+            return false;
+        }
+        let (total, page) = crate::view::request::preview_extent(&panel, width, room);
+        self.queue.scroll_preview(up, total, page)
     }
 
     /// PageUp and PageDown move by the conversation height less one.

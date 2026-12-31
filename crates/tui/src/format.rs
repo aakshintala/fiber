@@ -150,6 +150,8 @@ pub(crate) struct Kinds {
     pub(crate) ran: u64,
     /// `delegate_spawn` and `delegate_fork` calls.
     pub(crate) delegates: u64,
+    /// `delegate_models` calls.
+    pub(crate) model_lookups: u64,
     /// `jobs` calls.
     pub(crate) jobs: u64,
     /// Questions `ask_user` asked.
@@ -260,6 +262,13 @@ impl Kinds {
                 &mut out,
                 &mut first,
                 format!("started {}", count(self.delegates, "delegate", "delegates")),
+            );
+        }
+        if self.model_lookups > 0 {
+            push(
+                &mut out,
+                &mut first,
+                times("looked up models", self.model_lookups),
             );
         }
         if self.jobs > 0 {
@@ -482,6 +491,8 @@ pub(crate) enum Kind {
     Shell,
     /// `delegate_spawn` or `delegate_fork`.
     Delegate,
+    /// `delegate_models`.
+    DelegateModels,
     /// `jobs`.
     Jobs,
     /// `ask_user`, with how many questions it asked.
@@ -519,7 +530,7 @@ impl Kind {
             Kind::Edit => "edit",
             Kind::Write => "write",
             Kind::Shell => "shell",
-            Kind::Delegate => "delegate",
+            Kind::Delegate | Kind::DelegateModels => "delegate",
             Kind::Jobs => "jobs",
             Kind::Ask(_) => "ask",
             Kind::Fetch => "fetch",
@@ -539,7 +550,8 @@ pub(crate) fn kind(name: &str, arguments: &Value) -> Kind {
         "read" => Kind::Read,
         "edit" => Kind::Edit,
         "write" => Kind::Write,
-        "delegate_spawn" | "delegate_fork" | "delegate_models" => Kind::Delegate,
+        "delegate_spawn" | "delegate_fork" => Kind::Delegate,
+        "delegate_models" => Kind::DelegateModels,
         "jobs" => Kind::Jobs,
         "web_fetch" => Kind::Fetch,
         "web_search" => Kind::Web,
@@ -694,7 +706,11 @@ impl Spend {
             Entry::Vacant(entry) => {
                 entry.insert((turn, line));
             }
-            Entry::Occupied(mut entry) => entry.get_mut().1 = line,
+            Entry::Occupied(mut entry) => {
+                let kept = entry.get_mut();
+                kept.0 = kept.0.take().or(turn);
+                kept.1 = line;
+            }
         }
     }
 

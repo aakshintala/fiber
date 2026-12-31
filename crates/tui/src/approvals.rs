@@ -132,6 +132,13 @@ pub(crate) struct Panel {
     /// The words row's line and the text cursor's column on it, while the
     /// question's cursor is on that row.
     pub(crate) caret: Option<(usize, u16)>,
+    /// How many leading lines are a question's preview, the title and its
+    /// prompt, which scroll on their own when the rows below leave room;
+    /// 0 on an approval and a form, which keep their top.
+    pub(crate) preview: usize,
+    /// The preview's first wrapped row, as the person scrolled it; the
+    /// layout clamps it to the preview's rows.
+    pub(crate) preview_top: usize,
 }
 
 /// A click target on the panel's line `line`: the columns `cols` in display
@@ -330,6 +337,8 @@ impl Queue {
                     approval_title: Some(approval::title(k, waiting.len()).len()),
                     cursor: None,
                     caret,
+                    preview: 0,
+                    preview_top: 0,
                 }
             }
             Ask::Form(form) => {
@@ -400,6 +409,21 @@ impl Queue {
             Ask::Approval(approval) => approval.on_key(key),
             Ask::Form(form) => form.on_key(key),
             Ask::One(question) => question.on_key(key),
+        }
+    }
+
+    /// Scrolls the shown question's preview a page up or down, `total` rows
+    /// of it with `page` showing; `false` when nothing scrolls.
+    pub(crate) fn scroll_preview(&mut self, up: bool, total: usize, page: usize) -> bool {
+        let Some(at) = self.shown_index() else {
+            return false;
+        };
+        let Some(request) = self.requests.get_mut(at) else {
+            return false;
+        };
+        match &mut request.ask {
+            Ask::One(question) => question.scroll_preview(up, total, page),
+            Ask::Approval(_) | Ask::Form(_) => false,
         }
     }
 

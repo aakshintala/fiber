@@ -752,6 +752,7 @@ impl Recipients<'_> {
             | format::Kind::Write
             | format::Kind::Shell
             | format::Kind::Delegate
+            | format::Kind::DelegateModels
             | format::Kind::Jobs
             | format::Kind::Ask(_)
             | format::Kind::Fetch
