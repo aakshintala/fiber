@@ -108,7 +108,8 @@ pub(crate) const HINT: &str = "Enter opens · y copies";
 /// target under them (`docs/tui.md`, "Input and focus"). Zero-width
 /// ranges and decoration rows emit nothing: shed rows and columns
 /// lend no target. The paint covers the single row `rect.y`.
-/// Paints a fitted replacement line's click ranges at `rect`: the same
+/// Records a fitted replacement line painted at `rect`: marks its
+/// animated item painted, then paints its click ranges, the same
 /// as [`paint_clicks`] with the line's pad as the row's tail and no
 /// other decoration. Conversation rows keep the full-text call, since
 /// their row text carries skip, join and scopes.
@@ -118,6 +119,9 @@ pub(super) fn paint_fitted_clicks(
     rect: Rect,
     targets: &mut Vec<Target>,
 ) {
+    if !rect.is_empty() {
+        cache.mark_painted(line.anim.as_slice());
+    }
     paint_clicks(
         cache,
         &line.clicks,

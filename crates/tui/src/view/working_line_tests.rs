@@ -1097,6 +1097,8 @@ fn a_cut_band_mark_spins_while_its_dot_survives() {
 /// returns with the frame each animated call carries.
 #[derive(Debug)]
 struct RecordingRenderer {
+    /// The one slot it fills; only `working_line` inputs are recorded.
+    slot: &'static str,
     lines: Vec<Vec<crate::ext::RawSpan>>,
     interval: Option<Duration>,
     inputs: std::cell::RefCell<Vec<crate::ext::WorkingLine>>,
@@ -1107,6 +1109,7 @@ struct RecordingRenderer {
 impl RecordingRenderer {
     fn lines(texts: &[&str], interval: Option<Duration>) -> Self {
         Self {
+            slot: "working_line",
             lines: texts
                 .iter()
                 .map(|text| {
@@ -1131,6 +1134,9 @@ impl RecordingRenderer {
     }
 
     fn record(&self, input: &crate::ext::Input<'_>) {
+        if self.slot != "working_line" {
+            return;
+        }
         let crate::ext::Input::WorkingLine(line) = input else {
             panic!("a working-line input, got {input:?}");
         };
@@ -1144,7 +1150,7 @@ impl crate::ext::Renderer for RecordingRenderer {
     }
 
     fn fills(&self, slot: &str) -> bool {
-        slot == "working_line"
+        slot == self.slot
     }
 
     fn animate_interval(&self, _ctx: &crate::ext::SessionCtx, _slot: &str) -> Option<Duration> {
@@ -1390,4 +1396,37 @@ fn an_animated_replacement_advances_on_the_next_due_frame() {
     // `docs/tui.md`, "Animation": every animated slot, chrome included, is
     // called again when the frame advances.
     assert_eq!(fake.frames.borrow().clone(), vec![0, 1]);
+}
+
+/// The overlay and home paint their replacement rows without the shared
+/// click painter, so each marks its own.
+#[test]
+fn an_animated_overlay_and_home_advance_on_the_next_due_frame() {
+    for slot in ["overlay:sample", "home"] {
+        let (mut app, clock) = home_app(WALL - 674_000);
+        if slot == "home" {
+            app = App::new(PathBuf::from("/w"));
+            app.set_home(crate::app::testkit::launch());
+            app.set_size(80, 24);
+        } else {
+            assert!(app.open_extension_surface(
+                "test".to_owned(),
+                slot.to_owned(),
+                serde_json::json!({}),
+            ));
+        }
+        app.set_now(clock.origin(), WALL);
+        let interval = Duration::from_millis(200);
+        let mut renderer = RecordingRenderer::lines(&["custom"], Some(interval));
+        renderer.slot = slot;
+        let fake = std::rc::Rc::new(renderer);
+        app.install_renderer(fake.clone());
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        render(&app, area, &mut buf, None);
+        let _ = app.take_wake();
+        app.set_now(clock.origin() + interval, WALL + 200);
+        render(&app, area, &mut buf, None);
+        assert_eq!(fake.frames.borrow().clone(), vec![0, 1], "{slot}");
+    }
 }
