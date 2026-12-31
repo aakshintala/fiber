@@ -385,10 +385,13 @@ eval "$4""#,
     let watchdog = fake.watchdog();
     let vars = outcome_of(&done, "the capture with an unexported PATH").expect("succeeds");
     assert!(
-        fakes::pids_exit(&[fake.pid()], fakes::Deadline::after(WITHIN)),
+        fakes::pids_exit(
+            &[fake.pid()],
+            fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ),
         "the shell is reaped"
     );
-    watchdog.stand_down(fakes::Deadline::after(WITHIN));
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
     assert_eq!(
         get(&vars, "PATH").as_deref(),
         Some("/from/profile:/usr/bin:/bin")
