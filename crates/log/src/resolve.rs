@@ -380,6 +380,14 @@ mod tests {
             Err(Error::Delegate { .. })
         ));
         fs::remove_file(&looped).unwrap();
+        // Nor is it gone when `projects/` itself cannot be listed.
+        let unlisted = temp.path().join("unlisted");
+        fs::create_dir(&unlisted).unwrap();
+        std::os::unix::fs::symlink(unlisted.join("projects"), unlisted.join("projects")).unwrap();
+        assert!(matches!(
+            resolve_removable(&unlisted, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
         assert_eq!(
             resolve_removable(home, &sessions, child, &|_| true)
                 .unwrap()
@@ -437,6 +445,36 @@ mod tests {
         let error = explain();
         assert!(
             error.contains("gone") && error.contains("Home") && error.contains("deleted"),
+            "{error}"
+        );
+        // A delegate elsewhere is named by its parent until the parent is gone.
+        let child = "s_5e1ec7ed00000001";
+        line["payload"]["parent"] =
+            json!({"session_id": "s_77ceec1a9c3f6d4a", "delegate_id": "j_1"});
+        let delegate = home.path().join("projects/third/sessions").join(child);
+        fs::create_dir_all(&delegate).unwrap();
+        fs::write(delegate.join(EVENTS), format!("{line}\n")).unwrap();
+        let explain_removable = || {
+            explain_missing_removable(
+                home.path(),
+                Path::new("/here"),
+                child,
+                &|_| true,
+                Error::SelectorNotFound(child.to_owned()),
+            )
+        };
+        assert!(matches!(explain_removable(), Error::Delegate { .. }));
+        fs::remove_dir_all(
+            home.path()
+                .join("projects/other/sessions/s_77ceec1a9c3f6d4a"),
+        )
+        .unwrap();
+        let error = explain_removable();
+        assert!(
+            matches!(
+                error,
+                Error::OtherProject { .. } | Error::ProjectGone { .. }
+            ),
             "{error}"
         );
     }
