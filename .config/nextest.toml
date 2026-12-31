@@ -96,9 +96,9 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 filter = 'test(=event_loop::loop_tests::a_long_search_answers_every_fetch_each_settle_queues)'
 slow-timeout = { period = "30s", terminate-after = 9 }
 
-# docs/testing.md, "Waits and timeouts": packing the release has its own 100 s
-# bound, ahead of the test's deadline, and takes a few seconds unloaded, so
-# 2×100 + 5 rounds to 7 periods (210 s).
+# docs/testing.md, "Waits and timeouts": the four packing steps share one 59 s
+# bound, and the test's deadline starts after it, cleanup ending by 100 s. 210 s
+# covers both in turn and leaves 51 s for copying the binaries.
 [[profile.default.overrides]]
 filter = 'package(main) & test(=commands::release_install::a_downloaded_release_installs_and_starts)'
 slow-timeout = { period = "30s", terminate-after = 7 }
