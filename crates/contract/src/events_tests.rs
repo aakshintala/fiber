@@ -1163,7 +1163,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             "budget_bytes": 25000}],
             "skills": [{"name": "s", "description": "d", "path": "/s/SKILL.md",
             "source": "repository"}],
-            "added_directories": ["/shared"]}),
+            "added_directories": ["/shared"], "global_instructions_omitted": true}),
         ),
         (
             "instruction_file",

@@ -10,14 +10,22 @@ use std::time::Instant;
 
 use contract::events::{McpServerLayer, McpServerRow, McpServerState};
 
-use crate::format::{cut, width};
+use crate::format::{cut, width, wrap_joined};
 use crate::keys::Key;
+use crate::rows::Join;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, Ink, List, Spot, rows_height};
+use crate::swapped::{Frame, Ink, List, Spot, body_width, rows_height};
 use crate::theme::Role;
 
 /// A server name's column.
 const NAME: usize = 18;
+
+/// Display lines a wheel step moves the window.
+const WHEEL_STEP: usize = 3;
+
+/// One display line of the frame: its cells, and how it joins the line
+/// before.
+type Line = (Vec<(String, Option<Spot>, Ink)>, Join);
 
 /// The last row: per-tool switches stay in `/tools`.
 const NOTE: &str = "Per-tool on/off switches stay in `/tools`.";
@@ -62,9 +70,8 @@ pub(crate) struct Mcp {
     /// When to query again for a pending login's URL: the hub learns it
     /// after the login starts and sends no event.
     poll: Option<Instant>,
-    /// The answering view's width: the login URL is cut to fit it, as
-    /// the frame has no width to cut by.
-    columns: usize,
+    /// The selected logical row, and the first display line shown: a row
+    /// wrapped over lines takes several, so the two are counted apart.
     list: List,
     /// What the last action said, shown below the rows.
     said: Vec<String>,
@@ -78,7 +85,6 @@ impl Mcp {
             servers: Vec::new(),
             waiting: HashMap::new(),
             poll: None,
-            columns: 0,
             list: List::default(),
             said: Vec::new(),
         }
@@ -140,20 +146,48 @@ impl Mcp {
         if key.is_enter_or_space() {
             return self.enter();
         }
-        let shown = self.shown(ctx);
-        if self.list.key(key, self.len(), shown) {
+        let shown = self.shown(ctx.width, ctx.height);
+        let top = self.list.top();
+        // `List` moves the selection over logical rows and scrolls in
+        // them too: its scroll is put back, and the window is settled in
+        // display lines.
+        let moved = self.list.key(key, self.len(), shown);
+        self.list.set_line_window(self.list.selected(), top);
+        if moved {
+            self.settle(ctx.width, ctx.height, true);
             self.said.clear();
         }
         Act::Stay
     }
 
-    /// Shifts the window one wheel step: three rows, keeping the
-    /// selection while it shows.
+    /// Shifts the window one wheel step of display lines, keeping the
+    /// selection while its row still shows, else moving it to the nearest
+    /// row shown.
     pub(crate) fn wheel(&mut self, up: bool, ctx: &Ctx<'_>) -> Act {
-        let shown = self.shown(ctx);
-        let before = (self.list.top(), self.list.selected());
-        self.list.wheel(up, self.len(), shown, 3);
-        if (self.list.top(), self.list.selected()) != before {
+        let drawn = self.frame(ctx.width, ctx.height);
+        let shown = rows_height(&drawn, ctx.height);
+        if shown == 0 {
+            return Act::Stay;
+        }
+        let lines = self.lines(ctx.width);
+        let top = drawn.list.top();
+        let last = lines.rows.len().saturating_sub(shown);
+        let next = if up {
+            top.saturating_sub(WHEEL_STEP)
+        } else {
+            (top + WHEEL_STEP).min(last).max(top)
+        };
+        let was = self.list.selected();
+        let (start, end) = lines.span(was);
+        let selected = if start < next + shown && end > next {
+            was
+        } else if end <= next {
+            lines.logical_of(next)
+        } else {
+            lines.logical_of(next + shown - 1)
+        };
+        self.list.set_line_window(selected, next);
+        if (top, was) != (next, selected) {
             self.said.clear();
         }
         Act::Stay
@@ -164,8 +198,12 @@ impl Mcp {
         match spot {
             Spot::Close => Act::Close,
             Spot::Row(at) => {
-                let shown = self.shown(ctx);
-                self.list.select(at, self.len(), shown);
+                // The display line clicked: a wrapped URL line selects
+                // the server it belongs to.
+                let logical = self.lines(ctx.width).logical_of(at);
+                let top = self.list.top();
+                self.list.set_line_window(logical, top);
+                self.settle(ctx.width, ctx.height, true);
                 self.enter()
             }
             Spot::Esc
@@ -196,9 +234,25 @@ impl Mcp {
         }
     }
 
-    /// The rows the view shows at `ctx`'s height.
-    fn shown(&self, ctx: &Ctx<'_>) -> usize {
-        rows_height(&self.frame(ctx.usage), ctx.height)
+    /// The display lines the view shows at `columns` by `height`.
+    fn shown(&self, columns: usize, height: usize) -> usize {
+        rows_height(&self.frame(columns, height), height)
+    }
+
+    /// Stores the window the frame at `columns` by `height` draws as the
+    /// view's top, so the next move starts from what is shown. `reveal`
+    /// also scrolls the selected row wholly into it: for a move of the
+    /// selection, not for a wheel or a fresh answer.
+    fn settle(&mut self, columns: usize, height: usize, reveal: bool) {
+        let drawn = self.frame(columns, height);
+        let shown = rows_height(&drawn, height);
+        let span = self.lines(columns).span(self.list.selected());
+        let top = if reveal {
+            window_top(span, drawn.list.top(), shown, true)
+        } else {
+            drawn.list.top()
+        };
+        self.list.set_line_window(self.list.selected(), top);
     }
 
     /// The answer to the sent command: any other answer, and an answer to
@@ -213,10 +267,11 @@ impl Mcp {
         // hub no longer waits on is over, one way or the other.
         self.waiting
             .retain(|server, _| servers.iter().any(|row| row.name == *server));
-        self.columns = ctx.width;
         self.awaiting = None;
-        let shown = rows_height(&self.frame(None), ctx.height);
-        self.list.select(self.list.selected(), self.len(), shown);
+        let last = self.len() - 1;
+        self.list
+            .set_line_window(self.list.selected().min(last), self.list.top());
+        self.settle(ctx.width, ctx.height, false);
     }
 
     /// The sent command's rejection: only for its id.
@@ -257,15 +312,14 @@ impl Mcp {
         true
     }
 
-    /// The frame to draw: server rows sorted by name, then the note
-    /// naming where the per-tool switches stay.
-    pub(crate) fn frame(&self, _usage: Option<u64>) -> Frame {
-        let mut rows: Vec<Vec<(String, Option<Spot>, Ink)>> = self
-            .servers
-            .iter()
-            .map(|row| self.server_cells(row))
-            .collect();
-        rows.push(vec![(format!("  {NOTE}"), None, Ink::Muted)]);
+    /// The frame at `columns` by `height`: the display lines of each
+    /// server's row and any wrapped login URL beneath it, then the note
+    /// naming where the per-tool switches stay. The selected row's first
+    /// line is the frame's selection, and the window shows from its top,
+    /// moved only as far as the selected row needs.
+    pub(crate) fn frame(&self, columns: usize, height: usize) -> Frame {
+        let lines = self.lines(columns);
+        let span = lines.span(self.list.selected());
         let below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the servers…".to_owned()];
             below.extend(self.said.clone());
@@ -273,15 +327,15 @@ impl Mcp {
         } else {
             self.said.clone()
         };
-        Frame {
+        let mut frame = Frame {
             footer_action: false,
-            joins: Vec::new(),
+            joins: lines.joins,
             split_body: None,
             title_accessory: None,
             chrome: None,
             title: "MCP servers".to_owned(),
             command: "/mcp".to_owned(),
-            rows,
+            rows: lines.rows,
             list: self.list,
             gutter_mark: ratatui::style::Style::default(),
             below,
@@ -289,28 +343,37 @@ impl Mcp {
             footer: "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close"
                 .to_owned(),
             narrow: None,
-        }
+        };
+        let shown = rows_height(&frame, height);
+        let top = window_top(span, self.list.top(), shown, false);
+        frame.list.set_line_window(span.0, top);
+        frame
     }
 
-    /// One server's cells: its name, layer and state, with the login wait
-    /// and its URL while one is in flight. A repository's server nobody
+    /// One server's display lines: its name, layer and state, with the
+    /// login wait and its URL while one is in flight. The URL is cut to
+    /// the frame's body at `columns`; when the cut leaves part of it out,
+    /// the whole URL wraps beneath the row at the same width, so the
+    /// screen and a copy give all of it. A repository's server nobody
     /// approved never starts: its row says so, and Enter gives the
     /// `fiber approve` advice.
-    fn server_cells(&self, row: &McpServerRow) -> Vec<(String, Option<Spot>, Ink)> {
+    fn server_lines(&self, row: &McpServerRow, columns: usize) -> Vec<Line> {
         if !row.approved {
             return vec![(
-                format!(
-                    "  {} · {} · not approved",
-                    fit_name(&row.name),
-                    layer_word(row.layer)
-                ),
-                None,
-                Ink::Role(Role::Attention),
+                vec![(
+                    format!(
+                        "  {} · {} · not approved",
+                        fit_name(&row.name),
+                        layer_word(row.layer)
+                    ),
+                    None,
+                    Ink::Role(Role::Attention),
+                )],
+                Join::Break,
             )];
         }
         let waiting_login = self.waiting.get(&row.name).is_some_and(|wait| wait.login);
-        // The login URL as the rows show it, cut to the answering
-        // view's width: the frame has no width to cut by.
+        let body = body_width(columns);
         let mut login_url = None;
         let (state, ink) = match row.state {
             McpServerState::Starting => ("starting".to_owned(), Ink::Muted),
@@ -346,11 +409,99 @@ impl Mcp {
             fit_name(&row.name),
             layer_word(row.layer)
         );
+        let mut under = Vec::new();
         if let Some(url) = login_url {
             text.push_str(" · ");
-            text.push_str(&cut(url, self.columns.saturating_sub(width(&text))));
+            let shown = cut(url, body.saturating_sub(width(&text)));
+            if shown != url {
+                // The wrapped lines carry no indent: a copy of a wrapped
+                // URL joins them with nothing, so an indent would land
+                // inside it.
+                under = wrap_joined(url, body.max(1));
+            }
+            text.push_str(&shown);
         }
-        vec![(text, None, ink)]
+        let mut lines = vec![(vec![(text, None, ink)], Join::Break)];
+        lines.extend(
+            under
+                .into_iter()
+                .map(|(line, join)| (vec![(line, None, ink)], join)),
+        );
+        lines
+    }
+
+    /// The display lines of the frame at `columns`, and where each logical
+    /// row starts among them.
+    fn lines(&self, columns: usize) -> Lines {
+        let mut lines = Lines::default();
+        for row in &self.servers {
+            lines.starts.push(lines.rows.len());
+            for (cells, join) in self.server_lines(row, columns) {
+                lines.rows.push(cells);
+                lines.joins.push(join);
+            }
+        }
+        lines.starts.push(lines.rows.len());
+        lines
+            .rows
+            .push(vec![(format!("  {NOTE}"), None, Ink::Muted)]);
+        lines.joins.push(Join::Break);
+        lines
+    }
+}
+
+/// The display lines of `/mcp`, and where each logical row starts among
+/// them: each server's row, then the note.
+#[derive(Debug, Default)]
+struct Lines {
+    /// The display lines' cells, one entry per line.
+    rows: Vec<Vec<(String, Option<Spot>, Ink)>>,
+    /// How each line joins the one before.
+    joins: Vec<Join>,
+    /// The display line each logical row starts on.
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    /// The first display line and the end of logical row `logical` (past
+    /// the end, the last row's).
+    fn span(&self, logical: usize) -> (usize, usize) {
+        let at = logical.min(self.starts.len().saturating_sub(1));
+        let start = self.starts.get(at).copied().unwrap_or(0);
+        let end = self.starts.get(at + 1).copied().unwrap_or(self.rows.len());
+        (start, end)
+    }
+
+    /// The logical row a display line `line` belongs to: the row it
+    /// starts, or the row whose wrapped lines it is.
+    fn logical_of(&self, line: usize) -> usize {
+        self.starts
+            .iter()
+            .rposition(|start| *start <= line)
+            .unwrap_or(0)
+    }
+}
+
+/// The first display line a window of `shown` lines shows for a logical
+/// row spanning `span`, from its current first line `top`. The window keeps
+/// `top` while the row shows in it (wholly, with `full`); otherwise it moves
+/// so the row shows, and a row taller than the window shows from its first
+/// line.
+fn window_top(span: (usize, usize), top: usize, shown: usize, full: bool) -> usize {
+    let (start, end) = span;
+    let shows = if full {
+        start >= top && end <= top + shown
+    } else {
+        start < top + shown && end > top
+    };
+    if shows {
+        top
+    } else if start < top {
+        start
+    } else if end - start <= shown {
+        end.saturating_sub(shown)
+    } else {
+        start
     }
 }
 

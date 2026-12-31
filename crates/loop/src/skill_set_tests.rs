@@ -320,6 +320,7 @@ fn line(kind: &str, event: &Event) -> Envelope {
 /// An opening message listing `skills`.
 fn opening_with(skills: Vec<SkillListed>) -> Event {
     Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2026-10-10".into(),
             os: "test-os".into(),

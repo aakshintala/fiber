@@ -338,7 +338,7 @@ Live sessions come from the hub's feed, across every project, grouped by the
 then from the hub's paged query for older ones, grouped by the `project` on
 each row.
 
-Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project; it never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
+Each project's "exited · N", "… N more" and the rail's "N ✓" count from the `total` of a `recent` scoped to that project, and "archived · N" from the `total` of one with `archived`. The terminal asks for them when the project first appears, after a reconnect, and when one of the project's sessions leaves, is deleted or is archived, with one ask of each in flight per project. A session coming back to life asks the exited count again, under the same bound: a status that folds a loaded exited row live, or a status for an id the terminal has never loaded in a project whose total is past the exited rows it holds. The terminal never adjusts a count itself. First-appearance and reconnect asks share a queue with at most four in flight, so opening a session never waits behind them all. Each answer or refusal sends the next queued ask. Losing the link clears the queue; reconnect refills it. A project whose sessions are all archived has no row in the feed or the unscoped `recent`, so it appears from that answer's `archived_projects`. Until the first answer arrives, N counts the rows loaded. "… N more" counts the rows the hub holds past those shown, and opening it pages the project's `recent`.
 
 The first archived page replaces that project's loaded archived rows, keeping
 keys for sessions still present; later pages append. A session deleted elsewhere
@@ -1393,8 +1393,9 @@ install still running.
   reconnects that one server; Enter on one that needs a login runs the login
   `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it
   opens the browser and waits for the loopback callback, and the row shows
-  the wait with the login URL cut to fit, then success or the failure
-  reason. Enter on a ready, starting or not-started row does nothing. A
+  the wait with the login URL cut to fit; when the cut leaves part of it
+  out, the whole URL wraps on the lines under the row, joined with nothing
+  so a copy gives it unbroken. Then success or the failure reason. Enter on a ready, starting or not-started row does nothing. A
   repository's server nobody approved shows `not approved`, and Enter says to
   run `fiber approve` in the repository;
   the view never approves it. Rows sort by server name. The last row is

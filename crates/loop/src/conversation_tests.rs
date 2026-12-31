@@ -1980,6 +1980,7 @@ mod window {
 
     fn opening(session_log: &str) -> Event {
         Event::OpeningMessage(OpeningMessage {
+            global_instructions_omitted: false,
             environment: Environment {
                 date: "2023-11-14".into(),
                 os: "test-os".into(),
@@ -4814,6 +4815,7 @@ fn an_unfinished_inner_call_holds_no_job_notice_and_gets_no_fixed_result() {
 /// fields only.
 fn start_opening() -> Event {
     Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2023-11-14".into(),
             os: "test-os".into(),
@@ -5625,6 +5627,7 @@ fn inherited_directory_added_is_not_a_separate_user_message() {
 #[test]
 fn a_rebuilt_conversation_lists_the_added_folders_and_keeps_the_add_message() {
     let opening = Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2023-11-14".into(),
             os: "test-os".into(),

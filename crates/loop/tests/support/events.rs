@@ -185,6 +185,7 @@ pub(crate) fn job_completed(id: &str) -> Event {
 
 pub(crate) fn opening_of(os: &str) -> Event {
     Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2023-11-14".into(),
             os: os.into(),

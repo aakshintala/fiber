@@ -775,9 +775,8 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
     let status_context = status
         .and_then(|status| status.context.as_ref())
         .map(|context| context.tokens);
-    let context_tokens = match usage {
-        Some(usage) if usage.context_is_latest => usage.context_tokens,
-        Some(usage) => status_context.or(usage.context_tokens),
+    let context_tokens = match followed.as_ref() {
+        Some(session) => panel.delegate_context_tokens_for(session),
         None => status_context,
     };
     let context = match followed.as_ref() {

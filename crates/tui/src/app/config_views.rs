@@ -1229,7 +1229,7 @@ impl App {
             Open::Skills(skills) => {
                 skills.frame(self.config_view_width(), self.config_view_height())
             }
-            Open::Mcp(mcp) => mcp.frame(usage),
+            Open::Mcp(mcp) => mcp.frame(self.config_view_width(), self.config_view_height()),
             Open::Credential(picker) => picker.frame(),
             Open::Doctor(doctor) => {
                 doctor.frame(self.config_view_width(), self.config_view_height())

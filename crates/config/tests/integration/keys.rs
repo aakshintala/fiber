@@ -657,6 +657,7 @@ fn with_no_files_the_configuration_is_the_built_in_defaults() {
             "cache": {"lifetime": "1h", "warm_cap": 2, "warm_idle": false, "diagnostics": false},
             "diagnostics": {"level": "info"},
             "compaction": {"enabled": true, "nudge": true, "tokens": 400000, "window_fraction": 0.7},
+            "instructions": {"global": true},
             "model_lists": {"refresh_after": "24h", "models_dev": true},
             "quota": {"notice_at": 80},
             "retry": {"attempts": 3, "initial_delay_ms": 2000, "max_delay_ms": 60000},

@@ -1095,6 +1095,17 @@ pub const KEYS: &[Key] = &[
         ),
     ),
     key(
+        "instructions.global",
+        Bool,
+        NO,
+        Some("true"),
+        tabbed(
+            SettingsTab::Sessions,
+            "Global instruction file",
+            "Whether the AGENTS.md at the top of Fiber home is sent to the model.",
+        ),
+    ),
+    key(
         "providers.databricks.request_tags",
         RequestTags,
         NO,

@@ -1653,6 +1653,7 @@ fn resent(skills: &[(&str, &str, &str)]) -> Event {
 
 fn opening() -> Event {
     Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2023-11-14".into(),
             os: "test-os".into(),
