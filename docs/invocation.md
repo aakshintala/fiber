@@ -1731,7 +1731,7 @@ bare one, and a hub a terminal started inherits that terminal's.
   without being told. A `SHELL` that is unset, empty or not an absolute
   path is a failed capture. The result, with `FIBER_HOME` set to the hub's
   own home, is every session's environment, so the `PATH` the person's
-  startup files build reaches every command.
+  startup files build reaches every command, whether or not they `export` it.
 - **The capture sees what a fresh login terminal sees.** zsh reads all its
   startup files. An interactive login bash reads the first of
   `~/.bash_profile`, `~/.bash_login` and `~/.profile`, and reads `~/.bashrc`

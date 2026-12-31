@@ -177,13 +177,14 @@ pub(crate) fn shell_command(
     cmd
 }
 
-/// The framed script the shell runs: the begin marker, `/usr/bin/env -0`,
-/// then the end marker, which prints only when `env` succeeded. The joined
+/// The framed script the shell runs: the begin marker, `export PATH` (`env`
+/// prints only exported variables, and a startup file may set `PATH` without
+/// exporting it), `/usr/bin/env -0`, then the end marker, which prints only when `env` succeeded. The joined
 /// markers appear only in `printf`'s output, never in the command line, so
 /// a startup file echoing its arguments cannot forge them.
 fn script(nonce: &str) -> String {
     format!(
-        "printf '%s%s\\n' FIBER_ENV_BEGIN_ {nonce}; /usr/bin/env -0 && printf '%s%s\\n' FIBER_ENV_END_ {nonce}"
+        "printf '%s%s\\n' FIBER_ENV_BEGIN_ {nonce}; export PATH; /usr/bin/env -0 && printf '%s%s\\n' FIBER_ENV_END_ {nonce}"
     )
 }
 
