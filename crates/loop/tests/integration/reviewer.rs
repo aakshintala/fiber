@@ -359,7 +359,7 @@ fn a_check_then_an_allow_sends_two_requests_identical_up_to_the_stage() {
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].max_output_tokens, Some(4096));
-    assert_eq!(requests[1].max_output_tokens, None);
+    assert_eq!(requests[1].max_output_tokens, Some(32_768));
     for request in &requests {
         assert_eq!(request.thinking, None);
     }
@@ -489,7 +489,7 @@ fn every_reviewer_stage_asks_for_the_lowest_declared_thinking_level() {
     assert_eq!(requests[2].thinking, Some(ThinkingLevel::Medium));
     assert_eq!(requests[0].max_output_tokens, Some(4096));
     assert_eq!(requests[1].max_output_tokens, Some(4096));
-    assert_eq!(requests[2].max_output_tokens, None);
+    assert_eq!(requests[2].max_output_tokens, Some(32_768));
 }
 
 #[test]

@@ -151,6 +151,18 @@ impl crate::Loop {
             // summary instead of the log (`docs/events.md`, `fiber_exited`).
             self.summary.observe(event, action);
         }
+        if matches!(event, Event::ToolCallCompleted(_))
+            && action.is_some_and(|action| {
+                self.reviewer_cuts.iter().any(|at| {
+                    self.reviewed.get(*at).is_some_and(|item| {
+                        item.shown == crate::reviewer::Shown::Call(action.clone())
+                    })
+                })
+            })
+        {
+            // A late result changes a marker already sent in a cached prefix.
+            self.reset_reviewer_chains();
+        }
         // A completed compaction restarts the reviewer's input from the kept
         // person's messages (`docs/permissions.md`, "At a compaction"), so
         // the selection that follows re-sends from the start instead of
@@ -160,6 +172,7 @@ impl crate::Loop {
             event,
             Event::CompactionCompleted(done) if done.outcome == Outcome::Completed
         ) {
+            self.reviewer_overflow_limit = None;
             self.reset_reviewer_chains();
         }
         Ok(())

@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/view/item_tests.rs
+assertion_line: 481
 expression: "rows.join(\"\\n\")"
 ---
   Delegate  ◆ review the parser
@@ -16,6 +17,7 @@ expression: "rows.join(\"\\n\")"
 ⋮
 ⋮
 ⋮
+
  Esc close
  ⠋ review the parser
    0 calls · 0s · $0.00
@@ -23,6 +25,5 @@ expression: "rows.join(\"\\n\")"
  ▌ ›                                        steering goes to ◆ review the parser
  ▌─────────────────────────────────────────────────────────────────────────────
  ▌auto                                                       ctx ▆▆▆▆▆▆▆▆ — · —
- ▌0 waiting
  ▌◆ 1 delegate running
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

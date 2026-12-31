@@ -431,6 +431,7 @@ impl Tools {
             below,
             field: None,
             footer,
+            narrow: None,
         }
     }
 

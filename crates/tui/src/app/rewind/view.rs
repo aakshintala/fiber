@@ -480,6 +480,7 @@ pub(super) fn render(
                 (" close".to_owned(), Ink::Muted.style()),
             ],
         }),
+        narrow: None,
     }
 }
 

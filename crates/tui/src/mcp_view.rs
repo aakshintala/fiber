@@ -288,6 +288,7 @@ impl Mcp {
             field: None,
             footer: "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close"
                 .to_owned(),
+            narrow: None,
         }
     }
 

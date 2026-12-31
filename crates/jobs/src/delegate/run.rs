@@ -469,6 +469,12 @@ static BEFORE_HOST_WATCH_DECISION: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> 
 static AFTER_HOST_RETRY_BASELINE: Mutex<Vec<(JobId, BeforeHostWatchDecision)>> =
     Mutex::new(Vec::new());
 
+/// Test-only signal that [`Watcher::await_usage`] found a claimed line still
+/// being forwarded and is about to wait for it. Empty means no effect and
+/// production never sets it.
+#[cfg(test)]
+static BEFORE_USAGE_WAIT: Mutex<Option<TestHook>> = Mutex::new(None);
+
 /// Test-only signal after the watcher stores each result: the test
 /// installs a hook the watcher runs once the fold lands, so the test can
 /// wait for the fold without sleeping. Empty means no effect and
@@ -583,6 +589,10 @@ struct Fold {
     /// or the file backfill: a reconnect or backfill never forwards one
     /// at or before it twice.
     usage_seq: Option<u64>,
+    /// Held from a usage `seq`'s claim until its forward returns, so the
+    /// runner can wait for claimed lines before it reports the job's end.
+    /// Taken before the fold lock.
+    usage_order: Arc<Mutex<()>>,
     /// A watcher thread is inside the blocking socket read.
     outstanding: bool,
     /// The running watch's result, for the runner to take once.
@@ -600,8 +610,8 @@ enum WatchResult {
 
 /// Forwards one tapped `usage_recorded` to the loop: the registry's
 /// callback built from its weak self, carrying the delegate's session
-/// with the line. The watcher invokes it outside every lock, in stream
-/// order; a missing tap keeps the existing unwired behavior.
+/// with the line. It is invoked outside the fold lock, under the fold's
+/// `usage_order`, in `seq` order; a missing tap keeps the existing unwired behavior.
 pub(crate) type UsageForward =
     Arc<dyn Fn(SessionId, contract::events::UsageRecorded) + Send + Sync>;
 
@@ -902,6 +912,7 @@ impl Runner {
             &self.session_id,
             &self.on_usage,
         );
+        Watcher::await_usage(&fold);
         let socket = lock(&fold).socket.clone();
         let status = ended
             .as_ref()
@@ -1091,6 +1102,7 @@ impl Runner {
                     &self.session_id,
                     &self.on_usage,
                 );
+                Watcher::await_usage(&fold);
                 let stdout = match drained {
                     Some(line) => {
                         record_timeline(
@@ -1398,20 +1410,22 @@ impl Watcher {
             // Taps each well-formed `usage_recorded` envelope in stream
             // order, outside the fold lock: malformed lines never reach
             // the loop, as the fold already ignores every non-`fiber_exited`
-            // kind. The claim and the send are split: the claim runs
-            // under the fold lock, so a file replay racing this stream
-            // never forwards the same `seq` twice, whichever runs first.
-            // The send runs after the claim returns, still with no lock
-            // held across it.
+            // kind. The claim runs under the fold lock, so a file replay
+            // racing this stream never forwards the same `seq` twice,
+            // whichever runs first. `usage_order` spans the claim and the
+            // send, for the runner to wait on.
             if kind == Some(JobEventKind::UsageRecorded)
                 && let Some(forward) = &self.on_usage
                 && let Ok(line) = serde_json::from_value::<contract::events::UsageRecorded>(
                     serde_json::Value::Object(envelope.payload.clone()),
                 )
                 && let Some(seq) = envelope.seq.map(|seq| seq.0)
-                && Self::claim_usage(&self.fold, after, seq)
             {
-                forward(self.session_id.clone(), line);
+                let order = Arc::clone(&lock(&self.fold).usage_order);
+                let _order = lock(&order);
+                if Self::claim_usage(&self.fold, after, seq) {
+                    forward(self.session_id.clone(), line);
+                }
             }
             // The cap is stat'ed at most once per poll interval, read
             // from the session clock: envelopes inside one interval share
@@ -1462,7 +1476,7 @@ impl Watcher {
     /// The check and the mark share one fold-lock hold, so two replays
     /// racing on two threads never both win the same `seq`: the first
     /// claim forwards it, the second sees it as sent. The forward runs
-    /// outside the lock, after this returns true.
+    /// outside the fold lock, after this returns true.
     fn claim_usage(fold: &Mutex<Fold>, after: Option<u64>, seq: u64) -> bool {
         if after.is_some_and(|bound| seq <= bound) {
             return false;
@@ -1473,6 +1487,20 @@ impl Watcher {
         }
         fold.usage_seq = Some(seq);
         true
+    }
+
+    /// Waits until every usage line claimed so far has been forwarded. The
+    /// runner calls this before it reports: the registry drops the parent's
+    /// copy of a line that arrives after the job's end.
+    fn await_usage(fold: &Mutex<Fold>) {
+        let order = Arc::clone(&lock(fold).usage_order);
+        #[cfg(test)]
+        if matches!(order.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+            && let Some(hook) = take_test_hook(&BEFORE_USAGE_WAIT)
+        {
+            hook();
+        }
+        drop(lock(&order));
     }
 
     /// Replays the delegate's log file for `usage_recorded` lines the
@@ -1498,7 +1526,8 @@ impl Watcher {
     /// whole file's fresh `seq`s and marks them sent before any forward,
     /// so two replays racing on two threads never forward one twice:
     /// the first hold wins every fresh `seq`, the second wins none, and
-    /// the forwards run outside the lock in `seq` order.
+    /// the forwards run outside the fold lock in `seq` order. A replay
+    /// with nothing fresh returns without waiting for another's forward.
     fn replay_usage(
         output_path: &std::path::Path,
         after: Option<u64>,
@@ -1533,6 +1562,15 @@ impl Watcher {
             pending.push((seq, line));
         }
         pending.sort_by_key(|(seq, _)| *seq);
+        let order = {
+            let fold = lock(fold);
+            let newest = pending.last().map(|(seq, _)| *seq);
+            if newest <= fold.usage_seq {
+                return;
+            }
+            Arc::clone(&fold.usage_order)
+        };
+        let _order = lock(&order);
         let fresh: Vec<(u64, contract::events::UsageRecorded)> = {
             let mut fold = lock(fold);
             let mut fresh = Vec::new();

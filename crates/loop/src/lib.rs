@@ -355,6 +355,10 @@ pub struct Loop {
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
     reviewer_chain: Vec<Input>,
+    /// Derived omitted-text indices; rebuilt from retained history after resume.
+    reviewer_cuts: std::collections::BTreeSet<usize>,
+    /// A provider overflow's tighter target, cleared by compaction or resume.
+    reviewer_overflow_limit: Option<u64>,
     /// The stage-one conversation covered by the previous stage-two request.
     /// `None` starts a new stage-two cache chain.
     reviewer_stage2_sent: Option<Vec<Input>>,
@@ -882,6 +886,8 @@ impl Loop {
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
             reviewer_chain: Vec::new(),
+            reviewer_cuts: std::collections::BTreeSet::new(),
+            reviewer_overflow_limit: None,
             reviewer_stage2_sent: None,
             reviewer_stage2_chain: Vec::new(),
             decision_buffer: None,

@@ -197,11 +197,11 @@ fn a_turn_with_cache_reads_adds_the_cache_kinds() {
     let headers = frame
         .rows
         .iter()
-        .find(|row| row.iter().any(|cell| cell.0.trim() == "input"))
+        .find(|row| row.iter().any(|cell| cell.0.trim() == "in"))
         .expect("a token header row");
     assert_eq!(
         headers.iter().map(|cell| cell.0.trim()).collect::<Vec<_>>(),
-        ["", "input", "output", "cache read", "cache write", "cost"]
+        ["", "in", "out", "cache read", "cache write", "cost"]
     );
     assert_eq!(
         row_cells(&frame, "turn 1"),
@@ -225,7 +225,7 @@ fn zero_count_columns_are_absent_from_the_header_row() {
             .iter()
             .map(|cell| cell.0.trim())
             .collect::<Vec<_>>(),
-        ["", "input", "cost"]
+        ["", "in", "cost"]
     );
 }
 
@@ -244,8 +244,8 @@ fn zero_output_on_every_call_leaves_output_out_of_the_header() {
         .iter()
         .map(|cell| cell.0.trim())
         .collect::<Vec<_>>();
-    assert!(labels.contains(&"input"));
-    assert!(!labels.contains(&"output"), "labels: {labels:?}");
+    assert!(labels.contains(&"in"));
+    assert!(!labels.contains(&"out"), "labels: {labels:?}");
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn each_usage_column_is_shown_only_above_its_presence_threshold() {
             Column::Input,
             &[
                 "",
-                "output",
+                "out",
                 "cache read",
                 "cache write",
                 "billed",
@@ -276,7 +276,7 @@ fn each_usage_column_is_shown_only_above_its_presence_threshold() {
             Column::Output,
             &[
                 "",
-                "input",
+                "in",
                 "cache read",
                 "cache write",
                 "billed",
@@ -285,33 +285,19 @@ fn each_usage_column_is_shown_only_above_its_presence_threshold() {
         ),
         (
             Column::CacheRead,
-            &[
-                "",
-                "input",
-                "output",
-                "cache write",
-                "billed",
-                "subscription",
-            ],
+            &["", "in", "out", "cache write", "billed", "subscription"],
         ),
         (
             Column::CacheWrite,
-            &[
-                "",
-                "input",
-                "output",
-                "cache read",
-                "billed",
-                "subscription",
-            ],
+            &["", "in", "out", "cache read", "billed", "subscription"],
         ),
         (
             Column::Billed,
-            &["", "input", "output", "cache read", "cache write", "cost"],
+            &["", "in", "out", "cache read", "cache write", "cost"],
         ),
         (
             Column::Subscription,
-            &["", "input", "output", "cache read", "cache write", "cost"],
+            &["", "in", "out", "cache read", "cache write", "cost"],
         ),
     ];
 
@@ -378,7 +364,7 @@ fn zero_counts_in_kept_columns_are_muted_and_nonzero_counts_are_plain() {
     fold.recorded(Some(turn("t2")), recorded("g2", "m2", 34, Some(0.50), None));
 
     let frame = frame(&fold, None, List::default());
-    for column in ["output", "cache read", "cache write"] {
+    for column in ["out", "cache read", "cache write"] {
         assert_eq!(
             usage_cell(&frame, "turn 1", column).2,
             Ink::Muted,
@@ -476,14 +462,14 @@ fn both_cost_kinds_keep_distinct_headers() {
     let headers = frame
         .rows
         .iter()
-        .find(|row| row.iter().any(|cell| cell.0.trim() == "input"))
+        .find(|row| row.iter().any(|cell| cell.0.trim() == "in"))
         .expect("a token header row");
     assert_eq!(
         headers.iter().map(|cell| cell.0.trim()).collect::<Vec<_>>(),
         [
             "",
-            "input",
-            "output",
+            "in",
+            "out",
             "cache read",
             "cache write",
             "billed",
@@ -918,7 +904,8 @@ fn tables_start_with_a_session_total_and_end_multirow_sections_with_totals() {
         .position(|line| line.starts_with("By turn"))
         .expect("turn table heading");
     assert!(lines.get(by_turn.saturating_add(1)).is_some_and(|line| {
-        line.contains("input") && line.contains("output") && line.contains("cost")
+        let words: Vec<&str> = line.split_whitespace().collect();
+        words.contains(&"in") && words.contains(&"out") && words.contains(&"cost")
     }));
     assert!(lines.iter().any(|line| line.starts_with("turn 1")));
     assert!(lines.iter().any(|line| line.starts_with("turn 2")));
@@ -975,4 +962,30 @@ fn subcent_costs_and_budgets_match_documentation() {
         shown.contains("budget left $0.0027 of $0.0045"),
         "sub-cent budget and remaining amount are visible: {shown}"
     );
+}
+
+#[test]
+fn at_sixty_columns_the_subscription_column_is_cut_as_the_doc_says() {
+    // Both cost columns at 60 columns: the subscription column is cut
+    // at the right edge, its heading drawn as "sub" and its values not
+    // drawn (`docs/tui.md`, "Swapped views").
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.recorded(
+        Some(turn("t1")),
+        recorded("g1", "anthropic/claude-x", 1_234, Some(0.42), None),
+    );
+    let mut call = recorded("g2", "anthropic/claude-sub", 1_234, Some(0.10), None);
+    call.subscription = Some(true);
+    fold.recorded(Some(turn("t1")), call);
+    let frame = frame(&fold, Some(5.0), List::default());
+    let area = Rect::new(0, 0, 60, 24);
+    let (buffer, _) = render_screen(&frame, area);
+    let shown = screen_text(&buffer, area);
+    let heading = shown
+        .lines()
+        .find(|line| line.contains("billed"))
+        .unwrap_or_else(|| panic!("a heading row: {shown}"));
+    assert!(heading.ends_with("billed sub"), "{heading:?}");
+    assert!(!shown.contains("$0.10"), "{shown}");
 }

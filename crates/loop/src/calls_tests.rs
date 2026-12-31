@@ -643,6 +643,7 @@ fn restore_after_only_failed_edits_preserves_earlier_work() {
             },
             thinking_levels: Vec::new(),
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
         }),
         crate::BlockLimits::default(),

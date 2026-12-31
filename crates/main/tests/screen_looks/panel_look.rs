@@ -636,7 +636,7 @@ fn narrow_status_rows_match_the_doc() {
         }
         let line: String = (1..100).map(|x| grid.cell(x, first).symbol).collect();
         let line = line.trim_end();
-        if line != "▌0 waiting  │  $0.00  │  cache 0%  │  ± 3 files +3 −0" {
+        if line != "▌$0.00  │  cache 0%  │  ± 3 files +3 −0" {
             return false;
         }
         for y in [first, second] {
@@ -704,10 +704,7 @@ fn narrow_status_rows_match_the_doc() {
     let line = line.trim_end();
     // A scripted model has no prompt cache, so the share has no countdown
     // after it (`docs/tui.md`, "The narrow layout").
-    assert_eq!(
-        line, "▌0 waiting  │  $0.00  │  cache 0%  │  ± 3 files +3 −0",
-        "{line:?}"
-    );
+    assert_eq!(line, "▌$0.00  │  cache 0%  │  ± 3 files +3 −0", "{line:?}");
     assert!(line.contains("  │  "), "{line:?}");
     let at = locate(line, "  │  ");
     for x in 1 + at..1 + at + 5 {

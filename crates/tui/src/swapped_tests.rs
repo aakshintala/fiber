@@ -328,6 +328,7 @@ fn frame(rows: usize) -> Frame {
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     }
 }
 
@@ -529,6 +530,7 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     };
     render(&frame, area, &mut buf, &mut Vec::new());
     buf
@@ -636,6 +638,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     };
     let area = Rect::new(0, 0, 20, 6);
     let mut buf = Buffer::empty(area);
@@ -687,6 +690,7 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     };
     let area = Rect::new(0, 0, 20, 5);
     let mut buf = Buffer::empty(area);
@@ -1165,6 +1169,7 @@ fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Fr
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     }
 }
 

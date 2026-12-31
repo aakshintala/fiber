@@ -10,7 +10,7 @@
 .github/*
 # test-no-lfs
 .gitattributes
-# test-retry-filter
+# test-retry-filter, test-mutant-order
 .config/nextest.toml
 # Self-tests that run cargo: xtask, its manifests and the toolchain.
 .cargo/*

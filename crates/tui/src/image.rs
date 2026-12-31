@@ -509,8 +509,9 @@ fn text_rows(
 
 /// The prompt bubble's caption for `part` inside `max` columns: the
 /// whole `▣ <name> · <dims>` line when it fits, else the name shortened
-/// first with the ` · <dims>` suffix kept when it fits, else the line
-/// cut like any other text so it never exceeds the block. The
+/// first with the ` · <dims>` suffix kept when it fits, else `▣ <dims>`
+/// alone when that fits, else the line cut like any other text so it
+/// never exceeds the block. The
 /// dimensions survive a long filename, so a short bubble still names
 /// the image's size (`docs/tui.md`, "Images"). Returns the line with
 /// the link's `▣ <name>` prefix for its spans: a shortened name keeps
@@ -530,6 +531,12 @@ fn bubble_caption(part: &Part, max: usize) -> (String, String) {
         let budget = max - crate::format::width("▣ ") - suffix_width - crate::format::width("…");
         let short = crate::text::cut(name, budget + 1, "…");
         return (format!("▣ {short}{suffix}"), format!("▣ {short}"));
+    }
+    // Too narrow even for a shortened name: the size outlives the name,
+    // so the caption drops the name and keeps `▣ W×H`.
+    let sized = format!("▣ {dims}");
+    if crate::format::width(&sized) <= max {
+        return (sized.clone(), sized);
     }
     (crate::text::cut(&whole, max, "…"), format!("▣ {name}"))
 }

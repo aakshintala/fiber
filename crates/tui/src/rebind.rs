@@ -547,6 +547,7 @@ impl KeysScreen {
             split_body: None,
             title_accessory: None,
             chrome: None,
+            narrow: None,
         };
         let shown = rows_height(&frame, height);
         frame.list = place(self.selected, self.top, &grown, shown);

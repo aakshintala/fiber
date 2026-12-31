@@ -168,6 +168,7 @@ impl Doctor {
                 || "↑↓/PgUp/PgDn move · Enter open · Esc close".to_owned(),
                 |_| "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
             ),
+            narrow: None,
         };
         if detail.is_some() {
             let shown = crate::swapped::rows_height(&frame, height);

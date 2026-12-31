@@ -2305,6 +2305,63 @@ fn takeover_appends_started_then_bound() {
 }
 
 #[test]
+fn output_written_while_no_one_holds_the_log_reaches_the_job_file() {
+    // `docs/tools.md`, "The keeper": what a job writes between the session's
+    // death and the takeover is not lost.
+    let input = fakes::TempDir::new("keeper-held-output-input");
+    let gate = input.path().join("gate.fifo");
+    fakes::fifo(&gate);
+    let (paused, paused_rx) = ready_signal();
+    let (release, released) = mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    let hooks = super::Hooks {
+        before_open: Some(Box::new(move || {
+            paused();
+            Deadline::after(Duration::from_secs(10))
+                .recv_or_fail(&super::lock(&released), "the takeover's release");
+        })),
+        ..super::Hooks::default()
+    };
+    let (mut keeper, runtime) = serve_keeper_with(
+        "keeper-held-output",
+        SessionId("s_0123456789abcdef".into()),
+        fakes::clock::FakeClock::new(),
+        hooks,
+        None,
+    );
+    let shell = format!("read gate < '{}'; printf late", gate.display());
+    let _reaper = Reaper(start_shell(&keeper, "job", &shell));
+    adopt_call(&keeper, "job", "j_job");
+    crash(&mut keeper);
+    Deadline::after(Duration::from_secs(10)).recv_or_fail(&paused_rx, "the takeover to start");
+
+    std::fs::write(&gate, b"go\n").expect("release the job");
+    let process = Arc::clone(
+        super::lock(&runtime.processes)
+            .get("job")
+            .expect("the job's process"),
+    );
+    // The job ends only once its readers have taken all it wrote.
+    let (state, _) = process
+        .cv
+        .wait_timeout_while(
+            super::lock(&process.state),
+            Deadline::after(Duration::from_secs(10)).left(),
+            |state| !state.ended,
+        )
+        .expect("job state");
+    assert!(state.ended, "the job did not end");
+    drop(state);
+    release.send(()).expect("release the takeover");
+
+    Deadline::after(Duration::from_secs(10))
+        .recv_or_fail(&keeper.result, "keeper exit")
+        .expect("keeper exits cleanly");
+    let written = std::fs::read(keeper.home.path().join("job.out")).expect("job file");
+    assert_eq!(String::from_utf8_lossy(&written), "late");
+}
+
+#[test]
 fn takeover_window_shows_started_without_bound() {
     // A keeper dead between the start append and `bind` leaves the start
     // record with no bound record: the barrier lands the takeover in that

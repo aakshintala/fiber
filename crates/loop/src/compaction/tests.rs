@@ -171,6 +171,7 @@ fn kept_messages_shift_positions_before_at_and_after_the_insertion() {
         input_positions: vec![0, 2, 4],
         input_at: Some(2),
         reviewed: vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(key),
             input: user("earlier message"),
         }],

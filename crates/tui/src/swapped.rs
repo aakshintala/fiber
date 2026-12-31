@@ -516,6 +516,20 @@ pub(crate) struct Frame {
     /// footer with styled keys. `None` for every view that has none of
     /// them, which then draws exactly as it did before.
     pub(crate) chrome: Option<Chrome>,
+    /// A narrower layout of `rows`, drawn in place of them when the body
+    /// is narrower than its `below` columns. `None` draws `rows` at every
+    /// width.
+    pub(crate) narrow: Option<NarrowRows>,
+}
+
+/// The narrow layout of a frame's rows: a body narrower than `below`
+/// columns draws `rows` instead of the frame's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NarrowRows {
+    /// The body width below which `rows` draws.
+    pub(crate) below: u16,
+    /// The rows drawn in that body.
+    pub(crate) rows: Vec<Vec<(String, Option<Spot>, Ink)>>,
 }
 
 impl Frame {
@@ -535,7 +549,23 @@ impl Frame {
             split_body: None,
             title_accessory: None,
             chrome: None,
+            narrow: None,
         }
+    }
+
+    /// The frame as drawn in a body `body_width` columns wide: a copy
+    /// with its narrow rows in place when the body is narrower than
+    /// their `below`, and `None` when the frame itself draws.
+    fn narrowed(&self, body_width: u16) -> Option<Frame> {
+        let narrow = self
+            .narrow
+            .as_ref()
+            .filter(|narrow| body_width < narrow.below)?;
+        Some(Frame {
+            rows: narrow.rows.clone(),
+            narrow: None,
+            ..self.clone()
+        })
     }
 }
 
@@ -1154,6 +1184,8 @@ pub(crate) fn render_with_view(
     let body_x = area.x.saturating_add(body_inset).min(area.right());
     let body_right = area.right().saturating_sub(body_inset).max(body_x);
     let body_width = body_right.saturating_sub(body_x);
+    let narrowed = frame.narrowed(body_width);
+    let frame = narrowed.as_ref().unwrap_or(frame);
     let (title, title_esc) = title_without_esc(&frame.title);
     if let Some(accessory) = &frame.title_accessory {
         draw_title_accessory(buf, area, title, &frame.command, accessory);

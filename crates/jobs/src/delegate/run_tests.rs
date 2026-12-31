@@ -4617,6 +4617,80 @@ fn the_stream_forwards_live_usage_past_the_run_boundary() {
     assert_eq!(notice.completed.status, Outcome::Completed);
 }
 
+/// The watcher has claimed a usage line but not yet handed it to the
+/// registry when the runner reaps the child: the line still reaches the
+/// parent (flaky `delegates_inherit_a_run_override_and_refreshed_denials`).
+#[test]
+fn a_usage_line_claimed_before_the_reap_still_reaches_the_parent() {
+    let rig = rig(vec![WatchReply::Exited(vec![
+        usage_envelope(2, "g_2", Some(0.1)),
+        fiber_exited_line(3, "Done."),
+    ])]);
+    assert_usage_held_across_the_reap(&rig, 1, &["g_2"]);
+}
+
+/// The file replay claims every line it finds before it forwards the first,
+/// so a runner that does not wait loses all the unforwarded ones: run
+/// 52978734474 copied one of a delegate's three lines.
+#[test]
+fn every_usage_line_the_replay_claimed_before_the_reap_reaches_the_parent() {
+    let rig = rig(vec![WatchReply::Exited(vec![fiber_exited_line(
+        5, "Done.",
+    )])]);
+    // Logged, but missed by the stream.
+    for (seq, generation) in [(2, "g_2"), (3, "g_3"), (4, "g_4")] {
+        rig.script
+            .persist(&usage_envelope(seq, generation, Some(0.1)));
+    }
+    assert_usage_held_across_the_reap(&rig, 2, &["g_2", "g_3", "g_4"]);
+}
+
+/// Holds the watcher's forward of its `hold`th usage line, lets the child
+/// exit, and expects every line in `want` in the parent's inbox.
+#[track_caller]
+fn assert_usage_held_across_the_reap(rig: &Rig, hold: usize, want: &[&str]) {
+    let (claimed_tx, claimed_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    let forward = rig.registry.usage_forward();
+    // As in production, the line names the session the job records.
+    let session = crate::support::delegate_started(&rig.job.0).delegate_session_id;
+    let forwards = std::sync::atomic::AtomicUsize::new(0);
+    let held: super::UsageForward = Arc::new(move |_, line| {
+        if forwards.fetch_add(1, Ordering::SeqCst) + 1 == hold {
+            let _sent = claimed_tx.send(());
+            Deadline::after(MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&release_rx.lock().unwrap(), "the forward to be released");
+        }
+        forward(session.clone(), line);
+    });
+    // The forward is released once the runner waits for it, or, from a
+    // runner that does not wait, after its report.
+    let waiting_tx = release_tx.clone();
+    super::lock(&super::BEFORE_USAGE_WAIT).replace(Box::new(move || {
+        let _released = waiting_tx.send(());
+    }));
+    let exit = serde_json::to_string(&fiber_exited_line(3, "Done.")).unwrap();
+    let fifo = rig._dir.path().join("usage-claimed");
+    fakes::fifo(&fifo);
+    let shell = format!("read _ < '{}'; printf '%s\\n' '{exit}'", fifo.display());
+    let watchdog = Watchdog::matching(&fifo.to_string_lossy());
+    let _waited = rig
+        .start_timeout(&shell, BOUND, 1 << 20, None, None, Some(held))
+        .0;
+    wait_calls(rig, 1);
+    Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv(&claimed_rx)
+        .expect("the watcher claims the usage line");
+    release_fifo(&fifo, b"go\n");
+    let (_notice, usages) = reported_with_usage_before(rig, None);
+    let _released = release_tx.send(());
+    let usages = drain_streamed_usages(rig, usages, want.len());
+    let generations: Vec<&str> = usages.iter().map(|(_, id)| id.as_str()).collect();
+    assert_eq!(generations, want);
+    watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
 /// Takes the runner's Job notice and `want` streamed usages in either
 /// order (see #3005): stopping at the first Job would drop the lines
 /// when the reap beats the watcher, and stopping at the lines would

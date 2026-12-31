@@ -89,6 +89,7 @@ for test_name in \
   older-bin \
   flake-report \
   retry-filter \
+  mutant-order \
   release-publish-reachability \
   release-pack \
   release-stamp-version \
