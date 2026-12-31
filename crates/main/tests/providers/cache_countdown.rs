@@ -102,14 +102,17 @@ fn a_scripted_sessions_panel_has_no_cache_countdown() {
     run.ready();
     let turn_mark = run.write(b"go\r");
     let finished_mark = run.turn_finished(turn_mark);
-    let grid = run.wait_screen(finished_mark, "the turn's usage in the panel", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("cache hits") && row.contains('%'))
-    });
-    assert!(
-        !grid.contents.contains("cache resets in"),
-        "no cache countdown in\n{}",
-        grid.contents
+    // The wait returns only on a frame showing the turn's usage with no
+    // countdown, so its predicate carries the absence check; a deadline
+    // expiry panics with the grid it last saw.
+    run.wait_screen(
+        finished_mark,
+        "the turn's usage in the panel with no cache countdown",
+        |grid| {
+            grid.rows
+                .iter()
+                .any(|row| row.contains("cache hits") && row.contains('%'))
+                && !grid.rows.iter().any(|row| row.contains("cache resets in"))
+        },
     );
 }
