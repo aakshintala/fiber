@@ -580,6 +580,29 @@ fn a_kept_handover_keeps_its_handles_open() {
 }
 
 #[test]
+fn a_stopped_restored_job_ends_cancelled() {
+    let mut world = world();
+    let job = world.job("j_run", "call_0", b"");
+    let mut attached = world.attach(vec![job]);
+    let deliveries = inbox(&world);
+    let restored = restored(&world, &mut attached);
+    let heard = lines_of(&world.keeper);
+    let active = restored.activate();
+    assert!(world.registry.stop(&JobId("j_run".into())));
+    deadline().recv_or_fail(&heard, "the stop");
+    // The keeper reports the group it signalled: SIGTERM, no exit code.
+    world.send(serde_json::json!({"exit": {"id": "call_0", "code": null,
+        "signal": 15, "timed_out": false, "output_cap": false}}));
+    let delivery = deadline().recv_or_fail(&deliveries, "the ending");
+    let Delivery::Job(notice) = delivery else {
+        panic!("expected the ending, got {delivery:?}")
+    };
+    assert_eq!(notice.completed.status, Outcome::Cancelled);
+    assert_eq!(notice.completed.error, None);
+    active.keep();
+}
+
+#[test]
 fn a_keeper_that_vanishes_leaves_its_job_failed_indeterminate_once_the_handover_is_kept() {
     let mut world = world();
     let job = world.job("j_job", "call_0", b"");
