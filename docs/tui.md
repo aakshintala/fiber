@@ -2432,8 +2432,9 @@ An approval request is a panel at the bottom that replaces the input box
 - The panel says why it asked: the standing rule that asked, the reviewer's
   reason when the reviewer escalated, that the reviewer failed with its reason
   (Fiber's message, then the provider's own message, the same reason the log
-  has; `docs/permissions.md`, "A reviewer that fails"), or that the tool
-  requires person approval.
+  has; `docs/permissions.md`, "What happens on a block"), cut with "…" at three
+  panel widths of columns so a long reason never pushes the choices off the
+  panel, or that the tool requires person approval.
 - The panel's tint follows why it asked. A reviewer's escalation gets the
   alert tint; a standing ask gets the normal approval tint. A call that
   declares itself irreversible says "irreversible" in the panel's header, as

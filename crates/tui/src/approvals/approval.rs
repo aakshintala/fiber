@@ -97,8 +97,10 @@ const REMEMBER: Style = Style::new().fg(crate::theme::Role::Info.color());
 /// Why a review failed, in one line: Fiber's message, then the provider's
 /// own message when it has words, the same reason the log carries. The
 /// provider's text has its secrets removed upstream (`docs/permissions.md`,
-/// "A reviewer that fails"). Empty when neither says anything.
-fn failure_reason(error: &Failure) -> String {
+/// "What happens on a block"). Empty when neither says anything. Cut with
+/// "…" at three panel widths of columns, as a delegate's prompt is
+/// (`docs/tui.md`, "An approval").
+fn failure_reason(error: &Failure, width: u16) -> String {
     let provider = error
         .provider
         .as_ref()
@@ -109,7 +111,8 @@ fn failure_reason(error: &Failure) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    crate::text::controls_to_space(&words)
+    let room = usize::from(width).saturating_mul(SENT_ROWS);
+    crate::text::cut(&crate::text::controls_to_space(&words), room, "…")
 }
 
 /// The tail kept visible on a choice row past `prefix_cells` cells at
@@ -204,7 +207,7 @@ impl Approval {
 
     /// Why it asked, as the facts line ends with it
     /// (`docs/tui.md`, "An approval").
-    fn why(&self) -> String {
+    fn why(&self, width: u16) -> String {
         match &self.step {
             AskStep::Approval => "the tool requires person approval".to_owned(),
             AskStep::StandingAsk { standing_rule } => {
@@ -225,7 +228,7 @@ impl Approval {
             AskStep::Review {
                 escalation: Some(Escalation::ReviewerFailed { error }),
                 ..
-            } => match failure_reason(error) {
+            } => match failure_reason(error, width) {
                 reason if reason.is_empty() => "the reviewer failed".to_owned(),
                 reason => format!("the reviewer failed: {reason}"),
             },
@@ -251,7 +254,7 @@ impl Approval {
     /// The dim facts line: the declared effects joined by ", ", " · " and
     /// the paths it names, and " · " and why it asked
     /// (`docs/tui.md`, "An approval").
-    pub(super) fn facts(&self) -> String {
+    pub(super) fn facts(&self, width: u16) -> String {
         let mut parts = Vec::new();
         let effects = self.effects().join(", ");
         if !effects.is_empty() {
@@ -260,7 +263,7 @@ impl Approval {
         if !self.paths.is_empty() {
             parts.push(self.paths.join(", "));
         }
-        parts.push(self.why());
+        parts.push(self.why(width));
         parts.join(" · ")
     }
 
@@ -432,7 +435,7 @@ impl Approval {
         // Then the dim facts line, a blank row, the numbered choices, a
         // blank row and the dim hint.
         let line = lines.len();
-        lines.push(self.facts());
+        lines.push(self.facts(width));
         let end = lines.last().map(String::len).unwrap_or_default();
         marks.extend(marked(line, 0..end, DIM));
         lines.push(String::new());

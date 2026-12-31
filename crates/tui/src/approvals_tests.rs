@@ -814,6 +814,13 @@ fn the_panel_says_why_it_asked_and_tints_an_escalation() {
                     "message": "estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again."}}}),
             "runs a command · the reviewer failed: estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again.",
         ),
+        (
+            serde_json::json!({"escalation": {"cause": "reviewer_failed",
+                "error": {"code": "io_failed", "message": "the reviewer model did not answer",
+                    "provider": {"name": "anthropic", "status": 529,
+                        "code": "overloaded_error", "message": "Overloaded"}}}}),
+            "runs a command · the reviewer failed: the reviewer model did not answer Overloaded",
+        ),
     ];
     for (extra, facts) in cases {
         let queue = folded(&[review(S_A, "r_1", extra)]);

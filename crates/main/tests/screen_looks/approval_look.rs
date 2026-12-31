@@ -351,7 +351,9 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
                 .all(|cell| cell == '▀')
         })
         .expect("the bottom edge");
-    assert_eq!(bottom - header, 10, "ten text rows to the edge");
+    // Eleven: the facts line now carries the reason, which wraps onto a
+    // second row.
+    assert_eq!(bottom - header, 11, "eleven text rows to the edge");
     for y in header..bottom {
         for x in 1..end + 1 {
             assert_eq!(grid.cell(x, y).bg, ALERT_BG, "({x}, {y})");
@@ -361,9 +363,7 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
     }
     let facts = row_with(&grid, "the reviewer failed");
     assert!(
-        grid.rows[usize::from(facts)]
-            .trim_end()
-            .ends_with("the reviewer failed"),
+        grid.rows[usize::from(facts)].contains("the reviewer failed: "),
         "{}",
         grid.contents
     );

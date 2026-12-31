@@ -1160,6 +1160,84 @@ fn approval_reviewer_failed() {
     insta::assert_snapshot!("approval_reviewer_failed", wide(&mut app).0);
 }
 
+/// The screen with its panel stripes and the spaces a wrap took out, so a
+/// reason that wraps over rows reads as one run of words.
+fn unwrapped(shown: &str) -> String {
+    shown
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '▌' | '⋮'))
+        .collect()
+}
+
+#[test]
+fn approval_reviewer_failed_shows_the_overflow_and_its_remedy() {
+    let mut app = asked();
+    app.on_line(request(
+        S_A,
+        "a_1",
+        "r_1",
+        serde_json::json!({"reversible": true, "step": "review",
+            "escalation": {"cause": "reviewer_failed",
+                "error": {"code": "context_overflow",
+                    "message": "estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again."}}}),
+    ));
+    let (shown, _) = wide(&mut app);
+    let reason = "the reviewer failed: estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again.";
+    assert!(unwrapped(&shown).contains(&unwrapped(reason)), "{shown}");
+}
+
+#[test]
+fn approval_reviewer_failed_shows_a_missing_credential() {
+    let mut app = asked();
+    app.on_line(request(
+        S_A,
+        "a_1",
+        "r_1",
+        serde_json::json!({"reversible": true, "step": "review",
+            "escalation": {"cause": "reviewer_failed",
+                "error": {"code": "credential_missing",
+                    "message": "no credential was found for the session's model"}}}),
+    ));
+    let (shown, _) = wide(&mut app);
+    let reason = "the reviewer failed: no credential was found for the session's model";
+    assert!(unwrapped(&shown).contains(&unwrapped(reason)), "{shown}");
+}
+
+#[test]
+fn approval_reviewer_failed_shows_the_providers_message() {
+    let mut app = asked();
+    app.on_line(request(
+        S_A,
+        "a_1",
+        "r_1",
+        serde_json::json!({"reversible": true, "step": "review",
+            "escalation": {"cause": "reviewer_failed",
+                "error": {"code": "io_failed", "message": "the reviewer model did not answer",
+                    "provider": {"name": "anthropic", "status": 529,
+                        "code": "overloaded_error", "message": "Overloaded"}}}}),
+    ));
+    let (shown, _) = wide(&mut app);
+    let reason = "the reviewer failed: the reviewer model did not answer Overloaded";
+    assert!(unwrapped(&shown).contains(&unwrapped(reason)), "{shown}");
+}
+
+#[test]
+fn approval_reviewer_failed_with_a_long_reason_keeps_the_choices_on_screen() {
+    let mut app = asked();
+    let message = "the provider's explanation repeats ".repeat(60);
+    app.on_line(request(
+        S_A,
+        "a_1",
+        "r_1",
+        serde_json::json!({"reversible": true, "step": "review",
+            "escalation": {"cause": "reviewer_failed",
+                "error": {"code": "io_failed", "message": message.trim_end()}}}),
+    ));
+    let (shown, _) = wide(&mut app);
+    assert!(shown.contains("Allow once"), "{shown}");
+    assert!(shown.contains("Deny"), "{shown}");
+}
+
 #[test]
 fn approval_irreversible_header() {
     let mut app = asked();
