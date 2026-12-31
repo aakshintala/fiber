@@ -1579,6 +1579,39 @@ fn home_header_draws_the_held_total_with_more_beneath() {
 }
 
 #[test]
+fn home_counts_a_crashed_session_only_as_exited() {
+    // None live: the header's parts are joined.
+    let mut none_live = home(80, 24);
+    hold_total(
+        &mut none_live,
+        serde_json::json!({"sessions": [recent_row("s_dddddddddddddddd", "dead work", "crashed")]}),
+        1,
+    );
+    let none_live = screen(&none_live, 80, 24);
+
+    // One crashed feed row and two exited: three exited, none live.
+    let mut mixed = home(80, 24);
+    hold_total(
+        &mut mixed,
+        serde_json::json!({"sessions": [
+            recent_row("s_aaaaaaaaaaaaaaaa", "old work", "exited"),
+            recent_row("s_bbbbbbbbbbbbbbbb", "older work", "exited"),
+        ]}),
+        3,
+    );
+    mixed.on_line(status("s_dddddddddddddddd", "dead work", idle()));
+    mixed.on_line(left("s_dddddddddddddddd", "crashed"));
+    let mixed = screen(&mixed, 80, 24);
+
+    assert!(
+        none_live.contains("1 crashed · no live sessions")
+            && !mixed.contains("1 live")
+            && !mixed.contains("more"),
+        "none live:\n{none_live}\nmixed:\n{mixed}"
+    );
+}
+
+#[test]
 fn home_header_draws_no_exited_head_at_a_zero_total() {
     let mut app = home(80, 24);
     hold_total(
