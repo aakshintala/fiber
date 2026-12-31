@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use config::{
     Config, ConfigError, CredentialFile, Layer, ProjectKey, Secret, Sources, delete_secret,
-    insert_entry, read_secret, remove_entry, store_secret,
+    fill_entry, read_secret, remove_entry, store_secret,
 };
 use contract::clock::Clock;
 use contract::events::OfferedKind;
@@ -402,10 +402,19 @@ pub(crate) fn run_add(
         }
     }
     let value = declaration_value(url, command, &pairs, name, secrets);
-    let expected = value.clone();
-    match insert_entry(home, workspace, &project, layer, "mcp.servers", name, value) {
-        Ok(true) => {}
-        Ok(false) => {
+    // A layer's entry that only holds settings, such as a tool switch,
+    // declares nothing: the declaration joins it.
+    let expected = match fill_entry(
+        home,
+        workspace,
+        &project,
+        layer,
+        ("mcp.servers", name),
+        value,
+        &declares_server,
+    ) {
+        Ok(Some(written)) => written,
+        Ok(None) => {
             rollback(home, &stored, err);
             return Err(CliError::McpAlreadyDeclared {
                 name: name.to_owned(),
@@ -419,7 +428,7 @@ pub(crate) fn run_add(
             }
             return Err(CliError::from(e));
         }
-    }
+    };
     for (credential, previous) in &stored {
         // A secret that is already stored is replaced, and the command
         // says so, because logging in again is how a key is rotated.
