@@ -9,7 +9,7 @@ use serde_json::json;
 use super::atomic::{locked, waiting};
 use super::lines::{append_line, remove_line};
 use super::*;
-use super::{insert_entry, remove_entry};
+use super::{fill_entry, insert_entry, remove_entry};
 use crate::home::ProjectKey;
 
 #[test]
@@ -277,6 +277,33 @@ fn insert_of_a_present_name_returns_false_and_leaves_the_bytes() {
     .unwrap();
     assert!(!wrote);
     assert_eq!(fs::read(dirs.file(super::Layer::Global)).unwrap(), before);
+}
+
+#[test]
+fn fill_writes_into_an_entry_that_does_not_take_the_name_and_keeps_its_keys() {
+    let dirs = Layers::new();
+    let fill = |value| {
+        fill_entry(
+            &dirs.home(),
+            &dirs.workspace(),
+            &dirs.project,
+            super::Layer::Global,
+            ("mcp.servers", "docs"),
+            value,
+            &|held| held.get("url").is_some(),
+        )
+        .unwrap()
+    };
+    fill(json!({"required": true}));
+    let entry = json!({"required": true, "url": "https://example.test/mcp"});
+    assert_eq!(
+        fill(remote("https://example.test/mcp")),
+        Some(entry.clone())
+    );
+    assert_eq!(fill(remote("https://other.test/mcp")), None);
+    let text = fs::read_to_string(dirs.file(super::Layer::Global)).unwrap();
+    let root: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(root, json!({"mcp": {"servers": {"docs": entry}}}));
 }
 
 #[test]

@@ -380,3 +380,55 @@ fn a_global_server_is_never_approved() {
     setup.remote(Layer::Global, "docs");
     assert!(!is_approved(&setup.home(), &setup.workspace(), &project, "docs", &clock).unwrap());
 }
+
+#[test]
+fn a_tool_switched_off_everywhere_does_not_list_the_server_in_another_project() {
+    let setup = Setup::new();
+    setup.remote(Layer::Project, "docs");
+    let load = |workspace: &std::path::Path| {
+        let (_, project) = project_of(&setup.home(), workspace).unwrap();
+        config::Config::load(config::Sources {
+            home: setup.home(),
+            workspace: workspace.to_path_buf(),
+            project: project.clone(),
+            overrides: Vec::new(),
+        })
+        .map(|config| (config, project))
+        .unwrap()
+    };
+    let (config, project) = load(&setup.workspace());
+    config::switch_tool(
+        &config,
+        config::ToolSwitch {
+            home: &setup.home(),
+            workspace: &setup.workspace(),
+            project: &project,
+            owner: config::ToolOwner::Mcp("docs"),
+            tool: "search",
+            layer: config::SwitchLayer::Global,
+            on: false,
+        },
+    )
+    .unwrap();
+    let other = setup.tmp.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    run_list(
+        &setup.home(),
+        &other,
+        Streams {
+            out: &mut out,
+            err: &mut err,
+        },
+        &clock,
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "");
+    // Nor does `remove` name a layer as declaring it.
+    assert!(
+        super::declaring_layers(&setup.home(), &other, &load(&other).1, "docs")
+            .unwrap()
+            .is_empty()
+    );
+}
