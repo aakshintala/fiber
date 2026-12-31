@@ -555,6 +555,101 @@ fn scoped_install_writes_keys_before_commit_and_other_commands_keep_them() {
 }
 
 #[test]
+fn plain_install_of_a_project_scoped_extension_names_the_enable_command() {
+    fakes::within(
+        "plain install of a scoped extension",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            let setup = Setup::new();
+            let source = setup.source("acme", &manifest("acme"), &[]);
+            assert_eq!(
+                scoped_install(&setup, &source, false, &mut Unread).unwrap(),
+                0
+            );
+            let (err, got) = run_install(
+                &setup.home(),
+                Request::Path(source),
+                &Origin::github(),
+                false,
+                &mut Unread,
+            );
+            assert_eq!(got.unwrap(), 0, "{err}");
+            let command = "fiber config set 'extensions.\"acme\".enabled' true";
+            assert_eq!(
+                err.lines().filter(|line| line.contains(command)).count(),
+                1,
+                "{err}"
+            );
+        },
+    );
+}
+
+#[test]
+fn plain_install_names_an_installed_dependency_that_is_off_in_a_shell_safe_command() {
+    fakes::within(
+        "plain install over a scoped dependency",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            let setup = Setup::new();
+            let dep = setup.source("dep", &manifest(NAME_B), &[]);
+            assert_eq!(scoped_install(&setup, &dep, false, &mut Unread).unwrap(), 0);
+            let mut root = manifest(NAME_A);
+            root["depends"] = serde_json::json!({NAME_B: "1.0"});
+            let root = setup.source("root", &root, &[]);
+            let (err, got) = run_install(
+                &setup.home(),
+                Request::Path(root),
+                &Origin::github(),
+                false,
+                &mut Unread,
+            );
+            assert_eq!(got.unwrap(), 0, "{err}");
+            // Run the printed command in a shell whose `fiber` prints its
+            // arguments: the key must arrive with its quotes.
+            let command = err.split('`').nth(1).expect(&err);
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("fiber() {{ printf '%s\\n' \"$@\"; }}; {command}"))
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                format!("config\nset\nextensions.\"{NAME_B}\".enabled\ntrue\n")
+            );
+        },
+    );
+}
+
+#[test]
+fn plain_install_says_nothing_about_an_extension_that_is_not_off() {
+    fakes::within(
+        "plain install of an extension left on",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            for global in [None, Some(true)] {
+                let setup = Setup::new();
+                if let Some(value) = global {
+                    write_file(
+                        &setup.home().join("config.json"),
+                        &serde_json::json!({"extensions":{"acme":{"enabled":value}}}).to_string(),
+                    );
+                }
+                let source = setup.source("acme", &manifest("acme"), &[]);
+                let (err, got) = run_install(
+                    &setup.home(),
+                    Request::Path(source),
+                    &Origin::github(),
+                    false,
+                    &mut Unread,
+                );
+                assert_eq!(got.unwrap(), 0, "{err}");
+                assert_eq!(err, "fiber: installed acme\n");
+            }
+        },
+    );
+}
+
+#[test]
 fn existing_installs_keep_global_state_and_fresh_installs_replace_stale_keys() {
     fakes::within(
         "scoped freshness configuration",

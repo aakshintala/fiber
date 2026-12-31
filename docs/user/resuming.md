@@ -58,7 +58,7 @@ See [Choosing the model](../model-routing.md#choosing-the-model),
 
 ## Change the model or thinking level
 
-In the terminal, use `/model` or `/thinking` to change the model or its thinking level. Before the change applies, Fiber tells you that it rebuilds the prompt cache.
+In the terminal, use `/model` or `/thinking` to change the model or its thinking level. Before the change applies, Fiber tells you that it rebuilds the prompt cache. Changing only the thinking level on `codex/gpt-6.1-sol` keeps the cache, so Fiber says nothing. This was measured on `gpt-6.1-sol` with one switch, low to medium.
 
 See [Switching model](../prompt-cache.md#switching-model) and [slash commands](../tui.md#slash-commands).
 

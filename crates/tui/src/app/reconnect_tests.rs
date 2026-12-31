@@ -1086,7 +1086,7 @@ fn a_delete_ask_settles_as_unanswered_on_reconnect() {
             .iter()
             .any(|l| l["command"] == "recent" && l["args"]["project"] == "-w")
     );
-    assert_eq!(rows(&app), ["○  old work"]);
+    assert_eq!(rows(&app), [format!("○  old work  {UNANSWERED}")]);
     assert_eq!(
         app.home
             .sessions

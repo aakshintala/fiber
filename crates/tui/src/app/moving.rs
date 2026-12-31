@@ -42,6 +42,7 @@ impl App {
                 .startup_mcp
                 .as_ref()
                 .and_then(|progress| progress.next_poll),
+            self.login_poll_at(),
             self.pages()
                 .ext
                 .cache

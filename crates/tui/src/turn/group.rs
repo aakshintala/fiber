@@ -379,6 +379,9 @@ impl Group {
                 Kind::List => kinds.listed = kinds.listed.saturating_add(1),
                 Kind::Shell => kinds.ran = kinds.ran.saturating_add(1),
                 Kind::Delegate => kinds.delegates = kinds.delegates.saturating_add(1),
+                Kind::DelegateModels => {
+                    kinds.model_lookups = kinds.model_lookups.saturating_add(1);
+                }
                 Kind::Jobs => kinds.jobs = kinds.jobs.saturating_add(1),
                 Kind::Ask(questions) => kinds.asked = kinds.asked.saturating_add(questions),
                 Kind::Fetch => kinds.fetched = kinds.fetched.saturating_add(1),
@@ -1220,6 +1223,7 @@ impl Group {
             | Kind::Write
             | Kind::Shell
             | Kind::Delegate
+            | Kind::DelegateModels
             | Kind::Jobs
             | Kind::Ask(_)
             | Kind::Fetch

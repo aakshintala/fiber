@@ -159,6 +159,7 @@ fn message_rows(call: &Call, width: u16, bodies: &mut Vec<Body>) {
         | Kind::Write
         | Kind::Shell
         | Kind::Delegate
+        | Kind::DelegateModels
         | Kind::Jobs
         | Kind::Ask(_)
         | Kind::Fetch

@@ -42,6 +42,10 @@ pub(super) struct Held {
     /// Labels of providers that register no `quota()`: listed without
     /// reading their keys.
     pub(super) silent: Vec<Silent>,
+    /// Each provider's labels with a key, published before any provider
+    /// starts: the fetch path's fallback answers from it without touching
+    /// the disk.
+    pub(super) startup: Vec<(String, Vec<String>)>,
 }
 
 /// A label of a provider that registers no `quota()`: the model sees it as
@@ -53,6 +57,28 @@ pub(super) struct Silent {
 }
 
 type LoadRows = (Vec<Label>, Vec<QuotaInfo>, Vec<Silent>);
+
+/// The labels of `data` that have a key to read. `labels` lists the
+/// `default` label of a declared source whether or not anything is there, so
+/// a label with no key (nothing stored, configured or set in the environment)
+/// is left out: it is never read and gets no row. Presence is tested from
+/// metadata alone, so no key is read before its provider is checked for
+/// `quota()`. A label whose presence cannot be tested stays, so its read
+/// says why it failed.
+fn labels_with_key(config: &Config, data: &ProviderData) -> Vec<String> {
+    let env = |var: &str| std::env::var(var).ok();
+    config
+        .credentials()
+        .labels(data)
+        .into_iter()
+        .filter(|label| {
+            !matches!(
+                config.credentials().key_exists(data, label, &env),
+                Ok(false)
+            )
+        })
+        .collect()
+}
 
 fn failed(provider: &str, label: &str) -> QuotaInfo {
     QuotaInfo {
@@ -403,17 +429,19 @@ impl Store {
         }
     }
 
-    /// Every startup credential label as `unreachable`: the loader never
-    /// resolved any of them, so none may answer a value and none may go
-    /// missing. Providers with no labels contribute none, as in loading.
+    /// Every startup credential label the loader found with a key, as
+    /// `unreachable`: the loader never resolved any of them, so none may
+    /// answer a value and none may go missing. Reads only the snapshot the
+    /// loader took before starting any provider, never the disk, so the
+    /// fallback returns at its deadline. Providers with no such labels
+    /// contribute none, as in loading.
     pub(super) fn startup_unreachable(&self) -> Vec<QuotaInfo> {
-        let mut rows = Vec::new();
-        for (_, data) in &self.providers {
-            for label in self.startup_config.credentials().labels(data) {
-                rows.push(failed(&data.name, &label));
-            }
-        }
-        rows
+        let state = support::lock(&self.state);
+        state
+            .startup
+            .iter()
+            .flat_map(|(provider, labels)| labels.iter().map(|label| failed(provider, label)))
+            .collect()
     }
 
     #[allow(
@@ -437,8 +465,20 @@ impl Store {
         #[cfg(test)]
         let _ended = Loaded(self);
         let loader = support::lock(&self.now).loader.clone();
-        for (extension, data) in &self.providers {
-            let labels = self.startup_config.credentials().labels(data);
+        // Pass 1: every provider's keyed labels, found before any provider
+        // starts, so the fallback snapshot covers all of them.
+        let keyed: Vec<Vec<String>> = self
+            .providers
+            .iter()
+            .map(|(_, data)| labels_with_key(&self.startup_config, data))
+            .collect();
+        support::lock(&self.state).startup = self
+            .providers
+            .iter()
+            .zip(&keyed)
+            .map(|((_, data), labels)| (data.name.clone(), labels.clone()))
+            .collect();
+        for ((extension, data), labels) in self.providers.iter().zip(keyed) {
             if labels.is_empty() {
                 continue;
             }
