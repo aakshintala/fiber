@@ -234,6 +234,25 @@ impl Shared {
         awaiting
     }
 
+    /// Delivers `outcome` to `id` and marks the server gone, in one step
+    /// under the lock, only when `id` still waits; returns whether it did.
+    /// The precedence of [`Shared::gone_if_awaiting`]: a wait that already
+    /// ended never marks the server gone.
+    pub(crate) fn fail_if_awaiting(&self, id: u64, outcome: Outcome) -> bool {
+        let mut state = lock(&self.inner);
+        let awaiting = state.pending.get(&id).is_some_and(|slot| slot.is_none());
+        if awaiting {
+            state.pending.insert(id, Some(outcome));
+            state.gone = true;
+            state.seq = state.seq.wrapping_add(1);
+        }
+        drop(state);
+        if awaiting {
+            self.cv.notify_all();
+        }
+        awaiting
+    }
+
     /// Marks the session expired (and so gone) only when `id` still waits
     /// and the server is not already gone, in one step under the lock;
     /// returns whether it did. A `404` read after its call ended never

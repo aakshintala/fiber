@@ -1966,7 +1966,8 @@ say it will do nothing. It stays installed.
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in
 [What an install shows](#what-an-install-shows), and on update it adds the
-diff since the installed version. `remove` lists the extension, its data,
+stat of the changes since the installed commit: each changed file with its
+line counts, not the diff itself. `remove` lists the extension, its data,
 settings and `extensions."<name>".enabled` key, then asks before deleting. Without a terminal, `install` and `update`
 go ahead without asking, so scripts can set up a machine; `remove` refuses
 unless `--yes` is given.
@@ -2123,6 +2124,8 @@ counts. A `summary` connection and the `fiber ask` door never are.
 - **With none,** as in a `fiber ask` run, a schedule or a CI job, it does not
   wait. Each unapproved item is skipped, and a `notice` with code
   `repository_code_skipped` names it and says to run `fiber approve`. An item
+  the person chose `never` on in an earlier run gets the same notice, because
+  that choice is not counted as a skip here; within one run it gets none. An item
   the repository marks `required` fails the run instead, with
   `extension_unapproved`, `hook_unapproved` or `mcp_server_unapproved`.
   An item this session already answered is not offered again, so a skip

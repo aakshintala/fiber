@@ -1357,7 +1357,10 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks.`. The footer
+  `", "`, and `watcher`. With none registered, it says `No hooks.`. Known
+  code bug, not yet filed as an issue: when the person has configured no
+  hooks, the `hooks` extension's own internal hook still appears as a row, so
+  `No hooks.` is not shown. The footer
   is "↑↓ move · PageUp/PageDown move · Esc close". Rows have no body action;
   the `Esc close` label closes the view, and the other footer labels are hints.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
@@ -1774,6 +1777,11 @@ A request the terminal waits on before it draws again, such as reading or
 writing settings, rules or sign-in rows, gets 10 seconds. With no answer by
 then it fails as a lost connection, and a late answer is discarded by its id,
 so a stalled hub can't freeze the screen or input.
+
+The terminal sends no heartbeat, so a link that goes silent without closing
+shows as connected. Only a request it waits on can find the silence: that
+request fails as a lost connection after 10 seconds, and the terminal shows
+the banner above.
 
 ## The conversation
 
@@ -2446,6 +2454,10 @@ A review that offers a rule shows the remembering choices:
   <names>", dim, naming the extensions that took attribution; a rewrite no
   extension took attribution for draws no mark. The summary is the arguments
   that will run, not the ones the model sent.
+- For `delegate_spawn` the main argument is "reviewer <mode>", when the call
+  asks for one, " · " and the prompt. For `session_message` it is the target
+  id, " · " and the message text. Both read on one line, and the row is cut
+  with "…" at three panel widths of columns.
 - Resuming a session raises its waiting approval again. A request raised again
   keeps what the person typed, and shows the arguments of the latest raise.
 - Then one dim facts line: the call's declared effects joined by ", ",
