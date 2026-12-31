@@ -557,6 +557,22 @@ fn a_server_killed_while_idle_restarts_once_then_stays_dead() {
 }
 
 #[test]
+fn a_twice_dead_servers_message_names_reload() {
+    // `docs/mcp.md`, "Reload": reload restarts servers that died.
+    let setup = Setup::new();
+    setup.tools(&json!([{"name": "die"}]));
+    setup.result("die", "exit");
+    let started = setup.start(vec![setup.spec("fx")]);
+    let die = setup.tool(&started, "mcp__fx__die");
+    setup.run(&die);
+    let second = setup.run(&die);
+    assert_eq!(lines(&second.servers), ["ready", "failed died final"]);
+    let message = &second.error.as_ref().expect("failed").message;
+    assert!(message.contains("`/reload`"), "{message}");
+    setup.stop(started.servers);
+}
+
+#[test]
 fn a_death_mid_call_fails_the_call_and_the_next_call_restarts() {
     let setup = Setup::new();
     setup.tools(&json!([{"name": "die"}, {"name": "echo"}]));
