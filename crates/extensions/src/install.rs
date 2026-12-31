@@ -424,6 +424,7 @@ pub(crate) fn commit_all(
     }
     write_journal(&dir, false, &steps)?;
     let mut done = Vec::new();
+    let swapping = crate::installed::swap_lock(&dir)?;
     for (p, step) in staged.iter().zip(&steps) {
         // The step that fails is rolled back too: its own put-back may
         // have failed.
@@ -432,15 +433,18 @@ pub(crate) fn commit_all(
             return rollback(&dir, staged, &done, &rename, e);
         }
     }
+    drop(swapping);
     // Every swap is done, so each step runs at the final path its files
     // keep. A step that fails puts every swapped copy back, including the
     // ones whose steps already ran.
     for (i, p) in staged.iter().enumerate() {
         if let Err(e) = run(i, &p.target) {
+            let _swapping = crate::installed::swap_lock(&dir)?;
             return rollback(&dir, staged, &steps, &rename, e);
         }
     }
     if let Err(e) = write_journal(&dir, true, &steps) {
+        let _swapping = crate::installed::swap_lock(&dir)?;
         return rollback(&dir, staged, &steps, &rename, e);
     }
     // The committed journal is written, so the install has happened. A
@@ -463,6 +467,7 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
             remove_entry(&step.fresh)?;
         }
     } else {
+        let _swapping = crate::installed::swap_lock(dir)?;
         for step in &steps {
             abort_step(step, &|from, to| fs::rename(from, to))?;
         }

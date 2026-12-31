@@ -290,7 +290,10 @@ fn a_switch_racing_the_loader_reuses_its_instance() {
     let other = switching.clone();
     let thread = std::thread::Builder::new()
         .name("switch".into())
-        .spawn(move || tx.send(other.read(other.want("qp", Some("work")))).unwrap())
+        .spawn(move || {
+            tx.send(other.read(other.want("qp", Some("work")), &other.loader()))
+                .unwrap()
+        })
         .unwrap();
     let switch_p = receive(
         &rx,

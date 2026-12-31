@@ -4403,7 +4403,10 @@ impl contract::clock::Clock for InstallEnds {
 
     fn sleep(&self, d: Duration) {
         self.inner.sleep(d);
-        if self.sleeps.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 99
+        if self
+            .sleeps
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            == 99
             && let Some((lock, aside, target)) = self.held.lock().unwrap().take()
         {
             fs::rename(aside, target).unwrap();

@@ -131,6 +131,12 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_setup(|_| true)
+    }
+
+    /// `setup` runs before the session starts, and says whether that start
+    /// raises no extension notice.
+    fn with_setup(setup: impl FnOnce(&Rig) -> bool) -> Self {
         let rig = Rig::new("fiber-reload-main");
         rig.write_global(&json!({"model":"scripted/s.json"}));
         std::fs::write(rig.workspace.join("s.json"), r#"{"steps":[{"text":"ok"}]}"#).unwrap();
@@ -151,6 +157,7 @@ impl Fixture {
                 json!({"name":"judge", "credential":{"command":["/bin/sh", "-c", format!("printf x >> '{}'; printf key", marker.display())]}, "models":[{"id":"m","protocol":"openai-responses","base_url":"http://127.0.0.1:9/v1","context_window":10000},{"id":"n","protocol":"openai-responses","base_url":"http://127.0.0.1:9/v1","context_window":10000}]}),
             )],
         );
+        let clean = setup(&rig);
         let home = rig.home.clone();
         let workspace = rig.workspace.clone();
         let parts = fakes::within(
@@ -175,8 +182,9 @@ impl Fixture {
                 .unwrap()
             },
         );
-        assert!(
+        assert_eq!(
             parts.extensions.notices().is_empty(),
+            clean,
             "{:?}",
             parts.extensions.notices()
         );
@@ -2164,7 +2172,7 @@ fn reload_rejects_a_missing_required_package_and_keeps_current() {
 }
 
 #[test]
-fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
+fn a_busy_extension_list_still_reloads_and_starts_with_a_required_package() {
     let fixture = Fixture::new();
     declare_pkgs(
         &fixture.rig,
@@ -2200,14 +2208,6 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
             ),
             None,
         )));
-    let old = fixture.state.current.get();
-    assert!(
-        old.tools()
-            .iter()
-            .any(|(_, t)| t.definition().name == "guard_tool"),
-        "{:?}",
-        old.notices()
-    );
     // `declare_pkgs` makes the workspace a git repository after the fixture
     // keyed its project, so a session start now derives a different project
     // key. Approve under that key too, as a checkout approved after its
@@ -2261,66 +2261,15 @@ fn a_busy_extension_list_refuses_reload_and_start_with_a_required_package() {
                 extensions::StateSeed::new(),
                 crate::session_extensions::RepositoryScope::default(),
             )
-            .map(|parts| parts.extensions.notices())
-            .map_err(|failure| (failure.code, failure.message));
+            .map(|_| ())
+            .map_err(|failure| failure.code);
             (reload, start)
         },
     );
     drop(held);
-    let refused = Some(contract::ErrorCode::ExtensionRequiredFailed);
-    let start_refused = matches!(
-        &start,
-        Err((code, message))
-            if Some(code.clone()) == refused && message.contains("guard")
-    );
     assert!(
-        reload == refused && start_refused,
-        "a required package must refuse both; reload: {reload:?}, start: {start:?}"
-    );
-    assert!(Arc::ptr_eq(&old, &fixture.state.current.get()));
-    // The running tool still answers, and its hook still runs: it refuses
-    // the call it guards.
-    let guard = old
-        .tools()
-        .into_iter()
-        .find(|(_, tool)| tool.definition().name == "guard_tool")
-        .map(|(_, tool)| tool)
-        .expect("the guard tool is still declared");
-    assert_eq!(
-        tool_text(&guard, &serde_json::Map::new()),
-        "ok",
-        "the running tool still answers"
-    );
-    let arguments = serde_json::Map::new();
-    let declared = contract::shapes::DeclaredEffects {
-        effects: vec![contract::shapes::Effect::Reads],
-        reversible: true,
-        paths: Some(vec!["note.txt".to_owned()]),
-        confined: false,
-    };
-    let session = old.clone();
-    let answer = fakes::within(
-        "the running guard hook",
-        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
-        move || {
-            contract::hook::Hooks::before_tool(
-                &*session,
-                &contract::hook::BeforeToolCall {
-                    tool: "guard_tool",
-                    arguments: &arguments,
-                    declared: &declared,
-                },
-            )
-        },
-    );
-    assert!(
-        matches!(
-            &answer.outcome,
-            contract::hook::BeforeToolOutcome::Refused(refusal)
-                if refusal.reason == "guard hook ran"
-        ),
-        "the running hook still refuses: {:?}",
-        answer.outcome
+        reload.is_none() && start.is_ok(),
+        "a busy list is still read, so the required package loads; reload: {reload:?}, start: {start:?}"
     );
 }
 
@@ -4431,5 +4380,77 @@ fn an_enable_to_unavailable_reload_stages_flip_and_unavailable_once() {
             .iter()
             .all(|notice| !notice.message.starts_with("sandbox unavailable")),
         "the unavailable latch stays once per session"
+    );
+}
+
+/// A session that started without its model's provider extension signs the
+/// next request with it once a reload loads it.
+#[test]
+fn a_reload_that_brings_the_provider_extension_back_signs_the_next_request() {
+    let server = fakes::ProviderServer::start([fakes::Response::status(500, "no")]).unwrap();
+    let url = format!("{}/v1", server.url());
+    let fixture = Fixture::with_setup(|rig| {
+        crate::test_support::install_extension(
+            &rig.home,
+            "extensions/luax",
+            json!({"name":"luax","version":"v1.0.0","fiber":"0.1.0","api":1}),
+            &[(
+                "lp",
+                json!({"name":"lp","models":[{"id":"lm","protocol":"openai-responses","base_url":url,"context_window":10000}]}),
+            )],
+        );
+        config::store_credential(
+            &rig.home,
+            "lp",
+            "default",
+            &config::Secret::new("unsigned".to_owned()),
+        )
+        .unwrap();
+        rig.write_global(&json!({"model":"lp/lm"}));
+        true
+    });
+    // The package's script arrives after the session started without it.
+    std::fs::write(
+        fixture.rig.home.join("extensions/luax/providers/lp.lua"),
+        "fiber.provider('lp', { credential = { timeout = 1000, run = function() return { token = 'tok-lp', expires_at = 4102444800 } end } })",
+    )
+    .unwrap();
+    let state = fixture.state.clone();
+    fakes::within(
+        "the reload and the next request",
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        move || {
+            let prepared = state
+                .prepare_inner(
+                    &r#loop::ReloadRoute {
+                        model: "lp/lm".into(),
+                        credential: None,
+                    },
+                    super::Preparation::Explicit,
+                )
+                .unwrap_or_else(|rejection| panic!("{}", rejection.message));
+            let connection = prepared.connection.expect("the connection is rebuilt");
+            (prepared.installed)();
+            let request = contract::provider::ModelRequest {
+                system_prompt: String::new(),
+                tools: Vec::new(),
+                thinking: None,
+                tool_choice: "auto".to_owned(),
+                cache_lifetime: contract::events::CacheLifetime::FiveMinutes,
+                cache_key: String::new(),
+                conversation: Vec::new().into(),
+                previous_end: None,
+                sent_tools: None,
+                max_output_tokens: None,
+                media: Default::default(),
+            };
+            let _refused = connection.provider.call(&request).run(&mut |_| {});
+        },
+    );
+    let requests = server.requests();
+    assert_eq!(
+        requests[0].header("authorization"),
+        Some(fakes::fingerprint("Bearer tok-lp").as_str()),
+        "{requests:?}"
     );
 }

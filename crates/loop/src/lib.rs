@@ -121,8 +121,8 @@ pub use process::{
 pub use prompt::{Deferrals, DisabledReader, DocsPlace, PromptInputs, ToolMode, ToolModes};
 pub use quota_notice::QuotaRead;
 pub use reload::{
-    PrepareReload, PromptPatch, ReconnectServer, Reconnected, ReloadPrepared, ReloadRoute,
-    ReloadSettings, ServerSync,
+    Connection, PrepareReload, PromptPatch, ReconnectServer, Reconnected, ReloadPrepared,
+    ReloadRoute, ReloadSettings, ServerSync,
 };
 pub use resume::{Resumed, resumed};
 pub use retry::{Decision, Retry};
