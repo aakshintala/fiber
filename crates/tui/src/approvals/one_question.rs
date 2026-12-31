@@ -44,6 +44,8 @@ pub(crate) struct OneQuestion {
     words: String,
     caret: usize,
     at: Row,
+    /// The preview's first wrapped row, moved by PageUp and PageDown.
+    preview_top: usize,
 }
 
 /// An interaction with its own answer rules.
@@ -249,11 +251,17 @@ impl OneQuestion {
         let mut built = Builder::new();
         built.title(title, width);
         built.blank();
-        built.row(&[(self.prompt.as_str(), BOLD)]);
+        // Each line of the question is its own row: `Builder::row` turns a
+        // newline into a space, which would run the lines into one paragraph.
+        for line in self.prompt.split('\n') {
+            built.row(&[(line, BOLD)]);
+        }
         if self.kind == Kind::MultiSelect {
             built.row(&[("choose any", DIM)]);
         }
-        built.blank();
+        // The title and the prompt, with the blank after them, scroll as one
+        // preview when the rows below leave no room for them.
+        let preview = built.blank() + 1;
         for row in self.rows() {
             let here = row == self.at;
             let slot = if here {
@@ -291,7 +299,28 @@ impl OneQuestion {
                 built.here(line);
             }
         }
-        built.finish(title.request)
+        let mut panel = built.finish(title.request);
+        panel.preview = preview;
+        panel.preview_top = self.preview_top;
+        panel
+    }
+
+    /// Moves the preview a page up or down, its `total` rows with `page`
+    /// showing, clamped to its top and end. `false` when it does not
+    /// overflow, so the key goes on.
+    pub(crate) fn scroll_preview(&mut self, up: bool, total: usize, page: usize) -> bool {
+        let page = page.max(1);
+        if total <= page {
+            return false;
+        }
+        let last = total.saturating_sub(page);
+        let top = self.preview_top.min(last);
+        self.preview_top = if up {
+            top.saturating_sub(page)
+        } else {
+            top.saturating_add(page).min(last)
+        };
+        true
     }
 
     /// The words row, numbered 1: the placeholder dim, its first character
@@ -405,6 +434,7 @@ impl OneQuestion {
             words: String::new(),
             caret: 0,
             at,
+            preview_top: 0,
         }
     }
 

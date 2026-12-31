@@ -10,7 +10,7 @@ See [installing extensions](../extensions.md#installing) and [extension commands
 
 ## Remove an extension
 
-Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data.
+Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no when it asks, nothing is removed and the command exits 1.
 
 See [removing extensions](../extensions.md#installing) for what removal deletes and [extension commands](../invocation.md#commands-and-flags) for the full command reference.
 

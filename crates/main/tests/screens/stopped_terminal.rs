@@ -294,14 +294,15 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
     assert_not_resumed(&setup, &second_id);
 }
 
-/// An active turn, its conversation and a draft survive `fiber stop`. Enter
-/// after the stop resumes the same session.
+/// An active turn, its conversation and a draft survive `fiber stop`. One
+/// Enter after the stop resumes the same session and starts the draft's turn.
 #[test]
 fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         support::text_reply("First answer."),
         support::text_reply("Second answer."),
+        support::text_reply("Third answer."),
     ])
     .unwrap();
     setup.provider(&server);
@@ -369,9 +370,15 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
 
     let prompt = run.write(b"\r");
     wait_for_process_runs(&setup, &id, 2);
-    let resumed = run.wait_screen(prompt, "the explicit session resume", |grid| {
+    assert!(
+        server.await_requests(3, setup.deadline),
+        "the one Enter starts the draft's turn"
+    );
+    server.release_one();
+    let resumed = run.wait_screen(prompt, "the resumed session's new turn", |grid| {
         grid.contents.contains("First answer.")
             && grid.contents.contains("draft text")
+            && grid.contents.contains("Third answer.")
             && !grid.contents.contains(STOPPED)
     });
     assert!(
@@ -475,8 +482,7 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
 
     let resume = run.write(b"resume\r");
     wait_for_process_runs(&setup, &id, 2);
-    // The prompt stays a draft, under the approval the resumed session
-    // raises again.
+    // The resumed session raises the approval again.
     run.wait_screen(resume, "the approval after the explicit prompt", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
