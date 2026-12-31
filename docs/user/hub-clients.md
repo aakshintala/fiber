@@ -19,7 +19,7 @@ For a deployed Linux hub, enable systemd linger for the account that runs it. Ot
 
 ## Name a remote hub
 
-`fiber hub add <name> <address>` adds a hub to this client's list, and `--hub <name>` uses it. A name is 1 to 64 ASCII letters, digits, `.`, `-` or `_`. It cannot start with `.`, end in `.lock` or `.tmp`, or be `local`. The address is `ws://host[:port]`, `wss://host[:port]` or `unix:/absolute/path`. For a websocket address it asks for a pairing code.
+`fiber hub add <name> <address>` adds a hub to this client's list, and `--hub <name>` uses it. A name is 1 to 64 ASCII letters, digits, `.`, `-` or `_`. It cannot start with `.`, end in `.lock` or `.tmp`, or be `local`. The address is `ws://host[:port][/target]`, `wss://host[:port][/target]` or `unix:/absolute/path`. The optional `/target` is the path the websocket connects to; without it, the path is `/`. For a websocket address it asks for a pairing code.
 
 ## The first exchange
 

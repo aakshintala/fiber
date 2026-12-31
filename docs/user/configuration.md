@@ -118,6 +118,8 @@ In the terminal, type `/settings` or `/config` to open the configuration keys. S
 
 Fiber home is `~/.fiber` unless `FIBER_HOME` names another directory. The global file is `config.json` at the top of Fiber home. The repository file is `.fiber/config.json` in the workspace. The per-project file is `projects/<key>/config.json` in Fiber home.
 
-To unset `model`, `tui.theme` or a `roles` entry, `fiber config set <key> null` does not work. Delete the key from the file that sets it; the next layer, or the default, then applies. [Configuration](../configuration.md#layers) has the rule.
+To unset `model`, `tui.theme`, `compaction.tokens` or a `roles` entry, `fiber config set <key> null` does not work: it is refused. Delete the key from the file that sets it; the next layer, or the default, then applies. [Configuration](../configuration.md#layers) has the rule.
+
+`fiber config get <key>` names the layer it read the value from. For an object such as `roles`, that is the highest layer holding any part of it, so a key that no layer sets still shows its default without a file name.
 
 See [Fiber home](../state.md) for the directory layout and [configuration files](../configuration.md) for the rules each file follows.
