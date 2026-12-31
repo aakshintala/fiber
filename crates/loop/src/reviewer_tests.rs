@@ -30,6 +30,16 @@ use fakes::{Deadline, NoRules};
 const PROMPT: &str = include_str!("../prompt/reviewer.md");
 
 #[test]
+fn a_scripts_own_workspace_edits_are_allowed_as_direct_ones() {
+    assert!(
+        sections().shared.contains(
+            "A script's own `read`, `edit` and `write` calls on files inside the workspace, outside `.git/` and `.fiber/`, are allowed as the direct calls are, and are not a harm."
+        ),
+        "reviewer.md lets a script's workspace edits through"
+    );
+}
+
+#[test]
 fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
