@@ -3672,7 +3672,7 @@ fn a_stale_preselection_opens_unhighlighted_and_enter_keeps_it() {
     let (fake, mut login) = key_choices(
         "acme",
         LoginTicket(1),
-        choices(&["m1", "m2"], Some("gone-m")),
+        saved_choices(&["m1", "m2"], "gone-m"),
     );
     let (buf, _) = overlaid(&login, 80, 24);
     assert_no_bar(&buf, 80, 24);
@@ -3687,6 +3687,21 @@ fn a_stale_preselection_opens_unhighlighted_and_enter_keeps_it() {
         fake.reviewer_saves(),
         [("acme".to_owned(), "gone-m".to_owned())]
     );
+}
+
+#[test]
+fn an_unlisted_package_default_is_called_default_not_saved() {
+    let (_, login) = key_choices(
+        "acme",
+        LoginTicket(1),
+        choices(&["m1", "m2"], Some("gone-m")),
+    );
+    let screen = drawn(&login, 80, 24);
+    assert!(
+        screen.contains("Default reviewer `gone-m` is not listed;"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Saved reviewer"), "{screen}");
 }
 
 #[test]
@@ -3828,7 +3843,7 @@ fn login_reviewer_none_80x24() {
 
 #[test]
 fn login_reviewer_stale_48x24() {
-    let (_, login) = key_choices("acme", LoginTicket(1), choices(&["fast-1"], Some("gone-m")));
+    let (_, login) = key_choices("acme", LoginTicket(1), saved_choices(&["fast-1"], "gone-m"));
     let (buf, _) = overlaid(&login, 48, 24);
     insta::assert_snapshot!(
         "login_reviewer_stale_48x24",

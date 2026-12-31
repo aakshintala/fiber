@@ -1598,9 +1598,12 @@ fn choice_rows(
     // nothing draws either way, so the reserve needs no budget check.
     let reserve = usize::from(!choices.models.is_empty());
     let stale_cap = budget.saturating_sub(reserve);
-    if let Some(saved) = choices.selected.as_deref().filter(|_| choices.is_stale()) {
+    if let Some(kept) = choices.selected.as_deref().filter(|_| choices.is_stale()) {
+        // Only a saved pick reads "Saved"; a package default reads "Default",
+        // as the CLI prompt does.
+        let kind = if choices.saved { "Saved" } else { "Default" };
         for pair in wrapped_rows(
-            &format!("Saved reviewer `{saved}` is not listed; Enter keeps it."),
+            &format!("{kind} reviewer `{kept}` is not listed; Enter keeps it."),
             inner,
             dim,
         ) {
