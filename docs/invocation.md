@@ -1864,8 +1864,8 @@ one cannot be undone.
 
 **Deleting a session.** `fiber sessions delete <id>`, and the delete key on
 the terminal's session list (`docs/tui.md`, "The session list"), delete one
-session. Answering no at the question deletes nothing and exits 0, where
-`fiber extension remove` answering no exits 1 (`docs/user/extensions.md`):
+session. Answering no at the question deletes nothing and exits 1, as a
+declined `fiber extension remove` does (`docs/user/extensions.md`):
 
 - **It goes through the hub**, as every other client action on a session does,
   so a remote client deletes exactly as the terminal does; the command starts

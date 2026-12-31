@@ -12,7 +12,7 @@ See [installing extensions](../extensions.md#installing) and [extension commands
 
 ## Remove an extension
 
-Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no at the question, Fiber prints `nothing was removed.` and exits 1, unlike `fiber sessions delete`, which exits 0 (see [deleting a session](../invocation.md#deleting-and-pruning)).
+Run `fiber extension remove <name>` to remove an extension. Fiber also removes dependencies that no other extension uses and their data. If you answer no at the question, Fiber prints `nothing was removed.` and exits 1, as a declined `fiber sessions delete` does (see [deleting a session](../invocation.md#deleting-and-pruning)).
 
 See [removing extensions](../extensions.md#installing) for what removal deletes and [extension commands](../invocation.md#commands-and-flags) for the full command reference.
 
