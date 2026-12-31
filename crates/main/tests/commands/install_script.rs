@@ -1235,3 +1235,18 @@ fn answering_no_to_path_prints_the_line_to_add() {
     assert!(text.contains(&line), "{text}");
     assert!(!setup.path("home/.zshrc").exists());
 }
+
+#[test]
+fn answering_y_to_the_directory_question_keeps_the_default() {
+    let setup = Setup::new_with_stub_version("0.0.9");
+    setup.publish("latest/download", &TARGETS);
+    let (code, text) = setup.install_on_tty(
+        &LINUX_X86_64,
+        &[],
+        &[("SHELL", "/bin/zsh")],
+        &["y", "n"],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!setup.path("y").exists(), "{text}");
+    setup.assert_installed(&setup.dest());
+}
