@@ -2446,6 +2446,10 @@ A review that offers a rule shows the remembering choices:
   <names>", dim, naming the extensions that took attribution; a rewrite no
   extension took attribution for draws no mark. The summary is the arguments
   that will run, not the ones the model sent.
+- For `delegate_spawn` the main argument is "reviewer <mode>", when the call
+  asks for one, " · " and the prompt. For `session_message` it is the target
+  id, " · " and the message text. Both read on one line, and the row is cut
+  with "…" at three panel widths of columns.
 - Resuming a session raises its waiting approval again. A request raised again
   keeps what the person typed, and shows the arguments of the latest raise.
 - Then one dim facts line: the call's declared effects joined by ", ",
