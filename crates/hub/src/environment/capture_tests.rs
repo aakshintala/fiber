@@ -371,6 +371,34 @@ exec /bin/sh -c "$4""#,
 }
 
 #[test]
+fn a_path_set_without_export_is_captured() {
+    // The startup file's `PATH` stays a shell variable: `unset` drops any
+    // export mark, and `eval` runs the capture script in the same shell.
+    let fake = Shell::new(
+        r#"unset PATH
+PATH=/from/profile:/usr/bin:/bin
+eval "$4""#,
+    );
+    let clock = fakes::clock::FakeClock::new();
+    let cancel = Cancel::new();
+    let done = capture_on_thread(fake.inherited(), Arc::clone(&clock), Arc::clone(&cancel));
+    let watchdog = fake.watchdog();
+    let vars = outcome_of(&done, "the capture with an unexported PATH").expect("succeeds");
+    assert!(
+        fakes::pids_exit(
+            &[fake.pid()],
+            fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        ),
+        "the shell is reaped"
+    );
+    watchdog.stand_down(fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN));
+    assert_eq!(
+        get(&vars, "PATH").as_deref(),
+        Some("/from/profile:/usr/bin:/bin")
+    );
+}
+
+#[test]
 fn a_missing_home_still_captures() {
     let fake = Shell::new(
         r#"export FROM_PROFILE=1
