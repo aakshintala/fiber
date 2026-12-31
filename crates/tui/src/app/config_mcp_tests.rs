@@ -215,6 +215,73 @@ fn enter_on_needs_login_sends_mcp_login_and_a_rejection_says() {
     assert_eq!(frame.below, vec!["busy".to_owned()]);
 }
 
+/// The hub learns the URL after the login starts and sends no event, so
+/// the view asks again until the row carries it, then stops.
+#[test]
+fn a_pending_login_requeries_until_its_url_arrives() {
+    let start = now();
+    let mut app = connected(fake());
+    app.set_now(start, 0);
+    let id = open_mcp(&mut app);
+    answer_servers(&mut app, &id);
+    app.on_key(Key::Down, start);
+    app.on_key(Key::Enter, start);
+    assert!(app.settle_and_find_outgoing().is_empty(), "not due yet");
+    let due = app.take_wake().expect("a query is due");
+
+    app.set_now(due, 0);
+    let lines = sent_lines(app.settle_and_find_outgoing());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "mcp_servers");
+    let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
+    // The login has not presented its URL yet: the view asks once more.
+    answer_servers(&mut app, &id);
+    let due = app.take_wake().expect("another query is due");
+    app.set_now(due, 0);
+    let lines = sent_lines(app.settle_and_find_outgoing());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "mcp_servers");
+    let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
+    let mut answer = servers_answer();
+    answer["servers"][1]["auth_url"] = "http://auth.test/authorize".into();
+    app.on_line(session_line(
+        SESSION,
+        "command_accepted",
+        serde_json::json!({"command_id": id, "result": answer}),
+        Some("a_1"),
+    ));
+    let frame = app.config_view_screen().expect("the view is open");
+    let row: String = frame.rows[1]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect();
+    assert!(row.contains("waiting for login · http://"), "{row}");
+    app.set_now(due + std::time::Duration::from_secs(1), 0);
+    assert!(app.settle_and_find_outgoing().is_empty());
+}
+
+/// A login outlives the view that sent it: reopened before the URL, the
+/// view still asks for it.
+#[test]
+fn a_reopened_view_requeries_a_login_still_in_flight() {
+    let start = now();
+    let mut app = connected(fake());
+    app.set_now(start, 0);
+    let id = open_mcp(&mut app);
+    answer_servers(&mut app, &id);
+    app.on_key(Key::Down, start);
+    app.on_key(Key::Enter, start);
+    app.on_key(Key::Esc, start);
+    let id = open_mcp(&mut app);
+    answer_servers(&mut app, &id);
+
+    let due = app.take_wake().expect("a query is due");
+    app.set_now(due, 0);
+    let lines = sent_lines(app.settle_and_find_outgoing());
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "mcp_servers");
+}
+
 #[test]
 fn a_server_event_requeries_while_quiet_but_not_mid_answer() {
     let mut app = connected(fake());
