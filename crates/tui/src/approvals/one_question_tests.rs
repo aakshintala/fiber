@@ -141,7 +141,8 @@ fn each_kind_draws_one_question_without_a_tab_row() {
         [
             title_row().as_str(),
             "",
-            "Pick one?",
+            "Pick",
+            "one?",
             "",
             "▸ 1 ( ) alpha version  first choice",
             "  2 ( ) beta",

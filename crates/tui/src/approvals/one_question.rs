@@ -249,7 +249,11 @@ impl OneQuestion {
         let mut built = Builder::new();
         built.title(title, width);
         built.blank();
-        built.row(&[(self.prompt.as_str(), BOLD)]);
+        // Each line of the question is its own row: `Builder::row` turns a
+        // newline into a space, which would run the lines into one paragraph.
+        for line in self.prompt.split('\n') {
+            built.row(&[(line, BOLD)]);
+        }
         if self.kind == Kind::MultiSelect {
             built.row(&[("choose any", DIM)]);
         }
