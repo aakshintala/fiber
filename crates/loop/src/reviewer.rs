@@ -1420,7 +1420,7 @@ impl Loop {
             chain,
             &self.reviewer_cuts,
         );
-        if built.cuts != self.reviewer_cuts || built.request.previous_end.is_none() {
+        if built.request.previous_end.is_none() {
             self.reset_reviewer_chains();
         }
         self.reviewer_cuts = built.cuts;

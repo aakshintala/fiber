@@ -153,7 +153,7 @@ fn succeeded(reviewed: &[Reviewed], at: usize) -> bool {
     let Some(item) = reviewed.get(at) else {
         return false;
     };
-    reviewed.iter().skip(at + 1).any(|later| {
+    reviewed.iter().skip(at).any(|later| {
         later.shown == item.shown
             && matches!(&later.input, Input::User { text, .. } if text.starts_with("Tool call succeeded:"))
     })
@@ -201,7 +201,7 @@ pub(super) fn cuts_to(
                     .map(|entry| (at, entry))
             })
             .map(|(at, entry)| {
-                let superseded = entries.iter().enumerate().take(end + 1).skip(at + 1).any(
+                let superseded = entries.iter().enumerate().take(end).skip(at + 1).any(
                     |(later, replacement)| {
                         replacement.as_ref().is_some_and(|replacement| {
                             replacement.name == "write"
@@ -257,11 +257,7 @@ pub(super) fn history(
         let Some(entry) = editable(item) else {
             continue;
         };
-        if !files.insert(entry.path.clone())
-            || !reviewed.iter().enumerate().any(|(index, item)| {
-                cut.contains(&index) && editable(item).is_some_and(|part| part.path == entry.path)
-            })
-        {
+        if !files.insert(entry.path.clone()) {
             continue;
         }
         let file_name = std::path::Path::new(&entry.path)
