@@ -212,6 +212,25 @@ fn a_delegate_whose_parent_is_gone_exports_by_its_own_id() {
     )
     .unwrap();
     run(&setup.home(), &setup.workspace(), id, None, &mut Vec::new()).unwrap();
+
+    // Delete selects it too: it lists the id and asks.
+    let mut out = Vec::new();
+    delete_run(
+        &setup.home(),
+        &setup.workspace(),
+        id,
+        false,
+        Ask {
+            yes: false,
+            terminal: true,
+            input: &mut "n\n".as_bytes(),
+            err: &mut Vec::new(),
+        },
+        &mut out,
+        &mut || panic!("a declined delete reaches no hub"),
+    )
+    .unwrap();
+    assert_eq!(out, format!("{id}\n").into_bytes());
 }
 
 #[test]

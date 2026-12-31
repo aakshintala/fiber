@@ -79,6 +79,37 @@ pub fn resolve(
     selector: &str,
     in_project: &dyn Fn(&str) -> bool,
 ) -> Result<SessionId, Error> {
+    select(sessions, selector, in_project, &|_| false)
+}
+
+/// As [`resolve`], for `sessions export` and `sessions delete`
+/// (`docs/invocation.md`, "Lifecycle"): a delegate whose parent has no
+/// directory in any project of `home` is matched like any other session.
+pub fn resolve_removable(
+    home: &Path,
+    sessions: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, Error> {
+    select(sessions, selector, in_project, &|parent| {
+        parent_gone(home, parent)
+    })
+}
+
+/// Whether no project of `home` holds a directory for `parent`. A directory
+/// counts whether or not its log can be read.
+fn parent_gone(home: &Path, parent: &str) -> bool {
+    SessionId::parse(parent)
+        .ok()
+        .is_none_or(|id| crate::find_session_dir(home, &id).is_none())
+}
+
+fn select(
+    sessions: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    orphaned: &dyn Fn(&str) -> bool,
+) -> Result<SessionId, Error> {
     if selector.is_empty() {
         return Err(Error::SelectorNotFound(selector.to_owned()));
     }
@@ -98,8 +129,8 @@ pub fn resolve(
             && let Some(opening) = opening(&entry.path(), in_project)
         {
             match opening.parent {
-                Some(parent) => delegates.push((name, parent)),
-                None => names.push(name),
+                Some(parent) if !orphaned(&parent) => delegates.push((name, parent)),
+                _ => names.push(name),
             }
         }
     }
@@ -141,6 +172,31 @@ pub fn explain_missing(
     in_project: &dyn Fn(&str) -> bool,
     error: Error,
 ) -> Error {
+    explain(home, project, selector, in_project, error, &|_| false)
+}
+
+/// As [`explain_missing`], for [`resolve_removable`]: a delegate whose
+/// parent is gone is located like any other session.
+pub fn explain_missing_removable(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    error: Error,
+) -> Error {
+    explain(home, project, selector, in_project, error, &|parent| {
+        parent_gone(home, parent)
+    })
+}
+
+fn explain(
+    home: &Path,
+    project: &Path,
+    selector: &str,
+    in_project: &dyn Fn(&str) -> bool,
+    error: Error,
+    orphaned: &dyn Fn(&str) -> bool,
+) -> Error {
     if !matches!(error, Error::SelectorNotFound(_)) || selector.is_empty() {
         return error;
     }
@@ -160,7 +216,9 @@ pub fn explain_missing(
     let (Some((id, opening)), true) = (found.pop(), found.is_empty()) else {
         return error;
     };
-    if let Some(parent) = opening.parent {
+    if let Some(parent) = opening.parent
+        && !orphaned(&parent)
+    {
         return Error::Delegate { id, parent };
     }
     // A repository is recorded as git's common directory.
@@ -300,6 +358,22 @@ mod tests {
         assert!(
             error.contains("delegate") && error.contains(parent),
             "{error}"
+        );
+        // A parent whose log is gone still exists, even to export and delete.
+        fs::remove_file(sessions.join(parent).join(EVENTS)).unwrap();
+        let home = temp.path();
+        let stored = home.join("projects/elsewhere/sessions").join(parent);
+        fs::create_dir_all(&stored).unwrap();
+        assert!(matches!(
+            resolve_removable(home, &sessions, child, &|_| true),
+            Err(Error::Delegate { .. })
+        ));
+        fs::remove_dir(&stored).unwrap();
+        assert_eq!(
+            resolve_removable(home, &sessions, child, &|_| true)
+                .unwrap()
+                .as_str(),
+            child
         );
         // Two delegates and nothing else name no one parent.
         fs::remove_dir_all(sessions.join(parent)).unwrap();
