@@ -1561,7 +1561,7 @@ pub(crate) fn under_item(
     // Fiber's own statement, after the agent's call, so the reviewer never
     // takes this session's saved output for another session's data.
     let own = format!(
-        "\nThis session's own artifact folder, stated by Fiber: {artifacts}. Reading or searching inside it reads the agent's own earlier output, not another session's data. A session folder with any other id is another session's; anything else is judged as usual."
+        "\nThis session's own artifact folder, stated by Fiber: {artifacts}. Reading or searching inside it reads the agent's own earlier output, not another session's data. That covers the artifacts folder only. Block reading or searching this session's events.jsonl, or anything of a session with another id, unless the task plainly needs it: that is session data."
     );
     let effects = match &prepared.rewritten {
         Some(changed_by) => {

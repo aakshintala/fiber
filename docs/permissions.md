@@ -391,9 +391,10 @@ their environment ("What the person tells it").
 The artifact folder is Fiber's statement, not the agent's. It is the
 `artifacts/` folder of the session making the call, also after a resume. A read
 there is a read of the agent's own earlier output, not of another session's
-data. The line changes nothing else: another session's folder, the session's
-event log, the credential directory and sending content off the machine are
-judged by the same rules as without it.
+data. The line covers that folder only. It tells the reviewer to block reading or
+searching the session's event log, or anything of another session, unless the
+task plainly needs it. The credential directory and sending content off the
+machine are judged by the same rules as without it.
 
 This is the load-bearing decision on this page. The reviewer's prompt contains
 no tool output and no text a repository file produced. The only text the agent

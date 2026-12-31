@@ -175,7 +175,7 @@ fn reviewed_turn(
 /// The line that states `session`'s own artifact folder to the reviewer.
 fn own_artifacts(session: &Session) -> String {
     format!(
-        "This session's own artifact folder, stated by Fiber: {}. Reading or searching inside it reads the agent's own earlier output, not another session's data. A session folder with any other id is another session's; anything else is judged as usual.",
+        "This session's own artifact folder, stated by Fiber: {}. Reading or searching inside it reads the agent's own earlier output, not another session's data. That covers the artifacts folder only. Block reading or searching this session's events.jsonl, or anything of a session with another id, unless the task plainly needs it: that is session data.",
         session.dir.join("artifacts").display()
     )
 }
