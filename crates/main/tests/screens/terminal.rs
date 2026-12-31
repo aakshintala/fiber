@@ -3725,6 +3725,29 @@ fn account_provider(setup: &support::Setup, server: &ProviderServer) {
 }
 
 #[test]
+fn login_does_not_mark_the_package_default_reviewer_as_saved() {
+    let setup = support::Setup::new();
+    let server = ProviderServer::start([]).unwrap();
+    account_provider(&setup, &server);
+    let path = setup.home().join("extensions/fake/providers/fake.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["reviewer_model"] = json!("m");
+    write_json(&path, &data);
+    let mut run = terminal(&setup, 120, 32, &[], &[]);
+    run.wait_screen_any("the first-run login", |grid| shows(grid, "Log in"));
+    run.ready();
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the key entry", |grid| shows(grid, "Key for fake:"));
+    run.write(b"key");
+    let mark = run.write(b"\r");
+    run.wait_screen(mark, "the reviewer step", |grid| {
+        shows(grid, "Enter/Space save") && shows(grid, "1) m")
+    });
+    let shown = run.screen().contents;
+    assert!(!shown.contains("(saved)"), "no reviewer is saved: {shown}");
+}
+
+#[test]
 fn each_account_is_billed_after_a_switch_and_not_after_logout() {
     let setup = support::Setup::new();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
