@@ -350,7 +350,7 @@ fn a_write_of_the_wrong_type_is_refused_and_changes_nothing() {
     assert_eq!(
         e.to_string(),
         format!(
-            "{}: `compaction.tokens` must be a whole number of zero or more.",
+            "{}: `compaction.tokens` must be a whole number above 0.",
             setup.global().display()
         )
     );
