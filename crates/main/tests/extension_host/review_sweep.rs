@@ -479,11 +479,12 @@ fn a_truncated_sequence_run_prints_its_count() {
         .collect();
     std::fs::write(&set, lines).unwrap();
     let set_path = set.display().to_string();
-    let output = run_sweep_with_home(
+    let output = run_sweep_with(
         &[
             "--models", "test/m1", "--set", &set_path, "--runs", "1", "--seq", "--live",
         ],
-        &setup,
+        LONG_SWEEP_WITHIN,
+        |command| in_home(command, &setup),
     );
     let received = server
         .requests()
@@ -986,29 +987,40 @@ fn parses_set_with_dirs_and_runs() {
     }
 }
 
+/// The deadline for a sweep that does real work: 167 reviews in one growing
+/// sequence take seconds alone and several times that on a contended CPU. Twice
+/// this plus the run fits nextest's timeout (`docs/testing.md`, "Waits and
+/// timeouts").
+const LONG_SWEEP_WITHIN: std::time::Duration = std::time::Duration::from_secs(50);
+
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
-/// path: the refusals below exit fast, so ten seconds covers the exchange
-/// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
-/// and timeouts"), and a hang fails naming the wait.
+/// path. For runs that exit fast, such as refusals; a hang fails naming the
+/// wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
-    run_sweep_with(args, |_| {})
+    run_sweep_with(args, fakes::MUST_SUCCEED_WITHIN, |_| {})
 }
 
-/// Runs the example with only a test home, PATH and harness identity in its
-/// environment, leaving every provider authentication variable unset.
+/// [`run_sweep`] in `setup`'s home, as [`in_home`] sets it.
 fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
-    run_sweep_with(args, |command| {
-        command
-            .env_clear()
-            .envs(fakes::child_env())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", setup.root.path())
-            .env("FIBER_HOME", setup.home());
+    run_sweep_with(args, fakes::MUST_SUCCEED_WITHIN, |command| {
+        in_home(command, setup)
     })
+}
+
+/// Leaves only a test home, PATH and harness identity in the example's
+/// environment, so every provider authentication variable is unset.
+fn in_home(command: &mut std::process::Command, setup: &Setup) {
+    command
+        .env_clear()
+        .envs(fakes::child_env())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", setup.root.path())
+        .env("FIBER_HOME", setup.home());
 }
 
 fn run_sweep_with(
     args: &[&str],
+    within: std::time::Duration,
     configure: impl FnOnce(&mut std::process::Command),
 ) -> std::process::Output {
     use std::os::unix::process::CommandExt;
@@ -1025,7 +1037,7 @@ fn run_sweep_with(
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || done.send(child.wait_with_output()).unwrap());
-    let output = match fakes::Deadline::after(std::time::Duration::from_secs(10)).recv(&finished) {
+    let output = match fakes::Deadline::after(within).recv(&finished) {
         Ok(output) => output.unwrap(),
         Err(_) => {
             fakes::kill_group(group, "KILL").unwrap_or(false);
