@@ -1143,10 +1143,14 @@ fn ask_resume_of_a_kept_worktree_writes_in_it() {
         hello(),
         write_call("new.txt", "more\n"),
         hello(),
+        write_call("sub.txt", "again\n"),
+        hello(),
     ])
     .unwrap();
     setup.provider(&server);
     init_repo(setup.deadline, &setup.workspace());
+    let subdirectory = setup.workspace().join("docs");
+    std::fs::create_dir(&subdirectory).unwrap();
     // The reply writes, so the worktree is kept.
     let first = first_run(&setup);
 
@@ -1167,6 +1171,22 @@ fn ask_resume_of_a_kept_worktree_writes_in_it() {
     );
     assert!(
         !String::from_utf8_lossy(&out.stdout).contains("another project identity"),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
+    let out = run_to_exit(
+        setup.deadline,
+        "`fiber ask --resume` from a subdirectory to exit",
+        ask_command(
+            &setup,
+            &subdirectory,
+            &[],
+            &["ask", "--resume", &first.id, "write again"],
+        ),
+    );
+    assert!(
+        first.path.join("sub.txt").is_file() && out.status.success(),
         "stdout: {}",
         String::from_utf8_lossy(&out.stdout)
     );
