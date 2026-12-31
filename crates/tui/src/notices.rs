@@ -19,6 +19,9 @@ use crate::keys::Key;
 /// own, never read off the wire and never drawn.
 pub(crate) const STATUS: &str = "extension_status";
 
+/// The code a successful `/reload` stacks under, this terminal's own.
+const RELOAD: &str = "reload";
+
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;
 
@@ -187,6 +190,17 @@ impl Notices {
         }
     }
 
+    /// Reports a successful `/reload`. Each one shows again, replacing
+    /// the row of the one before.
+    pub(crate) fn reloaded(&mut self) {
+        let code = ErrorCode::Other(RELOAD.to_owned());
+        self.clear_code_all(code.clone());
+        self.push(
+            code,
+            "Reloaded configuration, MCP servers and extensions.".to_owned(),
+        );
+    }
+
     /// Adds `text` under `code` on top, dropping a same-code same-text
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside
@@ -211,6 +225,7 @@ impl Notices {
     pub(crate) fn push_identified(&mut self, code: ErrorCode, identity: String, text: String) {
         if code != ErrorCode::ModelGuessed
             && code.name() != STATUS
+            && code.name() != RELOAD
             && self.seen.contains(&(code.name().to_owned(), text.clone()))
         {
             return;

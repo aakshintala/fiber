@@ -222,6 +222,8 @@ impl Builder {
             approval_title: None,
             cursor: self.cursor,
             caret: self.caret,
+            preview: 0,
+            preview_top: 0,
         }
     }
 

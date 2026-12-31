@@ -1060,6 +1060,10 @@ install still running.
   when only one cost column is non-zero, its label is "cost". Numbers align
   right and row labels align left: "turn 3", a model id, "this session" or
   "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  A call, a delegate's included, is in the turn running when its spend first
+  reaches the session, the turn whose ▣ line counts it. One that arrives
+  between turns is "outside a turn" unless a correction arrives during a later
+  turn, which then holds it.
   Nonzero costs below one cent use two significant digits, such as `$0.0018`;
   zero and costs of one cent or more use two decimals.
   All-zero columns are left out with a dim note on the heading line: "all on
@@ -2149,9 +2153,10 @@ notice shows the whole text in an overlay.
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and lists
 every item, the first item first. In one terminal run, a notice whose code
-and text match one already shown does not show again. `model_guessed` is the
-exception: the terminal shows every one a session process raises, so it shows
-again when a session is reopened and in each new session.
+and text match one already shown does not show again. There are two
+exceptions. The terminal shows every `model_guessed` a session process raises,
+so it shows again when a session is reopened and in each new session. It shows
+`reload` after every successful `/reload`, replacing the row of the one before.
 
 - At most 3 show, then "+N more", which lists them.
 - An extension's status line (`host.status`) is a notice that fades. It is
@@ -2570,7 +2575,7 @@ each question's header padded to 13 columns in `accent`, then the answer bold
 or "skipped" dim, and "note" with the note in quotes, bold. A declined form
 reads "declined: the turn ended so you could answer in your own words" dim.
 
-The other interactions, `confirm`, `select`, `multi_select` and `text_input`, raised by an extension's `host.ask` and by MCP elicitation, are drawn as one-question forms: the same panel with no tab row, the question, then its rows, ending with "Chat about this". `confirm` shows two options, yes and no, and Enter on one replies `confirmed`. `select` shows the options, and Enter on one replies `labels` with that label. `multi_select` shows the options: Space toggles one, and Enter replies `labels`, possibly empty. `text_input` shows only the row to answer in words, and Enter replies `text` as typed. The last two end with a `Submit` row that does what Enter does, for the mouse. Esc, and "Chat about this", decline as on a form.
+The other interactions, `confirm`, `select`, `multi_select` and `text_input`, raised by an extension's `host.ask` and by MCP elicitation, are drawn as one-question forms: the same panel with no tab row, the question, then its rows, ending with "Chat about this". `confirm` shows two options, yes and no, and Enter on one replies `confirmed`. `select` shows the options, and Enter on one replies `labels` with that label. `multi_select` shows the options: Space toggles one, and Enter replies `labels`, possibly empty. `text_input` shows only the row to answer in words, and Enter replies `text` as typed. The last two end with a `Submit` row that does what Enter does, for the mouse. Esc, and "Chat about this", decline as on a form. When the question's text is taller than the rows above the answers, PageUp and PageDown scroll the text a page at a time and the answers stay in place.
 
 ## Reading and copying
 
@@ -3133,7 +3138,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/name <text>`, `/rename <text>` | Names the session. |
 | `/login` | Logs in ("Logging in"). |
 | `/logout` | Logs out ("Logging out"). |
-| `/reload` | Reloads configuration, MCP servers and extensions (`docs/mcp.md`, "Reload"), and re-enables a TUI extension a timeout switched off ("When an extension fails"). |
+| `/reload` | Reloads configuration, MCP servers and extensions (`docs/mcp.md`, "Reload"), and re-enables a TUI extension a timeout switched off ("When an extension fails"). On success a `reload` notice reads "Reloaded configuration, MCP servers and extensions.", and shows after every successful reload. |
 | `/sandbox [on|off]` | Turns the session sandbox on or off (`docs/sandbox.md`, "The rule"): `on` confines the session's shell calls until `/reload`, `off` leaves them reviewed as with the sandbox off. |
 | `/import` | Copies another harness's configuration into Fiber home, once (`docs/configuration.md`, "Importing"). |
 | `/clear` | Starts a fresh session in place, closing the session on screen ("Clearing"). |

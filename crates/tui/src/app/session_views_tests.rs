@@ -5273,3 +5273,95 @@ fn a_hub_rejection_for_hooks_drops_its_request_and_its_tag() {
     assert!(shown.contains("No hooks"), "{shown}");
     assert!(!shown.contains("ext"), "{shown}");
 }
+
+/// The cells of the `/usage` row labelled `label`.
+fn usage_row<'a>(shown: &'a str, label: &str) -> Vec<&'a str> {
+    shown
+        .lines()
+        .find_map(|line| line.split_once(label))
+        .map(|(_, cells)| cells.split_whitespace().collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn delegate_spend_during_a_turn_is_in_that_turn_in_usage() {
+    let mut app = attached(80, 24);
+    app.on_line(turn_started("t1"));
+    // The parent's copy of a delegate's call carries no `turn_id`.
+    app.on_line(session_line(
+        SESSION,
+        "usage_recorded",
+        json!({"generation_id": "g1", "model": "model/d",
+            "tokens": {"input": 12, "cache_read": 0, "cache_write": {}, "output": 0},
+            "input_bytes": 0, "cost": 0.25, "origin_session_id": OTHER}),
+        None,
+    ));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "turn_completed",
+        "t1",
+        json!({"outcome": "completed"}),
+        None,
+    ));
+    let (conversation, _) = screen(&app, 80, 24);
+    assert!(
+        conversation.contains("▣ completed · 12 tokens · $0.25"),
+        "{conversation}"
+    );
+    open_usage(&mut app);
+    let (shown, _) = screen(&app, 80, 24);
+    assert_eq!(usage_row(&shown, "turn 1"), ["12", "$0.25"], "{shown}");
+    assert!(!shown.contains("outside a turn"), "{shown}");
+}
+
+#[test]
+fn usage_places_a_late_delegate_line_where_the_closing_line_does() {
+    let mut app = attached(80, 24);
+    let delegate = |cost: f64| {
+        session_line(
+            SESSION,
+            "usage_recorded",
+            json!({"generation_id": "g1", "model": "model/d",
+                "tokens": {"input": 12, "cache_read": 0, "cache_write": {}, "output": 0},
+                "input_bytes": 0, "cost": cost, "origin_session_id": OTHER}),
+            None,
+        )
+    };
+    app.on_line(turn_started("t1"));
+    // The process died mid-turn, so the resume cuts the turn short.
+    app.on_line(session_line(
+        SESSION,
+        "fiber_started",
+        json!({"version": "1", "pid": 1, "resumed": true}),
+        None,
+    ));
+    app.on_line(delegate(0.25));
+    open_usage(&mut app);
+    let (shown, _) = screen(&app, 80, 24);
+    assert_eq!(usage_row(&shown, "turn 1"), ["–", "–"], "{shown}");
+    assert_eq!(
+        usage_row(&shown, "outside a turn"),
+        ["12", "$0.25"],
+        "{shown}"
+    );
+    // A correction during the next turn is counted on that turn's ▣ line.
+    app.on_line(turn_started("t2"));
+    app.on_line(delegate(0.5));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "turn_completed",
+        "t2",
+        json!({"outcome": "completed"}),
+        None,
+    ));
+    let (shown, _) = screen(&app, 80, 24);
+    assert_eq!(usage_row(&shown, "turn 1"), ["–", "–"], "{shown}");
+    assert_eq!(usage_row(&shown, "turn 2"), ["12", "$0.50"], "{shown}");
+    assert!(!shown.contains("outside a turn"), "{shown}");
+    app.on_key(Key::Esc, now());
+    let (conversation, _) = screen(&app, 80, 24);
+    assert!(
+        conversation.contains("▣ completed · 12 tokens · $0.50"),
+        "{conversation}"
+    );
+}
