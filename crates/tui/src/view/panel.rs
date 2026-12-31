@@ -887,7 +887,12 @@ fn session_rows(app: &App, text: usize, countdown: &mut Option<(usize, usize)>) 
             // whole minutes, seconds under the last minute, "expired"
             // in attention once the lifetime has passed
             // (`docs/tui.md`, "The panel").
+            // A model with no prompt cache has no countdown to reserve
+            // a row for (`docs/model-routing.md`, "The scripted provider").
+            let cached =
+                status.is_none_or(|status| contract::model::has_prompt_cache(&status.model));
             match status.and_then(|status| status.cache_expires) {
+                None if !cached => {}
                 None => out.push(reserved_row("cache resets in", Some(Spot::Usage), text)),
                 Some(expiry) => {
                     let value = countdown_span(

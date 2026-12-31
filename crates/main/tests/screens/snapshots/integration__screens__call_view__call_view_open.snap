@@ -13,12 +13,12 @@ expression: "snapshot_text(&setup, &grid, &[])"
    468                                                                                                                           compacts at 400k             —
    469                                                                                                                           tokens in / out          0 / 0
    470                                                                                                                           cache hits                   —
-   471                                                                                                                           cache resets in     [duration]
-   472                                                                                                                           cost                   unknown
-   473                                                                                                                           cost on subscription     $0.00
-   474                                                                                                                           speed, last reply            —
-   475                                                                                                                           turns                        1
-   476                                                                                                                         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   471                                                                                                                           cost                   unknown
+   472                                                                                                                           cost on subscription     $0.00
+   473                                                                                                                           speed, last reply            —
+   474                                                                                                                           turns                        1
+   475                                                                                                                         ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   476
    477
    478
    479
