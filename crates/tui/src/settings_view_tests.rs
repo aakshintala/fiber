@@ -7020,3 +7020,13 @@ fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to() {
     );
     assert!(resets(&fake).is_empty());
 }
+
+/// ←→ only change the tab, so the footer says so on a number row too
+/// (`docs/tui.md`, `/settings`, "Footer").
+#[test]
+fn a_number_rows_footer_names_the_arrows_as_tab() {
+    let fake = Fake::new(rows());
+    let settings = at(&fake, "compaction.tokens");
+    let footer = footer_line(&settings, 140);
+    assert!(footer.contains("←→ tab"), "{footer}");
+}
