@@ -1616,18 +1616,28 @@ fn first_message_non_blocking_failure_drops_change_and_runs_original() {
     assert_eq!(input.len(), 1, "the failing entry ran once");
 }
 
-/// The model's reply is held until a watcher has failed, so the turn ends
-/// with that watcher failing and `usage_recorded` and `turn_completed`
-/// queued for it. It also watches `notice`, so it is offered its own failure.
+/// The watcher fails once while the model's reply is held, so the session
+/// is live, and it watches `notice`, so it is offered its own failure. Its
+/// next run is then held on a FIFO until the turn has ended, so the turn
+/// ends with that failing run going and a second event queued behind it.
 #[test]
 fn a_failing_watcher_with_events_queued_still_ends_the_run() {
+    let gates = fakes::TempDir::new("watcher-gates");
+    let gate = gates.path().join("gate");
+    fakes::fifo(&gate);
+    let failed = gates.path().join("failed");
+    let released = gates.path().join("released");
+    // The first run fails at once, the second waits, later ones fail at once.
+    let script = r#"[ -e "$2" ] || { : > "$2"; exit 4; }
+[ -e "$3" ] || { read -r _ < "$1"; : > "$3"; }
+exit 4"#;
     let (setup, server) = hooked(
         vec![hello()],
         &json!({
             "bad": json!({
-                "watch": ["step_started", "usage_recorded", "turn_completed", "notice"],
+                "watch": ["step_started", "text_completed", "usage_recorded", "notice"],
                 "command": "/bin/sh",
-                "args": ["-c", "exit 4"],
+                "args": ["-c", script, "sh", &gate, &failed, &released],
                 "timeout": 30000,
             }),
         }),
@@ -1647,18 +1657,24 @@ fn a_failing_watcher_with_events_queued_still_ends_the_run() {
     thread::spawn(move || done.send(child.wait_with_output()).unwrap());
 
     let mut lines = String::new();
-    loop {
+    let mut read_until = |kind: &str| loop {
         let Ok(line) = setup.deadline.recv(&line_rx) else {
-            panic!("waited for the watcher's failure notice: {lines}");
+            panic!("waited for a `{kind}` line: {lines}");
         };
         lines.push_str(&line);
         lines.push('\n');
         let event: Value = serde_json::from_str(&line).unwrap();
-        if event["kind"] == "notice" && event["payload"]["code"] == "extension_failed" {
+        if event["kind"] == kind {
             break;
         }
-    }
+    };
+    read_until("notice");
     server.release();
+    // The same thread appends `text_completed`, `usage_recorded` and then
+    // this line, so the first of those runs is held and the second queued.
+    read_until("turn_completed");
+    // Opening a FIFO blocks until its reader is there, so not on this thread.
+    thread::spawn(move || fs::write(gate, "go\n").unwrap());
     let Ok(output) = setup.deadline.recv(&finished) else {
         support::expired(setup.deadline, group, &finished, "`fiber ask` to exit");
     };
@@ -1679,6 +1695,5 @@ fn a_failing_watcher_with_events_queued_still_ends_the_run() {
     let run = run_from(output);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let kinds = run.kinds();
-    assert!(kinds.contains(&"turn_completed"), "{kinds:?}");
     assert_eq!(kinds.last(), Some(&"fiber_exited"), "{kinds:?}");
 }
