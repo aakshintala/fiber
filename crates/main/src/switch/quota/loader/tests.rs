@@ -1446,3 +1446,20 @@ fn a_blank_configured_file_for_a_no_quota_provider_is_listed_silently() {
         "{view:?}"
     );
 }
+
+#[test]
+fn a_label_logged_out_after_the_first_read_gets_no_entry() {
+    let fixture = fixture(false, false, &[]);
+    let store = fixture.switching.quota_store();
+    load(&store);
+    assert!(cached(&store).iter().any(|row| row.credential == "work"));
+    let home = fixture.counter.parent().unwrap().join("home");
+    assert!(config::delete_credential(&home, "qp", "work").unwrap());
+    let labels: Vec<String> = store
+        .answer_fetch()
+        .0
+        .into_iter()
+        .map(|row| row.credential)
+        .collect();
+    assert_eq!(labels, ["broken", "home"]);
+}
