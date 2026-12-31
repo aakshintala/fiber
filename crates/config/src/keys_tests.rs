@@ -400,6 +400,7 @@ const TABBED: &[(SettingsTab, &[&str])] = &[
             "compaction.tokens",
             "compaction.window_fraction",
             "compaction.nudge",
+            "instructions.global",
             "budget.usd",
             "tui.editor",
             "repository_extensions",

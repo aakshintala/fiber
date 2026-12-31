@@ -839,6 +839,7 @@ fn parts_inner(
     prompt.time_zone = jiff::tz::TimeZone::system();
     prompt.system = patch.system;
     prompt.append = patch.append;
+    prompt.global_instructions = config.flag("instructions.global", None).unwrap_or(true);
     prompt.agents_home = agents_home;
     prompt.docs = Some(prompt_files::docs_place(&home, env!("CARGO_PKG_VERSION")));
     prompt.fiber_home_skills = Some(config::skills_dir(&home));

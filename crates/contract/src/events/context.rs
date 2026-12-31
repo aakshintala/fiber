@@ -360,6 +360,10 @@ pub struct OpeningMessage {
     pub environment: Environment,
     /// Each instruction file sent, in order.
     pub instruction_files: Vec<InstructionFileSent>,
+    /// The session was told to leave out the global instruction file
+    /// (`instructions.global`); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub global_instructions_omitted: bool,
     /// Each extension section sent, in order; absent when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extension_sections: Vec<ExtensionSectionSent>,
