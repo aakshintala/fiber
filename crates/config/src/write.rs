@@ -68,26 +68,15 @@ pub fn set(
     }
     let (file, source) = layer_file(home, workspace, project, layer)?;
     let segments = parse_key(key)?;
-    let before = read(&file)?;
-    // A role's value is checked whole, so a field of it is checked as the
-    // role it leaves behind, merged with the role the file holds now.
-    let (checked_segments, checked_value) = match role_write(before.as_ref(), &segments, &value) {
-        Some((role, merged)) => {
-            let needs_model = !matches!(source, Source::Repository(_))
-                && segments.get(2).is_some_and(|field| field == "credential")
-                && merged.get("model").is_none();
-            if needs_model {
-                return Err(ConfigError::RoleNeedsModel {
-                    key: key.into(),
-                    role: path::display(&role),
-                    file,
-                });
-            }
-            (role, merged)
-        }
-        None => (segments.clone(), value.clone()),
-    };
-    let notices = checked(&checked_segments, checked_value, &source)?;
+    if let [roles, name, field, rest @ ..] = segments.as_slice()
+        && roles == "roles"
+    {
+        let field: Vec<String> = std::iter::once(field.clone())
+            .chain(rest.iter().cloned())
+            .collect();
+        return set_role_field(&file, &source, key, name, &field, value);
+    }
+    let notices = checked(&segments, value.clone(), &source)?;
     if !notices.is_empty() {
         return Err(ConfigError::Refused {
             key: key.into(),
@@ -102,12 +91,8 @@ pub fn set(
     if let Some(Value::Object(extensions)) = root.get("extensions") {
         crate::full_names(extensions.clone(), &source, &[])?;
     }
-    // Under the lock the role is merged again, from the file as it is now,
-    // so a concurrent write to another field of the role survives.
-    let (write_segments, write_value) =
-        role_write(Some(&root), &segments, &value).unwrap_or((segments.clone(), value));
-    let resolved = resolve_spelling(&root, &write_segments);
-    path::set(&mut root, &resolved, write_value);
+    let resolved = resolve_spelling(&root, &segments);
+    path::set(&mut root, &resolved, value);
     write_root(&file, &root)?;
     Ok(file)
 }
@@ -610,24 +595,49 @@ fn parse_key(key: &str) -> Result<Vec<String>, ConfigError> {
     path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })
 }
 
-/// The role a `roles.<name>.<field>` write leaves behind, and its value,
-/// or `None` for any other key. `roles.<name>` is one type-checked value
-/// ("Keys"), so the field is merged into the role the file holds: a model
-/// string already stands for `{model}`, and a role with no value is an
-/// empty object. The write then stores the whole role, so the field's
-/// siblings survive.
-fn role_write(
-    root: Option<&Value>,
-    segments: &[String],
-    value: &Value,
-) -> Option<(Vec<String>, Value)> {
-    let [roles, name, field, rest @ ..] = segments else {
-        return None;
-    };
-    if roles != "roles" {
-        return None;
+/// Writes a `roles.<name>.<field>` key. `roles.<name>` is one type-checked
+/// value ("Keys"), so the role the file holds, with the field merged in, is
+/// checked and stored whole and the field's siblings survive. The check runs
+/// twice: first on the file as it reads without the lock, so a refusal
+/// creates nothing, then under the lock on the snapshot that is written, so
+/// a concurrent change to the role is seen.
+fn set_role_field(
+    file: &Path,
+    source: &Source,
+    key: &str,
+    name: &str,
+    field: &[String],
+    value: Value,
+) -> Result<PathBuf, ConfigError> {
+    role_as_written(read(file)?.as_ref(), file, source, key, name, field, &value)?;
+    let _lock = locked(file)?;
+    let mut root = read(file)?.unwrap_or_else(|| Value::Object(Map::new()));
+    if let Some(Value::Object(extensions)) = root.get("extensions") {
+        crate::full_names(extensions.clone(), source, &[])?;
     }
-    let mut role = match root
+    let written = role_as_written(Some(&root), file, source, key, name, field, &value)?;
+    let role = ["roles".to_owned(), name.to_owned()];
+    let resolved = resolve_spelling(&root, &role);
+    path::set(&mut root, &resolved, written);
+    write_root(file, &root)?;
+    Ok(file.to_path_buf())
+}
+
+/// The role a field write leaves behind, checked for `source` and returned
+/// whole. The file's model string stands for `{model}`, and a role with no
+/// value is an empty object. A global role's credential needs a model in the
+/// role, so the model comes first; a repository's role cannot name a
+/// credential at all (`refused_why`).
+fn role_as_written(
+    root: Option<&Value>,
+    file: &Path,
+    source: &Source,
+    key: &str,
+    name: &str,
+    field: &[String],
+    value: &Value,
+) -> Result<Value, ConfigError> {
+    let mut merged = match root
         .and_then(|root| root.get("roles"))
         .and_then(|roles| roles.get(name))
     {
@@ -638,11 +648,27 @@ fn role_write(
         Some(Value::Object(object)) => Value::Object(object.clone()),
         _ => Value::Object(Map::new()),
     };
-    let field_path: Vec<String> = std::iter::once(field.clone())
-        .chain(rest.iter().cloned())
-        .collect();
-    path::set(&mut role, &field_path, value.clone());
-    Some((vec!["roles".to_owned(), name.clone()], role))
+    path::set(&mut merged, field, value.clone());
+    let role = ["roles".to_owned(), name.to_owned()];
+    let needs_model = !matches!(source, Source::Repository(_))
+        && field.first().is_some_and(|first| first == "credential")
+        && merged.get("model").is_none();
+    if needs_model {
+        return Err(ConfigError::RoleNeedsModel {
+            key: key.into(),
+            role: path::display(&role),
+            file: file.to_path_buf(),
+        });
+    }
+    let notices = checked(&role, merged.clone(), source)?;
+    if !notices.is_empty() {
+        return Err(ConfigError::Refused {
+            key: key.into(),
+            file: file.to_path_buf(),
+            why: refused_why(&role, source),
+        });
+    }
+    Ok(merged)
 }
 
 /// Checks one key's value against "Keys" for `source` and returns the

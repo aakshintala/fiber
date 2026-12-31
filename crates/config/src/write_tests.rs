@@ -825,3 +825,95 @@ fn a_global_role_without_a_model_asks_for_the_model_first() {
     );
     assert!(!file.exists(), "a refused write creates no file");
 }
+
+#[test]
+fn a_role_credential_is_checked_against_the_role_under_the_lock() {
+    let dirs = Layers::new();
+    let home = dirs.home();
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let file = home.join("config.json");
+    fs::write(&file, br#"{"roles":{"rev":{"model":"a/b"}}}"#).unwrap();
+    let workspace = dirs.workspace();
+    let guard = locked(&file).unwrap();
+    let writer_home = home.clone();
+    let writer = thread::spawn(move || {
+        set(
+            &writer_home,
+            &workspace,
+            &ProjectKey::new("test-proj").unwrap(),
+            Layer::Global,
+            "roles.rev.credential",
+            json!("y"),
+        )
+    });
+    let deadline = Deadline::after(Duration::from_secs(10));
+    while waiting() != 1 {
+        assert!(
+            !deadline.left().is_zero(),
+            "the credential write waits on the config lock"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    // Another writer resets the role while this write waits for the lock.
+    fs::write(&file, br#"{"roles":{}}"#).unwrap();
+    drop(guard);
+    let error = writer.join().unwrap().unwrap_err();
+    assert!(
+        matches!(error, crate::ConfigError::RoleNeedsModel { .. }),
+        "{error}"
+    );
+    assert_eq!(fs::read(&file).unwrap(), br#"{"roles":{}}"#);
+}
+
+#[test]
+fn a_role_credential_must_be_a_string() {
+    let dirs = Layers::new();
+    let home = dirs.home();
+    ::support::private_fs::create_private_dir(&home).unwrap();
+    let file = home.join("config.json");
+    let original = br#"{"roles":{"rev":{"model":"a/b"}}}"#;
+    fs::write(&file, original).unwrap();
+    let error = set(
+        &home,
+        &dirs.workspace(),
+        &ProjectKey::new("test-proj").unwrap(),
+        Layer::Global,
+        "roles.rev.credential",
+        json!(42),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, crate::ConfigError::WrongType { .. }),
+        "{error}"
+    );
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
+
+#[test]
+fn a_repository_role_with_a_model_still_cannot_name_a_credential() {
+    let dirs = Layers::new();
+    fs::create_dir_all(dirs.workspace().join(".fiber")).unwrap();
+    let file = dirs.file(super::Layer::Repository);
+    let original = br#"{"roles":{"rev":{"model":"a/b"}}}"#;
+    fs::write(&file, original).unwrap();
+    let error = set(
+        &dirs.home(),
+        &dirs.workspace(),
+        &dirs.project,
+        super::Layer::Repository,
+        "roles.rev.credential",
+        json!("y"),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            crate::ConfigError::Refused {
+                why: "a repository's role cannot name a credential",
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
