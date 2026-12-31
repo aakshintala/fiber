@@ -2573,3 +2573,34 @@ fn retiring_a_session_preserves_other_sessions_decline_ownership() {
         "ownership is consumed once"
     );
 }
+
+#[test]
+fn delegate_spawn_and_session_message_panels_show_what_they_send() {
+    let queue = folded(&[
+        call(
+            S_A,
+            "a_1",
+            "delegate_spawn",
+            json!({"description": "tidy", "prompt": "delete the old logs",
+                "model": "worker", "reviewer": "yolo"}),
+        ),
+        request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+    ]);
+    let spawn = panel(&queue).join("\n");
+    let queue = folded(&[
+        call(
+            S_A,
+            "a_1",
+            "session_message",
+            json!({"id": S_B, "text": "please stop the build"}),
+        ),
+        request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+    ]);
+    let message = panel(&queue).join("\n");
+    assert!(
+        spawn.contains("delete the old logs")
+            && spawn.contains("yolo")
+            && message.contains("please stop the build"),
+        "spawn panel:\n{spawn}\nmessage panel:\n{message}"
+    );
+}
