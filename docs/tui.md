@@ -886,8 +886,9 @@ the session rejects the choice, the rejection's notice replaces it. When
 all" toggle on Tab. A provider hidden by `scoped_models` has no section and no count row, and does not by itself make the picker show "No models match". Typing filters the list on every letter: each
 space-separated word of the query must match, in order but not
 necessarily next to each other and ignoring case, the model's provider,
-id or display name. A left-out count row matches the same way, against
-each left-out model's provider, id or display name, and shows only the
+id or display name. A word with a `/` may also match the model's
+`provider/id`, so a model reference finds its model. A left-out count row
+matches the same way, against each left-out model, and shows only the
 matched count; no row shows when none matches. The filter keeps the
 list's order and only drops rows. Backspace removes a letter; Esc clears the query first and closes
 the picker on the next press. Enter with nothing focused does nothing and
@@ -1770,7 +1771,10 @@ only a prompt starts the hub and resumes the attached session.
 
 When the hub cannot be reached, a banner replaces the working line:
 "Connection lost · reconnecting (attempt 2)…". The terminal retries with backoff while the conversation and the
-draft stay. After reconnecting, the terminal sends `sessions` once and drops
+draft stay. A link can stall without closing. So while a prompt or a
+steering message has no answer, 10 seconds with nothing at all from the hub
+counts as a lost connection, and reconnecting resends it under the same id, so
+it applies once (`docs/invocation.md`, "The command line"). After reconnecting, the terminal sends `sessions` once and drops
 every live row its answer does not list, unless a feed line for that row
 arrived after `sessions` was sent.
 

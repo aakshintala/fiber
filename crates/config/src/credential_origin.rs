@@ -180,6 +180,34 @@ impl Credentials {
         }
     }
 
+    /// Whether `label` has a key to read, decided without reading any key's
+    /// bytes or running a command (`docs/model-routing.md`, "Credentials"):
+    /// a regular stored file, a nonempty environment value, a regular
+    /// configured file however empty, or a configured command. `env` answers
+    /// for environment variables, so tests control it. A configured path
+    /// that cannot be inspected is an `Err`, so the caller keeps the label
+    /// and its later read says why it failed.
+    pub fn key_exists(
+        &self,
+        provider: &ProviderData,
+        label: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<bool, ConfigError> {
+        Ok(match self.locate(provider, label)? {
+            Located::Stored => true,
+            Located::Source(CredentialSource::Env(var)) => {
+                env(&var).is_some_and(|value| !value.is_empty())
+            }
+            Located::Source(CredentialSource::File(file)) => match fs::metadata(&file) {
+                Ok(meta) => meta.is_file(),
+                Err(error) if error.kind() == ErrorKind::NotFound => false,
+                Err(source) => return Err(ConfigError::Io { file, source }),
+            },
+            Located::Source(CredentialSource::Command { .. }) => true,
+            Located::Nothing => false,
+        })
+    }
+
     /// Whether `provider` is switched on: it has a credential
     /// (`docs/model-routing.md`, "Credentials"). Presence is not validity:
     /// an empty regular file still counts, and no key is read and no command
