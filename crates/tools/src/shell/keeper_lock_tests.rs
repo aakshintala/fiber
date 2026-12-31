@@ -1426,6 +1426,49 @@ fn killing_the_command_group_keeps_a_leftovers_folders_recorded() {
     leftover_watch.stand_down(fakes::Deadline::after(WAIT));
 }
 
+/// `docs/sandbox.md`, "Protected paths": the relay and the guardian hold none
+/// of the parent's files, so the spawn returns while the command still runs.
+/// A copy of the spawn's own pipe left in either would block it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_spawn_returns_while_the_confined_command_still_runs() {
+    let confined = Confined::new();
+    let _first = confined.begin();
+    let ready = Ready::new(confined.work.path());
+    let park_path = confined.work.path().join("park.fifo");
+    fakes::fifo(&park_path);
+    let mut park = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&park_path)
+        .expect("the FIFO opens");
+    // Started before the spawn: a blocked spawn holds the spawn lock, which
+    // starting a watchdog takes.
+    let token = format!("fiber-keeper-lock-returns-{}", std::process::id());
+    let matching = fakes::Watchdog::matching(&token);
+    let script = format!(
+        "# {token}\necho $$ >> {}\nread -r line < {}",
+        fakes::shell_quote(ready.path()),
+        fakes::shell_quote(&park_path),
+    );
+    // Off this thread: a spawn that blocks must fail the wait, not hang.
+    let (done, spawned) = mpsc::channel();
+    let spawner = std::sync::Arc::new(confined);
+    let held = std::sync::Arc::clone(&spawner);
+    thread::spawn(move || done.send(held.spawn(script)));
+    ready.wait(fakes::Deadline::after(WAIT));
+    let returned = fakes::Deadline::after(WAIT).recv(&spawned);
+    // Released before the assertion: a blocked spawn's relay holds the
+    // watchdog's pipe too, so only this ends the command when it fails.
+    park.write_all(b"\n")
+        .expect("the release reaches the command");
+    let (child, _listing, _streams) =
+        returned.expect("the spawn returns while the command is parked");
+    let status = reap_within(child);
+    assert!(status.success(), "the command succeeds: {status}");
+    matching.stand_down(fakes::Deadline::after(WAIT));
+}
+
 /// Runs a confined command that installs `setup`, parks, and then has its
 /// group sent `SIGTERM`; answers how `Child::wait` saw it end.
 ///
