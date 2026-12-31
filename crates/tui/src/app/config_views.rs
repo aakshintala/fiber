@@ -224,15 +224,15 @@ impl App {
 
     /// The effective client-side editor command, if configured.
     pub(crate) fn editor_setting(&mut self) -> Option<String> {
-        let seam = self.configure_seam()?;
-        // Read at launch, before a remote terminal's link is up, so a
-        // workspace it cannot name yet is no failure to report.
-        let workspace = match self.workspace() {
-            Some(workspace) => workspace,
-            None => self.remote()?.global_parent().ok()?,
+        // `tui.editor` is the client's: a remote terminal reads its own
+        // file, which needs no link to the hub.
+        let rows = match self.remote() {
+            Some(remote) => remote.client_settings(&self.launch_overrides),
+            None => self
+                .configure_seam()?
+                .settings(&self.workspace()?, &self.launch_overrides),
         };
-        seam.settings(&workspace, &self.launch_overrides)
-            .ok()?
+        rows.ok()?
             .into_iter()
             .find(|row| row.key == "tui.editor")
             .and_then(|row| crate::settings_view::current_text(&row.value))

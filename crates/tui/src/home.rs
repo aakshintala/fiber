@@ -705,8 +705,12 @@ fn list_line_value(line: &ListLine) -> serde_json::Value {
             turns,
             spend,
             since,
+            wait,
         } => {
             value.insert("kind".into(), json!("exited"));
+            if let Some(wait) = wait {
+                value.insert("wait".into(), json!(wait));
+            }
             value.insert("key".into(), json!(key));
             value.insert("stop".into(), json!(stop));
             value.insert("glyph".into(), json!(glyph));
@@ -829,6 +833,8 @@ pub(crate) enum ListLine {
         turns: Option<u64>,
         spend: String,
         since: Option<u64>,
+        /// A refused command's message, drawn in place of the detail.
+        wait: Option<String>,
     },
     More {
         key: u64,
@@ -1101,13 +1107,13 @@ impl Sessions {
             let live: Vec<&Row> = self
                 .feed
                 .iter()
-                .filter(|r| r.project == row.project && r.left != Some(Left::Exited))
+                .filter(|r| r.project == row.project && r.left.is_none())
                 .collect();
             let mut exited: Vec<&Row> = self
                 .feed
                 .iter()
                 .rev()
-                .filter(|r| r.project == row.project && r.left == Some(Left::Exited))
+                .filter(|r| r.project == row.project && r.left.is_some())
                 .chain(self.recent.iter().filter(|r| r.project == row.project))
                 .collect();
             exited.sort_by_key(|row| std::cmp::Reverse(row.status.as_ref().map(|s| s.since)));

@@ -4082,9 +4082,29 @@ fn a_watcher_entry_missing_timeout_names_the_entry_and_field() {
     assert!(
         notices[0]
             .message
-            .contains("`timeout` hook not registered for entry `broken`"),
+            .contains("entry `broken`: missing `timeout`"),
         "{notices:?}"
     );
+}
+
+/// A watcher entry missing `timeout` gives a notice that says so, naming
+/// the entry and the field (`docs/extensions.md`, "Hooks declared in
+/// configuration").
+#[test]
+fn a_watcher_entry_missing_timeout_says_the_field_is_missing() {
+    let home = Home::new();
+    install_hooks(&home, include_str!("../../../extensions/hooks/init.lua"));
+    let session = load_with_hooks(
+        &home,
+        r#"{"h-badwatch":{"watch":["turn_completed"],"command":"true"}}"#,
+    );
+    assert!(session.lua[0].watchers().unwrap().watchers.is_empty());
+    let notices = session.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let message = &notices[0].message;
+    assert!(message.contains("`h-badwatch`"), "{message}");
+    assert!(message.contains("missing `timeout`"), "{message}");
+    assert!(!message.contains("is not a hook point"), "{message}");
 }
 
 /// The person's `hook_timeout_ms` override reaches watcher entries the

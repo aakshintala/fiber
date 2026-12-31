@@ -307,7 +307,7 @@ fn a_run_flag_of_the_wrong_type_names_the_flag() {
     assert_eq!(e.code(), ErrorCode::ConfigInvalid);
     assert_eq!(
         e.to_string(),
-        "-c: `compaction.tokens` must be a whole number of zero or more."
+        "-c: `compaction.tokens` must be a whole number above 0."
     );
 }
 
