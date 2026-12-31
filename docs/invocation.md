@@ -1902,7 +1902,8 @@ session:
   removal failed. The terminal asks first, naming the session and everything
   `--cascade` adds. On the command line, `--yes` confirms.
   Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
-  returns a usage error.
+  returns a usage error. Answering no prints `nothing deleted`, deletes nothing
+  and exits 1, as a declined `fiber extension remove` does.
 - **With `--hub`, the id resolves on that hub.** The command matches it
   against that hub's `sessions` answer, across every project, as
   `fiber resume --hub` does, then sends that hub `delete`. Without `--yes`
@@ -1960,6 +1961,7 @@ that hold nothing to lose:
 - **What it frees.** `--dry-run` prints what prune would delete and the space
   it would free, and deletes nothing. Otherwise prune prints the same list,
   asks as delete does (`--yes` confirms), deletes, and prints the space freed.
+  Answering no exits 1, as for delete.
 - **Exit code with `--cascade`.** A set holding a session another process has
   is listed as refused. `--dry-run` still exits 0. A real run that is confirmed
   deletes the rest, reports each refused session and exits 1.
