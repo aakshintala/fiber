@@ -100,6 +100,17 @@ impl Mcp {
         self.awaiting.as_deref() == Some(id)
     }
 
+    /// Takes up the wait of the login `id` for `server`, sent before this
+    /// view opened.
+    pub(crate) fn resume_login(&mut self, server: &str, id: &str) {
+        self.waiting
+            .entry(server.to_owned())
+            .or_insert_with(|| Wait {
+                id: id.to_owned(),
+                login: true,
+            });
+    }
+
     /// Sets the next query to `at` while a pending login's row has no
     /// URL yet, else to none.
     pub(crate) fn poll_login_url(&mut self, at: Option<Instant>) {

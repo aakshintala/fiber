@@ -153,7 +153,7 @@ fn required_mcp_start_failure() {
 }
 
 /// `/mcp` Enter on a server that needs a login: the waiting row shows the
-/// login URL (`docs/tui.md`, "The MCP view").
+/// login URL (`docs/tui.md`, "Swapped views").
 #[test]
 fn pending_mcp_login_shows_its_url() {
     let remote = ProviderServer::start_responding(|req: &fakes::Request| {
