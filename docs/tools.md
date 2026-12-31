@@ -603,7 +603,10 @@ that ticket's resolution holds the rationale and the rejected alternatives.
   carries one more sentence: the call runs confined with no sockets and
   writes limited to the workspace, temp and granted paths, and a call with
   `unconfined: true` or `detach` set runs outside the sandbox and is
-  reviewed as with the sandbox off.
+  reviewed as with the sandbox off. On Linux the sentence also says that a
+  confined command cannot open a new pseudo-terminal, that the failure can
+  read "out of pty devices", and that such a command needs
+  `unconfined: true` (`docs/sandbox.md`, "On both platforms").
 - Its optional arguments are typed nullable and listed in `required`. The
   `minimum` limits put its schema outside the strict subset, so it is sent
   with `strict: false`.

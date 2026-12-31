@@ -1118,6 +1118,27 @@ fn assert_device_refused(fixture: &HomeFixture, device: &str) {
     );
 }
 
+/// The `shell` definition tells the model this (`docs/sandbox.md`, "On both
+/// platforms"): opening `/dev/ptmx` is how a new pseudo-terminal is made.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_confined_command_cannot_open_a_new_pseudo_terminal() {
+    let fixture = HomeFixture::new(&[]);
+    let opened = fixture.confined("exec 3<>/dev/ptmx");
+    assert!(
+        opened.status.is_some_and(|status| !status.success()),
+        "opening a new pseudo-terminal must be refused"
+    );
+    let super::super::command::Kept::Whole(bytes) = opened.output else {
+        panic!("a refused open keeps its output whole");
+    };
+    let output = String::from_utf8_lossy(&bytes);
+    assert!(
+        output.contains("Permission denied"),
+        "the refusal is reported: {output}"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_prepare_builds_a_landlock_policy() {

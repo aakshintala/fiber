@@ -1688,12 +1688,18 @@ fn definition_names_the_session_sandbox_only_when_enabled_and_available() {
     const SENTENCE: &str = " When the session sandbox is on and available, the call runs confined \
         with no sockets and writes limited to the workspace, temp and granted paths; \
         a call with `unconfined: true` or `detach` set runs outside the sandbox \
-        and is reviewed as with the sandbox off.";
+        and is reviewed as with the sandbox off";
+    #[cfg(target_os = "linux")]
+    const PTY: &str = "; a confined command cannot open a new pseudo-terminal, which can \
+        fail as \"out of pty devices\", so such a command needs `unconfined: true`.";
+    #[cfg(not(target_os = "linux"))]
+    const PTY: &str = ".";
     let dir = fakes::TempDir::new("fiber-shell-definition-sandbox");
     let workspace = dir.path().to_path_buf();
     let off = Shell::new(workspace.clone(), FakeClock::new()).definition();
+    let sentence = format!("{SENTENCE}{PTY}");
     assert!(
-        !off.description.ends_with(SENTENCE),
+        !off.description.contains(SENTENCE) && !off.description.contains("pseudo-terminal, which"),
         "the off-state definition carries no sandbox sentence"
     );
     // An unresolvable write grant leaves the sandbox unavailable: the
@@ -1715,12 +1721,12 @@ fn definition_names_the_session_sandbox_only_when_enabled_and_available() {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         assert!(
-            on.description.ends_with(SENTENCE),
+            on.description.ends_with(&sentence),
             "the on-state definition carries the exact sentence: {}",
             on.description
         );
         assert_eq!(
-            on.description.strip_suffix(SENTENCE),
+            on.description.strip_suffix(&sentence),
             Some(off.description.as_str()),
             "the sentence only appends"
         );
