@@ -536,11 +536,14 @@ pub(crate) fn commands(found: &[Found], disabled: &[String]) -> Vec<CommandInfo>
 /// may load a skill is its header and place alone, unchanged by the
 /// switch or the shadowing. A skill whose header is invalid is left out,
 /// as discovery leaves it out.
-pub(crate) fn rows(discovered: &Discovered, disabled: &[String]) -> Vec<SkillInfo> {
+pub(crate) fn rows(
+    winners: &[Found],
+    shadowed_skills: &[Shadowed],
+    disabled: &[String],
+) -> Vec<SkillInfo> {
     let mut out = Vec::new();
-    for winner in &discovered.skills {
-        let losers: Vec<&Shadowed> = discovered
-            .shadowed
+    for winner in winners {
+        let losers: Vec<&Shadowed> = shadowed_skills
             .iter()
             .filter(|shadowed| shadowed.found.listed.name == winner.listed.name)
             .collect();
