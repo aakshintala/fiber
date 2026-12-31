@@ -195,18 +195,21 @@ pub struct ToolRows {
     pub built_in_off: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
-/// Refreshes the session's `commands` answer after the turn-start check
-/// changed the runnable set (`docs/invocation.md`, "What each command
-/// does"): `extensions` reads the session's current extension commands,
-/// and `replace` stores the recomputed rows. `main` wires both at the
-/// command construction sites; without them the loop still writes its
-/// `skills_changed` line, but no session row moves.
+/// Refreshes the session's `commands` and `skills` answers at each turn
+/// start (`docs/invocation.md`, "What each command does"): `extensions`
+/// reads the session's current extension commands, `replace` stores the
+/// recomputed `commands` rows after the check changed the runnable set,
+/// and `replace_skills` stores the check's `skills` rows. `main` wires
+/// them at the command construction sites; without them the loop still
+/// writes its `skills_changed` line, but no session answer moves.
 #[derive(Clone)]
 pub struct CommandsRefresh {
     /// The session's current extension commands, in answer order.
     pub extensions: Arc<dyn Fn() -> Vec<CommandInfo> + Send + Sync>,
     /// Replaces the session's stored `commands` rows.
     pub replace: Arc<dyn Fn(Vec<CommandInfo>) + Send + Sync>,
+    /// Replaces the session's stored `skills` rows.
+    pub replace_skills: Arc<dyn Fn(Vec<contract::events::SkillInfo>) + Send + Sync>,
 }
 
 /// One session's loop.
@@ -352,6 +355,10 @@ pub struct Loop {
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
     reviewer_chain: Vec<Input>,
+    /// Derived omitted-text indices; rebuilt from retained history after resume.
+    reviewer_cuts: std::collections::BTreeSet<usize>,
+    /// A provider overflow's tighter target, cleared by compaction or resume.
+    reviewer_overflow_limit: Option<u64>,
     /// The stage-one conversation covered by the previous stage-two request.
     /// `None` starts a new stage-two cache chain.
     reviewer_stage2_sent: Option<Vec<Input>>,
@@ -884,6 +891,8 @@ impl Loop {
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
             reviewer_chain: Vec::new(),
+            reviewer_cuts: std::collections::BTreeSet::new(),
+            reviewer_overflow_limit: None,
             reviewer_stage2_sent: None,
             reviewer_stage2_chain: Vec::new(),
             decision_buffer: None,

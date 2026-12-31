@@ -234,7 +234,10 @@ resumed from exit; attaching to a running process does not restart servers.
 **A server that fails to start** is recorded as the durable event
 `mcp_server_failed` (`docs/events.md`), whose `error.message` is Fiber's own
 sentence and says what to do, such as how to log in, so a person and a
-headless caller read the same advice. For a server started on a call, the
+headless caller read the same advice. A remote server whose connection fails
+before its `initialize` reply (refused, DNS, reset, TLS) fails with "Fiber
+could not reach the server. Check its `url`."; a reply that is not a result
+keeps the `initialize` sentence. For a server started on a call, the
 call fails with that error and the server is treated as one that died ("When
 a server dies"). For a server started with the session for want of a cached
 list, its tools are left out for the whole session.
@@ -458,8 +461,11 @@ fails the session.
 writes the global configuration, or the per-project file with `--project`, or
 the repository's `.fiber/config.json` with `--repo` (`docs/invocation.md`,
 "Commands and flags"). `fiber mcp list` lists every declared server, the layer
-that declares it, and for a repository's server whether it is approved. Any
-other field is set with `fiber config set`.
+that declares it, and for a repository's server whether it is approved. A layer
+declares a server only when its entry has a command, arguments, environment or
+URL: a tool switch or other setting alone, such as switching a project's
+server's tool off everywhere, declares none. Any other field is set with
+`fiber config set`.
 
 An import from another harness (`docs/configuration.md`, "Importing") lands
 here too: each imported entry becomes a user-scope server in the global

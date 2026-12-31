@@ -2683,3 +2683,60 @@ fn delegate_row_input_zero_window_names_no_context() {
     let seen = fake.seen.take();
     assert_eq!(seen.last(), Some(&None));
 }
+
+#[test]
+fn a_finished_delegate_is_read_only_and_keeps_figures_for_a_late_terminal() {
+    use crate::mouse::TargetId;
+    let mut app = item_home();
+    item_opened(&mut app);
+    app.set_size(160, 40);
+    // Only the parent's log replays: no status of the delegate ever arrives.
+    for (ts, kind, payload) in [
+        (
+            2_000,
+            "job_started",
+            serde_json::json!({"job_id": "j_1", "description": "review the parser",
+                "output_path": "/tmp/out"}),
+        ),
+        (
+            2_000,
+            "delegate_started",
+            serde_json::json!({"job_id": "j_1", "delegate_session_id": ITEM_DELEGATE,
+                "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+        ),
+        (
+            50_000,
+            "delegate_finished",
+            serde_json::json!({"job_id": "j_1", "text": "done",
+                "usage": {"tokens": {"input": 1, "cache_read": 0, "cache_write": {},
+                    "output": 2}, "cost": 0.5, "subscription_cost": 0.0}}),
+        ),
+        (
+            50_000,
+            "job_completed",
+            serde_json::json!({"job_id": "j_1", "status": "completed"}),
+        ),
+    ] {
+        let mut line = session_line(ITEM_SESSION, kind, payload);
+        if let crate::link::Line::Session(envelope) = &mut line {
+            envelope.ts = ts;
+        }
+        app.on_line(line);
+    }
+    app.on_click(TargetId::Panel(crate::app::panel::Spot::DelegateFold));
+    let card = screen(&app, 160, 40);
+    open_delegate(&mut app);
+    let view = screen(&app, 160, 40);
+    let wrong: Vec<&str> = [
+        (
+            !card.contains("48s · $0.50 · done"),
+            "card lost time and spend",
+        ),
+        (view.contains("autocompleted"), "title parts run together"),
+        (view.contains("steering goes to"), "view offers steering"),
+    ]
+    .into_iter()
+    .filter_map(|(bad, what)| bad.then_some(what))
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:?}\ncard:\n{card}\nview:\n{view}");
+}

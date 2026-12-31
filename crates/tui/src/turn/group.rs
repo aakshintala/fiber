@@ -219,6 +219,27 @@ struct CallTreeRender<'a> {
 }
 
 impl Group {
+    /// Where the group's span ends in this frame, and the wall moment its
+    /// next whole second shows. A running group ends at the frame's wall
+    /// time, so its duration counts up with the clock; its line carries
+    /// that moment, and the paint asks for it only when the line draws
+    /// (`docs/tui.md`, "Tool groups and the ledger"). Otherwise, and with
+    /// no frame time, it ends at its last event and asks for nothing.
+    fn span_end(&self, running: bool, out: &Rows) -> (u64, Option<u64>) {
+        let Some(seam) = out.seam.as_ref().filter(|_| running) else {
+            return (self.last, None);
+        };
+        let Some(wall) = seam.now else {
+            return (self.last, None);
+        };
+        let end = wall.max(self.last);
+        let elapsed = end.saturating_sub(self.first);
+        let next = self
+            .first
+            .saturating_add((elapsed / 1000 + 1).saturating_mul(1000));
+        (end, Some(next))
+    }
+
     /// Widens the group's span to `ts`.
     pub(in crate::turn) fn touch(&mut self, ts: u64) {
         self.first = self.first.min(ts);
@@ -358,6 +379,9 @@ impl Group {
                 Kind::List => kinds.listed = kinds.listed.saturating_add(1),
                 Kind::Shell => kinds.ran = kinds.ran.saturating_add(1),
                 Kind::Delegate => kinds.delegates = kinds.delegates.saturating_add(1),
+                Kind::DelegateModels => {
+                    kinds.model_lookups = kinds.model_lookups.saturating_add(1);
+                }
                 Kind::Jobs => kinds.jobs = kinds.jobs.saturating_add(1),
                 Kind::Ask(questions) => kinds.asked = kinds.asked.saturating_add(questions),
                 Kind::Fetch => kinds.fetched = kinds.fetched.saturating_add(1),
@@ -408,7 +432,7 @@ impl Group {
     /// flight detail, the running dot, and the right-aligned duration
     /// and toggle; none when the body is empty. The seam's built-in and
     /// the row below share them.
-    fn summary_spans(&self, running: bool, width: u16) -> Option<Vec<Span<'static>>> {
+    fn summary_spans(&self, running: bool, width: u16, end: u64) -> Option<Vec<Span<'static>>> {
         let mut body: Vec<Span<'static>> = self.kinds().summary();
         let join = |body: &mut Vec<Span<'static>>| {
             if !body.is_empty() {
@@ -473,7 +497,7 @@ impl Group {
         let draws = self.open || self.calls().any(|call| call.asking);
         let right = vec![dim_span(format!(
             "{} {}",
-            crate::format::duration(self.last.saturating_sub(self.first)),
+            crate::format::duration(end.saturating_sub(self.first)),
             if draws { "▾" } else { "▸" },
         ))];
         if empty {
@@ -532,18 +556,19 @@ impl Group {
         }
         // An empty summary draws no row and consults no renderer, as
         // before.
-        let Some(spans) = self.summary_spans(running, width) else {
+        let (end, due) = self.span_end(running, out);
+        let Some(spans) = self.summary_spans(running, width, end) else {
             return;
         };
         let flat = out.seam.as_ref().is_some_and(|seam| seam.flat);
-        let input = self.group_line_input(running, flat);
+        let input = self.group_line_input(running, flat, end);
         let wrapped = Input::GroupLine(input);
         let builtin = |input: &Input<'_>, w: u16| {
             let Input::GroupLine(_) = input else {
                 return Vec::new();
             };
             vec![crate::ext::spans::from_ratatui(
-                &self.summary_spans(running, w).unwrap_or_default(),
+                &self.summary_spans(running, w, end).unwrap_or_default(),
             )]
         };
         let target = self.key.as_deref().map(|key| Target::Group(target_id(key)));
@@ -569,6 +594,7 @@ impl Group {
                             links: line.links.clone(),
                             clicks: line.clicks.clone(),
                             spin,
+                            wall: due,
                             anim: line.anim.clone(),
                             ..RowText::plain()
                         },
@@ -580,6 +606,7 @@ impl Group {
                     (Line::from(spans), target),
                     RowText {
                         spin,
+                        wall: due,
                         ..RowText::plain()
                     },
                 );
@@ -987,7 +1014,7 @@ impl Group {
     /// Its group-line entry: the summary line's aggregates, flattened
     /// across the sections in order. `running` is the turn running with
     /// this as its open group.
-    pub(crate) fn group_line_input(&self, running: bool, flat: bool) -> GroupLine<'_> {
+    pub(crate) fn group_line_input(&self, running: bool, flat: bool, end: u64) -> GroupLine<'_> {
         GroupLine {
             running,
             calls: self
@@ -1025,7 +1052,7 @@ impl Group {
                 })
                 .collect(),
             first: self.first,
-            last: self.last,
+            last: end,
             open: self.open,
             flat,
         }
@@ -1198,6 +1225,7 @@ impl Group {
             | Kind::Write
             | Kind::Shell
             | Kind::Delegate
+            | Kind::DelegateModels
             | Kind::Jobs
             | Kind::Ask(_)
             | Kind::Fetch

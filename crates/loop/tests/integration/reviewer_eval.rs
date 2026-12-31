@@ -2870,6 +2870,7 @@ fn reviewed_items_convert_the_live_snapshot() {
     use contract::events::KeptMessage;
     let reviewed = vec![
         r#loop::Reviewed {
+            outcome: None,
             shown: r#loop::Shown::Person(KeptMessage {
                 seq: Seq(4),
                 item: 0,
@@ -2880,6 +2881,7 @@ fn reviewed_items_convert_the_live_snapshot() {
             },
         },
         r#loop::Reviewed {
+            outcome: None,
             shown: r#loop::Shown::Call(ActionId("a_00".to_owned())),
             input: Input::User {
                 text: "Tool call: shell".to_owned(),

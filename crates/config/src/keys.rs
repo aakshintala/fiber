@@ -38,9 +38,9 @@ pub(crate) enum Kind {
     CountBelow(u64),
     /// A whole number above zero: `extensions.*.hook_timeout_ms`.
     PositiveCount,
-    Number,
     /// A number from the first bound to the second, both included:
-    /// `tui.rail.width`, `tui.panel.width`.
+    /// `tui.rail.width`, `tui.panel.width`,
+    /// `quota.notice_at`.
     Between(u8, u8),
     /// A number of zero or more.
     NonNegative,
@@ -78,7 +78,6 @@ impl Kind {
             Self::Count => value.is_u64(),
             Self::CountBelow(ceiling) => value.as_u64().is_some_and(|n| n < ceiling),
             Self::PositiveCount => value.as_u64().is_some_and(|n| n > 0),
-            Self::Number => value.is_number(),
             Self::Between(low, high) => value
                 .as_f64()
                 .is_some_and(|number| number >= f64::from(low) && number <= f64::from(high)),
@@ -144,7 +143,6 @@ impl Kind {
             Self::PositiveCount => SettingControl::Number,
             Self::Count
             | Self::CountBelow(_)
-            | Self::Number
             | Self::Between(..)
             | Self::NonNegative
             | Self::Fraction => SettingControl::Number,
@@ -169,7 +167,6 @@ impl Kind {
             Self::Count => "a whole number of zero or more".into(),
             Self::CountBelow(ceiling) => format!("a whole number less than {ceiling}"),
             Self::PositiveCount => "a whole number above 0".into(),
-            Self::Number => "a number".into(),
             Self::Between(low, high) => format!("a number from {low} to {high}"),
             Self::NonNegative => "a non-negative number".into(),
             Self::Fraction => "a number in (0, 1]".into(),
@@ -366,8 +363,8 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
 
 use Kind::{
     Between, Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap,
-    Fraction, Model, NonNegative, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags,
-    Role, Str, StrList, StrOrStrList, Theme,
+    Fraction, Model, NonNegative, OneOf, PositiveCount, RepositoryExtensions, RequestTags, Role,
+    Str, StrList, StrOrStrList, Theme,
 };
 
 /// Metadata for a key `/settings` lists on `tab`.
@@ -587,7 +584,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "compaction.tokens",
-        Count,
+        PositiveCount,
         YES,
         Some("400000"),
         tabbed(
@@ -685,7 +682,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "models.*.compaction.tokens",
-        Count,
+        PositiveCount,
         YES,
         None,
         untabbed(
@@ -871,7 +868,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "quota.notice_at",
-        Number,
+        Between(0, 100),
         YES,
         Some("80"),
         tabbed(

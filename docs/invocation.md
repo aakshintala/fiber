@@ -562,11 +562,11 @@ the processed file to `artifacts/`, then logs the part with its `path`,
 | `mcp_servers` | Answers with every configured MCP server: its name, the layer that declares it (`global`, `project` or `repository`), its state (`not-started`, `starting`, `ready`, `failed` or `needs-login`), the failure's sentence when it failed, its tool count, and for a repository's server whether it is approved (`docs/mcp.md`, "Servers, their state and the per-server commands"). The terminal's `/mcp` view reads it (`docs/tui.md`, "Swapped views"). |
 | `mcp_login` | Runs for one MCP server the login `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it opens the browser and waits for the loopback callback, then stores the token and starts the server. Accepted at once and answered when the login ends. Rejected `invalid_arguments` for a server nothing declares, `mcp_server_unapproved` for a repository's server nobody approved, `busy` when a login for that server is already in flight, and `authentication_failed` when the login fails, storing nothing. |
 | `mcp_reconnect` | Restarts one MCP server and answers with its outcome (`docs/mcp.md`, "Servers, their state and the per-server commands"). Restarts only the server it names. Rejected `busy` while a turn runs, `invalid_arguments` for a server nothing declares or when session-start MCP startup has not joined yet, and `mcp_server_unapproved` for a repository's server nobody approved. |
-| `skills` | Answers with every skill discovery found (`docs/system-prompt.md`, "Skills"), including those `skills.disabled` switches off and those another skill shadows, which `commands` leaves out: in discovery order, each skill followed by the skills it shadows. Each entry is the skill's name, its description, the path of its `SKILL.md`, its source and, for an extension's skill, the extension's name, whether its header and place let the model load it, whether `skills.disabled` switches it off, the paths of the skills it shadows, and, on a shadowed skill, the path of the skill that wins. The model can load a skill only when its header and place allow it, it is not switched off and no skill shadows it. A skill whose header is invalid is left out, as discovery leaves it out. The list is fixed when the session starts, again when an offer's approval loads extensions with no `reloaded` (`docs/events.md`, "`extensions_loaded`"), and again when it reloads. The terminal's `/skills` view reads it (`docs/tui.md`, "Swapped views"). |
+| `skills` | Answers with every skill discovery found (`docs/system-prompt.md`, "Skills"), including those `skills.disabled` switches off and those another skill shadows, which `commands` leaves out: in discovery order, each skill followed by the skills it shadows. Each entry is the skill's name, its description, the path of its `SKILL.md`, its source and, for an extension's skill, the extension's name, whether its header and place let the model load it, whether `skills.disabled` switches it off, the paths of the skills it shadows, and, on a shadowed skill, the path of the skill that wins. The model can load a skill only when its header and place allow it, it is not switched off and no skill shadows it. A skill whose header is invalid is left out, as discovery leaves it out. The list is fixed when the session starts, again at each turn start (the turn-start check's discovery, `docs/system-prompt.md`, "Added and removed skills"), again when an offer's approval loads extensions with no `reloaded` (`docs/events.md`, "`extensions_loaded`"), and again when it reloads. The terminal's `/skills` view reads it (`docs/tui.md`, "Swapped views"). |
 | `quota` | Without `fetch`, answers at once with every provider credential label's cached quota and `quota.notice_at`. The first command starts loading quota providers off the request path; later commands read the same caches (`docs/tools.md`, "Fetching"). With `fetch: true`, starts a fetch for every label whose key read succeeded, whatever the cache's age, and answers once every fetch it started has ended. Each fetch keeps the 8 s timeout, so the answer comes within 8 s of the fetches starting, plus loading. A label whose fetch failed or timed out answers `unreachable`. A fetch already in flight for a label is shared (`docs/tools.md`, "Fetching"). |
 | `credentials` | Answers at once with the provider a `credential` command would switch now, the queued model's when a model switch is queued, else the session model's; the credential labels it has, as a `credential_missing` names them; and the label it uses now (`docs/model-routing.md`, "Which credential a session uses"). A scripted session answers with no labels and no label. The terminal's credential picker reads it. |
 | `commands` | Answers with every `/name` the session runs: each skill and prompt template that discovery keeps and `skills.disabled` does not switch off (`docs/system-prompt.md`, "Skills"), each MCP server's prompt (`docs/mcp.md`, "Prompts and resources"), and each extension's command (`docs/extensions.md`, "Commands and screens"), including a lazy extension's declared commands, which the answer lists from its manifest without starting its VM. Each entry is a name, a one-line description, the skill's `argument-hint`, or an MCP prompt's arguments as `<name>` when required and `[name]` when not, and a tag: `skill`, `template`, the extension's name, or the MCP server's name, and, on an extension's command, `extension` set to true. The list is fixed when the session starts, again when an offer's approval loads extensions with no `reloaded` (`docs/events.md`, "`extensions_loaded`"), again when it reloads, and again at each turn start that changes it. A client's `/` list reads it (`docs/tui.md`, "Slash commands"). |
-| `model` | Switches model or thinking level at the next turn boundary. Takes a model reference and an optional thinking level. The switch rebuilds the prompt cache, and the terminal says so with the rebuild's size first (`docs/prompt-cache.md`, "Switching model"). Rejected `invalid_arguments` for an unknown model, and with the credential's own code, such as `credential_missing`, when the new model's credential cannot be read (`docs/model-routing.md`, "When a credential is missing or fails"). |
+| `model` | Switches model or thinking level at the next turn boundary. Takes a model reference and an optional thinking level. A switch that rebuilds the prompt cache is announced by the terminal with the rebuild's size first (`docs/prompt-cache.md`, "Switching model"). Rejected `invalid_arguments` for an unknown model, and with the credential's own code, such as `credential_missing`, when the new model's credential cannot be read (`docs/model-routing.md`, "When a credential is missing or fails"). |
 | `credential` | Switches the session's credential label at the next turn boundary (`docs/model-routing.md`, "Which credential a session uses"). Accepted while a model switch is queued, it applies to the queued model's provider. The switch rebuilds the prompt cache, as a model switch does. It changes this session only; the terminal's `/credential` also saves the label. Its `command_accepted` names `provider`, the provider the switch applies to, which the terminal saves the label under. Rejected `credential_missing` for a label the provider does not have, naming its labels, and with the credential's own code when the label's source cannot be read. |
 | `name` | Sets the session's name, which pins it against the model's `name_session`. Takes the text; empty text clears the person's name and unpins it. Written as `session_named`. |
 | `compact` | Starts a compaction: the model's context restarts from a note the model, or an extension's `before_compaction` hook, writes (`docs/compaction.md`). Takes optional instructions saying what the next stretch of work focuses on. During a turn it applies at the next step boundary, as a steering message does; between turns it is a turn of its own whose input is the command. |
@@ -743,7 +743,11 @@ home, because `fiber resume <id>` looks only in the current project. A selector
 that names another project's session is an error saying which directory to run
 from, or that the directory is gone and Home's session list opens or deletes it.
 `sessions archive`, `export` and `delete` select the same way. A delegate is
-not selected by them or by `fiber resume`: the error names its parent.
+not selected by them or by `fiber resume`: the error names its parent. The one
+exception: `sessions export` and `sessions delete` select a delegate by its own
+id when no session with its parent's id exists in any project. A parent whose
+log cannot be read still exists, and so does one Fiber cannot look for, as when
+a project directory cannot be searched.
 `fiber ask --resume` still takes a delegate's id. `fiber resume` with no id opens home. `fiber ask --resume` with no
 id is a usage error, because `ask` has no list to show.
 `--model` and `-c` on `fiber ask --resume` take effect only when the resume
@@ -1731,7 +1735,7 @@ bare one, and a hub a terminal started inherits that terminal's.
   without being told. A `SHELL` that is unset, empty or not an absolute
   path is a failed capture. The result, with `FIBER_HOME` set to the hub's
   own home, is every session's environment, so the `PATH` the person's
-  startup files build reaches every command.
+  startup files build reaches every command, whether or not they `export` it.
 - **The capture sees what a fresh login terminal sees.** zsh reads all its
   startup files. An interactive login bash reads the first of
   `~/.bash_profile`, `~/.bash_login` and `~/.profile`, and reads `~/.bashrc`
@@ -1860,7 +1864,11 @@ one cannot be undone.
 
 **Deleting a session.** `fiber sessions delete <id>`, and the delete key on
 the terminal's session list (`docs/tui.md`, "The session list"), delete one
-session:
+session. Answering no at the question deletes nothing and exits 0, where
+`fiber extension remove` answering no exits 1 (`docs/user/extensions.md`):
+
+- **It goes through the hub**, as every other client action on a session does,
+  so a remote client deletes exactly as the terminal does; the command starts
 
 - **It goes through the hub**, as every other client action on a session does,
   so a remote client deletes exactly as the terminal does; the command starts
@@ -1902,7 +1910,8 @@ session:
   removal failed. The terminal asks first, naming the session and everything
   `--cascade` adds. On the command line, `--yes` confirms.
   Without it, Fiber lists what it would delete and asks. With no terminal, Fiber
-  returns a usage error.
+  returns a usage error. Answering no prints `nothing deleted`, deletes nothing
+  and exits 1, as a declined `fiber extension remove` does.
 - **With `--hub`, the id resolves on that hub.** The command matches it
   against that hub's `sessions` answer, across every project, as
   `fiber resume --hub` does, then sends that hub `delete`. Without `--yes`

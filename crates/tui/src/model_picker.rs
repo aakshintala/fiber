@@ -1299,7 +1299,7 @@ impl ModelPicker {
                     logged_out.push(LoggedOutRow {
                         at,
                         provider: controls_to_space(provider),
-                        hits: filter::id_hits(provider, &open.query),
+                        hits: filter::id_hits(None, provider, &open.query),
                         hint: (!row.login).then(|| controls_to_space(&row.hint)),
                     });
                 }
@@ -1307,7 +1307,7 @@ impl ModelPicker {
                 installs.push(InstallRow {
                     at,
                     provider: controls_to_space(provider),
-                    hits: filter::id_hits(provider, &open.query),
+                    hits: filter::id_hits(None, provider, &open.query),
                     progress: self.installs.progress(provider).cloned(),
                 });
             } else if let RowAt::LeftOut { provider, setting } = row
@@ -1337,7 +1337,7 @@ impl ModelPicker {
                 section.models.push(ModelRow {
                     at,
                     id: entry.id.clone(),
-                    hits: filter::id_hits(&entry.id, &open.query),
+                    hits: filter::id_hits(Some(&entry.provider), &entry.id, &open.query),
                     roles: entry.roles.clone(),
                     current,
                     scoped: open.show_all && self.scoped.contains(&entry.reference),

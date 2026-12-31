@@ -154,8 +154,11 @@ pub(crate) struct Turn {
     /// The group new non-text items join, until the next reply.
     open_group: Option<usize>,
     started: u64,
-    /// The time of the last line folded into it.
+    /// The latest time of any line folded into it.
     last: u64,
+    /// The time of the last line folded into it, earlier than `last` when
+    /// the system clock moved backward.
+    written: u64,
     ended: Option<(Ending, u64)>,
     calls: u64,
     step: u64,
@@ -199,6 +202,7 @@ impl Turn {
             prompts,
             started: ts,
             last: ts,
+            written: ts,
             ..Self::default()
         }
     }
@@ -752,6 +756,7 @@ impl Recipients<'_> {
             | format::Kind::Write
             | format::Kind::Shell
             | format::Kind::Delegate
+            | format::Kind::DelegateModels
             | format::Kind::Jobs
             | format::Kind::Ask(_)
             | format::Kind::Fetch
@@ -1036,6 +1041,7 @@ pub(crate) fn fold_line(
     let changed = changed || compact_note_changed;
     if let Some(turn) = open(turns) {
         turn.last = turn.last.max(ts);
+        turn.written = ts;
     }
     changed
 }

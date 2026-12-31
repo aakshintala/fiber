@@ -76,6 +76,7 @@ fn end() -> Exit {
         signal: None,
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: None,
     }
 }
@@ -505,6 +506,7 @@ fn an_adopted_end_reads_the_output_tail_a_kept_end_leaves_out() {
         signal: None,
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: None,
     };
     let adopted = super::adopted_end(JobId("j_one".into()), &output, &exit);
@@ -528,6 +530,7 @@ fn a_flooded_adopted_end_fails_with_the_flooded_code_and_keeps_the_tail() {
         signal: Some(15),
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: None,
     };
     let flooded = super::adopted_flooded_end(JobId("j_one".into()), &output, &exit);
@@ -550,6 +553,7 @@ fn kept_end_write_failure_overrides_normal_and_flooded_completions() {
         signal: None,
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: Some(path.clone()),
     };
     // A stored failure replaces the selected end through one override:

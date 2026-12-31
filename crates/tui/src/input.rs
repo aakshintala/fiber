@@ -470,6 +470,12 @@ impl Draft {
             .any(|piece| matches!(piece, Piece::Image { .. }))
     }
 
+    /// Whether `other` holds the same text, pastes and images, wherever
+    /// its cursor sits.
+    pub(crate) fn same_content(&self, other: &Self) -> bool {
+        self.pieces == other.pieces
+    }
+
     /// The draft's serial.
     pub(crate) fn serial(&self) -> u64 {
         self.serial

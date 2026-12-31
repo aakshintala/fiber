@@ -32,6 +32,7 @@ fn binary_test() -> TestRef {
         binary: Some("main::completion".to_owned()),
         name: "bash::registers".to_owned(),
         unit: false,
+        shared_by: Vec::new(),
     }
 }
 
@@ -41,6 +42,7 @@ fn unit_test() -> TestRef {
         binary: None,
         name: "writer::tests::flushes_on_drop".to_owned(),
         unit: true,
+        shared_by: Vec::new(),
     }
 }
 
@@ -372,18 +374,21 @@ fn stress_plan_emits_one_test_line_per_distinct_test() {
             binary: None,
             name: "hub_start::tests::starts".to_owned(),
             unit: false,
+            shared_by: Vec::new(),
         },
         TestRef {
             package: "main".to_owned(),
             binary: None,
             name: "hub_start::tests::offers".to_owned(),
             unit: false,
+            shared_by: Vec::new(),
         },
         TestRef {
             package: "main".to_owned(),
             binary: None,
             name: "hub_start::tests::offers".to_owned(),
             unit: true,
+            shared_by: Vec::new(),
         },
     ];
     assert_eq!(
@@ -705,6 +710,7 @@ fn large_stress_filter() -> String {
             binary: Some("xtask::stress".to_owned()),
             name: format!("stress_case_{index:04}"),
             unit: false,
+            shared_by: Vec::new(),
         })
         .collect::<Vec<_>>();
     filter(&tests)
@@ -753,4 +759,49 @@ fn linux_rejects_an_argument_over_max_arg_strlen() {
         .spawn()
         .expect_err("Linux must reject an argument longer than MAX_ARG_STRLEN");
     assert_eq!(error.raw_os_error(), Some(7), "expected E2BIG");
+}
+
+#[test]
+fn a_test_compiled_into_two_bin_targets_is_planned_twice() {
+    let root = std::env::temp_dir().join(format!("xtask-two-bins-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    // macOS reaches the temp directory through a symlink, and `keeper.rs` is never
+    // created here, so only an already-canonical root contains its dep-info path.
+    let root = root.canonicalize().unwrap();
+    let shared = "crates/log/src/keeper.rs";
+    let suites: serde_json::Map<String, serde_json::Value> = ["fiber", "fiber-keeper"]
+        .into_iter()
+        .map(|name| {
+            let binary = root.join(name).to_string_lossy().into_owned();
+            std::fs::write(
+                format!("{binary}.d"),
+                format!("{binary}: {}\n", root.join(shared).display()),
+            )
+            .unwrap();
+            let suite = serde_json::json!({
+                "package-name": "log",
+                "binary-id": format!("log::bin/{name}"),
+                "kind": "bin",
+                "binary-path": binary,
+                "testcases": {"keeper::catches": {"filter-match": {"status": "matches"}}},
+            });
+            (name.to_owned(), suite)
+        })
+        .collect();
+    let json = serde_json::json!({"rust-suites": suites}).to_string();
+    let index = TestIndex::from_list(&root, &json).unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let diff = format!(
+        "diff --git a/{shared} b/{shared}\n--- a/{shared}\n+++ b/{shared}\n@@ -1 +1 @@\n-old\n+#[test] fn catches() {{}}\n"
+    );
+    let sources = [source_file(shared, "#[test] fn catches() {}\n")];
+    let touched = crate::select::changed_tests(&diff, &member(&[]), &sources, &index).unwrap();
+    // nextest runs one instance per bin target, and stress-check counts instances.
+    assert_eq!(
+        plan_test_lines(&touched),
+        vec![
+            "test\tlog::bin/fiber keeper::catches",
+            "test\tlog::bin/fiber-keeper keeper::catches",
+        ]
+    );
 }

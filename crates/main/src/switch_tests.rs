@@ -297,7 +297,7 @@ pub(super) fn assembled(
         Arc::new(tools::PathLocks::new()),
         None,
     );
-    let lookup = crate::placeholders::lookup(home, &providers, &*fakes::clock::FakeClock::new());
+    let lookup = crate::placeholders::lookup();
     let (naming, _) = crate::lua_providers::add_lua(
         &extensions,
         &mut providers,
@@ -1134,8 +1134,7 @@ fn an_unconfigured_model_counts_toward_ambiguity() {
         Arc::new(tools::PathLocks::new()),
         None,
     );
-    let lookup =
-        crate::placeholders::lookup(&fixture.home, &providers, &*fakes::clock::FakeClock::new());
+    let lookup = crate::placeholders::lookup();
     let (naming, _) = crate::lua_providers::add_lua(
         &extensions,
         &mut providers,

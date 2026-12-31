@@ -965,7 +965,11 @@ fn a_read_of_the_whole_home_folder_is_refused_and_says_why() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let expected = (
         "credential_deny".to_owned(),
-        "The call touches Fiber's credential directory.".to_owned(),
+        format!(
+            "`{}` contains Fiber's credential directory, so the call is refused. \
+             Name a narrower folder.",
+            setup.root.path().display()
+        ),
     );
     assert_eq!(decisions(&run), vec![expected; commands.len()]);
 }

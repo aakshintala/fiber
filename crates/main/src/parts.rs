@@ -464,8 +464,9 @@ fn parts_inner(
         diag.debugging()
             .then(|| Arc::clone(&diag) as Arc<dyn contract::diag::DebugLog>),
     );
-    let (providers, notices) =
+    let (mut providers, notices) =
         Providers::load_repository(&home, &config, &set).map_err(|e| failed(e.code(), e))?;
+    providers.set_placeholder_environment(placeholders::environment());
     let mut model_snapshot = diag
         .debugging()
         .then(|| provider_model_snapshot(&providers));
@@ -527,7 +528,7 @@ fn parts_inner(
     let run = |command: &mut std::process::Command, timeout: std::time::Duration| {
         reads.credential(command, timeout, &*clock)
     };
-    let lookup = placeholders::lookup(&home, &providers, clock.as_ref());
+    let lookup = placeholders::lookup();
     // Lua discovery and catalog admission precede the one shared
     // placeholder fill, so templated manifest URLs survive composition.
     // Grouped: a model whose host setting has no value is left out without a
@@ -1179,6 +1180,7 @@ pub(crate) fn choose_reviewer(
                 model.model.subscription,
             ),
             cache_lifetime: settings::cache_lifetime(config, &model.reference()),
+            reviewer_history_cutting: model.model.reviewer_history_cutting,
             context_window: chosen.context_window,
             thinking_levels: model.model.thinking_levels.clone(),
         },

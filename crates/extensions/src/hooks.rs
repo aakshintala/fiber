@@ -1209,19 +1209,18 @@ impl SessionExtensions {
     /// holds no watchers.
     pub fn deliver(&self, event: &Event, seq: Option<Seq>) {
         self.observe_delegate(event);
-        if self.watchers.is_empty() {
+        let wants =
+            |watcher: &WatcherRegistration| watcher.kinds.iter().any(|kind| kind == event.kind());
+        // An event no watcher asked for returns before the cursor lock.
+        if !self.watchers.iter().any(wants) {
             return;
         }
         let arg = watcher_arg(event);
         let ephemeral = event.class() == Class::Ephemeral;
         let seq = seq.map(|seq| seq.0);
-        // The cursor lock is the leaf: the hub lock joins it per push,
-        // never the reverse.
+        // The hub lock is taken under the cursor lock, once per push.
         let mut cursors = lock(&self.cursors);
-        for watcher in &self.watchers {
-            if !watcher.kinds.iter().any(|kind| kind == event.kind()) {
-                continue;
-            }
+        for watcher in self.watchers.iter().filter(|watcher| wants(watcher)) {
             if ephemeral && watcher.extension.is_watcher_busy(watcher.index) {
                 continue;
             }

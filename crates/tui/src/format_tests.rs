@@ -284,6 +284,7 @@ fn every_kind_in_order_capitalised() {
         wrote: 5,
         ran: 9,
         delegates: 2,
+        model_lookups: 2,
         jobs: 3,
         asked: 4,
         fetched: 2,
@@ -300,7 +301,7 @@ fn every_kind_in_order_capitalised() {
     assert_eq!(
         text(&kinds),
         "Read 34 files, searched 84 patterns, listed 12 directories, edited 24 files +175 −83, \
-         wrote 5 files, ran 9 commands, started 2 delegates, checked 3 jobs, asked 4 questions, \
+         wrote 5 files, ran 9 commands, started 2 delegates, looked up models 2 times, checked 3 jobs, asked 4 questions, \
          fetched 2 pages, searched the web once, loaded 1 skill, looked up tools 3 times, \
          messaged delegates once, messaged sessions 2 times, looked at sessions once, \
          saved reviewer notes 2 times, called 3 tools, thought 4 times"
@@ -319,6 +320,7 @@ fn every_kind_singular() {
         wrote: 1,
         ran: 1,
         delegates: 1,
+        model_lookups: 1,
         jobs: 1,
         asked: 1,
         fetched: 1,
@@ -335,7 +337,7 @@ fn every_kind_singular() {
     assert_eq!(
         text(&kinds),
         "Read 1 file, searched 1 pattern, listed 1 directory, edited 1 file +3 −1, wrote 1 file, \
-         ran 1 command, started 1 delegate, checked 1 job, asked 1 question, fetched 1 page, \
+         ran 1 command, started 1 delegate, looked up models once, checked 1 job, asked 1 question, fetched 1 page, \
          searched the web once, loaded 1 skill, looked up tools once, messaged delegates once, \
          messaged sessions once, looked at sessions once, saved reviewer notes once, called 1 tool, thought once"
     );
@@ -736,6 +738,7 @@ fn ask_user_counts_its_questions_when_it_has_any() {
         | Kind::Write
         | Kind::Shell
         | Kind::Delegate
+        | Kind::DelegateModels
         | Kind::Jobs
         | Kind::Fetch
         | Kind::Web
@@ -1129,7 +1132,7 @@ fn every_built_in_has_its_own_kind_word() {
     }
     assert!(matches!(
         kind("delegate_models", &json!({})),
-        Kind::Delegate
+        Kind::DelegateModels
     ));
     assert!(matches!(
         kind("delegate_message", &json!({})),
@@ -1162,6 +1165,7 @@ fn every_kind_word_fits_the_nine_column_pad() {
         Kind::Write,
         Kind::Shell,
         Kind::Delegate,
+        Kind::DelegateModels,
         Kind::Jobs,
         Kind::Ask(1),
         Kind::Fetch,
@@ -1257,6 +1261,7 @@ fn kinds_of(kind: &Kind, n: u64) -> Kinds {
         Kind::Write => kinds.wrote = n,
         Kind::Shell => kinds.ran = n,
         Kind::Delegate => kinds.delegates = n,
+        Kind::DelegateModels => kinds.model_lookups = n,
         Kind::Jobs => kinds.jobs = n,
         Kind::Ask(_) => kinds.asked = n,
         Kind::Fetch => kinds.fetched = n,

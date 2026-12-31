@@ -49,7 +49,7 @@ use support::pty::{Grid, Mark, Run};
 use support::{Setup, function_call, stream, text_reply, write_json};
 
 const DESCRIPTION: &str = "delegate-status-6270-marker";
-const DESCRIPTION_TITLE_SUFFIX: &str = "tus-6270-marker";
+const DESCRIPTION_TITLE_SUFFIX: &str = "-6270-marker";
 const PARENT_MODEL: &str = "parent/m";
 const REVIEW_MODEL: &str = "review/m";
 const CHILD_MODEL: &str = "child/m";

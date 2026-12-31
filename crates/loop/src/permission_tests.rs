@@ -761,6 +761,58 @@ fn a_path_that_contains_the_credentials_touches_them() {
 }
 
 #[test]
+fn the_reason_names_a_containing_path_and_not_the_credentials() {
+    let (root, workspace, home, credentials) = dirs();
+    std::fs::write(credentials.join("token-name"), "s3cret").unwrap();
+    let why = |paths: Vec<&str>| {
+        let declared = declared(vec![Effect::Reads], Some(paths));
+        credential_why(&declared, &[], &workspace, &credentials, &[])
+    };
+    let spelled = |path: &std::path::Path| path.display().to_string();
+    let narrower = |path: &str| {
+        Some(format!(
+            "`{path}` contains Fiber's credential directory, so the call is refused. \
+             Name a narrower folder."
+        ))
+    };
+    let touches = Some("The call touches Fiber's credential directory.".to_owned());
+    // The account's home folder, which holds Fiber home here; `/`; Fiber
+    // home; and a relative spelling, named as declared.
+    let user_home = spelled(root.path());
+    let fiber_home = spelled(&home);
+    for path in [user_home.as_str(), "/", fiber_home.as_str(), ".."] {
+        assert_eq!(why(vec![path]), narrower(path), "{path}");
+    }
+    // The directory itself and a file inside it.
+    let directory = spelled(&credentials);
+    let file = spelled(&credentials.join("token-name"));
+    assert_eq!(why(vec![directory.as_str()]), touches);
+    assert_eq!(why(vec![file.as_str()]), touches);
+    // With both kinds, naming a narrower folder would not help.
+    assert_eq!(why(vec!["/", file.as_str()]), touches);
+    // A spelling that passes through the directory is not repeated.
+    let unnamed = narrower("x").map(|reason| reason.replace("`x`", "A declared path"));
+    std::fs::create_dir(credentials.join("sub-name")).unwrap();
+    for path in [
+        format!("{directory}/.."),
+        format!("{directory}/sub-name/../.."),
+    ] {
+        assert_eq!(why(vec![path.as_str()]), unnamed, "{path}");
+    }
+    // A path only the deny is given is named too.
+    assert_eq!(
+        credential_why(
+            &declared(vec![Effect::Executes], None),
+            &["/".to_owned()],
+            &workspace,
+            &credentials,
+            &[],
+        ),
+        narrower("/")
+    );
+}
+
+#[test]
 fn a_path_touching_a_configured_credential_file_is_refused() {
     let (root, workspace, _home, credentials) = dirs();
     // A configured `file` source outside the workspace and Fiber home.

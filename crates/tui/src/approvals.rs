@@ -132,6 +132,13 @@ pub(crate) struct Panel {
     /// The words row's line and the text cursor's column on it, while the
     /// question's cursor is on that row.
     pub(crate) caret: Option<(usize, u16)>,
+    /// How many leading lines are a question's preview, the title and its
+    /// prompt, which scroll on their own when the rows below leave room;
+    /// 0 on an approval and a form, which keep their top.
+    pub(crate) preview: usize,
+    /// The preview's first wrapped row, as the person scrolled it; the
+    /// layout clamps it to the preview's rows.
+    pub(crate) preview_top: usize,
 }
 
 /// A click target on the panel's line `line`: the columns `cols` in display
@@ -185,9 +192,32 @@ fn main_argument(name: &str, arguments: &Value) -> String {
     match arguments {
         Value::String(text) => crate::text::controls_to_space(text),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-            crate::text::controls_to_space(&format::summary(name, arguments))
+            let shown = sent(name, arguments).unwrap_or_else(|| format::summary(name, arguments));
+            crate::text::controls_to_space(&shown)
         }
     }
+}
+
+/// What a delegate or a session message call would send, on one line: the
+/// delegate's requested reviewer mode, first so a cut never drops it, and
+/// its prompt; the message's recipient and text. `None` for any other tool,
+/// and when the arguments hold neither part (`docs/tui.md`, "An approval").
+fn sent(name: &str, arguments: &Value) -> Option<String> {
+    let [first, second] = match name {
+        "delegate_spawn" => ["reviewer", "prompt"],
+        "session_message" => ["id", "text"],
+        _ => return None,
+    };
+    let part = |key| {
+        let text = format::oneline(arguments.get(key)?.as_str()?);
+        (!text.is_empty()).then_some(text)
+    };
+    let first_part = part(first).map(|text| match first {
+        "reviewer" => format!("{first} {text}"),
+        _ => text,
+    });
+    let parts: Vec<String> = first_part.into_iter().chain(part(second)).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// The card's tool row for `asked`: the rewrite when it carries
@@ -307,6 +337,8 @@ impl Queue {
                     approval_title: Some(approval::title(k, waiting.len()).len()),
                     cursor: None,
                     caret,
+                    preview: 0,
+                    preview_top: 0,
                 }
             }
             Ask::Form(form) => {
@@ -377,6 +409,21 @@ impl Queue {
             Ask::Approval(approval) => approval.on_key(key),
             Ask::Form(form) => form.on_key(key),
             Ask::One(question) => question.on_key(key),
+        }
+    }
+
+    /// Scrolls the shown question's preview a page up or down, `total` rows
+    /// of it with `page` showing; `false` when nothing scrolls.
+    pub(crate) fn scroll_preview(&mut self, up: bool, total: usize, page: usize) -> bool {
+        let Some(at) = self.shown_index() else {
+            return false;
+        };
+        let Some(request) = self.requests.get_mut(at) else {
+            return false;
+        };
+        match &mut request.ask {
+            Ask::One(question) => question.scroll_preview(up, total, page),
+            Ask::Approval(_) | Ask::Form(_) => false,
         }
     }
 

@@ -114,6 +114,10 @@ fn scrolled_tail(tail: &str, prefix_cells: usize, width: usize) -> String {
     kept
 }
 
+/// The rows' worth of columns a delegate's prompt or a session message is
+/// cut to (`docs/tui.md`, "An approval").
+const SENT_ROWS: usize = 3;
+
 /// The hint below the choices (`docs/tui.md`, "An approval").
 const HINT: &str = "↑↓ choose · Enter confirms · typing goes to the feedback · click a choice";
 
@@ -377,6 +381,12 @@ impl Approval {
         if let Some((tool, arguments)) = &self.call {
             let line = lines.len();
             let mut text = format::label(tool, arguments);
+            // A prompt or a message can run to pages, which would push
+            // the choices out of sight.
+            if matches!(tool.as_str(), "delegate_spawn" | "session_message") {
+                let room = usize::from(width).saturating_mul(SENT_ROWS);
+                text = crate::text::cut(&text, room, "…");
+            }
             let label_end = text.len();
             if let Some(mark) = format::via(&self.changed_by) {
                 text.push_str(" · ");

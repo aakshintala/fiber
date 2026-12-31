@@ -13,7 +13,7 @@ expression: "text_of(&buf, 80, 24).join(\"\\n\")"
                    acme                                     ✕
 
                      1) fast-1
-                     2) fast-2 (saved)
+                     2) fast-2
                      3) fast-3
 
                    ↑↓ move · Enter/Space save · Esc back

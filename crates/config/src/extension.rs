@@ -414,6 +414,9 @@ pub struct ModelData {
     /// Extra request body fields.
     #[serde(default)]
     pub extra_body: Map<String, Value>,
+    /// Whether measured reviewer history cutting is enabled; absent means false.
+    #[serde(default)]
+    pub reviewer_history_cutting: bool,
     /// Its context window, in tokens.
     #[serde(default)]
     pub context_window: Option<u64>,
@@ -856,6 +859,14 @@ mod omit_reason_tests {
         }))
         .unwrap();
         assert_eq!(data.omit_reason, None);
+        assert!(!data.reviewer_history_cutting);
+        let opted_in: ModelData = serde_json::from_value(json!({
+            "id": "measured", "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "reviewer_history_cutting": true,
+        }))
+        .unwrap();
+        assert!(opted_in.reviewer_history_cutting);
     }
 
     /// An empty or blank mark names no reason, and neither do `null` or a

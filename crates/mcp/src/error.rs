@@ -25,16 +25,16 @@ pub(crate) enum McpError {
     /// The server exited; the next call restarts it.
     #[error("The MCP server `{server}` exited; Fiber restarts it on the next call.")]
     ServerExited { server: String },
-    /// The server exited again; its tools fail until the next session.
-    #[error("The MCP server `{server}` exited again; its tools fail until the next session.")]
+    /// The server exited again; its tools fail until `/reload` restarts it.
+    #[error("The MCP server `{server}` exited again; its tools fail until `/reload` restarts it.")]
     ServerExitedAgain { server: String },
     /// A remote server stopped answering; Fiber reconnects on the next call.
     #[error("The MCP server `{server}` stopped answering; Fiber reconnects on the next call.")]
     ServerStoppedAnswering { server: String },
-    /// A remote server stopped answering again; its tools fail until the
-    /// next session.
+    /// A remote server stopped answering again; its tools fail until
+    /// `/reload` restarts it.
     #[error(
-        "The MCP server `{server}` stopped answering again; its tools fail until the next session."
+        "The MCP server `{server}` stopped answering again; its tools fail until `/reload` restarts it."
     )]
     ServerStoppedAnsweringAgain { server: String },
     /// The spawn, `initialize` or `tools/list` failed. A remote server

@@ -2961,6 +2961,18 @@ fn a_refused_exchange_writes_a_statusless_line() {
 }
 
 #[test]
+fn a_refused_connection_says_the_server_could_not_be_reached() {
+    let setup = Setup::new();
+    // The refused address: the initialize POST is refused.
+    let error = setup.start_err(
+        &format!("{}/mcp", fakes::refused::url()),
+        Duration::from_secs(5),
+    );
+    let message = error.to_string();
+    assert!(message.contains("could not reach"), "got: {message}");
+}
+
+#[test]
 fn an_initialize_4xx_writes_the_post_and_probe_lines() {
     let setup = Setup::new();
     let server = ProviderServer::start(vec![

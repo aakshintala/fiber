@@ -50,6 +50,13 @@ A repository's `.fiber/config.json` sets `"model":
 Databricks model, unless the person's `projects/<key>/config.json` sets
 another, or they pass `-c model=...` for one run.
 
+`fiber config set` cannot unset a key: `null` removes only `hub.port`, and is
+refused for every other key whose type has no null, such as `compaction.tokens`.
+To unset `model`, `tui.theme`, `compaction.tokens` or a `roles."<name>"` entry,
+delete its key from the file of the layer that sets it (`config.json`,
+`.fiber/config.json` or `projects/<key>/config.json`). The layers below it then
+decide, and with none setting it, the built-in default applies.
+
 Objects merge key by key, so a layer changes only the keys it names. Any other
 value, a list included, replaces the one below it. Each entry under a provider's
 `credentials` replaces the one below it as a whole: it does not merge key by key.
@@ -154,7 +161,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `reviewer.block_limits.consecutive` | 3 | no | Consecutive blocks before a person is asked. |
 | `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked; 0 is no limit, and only `reviewer.block_limits.consecutive` then sends a block to a person (`docs/permissions.md`, "What happens on a block"). |
 | `compaction.enabled` | true | yes | Whether automatic compaction runs (`docs/compaction.md`). |
-| `compaction.tokens` | 400000 | yes | The token trigger. |
+| `compaction.tokens` | 400000 | yes | The token trigger, a whole number above 0, here and per model; `compaction.enabled` turns automatic compaction off. |
 | `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window; it must be a number in (0, 1]. |
 | `compaction.nudge` | true | yes | Whether the nudge is given. |
 | `cache.lifetime` | `"1h"` | yes | The prompt-cache lifetime, `"5m"` or `"1h"` (`docs/prompt-cache.md`). |
@@ -177,7 +184,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `sandbox.deny_read` | `[]` | no | Extra paths a confined call may not read, such as `["~/extra-secret"]`, as a list of strings. Person-only, like every `sandbox.*` key. Existing resolved credential paths merge into the same deny set. |
 | `diagnostics.level` | `"info"` | no | How much the diagnostic logs record: `"info"` or `"debug"` (`docs/state.md`, "What each part holds", says what each level writes). Only Fiber home's `config.json` sets it; a project's file or `-c` is ignored with a `notice`. A process reads it when it starts. Timing `startup.config` starts from one monotonic read taken before the configuration is read; at `"info"` that read is the only extra cost. |
 | `budget.usd` | none | no | The most a session may spend, in US dollars billed per token, its delegates included; unset means no limit (`docs/loop.md`, "Spending budget"). |
-| `quota.notice_at` | 80 | yes | The percent used of a quota window at which the model gets a notice (`docs/tools.md`, "Provider quota"). |
+| `quota.notice_at` | 80 | yes | The percent used of a quota window at which the model gets a notice, a number from 0 to 100 (`docs/tools.md`, "Provider quota"). |
 | `mcp.servers."<name>"` | none | yes, with approval | An MCP server ("MCP servers"). |
 | `repository_extensions` | none | yes, with approval | The extension packages the repository ships: a list of objects with `path`, inside the repository, and `required`, default false (`docs/extensions.md`, "Code a repository ships"). Set anywhere but the repository's file, it is ignored with a `notice`. |
 | `extensions."<name>".enabled` | true | no | Whether an installed extension's non-provider parts load; `false` globally and `true` in a project's file scopes those parts to that project (`docs/extensions.md`, "Code a repository ships"). Provider data and discovery ignore this key: credential presence is their switch. In a mixed package, `false` still suppresses init, commands and hooks. |
@@ -334,6 +341,10 @@ replaced, and the command says so, because logging in again is how a key is
 rotated. A name that is neither a provider nor a secret an installed extension
 declares is refused, so a mistyped name is caught rather than stored where
 nothing reads it.
+
+No command deletes an extension's secret: `fiber logout` deletes provider
+credentials only. To delete one, remove its file `credentials/<name>` from Fiber
+home.
 
 This is one namespace, not a wall between extensions. An extension runs with
 the account's full rights and could read `credentials/` with `host.fs` anyway
@@ -500,7 +511,10 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
+came from. It takes no `-c`, so it never prints a run's override. For an
+object merged across layers, the source named is the highest layer holding any
+part of it; a key none of the layers set reads from the built-in default, which
+the line does not name. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
 it writes anything. It refuses `keys."<action>"` for an action id that is not

@@ -1449,14 +1449,19 @@ Before anything is written, the call reads both layers and raises one
 `confirm` carrying the diff and the entries it would write. Entries
 identical to the layer's own table converge and are left out; a changed
 entry, an unparseable read-only line or a malformed table fails before the
-confirm. The confirm never suspends: the person is already deciding. On yes
+confirm. The confirm never suspends: the person is already deciding. The confirm shows the
+question, then each file and each diff line on its own line. On yes
 the call writes the files of the layers that changed and names each written file with its
 added and removed counts; on no, or when nothing changed, it reports
-`unchanged` and writes nothing. A declined confirm is the single line
+`unchanged` and writes nothing. A "no" is `unchanged`, never `declined`. A
+confirm the person cancels, instead of answering, is the single line
 `declined`.
 
 The tool needs the person's confirm, so in a program-driven session it
-refuses naming `fiber ask`. The tool declares no effect, so it never
+refuses naming `fiber ask`. That advice is circular: a `fiber ask` run is
+itself the program-driven session, so the caller cannot follow it. The
+save works only from an interactive session. This is a known code bug, not
+yet filed as an issue. The tool declares no effect, so it never
 reaches a reviewer (`docs/permissions.md`, "Fast paths").
 
 `reviewer_notes_save` is strict: its schema uses only the strict keywords.
@@ -1938,15 +1943,18 @@ quota. No provider's quota is read from response headers.
 ### What the model sees
 
 `delegate_models` returns one quota entry per provider credential label
-beside the models it lists (`docs/delegates.md`, "The tools"). There is no separate quota tool.
+beside the models it lists (`docs/delegates.md`, "The tools"). A label with
+no key (nothing stored, configured or set in the environment) gets no entry,
+not `unreachable`. There is no separate quota tool.
 Each entry is one of:
 
 - windows, each with its name, percent used and reset time where the provider
   reports one
 - credit remaining and the limit
 - `no quota reported`, for a provider without `quota()`
-- `unreachable`, when the fetch failed or timed out, with the last value and
-  its age if there is one
+- `unreachable`, when the fetch failed or timed out, or the key could not be
+  read, with the last value and its age if there is one; a label with no key
+  has no entry at all
 - `no value yet`, for a label whose first fetch is still in flight, with no
   last value
 
@@ -1977,8 +1985,9 @@ any fetch in flight. Concurrent readers share one fetch. What the person is
 shown reads the same cache, and shows no age.
 
 The first `quota` driver command or `delegate_models` call starts a loader on
-its own thread. It starts
-providers that have a credential label and checks whether they register
+its own thread. It first finds
+the labels with a key by a presence test that reads no key bytes (`docs/model-routing.md`, "Credentials"), then starts
+providers that have one, and checks whether they register
 `quota()` before reading any key. Each label's key is read once per process,
 as a model switch to that label reads it. A provider whose `quota()` is asked
 for at least one label stays loaded for the rest of the process. A provider
@@ -1999,7 +2008,10 @@ one of these happens:
 `/quota` always fetches. Nothing refetches on a timer, so an idle Fiber does
 no work, and a person returning to the terminal gets a fresh figure on focus.
 A fetch times out after 8 seconds. A failure is reported as `unreachable`,
-never as an error.
+never as an error. If the loader has not checked every provider within 30
+seconds, a waiting fetch answers `unreachable` for each label the loader had
+found with a key, and omits labels with no key. That answer comes from the
+loader's own record, so the request path reads no disk.
 
 ## Skills
 

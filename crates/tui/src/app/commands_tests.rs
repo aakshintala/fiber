@@ -92,6 +92,7 @@ fn first_run_enter_login(model: Option<String>) {
         crate::login_worker::LoginStep::Reviewer(Ok(crate::configure::ReviewerModels {
             models: vec!["m1".to_owned()],
             selected: Some("m1".to_owned()),
+            saved: false,
             notices: Vec::new(),
         })),
     );
@@ -284,6 +285,32 @@ fn reload_sends_reload_without_args() {
     assert_eq!(lines[0]["command"], "reload");
     assert_eq!(lines[0]["session_id"], SESSION);
     assert_eq!(lines[0].get("args"), None);
+}
+
+#[test]
+fn a_successful_reload_shows_a_notice() {
+    let mut app = attached();
+    let lines = sent(enter(&mut app, "/reload"));
+    let id = lines[0]["id"].clone();
+    app.on_line(session_line(
+        "reloaded",
+        json!({"servers": {"kept": [], "restarted": [], "started": [], "stopped": []}, "extensions": []}),
+    ));
+    app.on_line(session_line("command_accepted", json!({"command_id": id})));
+    assert_eq!(app.notices().len(), 1, "a successful /reload says nothing");
+}
+
+#[test]
+fn a_rejected_reload_shows_only_its_refusal_notice() {
+    let mut app = attached();
+    let lines = sent(enter(&mut app, "/reload"));
+    let id = lines[0]["id"].clone();
+    app.on_line(session_line(
+        "command_rejected",
+        json!({"command_id": id, "code": "busy", "message": "Busy."}),
+    ));
+    assert_eq!(app.notices().len(), 1);
+    assert_eq!(app.notice(), Some("Busy."));
 }
 
 #[test]

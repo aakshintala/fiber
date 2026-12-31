@@ -20,4 +20,6 @@ Fiber compacts on its own when the context reaches `compaction.tokens` (400,000 
 fiber config set compaction.tokens 200000
 ```
 
+`compaction.tokens` is a whole number above 0; `fiber config set` refuses 0.
+
 `compaction.enabled false` turns automatic compaction off; a turn that then reaches the model's limit fails with `context_overflow`. See [configuration keys](../configuration.md#keys) and [the triggers](../compaction.md#automatic).

@@ -180,6 +180,7 @@ fn exit(code: i32) -> HostEvent {
         signal: None,
         timed_out: false,
         output_cap: false,
+        stopped: false,
         output_write_failure: None,
     })
 }
@@ -266,6 +267,28 @@ fn stderr_without_its_file_lands_in_the_output() {
 }
 
 #[test]
+fn a_stopped_exit_is_cancelled_unless_the_keeper_timed_it_out() {
+    for (timed_out, status) in [(false, Outcome::Cancelled), (true, Outcome::Failed)] {
+        let (run, mut case) = run_for("restored-stopped", "j_stop", b"", false, false);
+        let events = take_events(&mut case);
+        events
+            .send(HostEvent::Exit(Exit {
+                code: None,
+                signal: Some(15),
+                timed_out,
+                output_cap: false,
+                stopped: true,
+                output_write_failure: None,
+            }))
+            .unwrap();
+        drop(events);
+        assert!(run.run().is_none());
+        let completed = deadline().recv_or_fail(&case.completions, "the ending");
+        assert_eq!(completed.status, status, "timed_out: {timed_out}");
+    }
+}
+
+#[test]
 fn an_exit_queued_before_the_run_is_reported() {
     let (run, mut case) = run_for("restored-early-exit", "j_quick", b"early\n", false, false);
     let events = take_events(&mut case);
@@ -330,6 +353,7 @@ fn closed_events_return_the_uncalled_end() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: None,
         },
     ));
@@ -582,6 +606,7 @@ fn adopted_keeper_write_failure_precedes_session_write_failure() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: Some(keeper.clone()),
         }))
         .unwrap();

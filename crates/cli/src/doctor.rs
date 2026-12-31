@@ -13,9 +13,10 @@ use contract::feedback::{
 };
 use contract::shapes::Failure;
 
-use crate::CliError;
+use crate::{CliError, DoctorText};
 
 mod files;
+mod public;
 mod startup;
 
 // These reads return blockers only; catalog age changes deprecation
@@ -427,7 +428,8 @@ pub fn doctor(
     }
 }
 
-/// Runs the production report into a buffer and returns its plain-text form.
+/// Runs the production report into a buffer and returns its plain-text form,
+/// whole and with the account labels and email addresses taken out.
 /// The values come from the structured report used by `fiber doctor` and `/doctor`.
 pub fn capture(
     home: &Path,
@@ -435,7 +437,7 @@ pub fn capture(
     version: &str,
     clock: &dyn contract::clock::Clock,
     remote: &dyn contract::McpRemote,
-) -> Result<String, CliError> {
+) -> Result<DoctorText, CliError> {
     let inputs = Inputs {
         home,
         workspace,
@@ -446,7 +448,10 @@ pub fn capture(
         hub: &probe,
         clock,
     };
-    Ok(report_text(&collect(&inputs).0))
+    let report = collect(&inputs).0;
+    let full = report_text(&report);
+    let public = public::public_text(&full, &public::labels(&report));
+    Ok(DoctorText { full, public })
 }
 
 /// Captures the structured report for the `/doctor` reader.

@@ -410,11 +410,10 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
             }
         }
     }
-    // Results without host lists, file changes or client details cannot
-    // affect known hosts or the seen-files fold below: a file tool's
-    // details-only completion carries the reserved `file_seen` record, so
-    // it folds.
+    // Failed results also carry the outcome of a cut call. Even without
+    // host lists, file changes or client details they must reach the reviewer.
     if kind == EventKind::ToolCallCompleted
+        && line.payload.get("status").and_then(Value::as_str) != Some("failed")
         && !line.payload.contains_key("hosts_surfaced")
         && !line.payload.contains_key("changes")
         && !line.payload.contains_key("details")
@@ -438,8 +437,11 @@ fn fold_line(line: &Envelope, resumed: &mut Resumed, pass: &mut Pass) -> Result<
         );
     }
     resumed.known_hosts.fold(&event);
-    pass.orphans.fold(&event);
     if pass.own_segment {
+        // A parent segment's jobs stopped or stayed with the parent: the new
+        // session owns none, so a later resume marks none orphaned
+        // (`docs/events.md`, "Rewind").
+        pass.orphans.fold(&event);
         if let Event::JobStarted(started) = &event {
             resumed.delegate_finished.remove(&started.job_id);
             resumed.completed_jobs.remove(&started.job_id);
