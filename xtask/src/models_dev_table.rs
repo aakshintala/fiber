@@ -579,6 +579,11 @@ const OPENCODE_ZEN: Package = Package {
             OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
+        // `deepseek-v4.1-flash-ultra-fast` has no row: it takes `off`, low,
+        // high and max from models.dev (https://models.dev/api.json, fetched
+        // 2027-01-01: a toggle and those efforts). DeepSeek's docs
+        // (https://api-docs.deepseek.com/guides/thinking_mode, same date)
+        // say thinking can be disabled. This id is not probed.
         // https://docs.anyfast.ai/guides/model-api/deepseek/deepseek-v4-1-flash:
         // reasoning_effort takes none, low, high and max; models.dev names
         // effort values low, high and max for this id.

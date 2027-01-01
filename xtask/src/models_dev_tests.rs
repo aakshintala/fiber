@@ -1043,6 +1043,57 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
     );
 }
 
+/// The levels corrected against vendor documentation, as literals: the
+/// drift test only compares the tables with files generated from them.
+#[test]
+fn corrected_thinking_levels_reach_the_generated_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    for (file, id, levels) in [
+        (
+            "gemini/providers/gemini.json",
+            "gemini-flash-latest",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "mimo-v2.6-pro",
+            json!(["low", "medium", "high", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "step-5",
+            json!(["low", "medium", "high", "xhigh", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "mistral-large-4",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "deepseek-v4.1-flash-ultra-fast",
+            json!(["off", "low", "high", "max"]),
+        ),
+    ] {
+        let output = output_for(&outputs, file);
+        let model = generated_model(output, id).unwrap();
+        assert_eq!(model["thinking_levels"], levels, "{file} {id}");
+    }
+
+    let databricks = databricks_thinking(&PACKAGES).unwrap();
+    for row in [
+        r#"  ["claude-opus-4-6"] = { levels = { "off", "minimal", "low", "medium", "high", "max" } },"#,
+        r#"  ["kimi-k3-1-pro"] = { levels = { "off", "low", "medium", "high", "max" }, default = "max" },"#,
+    ] {
+        assert!(
+            databricks.text.lines().any(|line| line == row),
+            "{row}\n{}",
+            databricks.text
+        );
+    }
+}
+
 #[test]
 fn the_thinking_layer_merges_levels_and_its_default() {
     let mut package = fixed_package("s", "openai-responses");
