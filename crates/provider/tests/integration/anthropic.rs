@@ -1293,6 +1293,20 @@ fn thinking_display_is_summarized_only_for_opted_in_adaptive_requests() {
 }
 
 #[test]
+fn thinking_off_disables_adaptive_thinking() {
+    let server = ProviderServer::start([completed_reply()]).unwrap();
+    let mut request = request();
+    request.thinking = Some(contract::ThinkingLevel::Off);
+    run(Box::new(Messages::new(endpoint(&server)).request(&request)))
+        .0
+        .unwrap();
+    assert_eq!(
+        sent_body(&server, 0)["thinking"],
+        json!({"type": "disabled"})
+    );
+}
+
+#[test]
 fn tool_choice_names_a_tool_outside_anthropics_own_values() {
     let server = ProviderServer::start([completed_reply()]).unwrap();
     let mut request = request();
