@@ -797,6 +797,7 @@ fn key_error_line(provider: &str, label: &str, error: &ConfigError) -> String {
         | ConfigError::FiberHome(_)
         | ConfigError::Override { .. }
         | ConfigError::Refused { .. }
+        | ConfigError::RoleNeedsModel { .. }
         | ConfigError::UnknownAction { .. }
         | ConfigError::ProjectKey { .. }
         | ConfigError::Shape { .. }

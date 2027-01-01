@@ -66,18 +66,23 @@ type LoadRows = (Vec<Label>, Vec<QuotaInfo>, Vec<Silent>);
 /// `quota()`. A label whose presence cannot be tested stays, so its read
 /// says why it failed.
 fn labels_with_key(config: &Config, data: &ProviderData) -> Vec<String> {
-    let env = |var: &str| std::env::var(var).ok();
     config
         .credentials()
         .labels(data)
         .into_iter()
-        .filter(|label| {
-            !matches!(
-                config.credentials().key_exists(data, label, &env),
-                Ok(false)
-            )
-        })
+        .filter(|label| !known_absent(config, data, label))
         .collect()
+}
+
+/// Whether `label` is known to have no key: nothing stored, configured or set
+/// in the environment. A label whose presence cannot be tested is not known
+/// absent, so it stays and its read says why it failed.
+fn known_absent(config: &Config, data: &ProviderData, label: &str) -> bool {
+    let env = |var: &str| std::env::var(var).ok();
+    matches!(
+        config.credentials().key_exists(data, label, &env),
+        Ok(false)
+    )
 }
 
 fn failed(provider: &str, label: &str) -> QuotaInfo {
@@ -344,7 +349,7 @@ impl Store {
         self: &Arc<Self>,
         spawn: impl FnOnce(Arc<Self>) -> std::io::Result<()>,
     ) -> (bool, Vec<Label>, Vec<QuotaInfo>, Vec<Silent>) {
-        let (start, checked, labels, failed, silent) = {
+        let (start, checked, mut labels, mut failed, mut silent) = {
             let mut state = support::lock(&self.state);
             let start = !state.started;
             state.started = true;
@@ -359,14 +364,34 @@ impl Store {
         if start && spawn(Arc::clone(self)).is_err() {
             support::lock(&self.state).started = false;
         }
+        self.keep_keyed(&mut labels, &mut failed);
+        silent.retain(|row| self.keyed(&row.provider, &row.credential));
         (checked, labels, failed, silent)
     }
 
+    /// Whether `label` of `provider` still has a key, from metadata alone. A
+    /// provider the store does not hold keeps its rows.
+    fn keyed(&self, provider: &str, label: &str) -> bool {
+        self.providers
+            .iter()
+            .find(|(_, data)| data.name == provider)
+            .is_none_or(|(_, data)| !known_absent(&self.startup_config, data, label))
+    }
+
+    /// Drops held and failed rows whose label has lost its key, so a logout
+    /// shows at the next read rather than at a reload (`docs/tools.md`,
+    /// "What the model sees"). Runs on clones taken outside the state lock.
+    fn keep_keyed(&self, labels: &mut Vec<Label>, failed: &mut Vec<QuotaInfo>) {
+        labels.retain(|label| self.keyed(&label.provider, &label.label));
+        failed.retain(|row| self.keyed(&row.provider, &row.credential));
+    }
+
     fn cached(self: &Arc<Self>) -> (Vec<QuotaInfo>, f64) {
-        let (labels, mut quota) = {
+        let (mut labels, mut quota) = {
             let state = support::lock(&self.state);
             (state.labels.clone(), state.failed.clone())
         };
+        self.keep_keyed(&mut labels, &mut quota);
         quota.extend(labels.into_iter().filter_map(|label| {
             info(
                 &label.provider,
@@ -404,7 +429,10 @@ impl Store {
         let mut guard = support::lock(&self.state);
         loop {
             if guard.checked {
-                return Some((guard.labels.clone(), guard.failed.clone()));
+                let (mut labels, mut failed) = (guard.labels.clone(), guard.failed.clone());
+                drop(guard);
+                self.keep_keyed(&mut labels, &mut failed);
+                return Some((labels, failed));
             }
             // A dropped session ends the wait: the loader already exited
             // unchecked, so its labels answer `unreachable`.

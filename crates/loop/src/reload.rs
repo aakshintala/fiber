@@ -13,6 +13,7 @@ use contract::events::{
 };
 use contract::hook::Hooks;
 use contract::inbox::{Ack, Rejection};
+use contract::provider::Provider;
 use contract::shapes::Failure;
 use contract::tool::Tool;
 
@@ -134,6 +135,14 @@ impl ServerSync {
     }
 }
 
+/// A provider connection for the session's current model.
+pub struct Connection {
+    /// Sends the model requests.
+    pub provider: Arc<dyn Provider>,
+    /// Observation factory for those calls.
+    pub observe: Option<Observe>,
+}
+
 /// A complete reload ready for an infallible field swap and installation.
 pub struct ReloadPrepared {
     /// The non-route preamble inputs.
@@ -152,6 +161,9 @@ pub struct ReloadPrepared {
     pub extension_failures: Vec<ExtensionFailure>,
     /// Hooks over the session's one extension state registry.
     pub hooks: Option<Arc<dyn Hooks>>,
+    /// The session model's connection, rebuilt only when the session held
+    /// none of the provider's extension and this reload loaded it.
+    pub connection: Option<Connection>,
     /// The reviewer for the session's current model.
     pub reviewer: Result<Reviewer, Failure>,
     /// Observation factory for reviewer calls.
@@ -326,6 +338,10 @@ impl Loop {
         self.budget = settings.budget;
         self.idle_exit = settings.idle_exit;
         self.warming.set_cap(settings.warm_cap);
+        if let Some(connection) = prepared.connection {
+            self.provider = connection.provider;
+            self.observe = connection.observe;
+        }
         self.reviewer = prepared.reviewer;
         self.reviewer_observe = prepared.reviewer_observe;
         self.reset_reviewer_chains();

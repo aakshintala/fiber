@@ -190,6 +190,7 @@ fn late_preparer(calls: &Arc<AtomicUsize>, installed: &Arc<AtomicUsize>) -> r#lo
             },
             extension_failures: Vec::new(),
             hooks: None,
+            connection: None,
             reviewer: Err(Failure {
                 code: ErrorCode::NoModel,
                 message: "no reviewer".into(),
@@ -678,6 +679,7 @@ fn a_reload_before_the_first_prompt_builds_twice_around_the_late_step() {
                 },
                 extension_failures: Vec::new(),
                 hooks: None,
+                connection: None,
                 reviewer: Err(Failure {
                     code: ErrorCode::NoModel,
                     message: "no reviewer".into(),

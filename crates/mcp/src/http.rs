@@ -515,7 +515,7 @@ fn http_status(status: u16) -> String {
 const LOGIN: &str = "The server answered HTTP 401 and needs a login.";
 /// The start's sentence when the connection to the server failed before
 /// any reply (refused, DNS, reset, TLS).
-const UNREACHABLE: &str = "Fiber could not reach the server. Check its `url`.";
+pub(crate) const UNREACHABLE: &str = "Fiber could not reach the server. Check its `url`.";
 
 fn media_sentence(media: &str) -> String {
     format!("The server answered with media type `{media}`, not JSON or an event stream.")

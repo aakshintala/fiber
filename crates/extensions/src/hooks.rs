@@ -75,9 +75,6 @@ pub struct SessionExtensions {
     /// file's text, in load order.
     prompts: Vec<(String, String)>,
     notices: Vec<Notice>,
-    /// The failed read of the installed extensions when another process
-    /// held their lock: the set then holds none of them.
-    inventory_failure: Option<(contract::ErrorCode, String)>,
     /// The holds that keep the repository copies this session runs for its
     /// whole life: a reload takes the next set's holds before the old set
     /// drops its own.
@@ -382,14 +379,6 @@ impl SessionExtensions {
         )
     }
 
-    /// The code and message of the read of the installed extensions that
-    /// another process's lock stopped, which left the set with none of them.
-    pub fn inventory_failure(&self) -> Option<(contract::ErrorCode, &str)> {
-        self.inventory_failure
-            .as_ref()
-            .map(|(code, message)| (code.clone(), message.as_str()))
-    }
-
     /// The `required` repository extensions the set approved that are not
     /// loaded, by name.
     pub fn missing_required(&self) -> Vec<String> {
@@ -487,9 +476,6 @@ impl SessionExtensions {
                 // refuses a required extension and filters the repository
                 // hook layer, as a read that succeeded would.
                 session.adopt_repository(repository);
-                if matches!(e, crate::Error::Busy) {
-                    session.inventory_failure = Some((e.code(), e.to_string()));
-                }
                 session.notices.push(notice(e.code(), e.to_string(), None));
                 return session;
             }
