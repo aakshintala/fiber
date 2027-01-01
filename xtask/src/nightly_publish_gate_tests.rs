@@ -757,3 +757,44 @@ fn status_functions_require_a_status_name_and_parentheses() {
         Err("unsupported condition value \"deploy\"".to_owned())
     );
 }
+
+/// A rerun of a failed deploy uploads again, so each Pages upload and its
+/// deploy must name one artifact per attempt.
+#[test]
+fn every_pages_deploy_names_its_attempts_upload() {
+    let workflow = real_workflow();
+    let mut jobs: Vec<String> = Vec::new();
+    for line in workflow.lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':') {
+            jobs.push(String::new());
+        }
+        if let Some(job) = jobs.last_mut() {
+            job.push_str(line);
+            job.push('\n');
+        }
+    }
+    let input = |job: &str, action: &str, key: &str| {
+        let (_, after) = job.split_once(action)?;
+        let step = after.split("\n      - ").next()?;
+        step.lines()
+            .find_map(|l| l.trim().strip_prefix(key))
+            .map(|v| v.trim().to_owned())
+    };
+    let pairs: Vec<&String> = jobs
+        .iter()
+        .filter(|j| j.contains("actions/deploy-pages@"))
+        .collect();
+    assert!(!pairs.is_empty(), "no Pages deploy job found");
+    for job in pairs {
+        let title = job.lines().next().unwrap_or_default().trim();
+        let upload = input(job, "actions/upload-pages-artifact@", "name:");
+        let deploy = input(job, "actions/deploy-pages@", "artifact_name:");
+        assert!(
+            upload
+                .as_deref()
+                .is_some_and(|n| n.contains("${{ github.run_attempt }}")),
+            "{title} upload name is not per attempt: {upload:?}"
+        );
+        assert_eq!(upload, deploy, "{title} deploys another artifact");
+    }
+}
