@@ -828,13 +828,22 @@ fn a_global_role_written_as_a_model_string_takes_a_credential() {
 }
 
 #[test]
-fn a_global_role_without_a_model_asks_for_the_model_first() {
+fn a_role_credential_asks_for_a_model_in_the_same_file() {
     let dir = TempDir::new("fiber-role-credential-first");
     let home = dir.path().join("home");
     let workspace = dir.path().join("workspace");
     ::support::private_fs::create_private_dir(&home).unwrap();
     let file = home.join("config.json");
     let project = ProjectKey::new("project").unwrap();
+    set(
+        &home,
+        &workspace,
+        &project,
+        Layer::Project,
+        "roles.rev.model",
+        json!("a/b"),
+    )
+    .unwrap();
 
     let error = set(
         &home,
@@ -847,7 +856,9 @@ fn a_global_role_without_a_model_asks_for_the_model_first() {
     .unwrap_err();
 
     assert!(
-        error.to_string().contains("set `roles.rev.model` first"),
+        error
+            .to_string()
+            .contains("set `roles.rev.model` in the same file first"),
         "{error}"
     );
     assert!(!file.exists(), "a refused write creates no file");
