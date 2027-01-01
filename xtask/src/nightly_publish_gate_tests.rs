@@ -428,7 +428,10 @@ fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publi
     let jobs = parse_workflow_jobs(&workflow).unwrap();
     let job = find_job(&jobs, "stable-release-publish-check").unwrap();
     assert_eq!(job.needs, ["preflight", "publish"]);
-    assert_eq!(job.condition.as_deref(), Some("always()"));
+    assert_eq!(
+        job.condition.as_deref(),
+        Some("always() && inputs.site_only != true")
+    );
     let stable_job = workflow
         .split_once("  stable-release-publish-check:\n")
         .map(|(_, remainder)| remainder)
@@ -460,6 +463,7 @@ fn the_stable_publish_check_fails_only_for_a_selected_release_that_did_not_publi
             version_changed: version_changed == "true",
             nightly_publish: false,
             candidate: false,
+            site_only: false,
         };
         assert_eq!(
             evaluate_job_condition(Some(STABLE_PUBLISH_STEP_IF), path, &statuses, &job.needs,)
@@ -685,6 +689,7 @@ fn job_conditions_cover_negation_success_and_text_truthiness() {
         version_changed: false,
         nightly_publish: true,
         candidate: false,
+        site_only: false,
     };
     let nightly_needs = ["nightly-preflight".to_owned()];
     let nightly_succeeded =
@@ -796,5 +801,61 @@ fn every_pages_deploy_names_its_attempts_upload() {
             "{title} upload name is not per attempt: {upload:?}"
         );
         assert_eq!(upload, deploy, "{title} deploys another artifact");
+    }
+}
+
+/// The jobs that run on `path`, with `preset` results kept. `nightly-failure`
+/// is left out: its guard is outside the subset, and only a schedule runs it.
+fn jobs_run(path: TriggerPath, preset: &[(&str, &str)]) -> Vec<String> {
+    let jobs = parse_workflow_jobs(&real_workflow()).unwrap();
+    let pending = jobs
+        .iter()
+        .map(|job| job.id.clone())
+        .filter(|id| id != "nightly-failure")
+        .collect();
+    let preset = preset
+        .iter()
+        .map(|(id, result)| ((*id).to_owned(), (*result).to_owned()))
+        .collect();
+    let statuses = job_statuses(&jobs, path, pending, preset).unwrap();
+    let mut ran: Vec<_> = statuses
+        .into_iter()
+        .filter(|(_, result)| result == "success")
+        .map(|(id, _)| id)
+        .collect();
+    ran.sort();
+    ran
+}
+
+fn trigger_path(name: &str) -> TriggerPath {
+    *TRIGGER_PATHS.iter().find(|path| path.name == name).unwrap()
+}
+
+#[test]
+fn a_site_only_dispatch_deploys_the_site_and_nothing_else() {
+    let site_only = trigger_path("site-only dispatch");
+    assert_eq!(jobs_run(site_only, &[]), ["nightly-site"]);
+    for combined in [
+        TriggerPath {
+            rehearse: true,
+            ..site_only
+        },
+        TriggerPath {
+            candidate: true,
+            ..site_only
+        },
+    ] {
+        assert_eq!(jobs_run(combined, &[]), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_nightly_deploys_the_site_only_after_its_publish_succeeds() {
+    for name in ["nightly schedule", "nightly dispatch"] {
+        let path = trigger_path(name);
+        let site = "nightly-site".to_owned();
+        assert!(jobs_run(path, &[]).contains(&site), "{name}");
+        let failed = jobs_run(path, &[("nightly-publish", "failure")]);
+        assert!(!failed.contains(&site), "{name}: {failed:?}");
     }
 }

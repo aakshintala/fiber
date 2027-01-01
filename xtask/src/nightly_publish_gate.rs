@@ -342,9 +342,10 @@ struct TriggerPath {
     version_changed: bool,
     nightly_publish: bool,
     candidate: bool,
+    site_only: bool,
 }
 
-const TRIGGER_PATHS: [TriggerPath; 7] = [
+const TRIGGER_PATHS: [TriggerPath; 8] = [
     TriggerPath {
         name: "stable version push",
         event: "push",
@@ -352,6 +353,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: true,
         nightly_publish: false,
         candidate: false,
+        site_only: false,
     },
     TriggerPath {
         name: "nightly schedule",
@@ -360,6 +362,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: true,
         candidate: false,
+        site_only: false,
     },
     TriggerPath {
         name: "nightly dispatch",
@@ -368,6 +371,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: true,
         candidate: false,
+        site_only: false,
     },
     TriggerPath {
         name: "scheduled no-publish run",
@@ -376,6 +380,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: false,
         candidate: false,
+        site_only: false,
     },
     TriggerPath {
         name: "dispatch no-publish run",
@@ -384,6 +389,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: false,
         candidate: false,
+        site_only: false,
     },
     TriggerPath {
         name: "candidate dispatch",
@@ -392,6 +398,7 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: false,
         candidate: true,
+        site_only: false,
     },
     TriggerPath {
         name: "rehearsal dispatch",
@@ -400,6 +407,16 @@ const TRIGGER_PATHS: [TriggerPath; 7] = [
         version_changed: false,
         nightly_publish: false,
         candidate: false,
+        site_only: false,
+    },
+    TriggerPath {
+        name: "site-only dispatch",
+        event: "workflow_dispatch",
+        rehearse: false,
+        version_changed: false,
+        nightly_publish: false,
+        candidate: false,
+        site_only: true,
     },
 ];
 
@@ -456,46 +473,7 @@ fn check_release_publish_reachability(workflow: &str) -> Result<Vec<String>, Str
             required.extend(ancestors);
         }
 
-        let mut statuses = std::collections::HashMap::new();
-        let mut pending = required;
-        while !pending.is_empty() {
-            let mut progressed = false;
-            for job in &jobs {
-                if !pending.contains(&job.id)
-                    || job
-                        .needs
-                        .iter()
-                        .any(|dependency| !statuses.contains_key(dependency))
-                {
-                    continue;
-                }
-                let dependencies_succeeded = job.needs.iter().all(|dependency| {
-                    statuses
-                        .get(dependency)
-                        .is_some_and(|status| status == "success")
-                });
-                let status = if !starts_with_status_function(job.condition.as_deref())
-                    && !dependencies_succeeded
-                {
-                    "skipped"
-                } else if evaluate_job_condition(
-                    job.condition.as_deref(),
-                    trigger,
-                    &statuses,
-                    &job.needs,
-                )? {
-                    "success"
-                } else {
-                    "skipped"
-                };
-                statuses.insert(job.id.clone(), status.to_owned());
-                pending.remove(&job.id);
-                progressed = true;
-            }
-            if !progressed {
-                return Err("job needs contain a cycle or unresolved dependency".to_owned());
-            }
-        }
+        let statuses = job_statuses(&jobs, trigger, required, Default::default())?;
 
         for target in &targets {
             let target_job = find_job(&jobs, target)
@@ -524,6 +502,56 @@ fn check_release_publish_reachability(workflow: &str) -> Result<Vec<String>, Str
         }
     }
     Ok(findings)
+}
+
+/// The result of each job in `pending` on one trigger path. A result already
+/// in `statuses` is kept, so a caller can set a job's failure.
+fn job_statuses(
+    jobs: &[WorkflowJob],
+    trigger: TriggerPath,
+    mut pending: std::collections::HashSet<String>,
+    mut statuses: std::collections::HashMap<String, String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    pending.retain(|id| !statuses.contains_key(id));
+    while !pending.is_empty() {
+        let mut progressed = false;
+        for job in jobs {
+            if !pending.contains(&job.id)
+                || job
+                    .needs
+                    .iter()
+                    .any(|dependency| !statuses.contains_key(dependency))
+            {
+                continue;
+            }
+            let dependencies_succeeded = job.needs.iter().all(|dependency| {
+                statuses
+                    .get(dependency)
+                    .is_some_and(|status| status == "success")
+            });
+            let status = if !starts_with_status_function(job.condition.as_deref())
+                && !dependencies_succeeded
+            {
+                "skipped"
+            } else if evaluate_job_condition(
+                job.condition.as_deref(),
+                trigger,
+                &statuses,
+                &job.needs,
+            )? {
+                "success"
+            } else {
+                "skipped"
+            };
+            statuses.insert(job.id.clone(), status.to_owned());
+            pending.remove(&job.id);
+            progressed = true;
+        }
+        if !progressed {
+            return Err("job needs contain a cycle or unresolved dependency".to_owned());
+        }
+    }
+    Ok(statuses)
 }
 
 fn parse_workflow_jobs(workflow: &str) -> Result<Vec<WorkflowJob>, String> {
@@ -924,6 +952,9 @@ impl ExpressionParser<'_> {
         }
         if name == "inputs.rehearse" {
             return Ok(ExpressionValue::Bool(self.path.rehearse));
+        }
+        if name == "inputs.site_only" {
+            return Ok(ExpressionValue::Bool(self.path.site_only));
         }
         if name == "inputs.candidate_commit" || name == "inputs.candidate_version" {
             let value = if self.path.candidate { "set" } else { "" };

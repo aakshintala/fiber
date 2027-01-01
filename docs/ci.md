@@ -1358,9 +1358,21 @@ deploying commit (`HEAD`), so a correction merged to main reaches the site on
 the next deploy, without a release. The front page describes the newest stable
 release, so text for an unreleased feature waits for that release. A deploy
 replaces the whole site, so the release job and the nightly job each build
-both trees from those two tags and deploy them together, after the
-release is published. Until the first stable release, `/fiber/` shows the
+both trees from those two tags and deploy them together. They do so after the
+release is published, or, for the nightly job, on a site-only dispatch. Until the first stable release, `/fiber/` shows the
 front page and the nightly's docs. Nothing else hosts Fiber's documentation.
+
+A site-only deploy publishes the site without a release. Use it when a
+correction to the site cannot wait for the next nightly or stable release:
+
+```sh
+gh workflow run release.yml --ref main -f site_only=true
+```
+
+It runs only the `nightly-site` job, which builds from the newest stable and
+nightly tags, and builds, tags and publishes no release. It waits behind a
+running nightly. Combined with `rehearse`, `candidate_commit` or
+`candidate_version`, it deploys nothing.
 
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
