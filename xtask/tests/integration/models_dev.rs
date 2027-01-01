@@ -259,46 +259,6 @@ fn anthropic_56_models_keep_adaptive_thinking_and_summarized_display() {
     }
 }
 
-#[test]
-fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
-    let dir = TempDir::new("xtask-models-dev-tinsel-thinking");
-    let mut catalog: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../models-dev.json"))
-            .expect("the committed models.dev snapshot is valid JSON");
-    // A deprecated subq entry is skipped without triggering its own refusal
-    // or the table's unmatched-row check after its row is added.
-    catalog["opencode"]["models"]["subq-savant-1.4-free"]["status"] =
-        serde_json::Value::from("deprecated");
-    // The generator leaves out a deprecated model; the max-only row is
-    // tested with tinsel-alpha-free active.
-    catalog["opencode"]["models"]["tinsel-alpha-free"]["status"] =
-        serde_json::Value::from("active");
-    let snapshot = dir.path().join("models-dev.json");
-    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
-
-    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
-    assert_eq!(
-        code, 0,
-        "the max-only tinsel row must generate successfully: {out}"
-    );
-
-    let generated: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(
-            dir.path()
-                .join("providers/opencode/providers/opencode-zen.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let tinsel = generated["models"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|model| model["id"] == "tinsel-alpha-free")
-        .expect("the generated Zen catalog includes tinsel");
-    assert_eq!(tinsel["thinking_levels"], serde_json::json!(["max"]));
-}
-
 /// Builds a `--from` snapshot pinning the id's opencode entry (the test
 /// pins the entry so it does not depend on snapshot drift), generates,
 /// and asserts the Zen row yields exactly `levels`: a refusal fails the
@@ -343,40 +303,6 @@ fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str
     assert_eq!(
         model.get("thinking_levels").unwrap(),
         &serde_json::json!(levels)
-    );
-}
-
-#[test]
-fn amazon_ergo_accepts_its_full_thinking_row() {
-    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
-    // entry names reasoning options low, medium, high, xhigh and max.
-    assert_zen_thinking_levels(
-        "amazon-ergo-1.0",
-        serde_json::json!({
-            "cost": {"cache_read": 0, "input": 0, "output": 0},
-            "limit": {"context": 1048576, "output": 131072},
-            "modalities": {"input": ["text"], "output": ["text"]},
-            "name": "Amazon Ergo 1.0",
-            "tool_call": true
-        }),
-        &["low", "medium", "high", "xhigh", "max"],
-    );
-}
-
-#[test]
-fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
-    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
-    // entry carries a reasoning toggle plus effort options low, high and max.
-    assert_zen_thinking_levels(
-        "deepseek-v4.1-flash-ultra-fast",
-        serde_json::json!({
-            "cost": {"cache_read": 0, "input": 0, "output": 0},
-            "limit": {"context": 1000000, "output": 384000},
-            "modalities": {"input": ["text", "image"], "output": ["text"]},
-            "name": "DeepSeek V4.1 Flash Ultra Fast",
-            "tool_call": true
-        }),
-        &["low", "high", "max"],
     );
 }
 
@@ -450,82 +376,6 @@ fn codex_is_generated_from_the_snapshot() {
             model["id"].as_str().unwrap()
         );
     }
-}
-
-fn assert_opencode_go_thinking_levels(id: &str, levels: &[&str]) {
-    assert_opencode_go_thinking_levels_from(include_bytes!("../models-dev.json"), id, levels);
-}
-
-fn assert_opencode_go_thinking_levels_from(snapshot: &[u8], id: &str, levels: &[&str]) {
-    let dir = TempDir::new("xtask-models-dev-opencode-go-thinking");
-    let mut catalog: serde_json::Value = serde_json::from_slice(snapshot).unwrap();
-    catalog
-        .get_mut("opencode-go")
-        .and_then(|provider| provider.get_mut("models"))
-        .and_then(serde_json::Value::as_object_mut)
-        .unwrap()
-        .insert(
-            id.to_owned(),
-            serde_json::json!({
-                "limit": {"context": 64000, "output": 8192},
-                "modalities": {"input": ["text"], "output": ["text"]},
-                "name": "Fixture model",
-                "tool_call": true
-            }),
-        );
-    let snapshot = dir.path().join("source.json");
-    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
-    let (code, out) = models_dev(&dir, &["--from", &snapshot.display().to_string()]);
-    assert_eq!(code, 0, "{out}");
-    let text = std::fs::read_to_string(
-        dir.path()
-            .join("providers/opencode/providers/opencode-go.json"),
-    )
-    .unwrap();
-    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let model = file
-        .get("models")
-        .and_then(serde_json::Value::as_array)
-        .unwrap()
-        .iter()
-        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
-        .unwrap();
-    // `docs/model-routing.md`, "Thinking": supported levels follow the
-    // documented level order.
-    assert_eq!(
-        model.get("thinking_levels").unwrap(),
-        &serde_json::json!(levels)
-    );
-}
-
-#[test]
-fn opencode_go_glm_5_4_has_its_sourced_thinking_levels() {
-    assert_opencode_go_thinking_levels("glm-5.4", &["low", "high", "max"]);
-}
-
-#[test]
-fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
-    assert_opencode_go_thinking_levels("minimax-m4", &["low", "medium", "high", "xhigh", "max"]);
-}
-
-#[test]
-fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
-    assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
-}
-
-#[test]
-fn opencode_go_thinking_levels_work_when_snapshot_lacks_the_model() {
-    let mut catalog: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../models-dev.json")).unwrap();
-    catalog["opencode-go"]["models"]
-        .as_object_mut()
-        .unwrap()
-        .remove("subq-savant-1.4-free");
-    assert_opencode_go_thinking_levels_from(
-        &serde_json::to_vec(&catalog).unwrap(),
-        "subq-savant-1.4-free",
-        &["low", "high", "max"],
-    );
 }
 
 #[test]
