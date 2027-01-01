@@ -2,11 +2,13 @@
 //!
 //! `cargo xtask site --out <dir>` picks the newest stable and newest nightly
 //! tag, takes the root tree (the stable, else the nightly), and writes the
-//! front page from `research/site-prototype/` at that tag into `<dir>`,
-//! then renders every `docs/**/*.md` at the root tag beside it and at the
-//! nightly tag under `nightly/`. Every tag-derived byte comes from git
-//! objects at the tag, never from the working tree, so the same tags always
-//! build the same tree.
+//! front page from `research/site-prototype/` at `HEAD`, the deploying commit,
+//! into `<dir>`, then renders every `docs/**/*.md` at the root tag beside it
+//! and at the nightly tag under `nightly/`. So a front-page correction merged
+//! after the stable tag reaches the site on the next deploy. The front page
+//! describes the newest stable release, so text for an unreleased feature
+//! waits for that release. Every byte comes from git objects, never from the
+//! working tree, so the same commit and tags always build the same tree.
 
 use std::path::Path;
 use std::process::Command;
@@ -15,6 +17,10 @@ use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 
 /// The front-page sources the site serves at its root.
 const PROTOTYPE_DIR: &str = "research/site-prototype";
+
+/// The commit the front page is read from: the deploying commit, so its
+/// corrections ship without waiting for a release.
+const FRONT_PAGE_REF: &str = "HEAD";
 
 /// The one prototype file that never ships: it documents the prototype.
 const PROTOTYPE_README: &str = "research/site-prototype/README.md";
@@ -46,7 +52,8 @@ pub(crate) fn run(args: &[String]) -> Result<bool, String> {
     }
 }
 
-/// Writes the front page at the root tag into `out`, then both docs trees.
+/// Writes the front page at `HEAD` and the docs at the root tag into `out`,
+/// then the nightly docs tree.
 fn build(root: &Path, out: &Path) -> Result<(), String> {
     prepare_out(out)?;
     let listed = git(root, &["tag", "--list"])?;
@@ -57,7 +64,7 @@ fn build(root: &Path, out: &Path) -> Result<(), String> {
         .as_deref()
         .or(nightly.as_deref())
         .ok_or("no release tag to build from.".to_owned())?;
-    copy_prototype(root, root_tag, out)?;
+    copy_prototype(root, out)?;
     render_tree(root, root_tag, out, false)?;
     check_front_page_links(out)?;
     if let Some(tag) = &nightly {
@@ -143,11 +150,10 @@ fn check_front_page_links(out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies every file of `research/site-prototype/` at `tag` into `out`,
-/// except its README.
-fn copy_prototype(root: &Path, tag: &str, out: &Path) -> Result<(), String> {
-    let reference = format!("refs/tags/{tag}");
-    // The full tag ref, so a branch with the tag's name never shadows it.
+/// Copies every file of `research/site-prototype/` at `FRONT_PAGE_REF` into
+/// `out`, except its README.
+fn copy_prototype(root: &Path, out: &Path) -> Result<(), String> {
+    let reference = FRONT_PAGE_REF;
     let listing = git(
         root,
         &[
@@ -155,7 +161,7 @@ fn copy_prototype(root: &Path, tag: &str, out: &Path) -> Result<(), String> {
             "-r",
             "--name-only",
             "-z",
-            &reference,
+            reference,
             "--",
             PROTOTYPE_DIR,
         ],
