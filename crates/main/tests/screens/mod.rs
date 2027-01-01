@@ -13,6 +13,7 @@ mod delegate_status;
 mod exit_window;
 mod home_drop;
 mod home_rail;
+mod home_resume_count;
 mod image_png;
 mod inline_images;
 mod journeys;

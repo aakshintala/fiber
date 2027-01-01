@@ -64,12 +64,26 @@ pub(crate) fn recent_for_hub(
     let (before, project, archived) = parse_recent_args(args)?;
     let raw_snapshot = hub.feed.index.rows();
     let newest_snapshot = recent::newest_first(raw_snapshot.clone());
-    let running: BTreeSet<String> = lock(&hub.feed.state)
+    let mut running: BTreeSet<String> = lock(&hub.feed.state)
         .entries
         .iter()
         .filter(|(_, entry)| matches!(entry, Entry::Running(_)))
         .map(|(id, _)| id.clone())
         .collect();
+    // A resumed session can send a client its status before the feed has
+    // it: a log past `fiber_exited` and a socket that accepts show it
+    // running. A crashed session leaves its socket file, which refuses.
+    running.extend(
+        newest_snapshot
+            .iter()
+            .map(|row| &row.session_id)
+            .filter(|id| {
+                hub.feed.socket(id.as_str()).exists()
+                    && !crate::resume::exited(&hub.home, id)
+                    && crate::resume::connect_live(hub, id).is_ok()
+            })
+            .map(|id| id.as_str().to_owned()),
+    );
     let candidates = recent::archive_candidates(
         &newest_snapshot,
         project,
