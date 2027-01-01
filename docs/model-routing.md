@@ -1339,7 +1339,10 @@ with none.
 
 On `anthropic-messages` a model takes adaptive thinking unless its data
 declares `compat.thinking_budget`. Adaptive thinking sends the level as
-`thinking: {type: "adaptive"}` with `output_config: {effort}`. A
+`thinking: {type: "adaptive"}` with `output_config: {effort}`, and `off` as
+`thinking: {type: "disabled"}` with no `output_config`, because some Claude
+models think when the key is absent. A model that cannot turn thinking off
+declares no `off`. A
 budget-tier model sends the level as
 `thinking: {type: "enabled", budget_tokens}` with no `output_config`:
 `minimal` sends 1024, `low` 2048, `medium` 8192, and `high`, `xhigh` and

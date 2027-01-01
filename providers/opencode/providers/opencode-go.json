@@ -64,6 +64,7 @@
       "protocol": "anthropic-messages",
       "subscription": true,
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",

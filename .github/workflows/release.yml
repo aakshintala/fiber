@@ -925,9 +925,14 @@ jobs:
         run: cargo xtask site --out "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          # A rerun of this job uploads again; a shared name would leave two
+          # artifacts of one name in the run, which deploy-pages refuses.
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   nightly-publish:
     name: Nightly publish
@@ -1763,9 +1768,14 @@ jobs:
         run: cargo xtask site --out "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
+          # A rerun of this job uploads again; a shared name would leave two
+          # artifacts of one name in the run, which deploy-pages refuses.
+          name: github-pages-${{ github.run_attempt }}
           path: ${{ runner.temp }}/site
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   # Stable release measurements gate on Linux x86_64; the same nightly
   # measurements are advisory. The commit-specific artifact is diagnostic.

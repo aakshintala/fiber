@@ -1288,8 +1288,22 @@ fn thinking_display_is_summarized_only_for_opted_in_adaptive_requests() {
     assert_eq!(bodies[2]["thinking"].get("display"), None);
     assert_eq!(bodies[3]["thinking"], json!({"type": "adaptive"}));
     assert_eq!(bodies[3]["thinking"].get("display"), None);
-    assert_eq!(bodies[4].get("thinking"), None);
+    assert_eq!(bodies[4]["thinking"], json!({"type": "disabled"}));
     assert_eq!(bodies[4].get("output_config"), None);
+}
+
+#[test]
+fn thinking_off_disables_adaptive_thinking() {
+    let server = ProviderServer::start([completed_reply()]).unwrap();
+    let mut request = request();
+    request.thinking = Some(contract::ThinkingLevel::Off);
+    run(Box::new(Messages::new(endpoint(&server)).request(&request)))
+        .0
+        .unwrap();
+    assert_eq!(
+        sent_body(&server, 0)["thinking"],
+        json!({"type": "disabled"})
+    );
 }
 
 #[test]
@@ -2970,7 +2984,7 @@ fn thinking_levels_map_to_adaptive_thinking_and_effort() {
     assert_eq!(none.get("thinking"), None);
     assert_eq!(none.get("output_config"), None);
     let off = sent_body(&server, 1);
-    assert_eq!(off.get("thinking"), None);
+    assert_eq!(off["thinking"], json!({"type": "disabled"}));
     assert_eq!(off.get("output_config"), None);
     let low = sent_body(&server, 2);
     assert_eq!(low["thinking"], json!({"type": "adaptive"}));
