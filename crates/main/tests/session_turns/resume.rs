@@ -2194,6 +2194,7 @@ fn a_turn_suspended_after_a_completed_compaction_re_raises_its_approval() {
     setup.provider(&server);
     let opening = |os: &str| {
         Event::OpeningMessage(contract::events::OpeningMessage {
+            global_instructions_omitted: false,
             environment: contract::events::Environment {
                 date: "2023-11-14".into(),
                 os: os.into(),
@@ -2373,6 +2374,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
             ),
             (
                 Event::OpeningMessage(contract::events::OpeningMessage {
+                    global_instructions_omitted: false,
                     environment: contract::events::Environment {
                         date: "2023-11-14".into(),
                         os: "new-os".into(),

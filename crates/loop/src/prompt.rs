@@ -235,6 +235,9 @@ pub struct PromptInputs {
     pub context_window: u64,
     /// Fiber home, for the global `AGENTS.md` and installed `docs/skills/`.
     pub home: PathBuf,
+    /// `instructions.global`: whether `home`'s `AGENTS.md` is read. A
+    /// session reads it once, when its process starts.
+    pub global_instructions: bool,
     /// Fiber home's legacy skills directory, whose entries receive ignored-place notices.
     pub fiber_home_skills: Option<PathBuf>,
     /// The person's home; `~/.agents/skills` is under it.
@@ -295,6 +298,7 @@ impl PromptInputs {
             extensions: Vec::new(),
             context_window,
             home,
+            global_instructions: true,
             fiber_home_skills: None,
             agents_home: None,
             docs: None,

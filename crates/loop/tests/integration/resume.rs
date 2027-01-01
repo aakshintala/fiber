@@ -1229,6 +1229,7 @@ fn a_resume_over_a_log_with_an_opening_message_writes_none() {
     // the conversation proves it.
     history.write(
         Event::OpeningMessage(OpeningMessage {
+            global_instructions_omitted: false,
             environment: Environment {
                 date: "2023-11-14".into(),
                 os: "test-os".into(),

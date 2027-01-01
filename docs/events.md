@@ -1140,6 +1140,7 @@ Durable.
 |---|---|---|---|
 | `environment` | object | yes | as below |
 | `instruction_files` | array | yes | each file sent, in order: `path` and `content` (strings) |
+| `global_instructions_omitted` | boolean | no | true when `instructions.global` is false, so the Fiber home `AGENTS.md` was left out (`docs/system-prompt.md`, "Instruction files"); absent otherwise |
 | `extension_sections` | array | no | each extension section sent, in order, each entry as below; absent when empty |
 | `skills` | array | yes | the skills listing, each entry as below |
 | `added_directories` | array | no | the session's added folders, resolved, in log order; absent when empty |
