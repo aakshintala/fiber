@@ -2112,10 +2112,10 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     assert!(tool.ran().is_empty());
 }
 
-/// With no answer possible, the log line of a failed review differs from a
-/// real block's, so a client can tell that nothing was judged.
+/// With no answer possible, the log line of a failed review says
+/// `review_failed`, and a real block's does not.
 #[test]
-fn a_headless_failed_review_line_differs_from_a_blocks() {
+fn only_a_headless_failed_review_line_says_review_failed() {
     let [blocked, failed] = [
         vec![Scripted::text("check"), Scripted::text("no\nblock")],
         vec![Scripted::text("check"), timed_out(), timed_out()],
@@ -2133,12 +2133,10 @@ fn a_headless_failed_review_line_differs_from_a_blocks() {
         .answerable(false);
         session.reviewer(replies);
         let lines = go(&mut session);
-        let mut payload = line(&lines, "permission_resolved").payload.clone();
-        // The words differ already; a client cannot judge by them.
-        payload.remove("reason");
-        payload
+        line(&lines, "permission_resolved").payload.clone()
     });
-    assert_ne!(failed, blocked);
+    assert_eq!(blocked.get("review_failed"), None);
+    assert_eq!(failed.get("review_failed"), Some(&json!(true)));
 }
 
 /// With no answer possible, a failed review tells the agent that nobody
