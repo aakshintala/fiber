@@ -2112,6 +2112,35 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     assert!(tool.ran().is_empty());
 }
 
+/// With no answer possible, the log line of a failed review differs from a
+/// real block's, so a client can tell that nothing was judged.
+#[test]
+fn a_headless_failed_review_line_differs_from_a_blocks() {
+    let [blocked, failed] = [
+        vec![Scripted::text("check"), Scripted::text("no\nblock")],
+        vec![Scripted::text("check"), timed_out(), timed_out()],
+    ]
+    .map(|replies| {
+        let mut session = Session::with_tools(
+            vec![
+                calls_reply("", &[("shell", paris())]),
+                Scripted::text("Done."),
+            ],
+            None,
+            vec![shell(None, None) as Arc<dyn Tool>],
+        )
+        .retry(instant_retry())
+        .answerable(false);
+        session.reviewer(replies);
+        let lines = go(&mut session);
+        let mut payload = line(&lines, "permission_resolved").payload.clone();
+        // The words differ already; a client cannot judge by them.
+        payload.remove("reason");
+        payload
+    });
+    assert_ne!(failed, blocked);
+}
+
 /// With no answer possible, a failed review tells the agent that nobody
 /// judged the call, not that the reviewer blocked it: after an unreadable
 /// second verdict and after a provider failure.
