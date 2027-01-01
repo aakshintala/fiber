@@ -496,3 +496,36 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
     );
     stop_and_reap(&setup, &report, "the replacement hub to exit");
 }
+
+/// A test that fails before its `fiber stop` leaves no hub behind: unwinding
+/// stops the hub the terminal started, even one nothing can connect to.
+#[test]
+fn a_failed_terminal_test_leaves_no_hub_running() {
+    let mut home = String::new();
+    let listing = std::time::Duration::from_secs(10);
+    let hubs = |home: &str| support::pty::hub_pids(&support::pty::list_processes(listing), home);
+
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let setup = Setup::new();
+        let server = ProviderServer::start([]).unwrap();
+        setup.provider(&server);
+        let report = Report::new(&setup);
+        let _run = terminal(&setup, &report, "the terminal");
+        home = setup.home().to_string_lossy().into_owned();
+        assert_eq!(hubs(&home).len(), 1, "the terminal started a hub");
+        fs::remove_file(setup.hub_socket()).unwrap();
+        panic!("the test fails with its hub running");
+    }));
+
+    let left = hubs(&home);
+    // Clean up before asserting, so this failure leaks nothing itself.
+    for pid in &left {
+        drop(fakes::kill_group(*pid, "KILL"));
+    }
+    let message = failed.unwrap_err();
+    assert_eq!(
+        message.downcast_ref::<&str>(),
+        Some(&"the test fails with its hub running")
+    );
+    assert!(left.is_empty(), "hubs left running: {left:?}");
+}
