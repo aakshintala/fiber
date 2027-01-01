@@ -959,8 +959,9 @@ at its rebuild price ("switch ~84k tokens · $0.31", "switch ~250k · $1.88"
 at a tier's price, "switch ~58k tokens" for a model with no price, "—" for
 the current model). On home and before the session's first call, no row
 shows a switch cost. The second,
-indented four columns, is "thinking" dim and the model's levels, or "fixed
-thinking" dim for a model with none. On the focused model the levels are in
+indented four columns, is "thinking" dim and the model's levels, or, for a
+model that declares no levels, "fixed thinking" dim: there is no level to
+choose. On the focused model the levels are in
 `attention`, its saved level bold, and the chosen chip bold in brackets
 ("[high]"); elsewhere they are dim. ← and → move between the focused
 model's chips. A model chosen for this session only gets a third row,
