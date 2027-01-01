@@ -1129,7 +1129,8 @@ impl Ctx<'_, '_> {
         let record = Record {
             name: name.into(),
             provenance: Provenance::Git { commit },
-            version: tag,
+            // Bare, as an update records a release's version.
+            version: tag.strip_prefix('v').unwrap_or(&tag).to_owned(),
             requested: self.requested(name, asked),
             floor,
         };

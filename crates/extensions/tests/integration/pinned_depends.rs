@@ -44,11 +44,11 @@ fn a_dependency_installs_at_its_lowest_meeting_version_not_the_newest() {
     declare(&setup, &named(root, &[(helper, "1.2")]));
     let digest = approve(&setup, &repos);
     // Exactly 1.2: neither the newest nor below the minimum.
-    assert_eq!(dep_version(&setup, &digest, helper), "v1.2.0");
+    assert_eq!(dep_version(&setup, &digest, helper), "1.2.0");
     let record = dep_record(&setup, &digest, helper);
     assert_eq!(record.get("requested"), Some(&Value::Bool(false)));
     assert!(record.get("floor").is_none(), "{record}");
-    assert_eq!(record.get("version"), Some(&Value::String("v1.2.0".into())));
+    assert_eq!(record.get("version"), Some(&Value::String("1.2.0".into())));
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn an_installed_personal_version_and_floor_neither_constrain_nor_change() {
     declare(&setup, &named(root, &[(helper, "1.2")]));
     let digest = approve(&setup, &repos);
     // The pinned copy takes 1.2 despite the personal 2.0.0 and its floor.
-    assert_eq!(dep_version(&setup, &digest, helper), "v1.2.0");
+    assert_eq!(dep_version(&setup, &digest, helper), "1.2.0");
     assert_eq!(snapshot(&setup.home().join("extensions")), before);
 }
 
@@ -205,12 +205,12 @@ fn two_roots_choosing_apart_get_distinct_copies_and_records() {
     let root = "fiber.test/root";
     declare(&setup, &named(root, &[(helper, "1.2")]));
     let first = approve(&setup, &repos);
-    assert_eq!(dep_version(&setup, &first, helper), "v1.2.0");
+    assert_eq!(dep_version(&setup, &first, helper), "1.2.0");
     declare(&setup, &named(root, &[(helper, "1.4")]));
     let second = approve(&setup, &repos);
     assert_ne!(first, second);
-    assert_eq!(dep_version(&setup, &second, helper), "v1.4.0");
-    assert_eq!(dep_version(&setup, &first, helper), "v1.2.0");
+    assert_eq!(dep_version(&setup, &second, helper), "1.4.0");
+    assert_eq!(dep_version(&setup, &first, helper), "1.2.0");
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn a_diamond_settles_on_the_combined_minimum() {
     let root = "fiber.test/root";
     declare(&setup, &named(root, &[(a, "1.0"), (b, "1.0")]));
     let digest = approve(&setup, &repos);
-    assert_eq!(dep_version(&setup, &digest, helper), "v1.4.0");
+    assert_eq!(dep_version(&setup, &digest, helper), "1.4.0");
 }
 
 #[test]
@@ -361,8 +361,8 @@ fn a_replaced_manifests_obsolete_dependency_is_pruned_before_deferred_errors() {
     let root = "fiber.test/root";
     declare(&setup, &named(root, &[(&z, "1.0"), (&zz, "1.0")]));
     let digest = approve(&setup, &repos);
-    assert_eq!(dep_version(&setup, &digest, &z), "v1.5.0");
-    assert_eq!(dep_version(&setup, &digest, &d), "v2.0.0");
+    assert_eq!(dep_version(&setup, &digest, &z), "1.5.0");
+    assert_eq!(dep_version(&setup, &digest, &d), "2.0.0");
     // The `d` 1.0 fetched for the replaced manifest is pruned: only the
     // settled three remain.
     assert_eq!(
@@ -646,7 +646,7 @@ fn an_unreachable_fetch_failure_is_not_final() {
     let root = "fiber.test/root";
     declare(&setup, &named(root, &[(&z, "1.0"), (&zz, "1.0")]));
     let digest = approve(&setup, &repos);
-    assert_eq!(dep_version(&setup, &digest, &z), "v1.5.0");
+    assert_eq!(dep_version(&setup, &digest, &z), "1.5.0");
     // `a` was never fetched for the replaced manifest: only the settled
     // two remain.
     assert_eq!(
@@ -702,7 +702,7 @@ fn an_offered_approval_records_and_installs_dependencies() {
     );
     assert_eq!(
         dep_version(&setup, &pending[0].offered.hash, helper),
-        "v1.2.0"
+        "1.2.0"
     );
 }
 
@@ -785,7 +785,7 @@ fn a_compatible_back_edge_minimum_on_the_root_approves() {
     repos.tag(helper, "", "v1.0.0", &named(helper, &[(root, "1.0")]), &[]);
     declare(&setup, &named(root, &[(helper, "1.0")]));
     let digest = approve(&setup, &repos);
-    assert_eq!(dep_version(&setup, &digest, helper), "v1.0.0");
+    assert_eq!(dep_version(&setup, &digest, helper), "1.0.0");
     assert_eq!(dep_names(&setup, &digest), vec![config::dir_name(helper)]);
 }
 

@@ -779,7 +779,7 @@ fn a_package_and_its_dependencies_load_from_the_copy() {
         loaded_names(&session),
         vec![
             ("fiber.test/a".to_owned(), "v1.0.0".to_owned()),
-            ("zzz.test/owner/helper".to_owned(), "v1.2.0".to_owned()),
+            ("zzz.test/owner/helper".to_owned(), "1.2.0".to_owned()),
         ]
     );
     let copy = copy(&setup, &digest);
@@ -883,7 +883,7 @@ fn two_versions_of_one_dependency_load_the_first_declared_package_s() {
         vec![
             ("fiber.test/a".to_owned(), "v1.0.0".to_owned()),
             ("fiber.test/b".to_owned(), "v1.0.0".to_owned()),
-            ("zzz.test/owner/helper".to_owned(), "v1.2.0".to_owned()),
+            ("zzz.test/owner/helper".to_owned(), "1.2.0".to_owned()),
         ]
     );
     assert_eq!(command_names(&session), vec!["h12", "pa", "pb"]);
@@ -891,8 +891,8 @@ fn two_versions_of_one_dependency_load_the_first_declared_package_s() {
         session.notices(),
         vec![Notice {
             code: ErrorCode::ExtensionShadowed,
-            message: "The repository's `zzz.test/owner/helper` v1.2.0 loads in this project; \
-                      `zzz.test/owner/helper` v1.4.0 does not: two versions never load \
+            message: "The repository's `zzz.test/owner/helper` 1.2.0 loads in this project; \
+                      `zzz.test/owner/helper` 1.4.0 does not: two versions never load \
                       under one name."
                 .to_owned(),
             extension: Some("zzz.test/owner/helper".to_owned()),
@@ -961,7 +961,7 @@ fn a_declared_package_beats_a_dependency_of_the_same_name() {
         vec![Notice {
             code: ErrorCode::ExtensionShadowed,
             message: "The repository's `zzz.test/owner/helper` v9.9.9 loads in this project; \
-                      `zzz.test/owner/helper` v1.2.0 does not: two versions never load \
+                      `zzz.test/owner/helper` 1.2.0 does not: two versions never load \
                       under one name."
                 .to_owned(),
             extension: Some("zzz.test/owner/helper".to_owned()),
@@ -997,7 +997,7 @@ fn a_package_cannot_require_into_fiber_depends() {
     );
     assert_eq!(
         loaded_names(&session),
-        vec![("zzz.test/owner/helper".to_owned(), "v1.2.0".to_owned())]
+        vec![("zzz.test/owner/helper".to_owned(), "1.2.0".to_owned())]
     );
     assert_eq!(command_names(&session), vec!["h"]);
     assert_eq!(
@@ -2166,7 +2166,7 @@ fn load_pinned_skips_a_copy_without_its_dependency_marker_but_expands_others() {
         loaded_names(&session),
         vec![
             ("fiber.test/a".to_owned(), "v1.0.0".to_owned()),
-            ("zzz.test/owner/helper".to_owned(), "v1.2.0".to_owned()),
+            ("zzz.test/owner/helper".to_owned(), "1.2.0".to_owned()),
         ]
     );
     assert!(session.notices().is_empty(), "{:?}", session.notices());

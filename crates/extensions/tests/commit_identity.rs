@@ -114,7 +114,7 @@ fn no_identity_full_address_and_missing_own_tag_are_unchecked() {
                 .commit()
                 .unwrap();
                 let listing = extensions::list(&setup.home(), &clock).unwrap();
-                assert_eq!(listing.installed[0].version, "v0.1.0");
+                assert_eq!(listing.installed[0].version, "0.1.0");
                 assert_eq!(
                     listing.installed[0].provenance,
                     extensions::Provenance::Git {

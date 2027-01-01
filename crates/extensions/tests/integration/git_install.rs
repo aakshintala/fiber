@@ -122,9 +122,9 @@ fn final_plan_freshness_excludes_existing_and_upgraded_dependencies() {
             assert_eq!(
                 versions(&setup),
                 BTreeMap::from([
-                    (aux.into(), "v1.0.0".into()),
-                    (dep.into(), "v1.0.0".into()),
-                    (root.into(), "v1.0.0".into())
+                    (aux.into(), "1.0.0".into()),
+                    (dep.into(), "1.0.0".into()),
+                    (root.into(), "1.0.0".into())
                 ])
             );
             let p = plan(
@@ -165,8 +165,8 @@ fn final_plan_freshness_excludes_existing_and_upgraded_dependencies() {
                 [dep, new, root]
             );
             p.commit().unwrap();
-            assert_eq!(versions(&setup)[dep], "v1.1.0");
-            assert_eq!(versions(&setup)[new], "v1.0.0");
+            assert_eq!(versions(&setup)[dep], "1.1.0");
+            assert_eq!(versions(&setup)[new], "1.0.0");
         },
     );
 }
@@ -215,7 +215,7 @@ fn an_install_fetches_the_newest_tag_and_records_its_commit() {
         .unwrap()
         .installed;
     assert_eq!(installed.len(), 1);
-    assert_eq!(installed[0].version, "v1.1.0");
+    assert_eq!(installed[0].version, "1.1.0");
     assert_eq!(commit(&installed[0]).unwrap(), repos.commit(LIB, "v1.1.0"));
     assert!(installed[0].requested);
     let dir = setup.home().join("extensions/example.com-acme-lib");
@@ -298,7 +298,7 @@ fn issue_5944_first_party_short_name_installs_its_own_nightly_tag() {
         planned.as_ref().err().map(Error::code)
     );
     planned.unwrap().commit().unwrap();
-    assert_eq!(versions(&setup)[name], own_tag);
+    assert_eq!(versions(&setup)[name], own_tag.trim_start_matches('v'));
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn issue_5944_first_party_short_name_falls_back_to_newest_stable_tag() {
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[name], "v0.2.0");
+    assert_eq!(versions(&setup)[name], "0.2.0");
 }
 
 #[test]
@@ -378,7 +378,7 @@ fn issue_5944_stable_short_name_prefers_its_own_tag_but_full_name_uses_newest() 
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[name], "v0.1.0");
+    assert_eq!(versions(&setup)[name], "0.1.0");
 
     plan(
         &setup.home(),
@@ -390,7 +390,7 @@ fn issue_5944_stable_short_name_prefers_its_own_tag_but_full_name_uses_newest() 
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[name], "v0.2.0");
+    assert_eq!(versions(&setup)[name], "0.2.0");
 }
 
 #[test]
@@ -486,7 +486,7 @@ fn a_dependency_gets_the_lowest_version_meeting_every_minimum() {
     repos.tag(a, "", "v1.0.0", &named(a, &[(dep, "v1.2.0")]), &[]);
     repos.tag(b, "", "v1.0.0", &named(b, &[(dep, "1.4")]), &[]);
     install_named(&setup, &repos, a).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert!(
         !list(&setup.home(), &*fakes::clock::FakeClock::new())
             .unwrap()
@@ -510,7 +510,7 @@ fn a_dependency_gets_the_lowest_version_meeting_every_minimum() {
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].changes, None);
     p.commit().unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.4.0");
+    assert_eq!(versions(&setup)[dep], "1.4.0");
     let listed = list(&setup.home(), &*fakes::clock::FakeClock::new())
         .unwrap()
         .installed;
@@ -548,7 +548,7 @@ fn a_dependency_asked_for_by_name_stays_requested_when_it_moves_up() {
     let dep_row = listed.iter().find(|i| i.name == dep).unwrap();
     assert_eq!(
         (dep_row.version.as_str(), dep_row.requested),
-        ("v1.6.0", true)
+        ("1.6.0", true)
     );
 }
 
@@ -588,7 +588,7 @@ fn two_dependents_in_one_plan_settle_on_the_higher_minimum() {
     );
     install_named(&setup, &repos, top).unwrap();
     let got = versions(&setup);
-    assert_eq!(got[dep], "v1.4.0");
+    assert_eq!(got[dep], "1.4.0");
     assert_eq!(got.len(), 4);
 }
 
@@ -601,11 +601,11 @@ fn an_installed_dependency_that_meets_the_minimum_is_not_changed() {
         repos.tag(dep, "", tag, &manifest(dep), &[]);
     }
     install_named(&setup, &repos, dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.4.0");
+    assert_eq!(versions(&setup)[dep], "1.4.0");
     let top = "example.com/acme/top";
     repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.2")]), &[]);
     install_named(&setup, &repos, top).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.4.0");
+    assert_eq!(versions(&setup)[dep], "1.4.0");
     assert!(
         list(&setup.home(), &*fakes::clock::FakeClock::new())
             .unwrap()
@@ -638,7 +638,7 @@ fn two_majors_of_one_dependency_stop_the_install_naming_both() {
     assert!(text.contains(b) && text.contains("2.0"), "{text}");
     assert_eq!(err.code(), ErrorCode::VersionConflict);
     assert_eq!(dirs(&setup), before);
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
 }
 
 #[test]
@@ -721,7 +721,7 @@ fn an_install_from_a_path_resolves_its_dependencies_from_git() {
     .unwrap();
     let got = versions(&setup);
     assert_eq!(got["local"], "v1.0.0");
-    assert_eq!(got[dep], "v1.3.0");
+    assert_eq!(got[dep], "1.3.0");
 }
 
 #[test]
@@ -742,7 +742,7 @@ fn an_update_moves_to_the_newest_tag_and_shows_what_changed() {
     )
     .unwrap();
     let item = p.items().next().unwrap();
-    assert_eq!(item.version, "v1.1.0");
+    assert_eq!(item.version, "1.1.0");
     let changes = item.changes.clone().unwrap();
     assert!(changes.contains("b.lua"), "{changes}");
     // The plan holds the lock, so the record is read directly: planning
@@ -760,7 +760,7 @@ fn an_update_moves_to_the_newest_tag_and_shows_what_changed() {
     let now = list(&setup.home(), &*fakes::clock::FakeClock::new())
         .unwrap()
         .installed;
-    assert_eq!(now[0].version, "v1.1.0");
+    assert_eq!(now[0].version, "1.1.0");
     assert_eq!(commit(&now[0]).unwrap(), repos.commit(LIB, "v1.1.0"));
 }
 
@@ -783,7 +783,7 @@ fn an_update_re_resolves_the_dependencies_and_an_uninstalled_name_is_refused() {
     );
     assert!(matches!(err, Err(Error::NotInstalled { .. })));
     install_named(&setup, &repos, LIB).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.0.0");
+    assert_eq!(versions(&setup)[dep], "1.0.0");
     repos.tag(LIB, "", "v1.1.0", &named(LIB, &[(dep, "1.5")]), &[]);
     plan(
         &setup.home(),
@@ -795,7 +795,7 @@ fn an_update_re_resolves_the_dependencies_and_an_uninstalled_name_is_refused() {
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
 }
 
 #[test]
@@ -1123,10 +1123,10 @@ fn a_stale_manifest_conflict_is_not_final_until_the_fixpoint() {
     repos.tag(&r, "", "v1.0.0", &named(&r, &[(&z, "1"), (&zz, "1")]), &[]);
     install_named(&setup, &repos, &r).unwrap();
     let got = versions(&setup);
-    assert_eq!(got[&z], "v1.5.0", "{got:?}");
-    assert_eq!(got[&zz], "v1.0.0", "{got:?}");
-    assert_eq!(got[&d], "v2.0.0", "{got:?}");
-    assert_eq!(got[&r], "v1.0.0", "{got:?}");
+    assert_eq!(got[&z], "1.5.0", "{got:?}");
+    assert_eq!(got[&zz], "1.0.0", "{got:?}");
+    assert_eq!(got[&d], "2.0.0", "{got:?}");
+    assert_eq!(got[&r], "1.0.0", "{got:?}");
     // A replaced manifest's staging copy goes with it: no `.new` or
     // `.old` entry is left in `extensions/` once the plan is dropped.
     let left: Vec<String> = fs::read_dir(setup.home().join("extensions"))
@@ -1152,8 +1152,8 @@ fn a_fetch_failure_of_an_unreachable_dependency_is_not_final() {
     repos.tag(&r, "", "v1.0.0", &named(&r, &[(&z, "1"), (&zz, "1")]), &[]);
     install_named(&setup, &repos, &r).unwrap();
     let got = versions(&setup);
-    assert_eq!(got[&z], "v1.5.0", "{got:?}");
-    assert_eq!(got[&zz], "v1.0.0", "{got:?}");
+    assert_eq!(got[&z], "1.5.0", "{got:?}");
+    assert_eq!(got[&zz], "1.0.0", "{got:?}");
     assert!(!got.contains_key(&a), "{got:?}");
 }
 
@@ -1172,7 +1172,7 @@ fn a_dependency_fetched_from_a_replaced_manifest_is_not_installed() {
     repos.tag(&r, "", "v1.0.0", &named(&r, &[(&z, "1"), (&zz, "1")]), &[]);
     install_named(&setup, &repos, &r).unwrap();
     let got = versions(&setup);
-    assert_eq!(got[&z], "v1.5.0", "{got:?}");
+    assert_eq!(got[&z], "1.5.0", "{got:?}");
     assert!(!got.contains_key(&a), "{got:?}");
 }
 
@@ -1205,8 +1205,8 @@ fn a_replaced_manifest_neither_conflicts_nor_leaves_its_dependencies_in_the_plan
     );
     install_named(&setup, &repos, &r).unwrap();
     let got = versions(&setup);
-    assert_eq!(got[&a], "v1.5.0");
-    assert_eq!(got[&d], "v2.0.0");
+    assert_eq!(got[&a], "1.5.0");
+    assert_eq!(got[&d], "2.0.0");
     assert!(!got.contains_key(&x), "{got:?}");
 }
 
@@ -1230,7 +1230,7 @@ fn updating_a_dependency_an_installed_dependent_pins_to_an_older_major_stops() {
     };
     assert!(matches!(err, Error::MajorConflict { .. }), "{err}");
     assert!(err.to_string().contains(user), "{err}");
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
 }
 
 #[test]
@@ -1244,7 +1244,7 @@ fn an_update_by_name_is_kept_when_a_later_install_allows_an_older_version() {
     let (a, b) = ("example.com/acme/a", "example.com/acme/b");
     repos.tag(a, "", "v1.0.0", &named(a, &[(dep, "1.0")]), &[]);
     install_named(&setup, &repos, a).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.0.0");
+    assert_eq!(versions(&setup)[dep], "1.0.0");
     plan(
         &setup.home(),
         &Request::Update(dep.into()),
@@ -1255,10 +1255,10 @@ fn an_update_by_name_is_kept_when_a_later_install_allows_an_older_version() {
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     repos.tag(b, "", "v1.0.0", &named(b, &[(dep, "1.0")]), &[]);
     install_named(&setup, &repos, b).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
 }
 
 #[test]
@@ -1270,7 +1270,7 @@ fn a_requested_major_stops_an_install_that_needs_another() {
         repos.tag(dep, "", tag, &manifest(dep), &[]);
     }
     install_named(&setup, &repos, dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v2.0.0");
+    assert_eq!(versions(&setup)[dep], "2.0.0");
     let user = "example.com/acme/user";
     repos.tag(user, "", "v1.0.0", &named(user, &[(dep, "1.0")]), &[]);
     let err = install_named(&setup, &repos, user).unwrap_err();
@@ -1281,7 +1281,7 @@ fn a_requested_major_stops_an_install_that_needs_another() {
         text.contains("your install") && text.contains(user),
         "{text}"
     );
-    assert_eq!(versions(&setup)[dep], "v2.0.0");
+    assert_eq!(versions(&setup)[dep], "2.0.0");
     assert!(!versions(&setup).contains_key(user));
 }
 
@@ -1303,7 +1303,7 @@ fn an_update_replaces_the_minimum_from_the_version_it_moves_off() {
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[dep], "v2.0.0");
+    assert_eq!(versions(&setup)[dep], "2.0.0");
 }
 
 #[test]
@@ -1888,7 +1888,7 @@ fn a_failing_step_on_update_keeps_the_previous_version_working() {
     let dir = setup.home().join("extensions/example.com-acme-x");
     assert_eq!(fs::read_to_string(dir.join("v1.txt")).unwrap(), "v1");
     assert!(!dir.join("v2.txt").exists());
-    assert_eq!(versions(&setup)[name], "v1.0.0");
+    assert_eq!(versions(&setup)[name], "1.0.0");
     assert!(
         fs::read_to_string(dir.join(".fiber.json"))
             .unwrap()
@@ -1969,8 +1969,8 @@ fn a_failing_step_in_one_item_puts_the_other_items_back() {
         fs::read_to_string(setup.home().join("extensions/example.com-acme-top/v.txt")).unwrap(),
         "top-one"
     );
-    assert_eq!(versions(&setup)[dep], "v1.0.0");
-    assert_eq!(versions(&setup)[top], "v1.0.0");
+    assert_eq!(versions(&setup)[dep], "1.0.0");
+    assert_eq!(versions(&setup)[top], "1.0.0");
     assert_eq!(
         all_dirs(&setup),
         ["example.com-acme-dep", "example.com-acme-top"]
@@ -2538,7 +2538,7 @@ fn a_reinstall_stays_at_the_recorded_commit() {
     repos.tag(name, "", "v2.0.0", &manifest(name), &[]);
     assert_eq!(reinstall(&setup, &repos.origin(), name).unwrap(), [name]);
     let have = installed_named(&setup.home(), name);
-    assert_eq!(have.version, "v1.0.0");
+    assert_eq!(have.version, "1.0.0");
     assert_eq!(commit(&have), Some(commit_v1));
     assert!(have.requested);
 }
@@ -2773,7 +2773,7 @@ fn a_reinstall_of_a_damaged_short_name_installs_the_newest_tag() {
     let listing = list(&setup.home(), &*fakes::clock::FakeClock::new()).unwrap();
     assert!(listing.damaged.is_empty());
     let have = installed_named(&setup.home(), name);
-    assert_eq!(have.version, "v2.0.0");
+    assert_eq!(have.version, "2.0.0");
 }
 
 #[test]
@@ -2789,7 +2789,7 @@ fn a_reinstall_of_a_damaged_git_address_installs_the_newest_tag() {
     assert_eq!(reinstall(&setup, &repos.origin(), name).unwrap(), [name]);
     let listing = list(&setup.home(), &*fakes::clock::FakeClock::new()).unwrap();
     assert!(listing.damaged.is_empty());
-    assert_eq!(installed_named(&setup.home(), name).version, "v3.0.0");
+    assert_eq!(installed_named(&setup.home(), name).version, "3.0.0");
 }
 
 #[test]
@@ -3016,7 +3016,7 @@ fn update_all_advances_a_dependency_and_records_a_floor() {
     let top = "example.com/acme/top";
     repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.2")]), &[]);
     install_named(&setup, &repos, top).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     let clock = fakes::clock::FakeClock::new();
     let staged = plan(
         &setup.home(),
@@ -3028,10 +3028,10 @@ fn update_all_advances_a_dependency_and_records_a_floor() {
     .unwrap();
     // The dependency shows its diff without becoming a root.
     let item = staged.items().next().unwrap();
-    assert_eq!(item.version, "v1.5.0");
+    assert_eq!(item.version, "1.5.0");
     assert!(item.changes.clone().unwrap().contains("v15.txt"));
     assert_eq!(staged.commit().unwrap(), [dep]);
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     let listed = installed_named(&setup.home(), dep);
     assert!(
         !listed.requested,
@@ -3057,10 +3057,10 @@ fn a_floor_survives_reinstall_and_pins_the_next_update_all() {
     repos.tag(top, "", "v1.0.0", &named(top, &[(dep, "1.2")]), &[]);
     install_named(&setup, &repos, top).unwrap();
     update_all_named(&setup, &repos, dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     // A reinstall from the record keeps the version and the floor.
     reinstall(&setup, &repos.origin(), dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
         json!("v1.5.0")
@@ -3070,7 +3070,7 @@ fn a_floor_survives_reinstall_and_pins_the_next_update_all() {
     let extra = "example.com/acme/extra";
     repos.tag(extra, "", "v1.0.0", &manifest(extra), &[]);
     install_named(&setup, &repos, extra).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
         json!("v1.5.0")
@@ -3079,7 +3079,7 @@ fn a_floor_survives_reinstall_and_pins_the_next_update_all() {
     // the major, so update-all stays on the newest 1.x tag.
     repos.tag(dep, "", "v2.0.0", &manifest(dep), &[]);
     assert_eq!(update_all_named(&setup, &repos, dep).unwrap(), [dep]);
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
         json!("v1.5.0")
@@ -3100,9 +3100,9 @@ fn two_dependents_and_a_transitive_chain_constrain_update_all() {
     repos.tag(b, "", "v1.0.0", &named(b, &[(dep, "1.4")]), &[]);
     install_named(&setup, &repos, a).unwrap();
     install_named(&setup, &repos, b).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.4.0");
+    assert_eq!(versions(&setup)[dep], "1.4.0");
     update_all_named(&setup, &repos, dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
         json!("v1.5.0")
@@ -3116,7 +3116,7 @@ fn two_dependents_and_a_transitive_chain_constrain_update_all() {
     install_named(&setup, &repos, root).unwrap();
     repos.tag(dep, "", "v1.6.0", &manifest(dep), &[]);
     update_all_named(&setup, &repos, dep).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.6.0");
+    assert_eq!(versions(&setup)[dep], "1.6.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
         json!("v1.6.0")
@@ -3148,7 +3148,7 @@ fn removing_the_last_dependent_deletes_the_floor_with_it() {
     );
     // With the floor gone, a fresh install takes the lowest tag again.
     install_named(&setup, &repos, top).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
         None
@@ -3179,7 +3179,7 @@ fn a_named_update_of_a_floored_dependency_is_a_person_request() {
     .commit()
     .unwrap();
     let listed = installed_named(&setup.home(), dep);
-    assert_eq!(listed.version, "v1.5.0");
+    assert_eq!(listed.version, "1.5.0");
     assert!(listed.requested, "a named update stays a person request");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
@@ -3210,7 +3210,7 @@ fn a_failed_update_all_commits_no_floor() {
         )
         .unwrap(),
     );
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
         None
@@ -3227,7 +3227,7 @@ fn a_failed_update_all_commits_no_floor() {
         panic!("a fetch failure planned");
     };
     assert_eq!(err.code(), ErrorCode::ExtensionNotFound, "{err}");
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
         None
@@ -3246,7 +3246,7 @@ fn a_failed_update_all_commits_no_floor() {
         panic!("a version needing a newer Fiber planned");
     };
     assert!(matches!(err, Error::NeedsNewerFiber { .. }), "{err}");
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
         None
@@ -3266,7 +3266,7 @@ fn a_failed_update_all_commits_no_floor() {
     .commit()
     .unwrap_err();
     assert!(matches!(err, Error::InstallExited { .. }), "{err}");
-    assert_eq!(versions(&setup)[dep], "v1.2.0");
+    assert_eq!(versions(&setup)[dep], "1.2.0");
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
         None
@@ -3320,14 +3320,14 @@ fn a_floor_stops_an_install_that_needs_another_major() {
     assert_eq!(err.code(), ErrorCode::VersionConflict);
     let text = err.to_string();
     assert!(text.contains("your update") && text.contains(top), "{text}");
-    assert_eq!(versions(&setup)[dep], "v1.5.0");
-    assert_eq!(versions(&setup)[top], "v1.0.0");
+    assert_eq!(versions(&setup)[dep], "1.5.0");
+    assert_eq!(versions(&setup)[top], "1.0.0");
     // The way out is the one the floor allows: removing the last
     // dependent takes the floor with it, and a fresh install moves
     // freely to the new major.
     assert_eq!(uninstall(&setup.home(), top).unwrap(), [top, dep]);
     install_named(&setup, &repos, top).unwrap();
-    assert_eq!(versions(&setup)[dep], "v2.0.0");
+    assert_eq!(versions(&setup)[dep], "2.0.0");
     assert!(!installed_named(&setup.home(), dep).requested);
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
@@ -3363,7 +3363,7 @@ fn a_named_update_replaces_a_floor_across_majors() {
     .commit()
     .unwrap();
     let listed = installed_named(&setup.home(), dep);
-    assert_eq!(listed.version, "v2.0.0");
+    assert_eq!(listed.version, "2.0.0");
     assert!(listed.requested);
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep").get("floor"),
@@ -3440,7 +3440,7 @@ fn restaging_a_floored_dependency_for_a_new_dependent_keeps_its_floor() {
     let user = "example.com/acme/user";
     repos.tag(user, "", "v1.0.0", &named(user, &[(dep, "1.6")]), &[]);
     install_named(&setup, &repos, user).unwrap();
-    assert_eq!(versions(&setup)[dep], "v1.6.0");
+    assert_eq!(versions(&setup)[dep], "1.6.0");
     assert!(!installed_named(&setup.home(), dep).requested);
     assert_eq!(
         record(&setup.home(), "example.com-acme-dep")["floor"],
@@ -3473,5 +3473,5 @@ fn a_candidate_short_name_falls_back_to_the_newest_stable_tag() {
     .unwrap()
     .commit()
     .unwrap();
-    assert_eq!(versions(&setup)[name], "v1.1.1");
+    assert_eq!(versions(&setup)[name], "1.1.1");
 }

@@ -1178,7 +1178,7 @@ fn archive_extension_update_named_resolves_only_its_archived_dependency() {
     assert_eq!(setup.record("memory")["version"], RELEASE);
     assert_eq!(
         setup.record(&config::dir_name(unrelated))["version"],
-        "v0.9.0"
+        "0.9.0"
     );
 }
 

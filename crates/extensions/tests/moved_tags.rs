@@ -83,7 +83,7 @@ fn named_all_and_repeat_install_keep_moved_code_and_record_the_request() {
                 );
                 let listing = extensions::list(&setup.home(), &clock).unwrap();
                 let have = &listing.installed[0];
-                assert_eq!(have.version, "v1.0.0");
+                assert_eq!(have.version, "1.0.0");
                 assert_eq!(have.provenance, Provenance::Git { commit: original });
                 let all = matches!(request, Request::UpdateAll(_));
                 assert_eq!(have.requested, !all);
