@@ -556,16 +556,16 @@ concurrency is unchanged: a newer push still cancels an older pull request
 run, which can lose its report, and a later test run reports the flake
 again. No other test retries.
 
-A test the pull request adds or changes runs 30 times under the `stress`
-profile, which never retries. When the pull request fixes a flaky test,
+The `stress` job runs only on the push to `main`, never on a pull request.
+A test the push adds or changes runs 30 times under the `stress`
+profile, which never retries. When the push fixes a flaky test,
 each test the linked flake issue names runs 100 times, in every binary
-that compiles it. One failure fails the run. The retry above applies only
-to tests the pull request did not touch.
+that compiles it. One failure fails the run. On a pull request, the retry
+above passes only for tests the pull request did not touch.
 
-The `stress` job runs on the backstop on Linux x86_64 beside the
-test jobs and builds from the same restored cache. On a push, its plan reads
-the diff from the pushed commit's first parent; on a pull request it continues
-to read the pull request diff. The tests it runs are
+The `stress` job runs on Linux x86_64 beside the
+test jobs and builds from the same restored cache. Its plan reads
+the diff from the pushed commit's first parent. The tests it runs are
 the test functions the diff adds or changes, found by
 `cargo xtask stress-plan`. An empty plan skips the run unless a changed
 source contains a test function, at least one indexed test binary compiles
@@ -595,14 +595,14 @@ filter matches no test, or whose iteration runs a different number of tests
 than the plan names, fails the job. The plan names one test per instance:
 a unit test that more than one `lib` or `bin` binary of its package lists is
 named once for each. The count is read from the linked issue's
-labels, which decide whether the pull request fixes a flaky test. Which tests
+labels, which decide whether the push fixes a flaky test. Which tests
 run 100 times is decided by the names: each test the linked flake issue names
 runs 100 times and every other selected test runs 30; when the issue names no
 test, every selected test runs 30 times. Nothing caps the test set: the job stresses
-every test the plan selects. The job is in `ci`'s `needs`; on the backstop
-a failure fails the run instead of stopping a merge. It writes its wall
-time, runner minutes and selected tests to its job summary. A touched
-test still gets nextest's one retry but a pass on that retry fails the
+every test the plan selects. The job is in `ci`'s `needs`; a failure
+fails the push's run and stops no merge. It writes its wall
+time, runner minutes and selected tests to its job summary. On a pull
+request, a touched test still gets nextest's one retry but a pass on that retry fails the
 test job (`cargo xtask touched-retries`).
 
 Names are the test ids on the linked issue's marker lines, the body and the
