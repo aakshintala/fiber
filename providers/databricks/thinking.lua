@@ -19,7 +19,7 @@ return {
   ["claude-opus-4-6"] = { levels = { "off", "minimal", "low", "medium", "high" } },
   ["claude-opus-4-7"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" } },
   ["claude-opus-4-8"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" } },
-  ["claude-opus-5"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
+  ["claude-opus-5"] = { levels = { "off", "low", "medium", "high", "xhigh", "max" } },
   ["claude-opus-5-5"] = { levels = { "low", "medium", "high", "xhigh", "max" }, default = "medium" },
   ["claude-opus-5-6"] = { levels = { "low", "medium", "high", "xhigh", "max" } },
   ["claude-sonnet-4-6"] = { levels = { "off", "low", "medium", "high", "max" } },

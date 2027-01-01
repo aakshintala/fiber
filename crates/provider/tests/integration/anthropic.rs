@@ -1288,7 +1288,7 @@ fn thinking_display_is_summarized_only_for_opted_in_adaptive_requests() {
     assert_eq!(bodies[2]["thinking"].get("display"), None);
     assert_eq!(bodies[3]["thinking"], json!({"type": "adaptive"}));
     assert_eq!(bodies[3]["thinking"].get("display"), None);
-    assert_eq!(bodies[4].get("thinking"), None);
+    assert_eq!(bodies[4]["thinking"], json!({"type": "disabled"}));
     assert_eq!(bodies[4].get("output_config"), None);
 }
 
@@ -2984,7 +2984,7 @@ fn thinking_levels_map_to_adaptive_thinking_and_effort() {
     assert_eq!(none.get("thinking"), None);
     assert_eq!(none.get("output_config"), None);
     let off = sent_body(&server, 1);
-    assert_eq!(off.get("thinking"), None);
+    assert_eq!(off["thinking"], json!({"type": "disabled"}));
     assert_eq!(off.get("output_config"), None);
     let low = sent_body(&server, 2);
     assert_eq!(low["thinking"], json!({"type": "adaptive"}));

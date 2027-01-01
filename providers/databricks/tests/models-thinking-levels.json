@@ -64,6 +64,7 @@
     {
       "id": "databricks-claude-opus-5",
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",

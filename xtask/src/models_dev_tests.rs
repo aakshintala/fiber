@@ -1876,7 +1876,7 @@ fn databricks_thinking_inherits_known_vendor_ids() {
     let output = databricks_thinking(&PACKAGES).unwrap();
     assert!(
         output.text.contains(
-            "  [\"claude-opus-5\"] = { levels = { \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
+            "  [\"claude-opus-5\"] = { levels = { \"off\", \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
         ),
         "{}",
         output.text
