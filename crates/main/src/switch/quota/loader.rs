@@ -48,6 +48,22 @@ pub(super) struct Held {
     pub(super) startup: Vec<(String, Vec<String>)>,
 }
 
+impl Held {
+    /// Whether `label` of `provider` already has a row.
+    fn knows(&self, provider: &str, label: &str) -> bool {
+        let is = |p: &str, l: &str| p == provider && l == label;
+        self.labels.iter().any(|row| is(&row.provider, &row.label))
+            || self
+                .failed
+                .iter()
+                .any(|row| is(&row.provider, &row.credential))
+            || self
+                .silent
+                .iter()
+                .any(|row| is(&row.provider, &row.credential))
+    }
+}
+
 /// A label of a provider that registers no `quota()`: the model sees it as
 /// `no quota reported`.
 #[derive(Clone)]
@@ -212,6 +228,9 @@ pub(super) struct Store {
     /// Signalled at every `load()` exit, success or shutdown: the fetch
     /// path waits on it while the loader has not checked every provider.
     loaded: Condvar,
+    /// Held while labels added since the loader ran are loaded, so two
+    /// fetches at once add each label once.
+    adding: Mutex<()>,
     #[cfg(test)]
     labels_pause: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
     /// Holds the loader after it starts a provider and before it checks
@@ -271,6 +290,7 @@ impl Switching {
             reads: self.reads.clone(),
             state: Mutex::default(),
             loaded: Condvar::new(),
+            adding: Mutex::default(),
             #[cfg(test)]
             labels_pause: Mutex::default(),
             #[cfg(test)]
@@ -417,28 +437,27 @@ impl Store {
         self.with_threshold(quota)
     }
 
-    /// Waits for the loader to check every provider, then resnapshots the
-    /// label list. `None` when the `LOADER_BUDGET` expired or the session
-    /// shut down while still unchecked. The predicate rechecks `checked`
+    /// Waits for the loader to check every provider. False when the
+    /// `LOADER_BUDGET` expired or the session shut down while still
+    /// unchecked. The predicate rechecks `checked`
     /// under the lock, so a notify that landed before the wait and a
     /// spurious wakeup both resnapshot harmlessly.
-    pub(super) fn wait_loaded(self: &Arc<Self>) -> Option<(Vec<Label>, Vec<QuotaInfo>)> {
+    pub(super) fn wait_loaded(self: &Arc<Self>) -> bool {
         let clock = support::lock(&self.now).loader.clock.clone();
         let start = clock.now();
         let end = start.checked_add(LOADER_BUDGET).unwrap_or(start);
         let mut guard = support::lock(&self.state);
         loop {
             if guard.checked {
-                let (mut labels, mut failed) = (guard.labels.clone(), guard.failed.clone());
-                drop(guard);
-                self.keep_keyed(&mut labels, &mut failed);
-                return Some((labels, failed));
+                return true;
             }
             // A dropped session ends the wait: the loader already exited
             // unchecked, so its labels answer `unreachable`.
-            self.started.upgrade()?;
+            if self.started.upgrade().is_none() {
+                return false;
+            }
             if clock.now() >= end {
-                return None;
+                return false;
             }
             let parked = support::clock::park(
                 clock.as_ref(),
@@ -451,7 +470,7 @@ impl Store {
             let Some(next) = parked else {
                 // The clock never parks without invoking the wait; ending
                 // the wait answers instead of spinning past it.
-                return None;
+                return false;
             };
             guard = next;
         }
@@ -507,93 +526,8 @@ impl Store {
             .map(|((_, data), labels)| (data.name.clone(), labels.clone()))
             .collect();
         for ((extension, data), labels) in self.providers.iter().zip(keyed) {
-            if labels.is_empty() {
-                continue;
-            }
-            let names = labels.clone();
-            let provider = data.name.clone();
-            let this = Arc::clone(self);
-            let extension = extension.clone();
-            let data = data.clone();
-            // The non-closing `reads.run` error test's flag: read before
-            // the read closure moves the provider's name away.
-            #[cfg(test)]
-            let fail = self.fail_reads.lock().unwrap().as_deref() == Some(data.name.as_str());
-            let loader = loader.clone();
-            let read = move || {
-                let Some(started) = this.started.upgrade() else {
-                    return (Vec::new(), Vec::new(), Vec::new());
-                };
-                let failures = labels
-                    .iter()
-                    .map(|label| failed(&data.name, label))
-                    .collect();
-                let lua = started.start(&loader, &this.startup_config, &data.name, &extension);
-                drop(started);
-                let lua = match lua {
-                    Ok(lua) => lua,
-                    Err(_) => return (Vec::new(), failures, Vec::new()),
-                };
-                #[cfg(test)]
-                this.pause_before_register();
-                match lua.registers("quota") {
-                    Ok(false) => {
-                        return (Vec::new(), Vec::new(), silent(&data.name, &labels));
-                    }
-                    Err(_) => return (Vec::new(), failures, Vec::new()),
-                    Ok(true) => {}
-                }
-                #[cfg(test)]
-                this.pause_before_labels();
-                let mut held = Vec::new();
-                let mut failures = Vec::new();
-                for label in labels {
-                    let run = |command: &mut std::process::Command, timeout| {
-                        this.reads.credential(command, timeout, &*loader.clock)
-                    };
-                    let key =
-                        crate::lua_providers::session_credential(Some(&lua), &data, &label, || {
-                            crate::credential::switch_credential(
-                                &this.startup_config,
-                                &data,
-                                &label,
-                                &run,
-                            )
-                            .map(|read| read.secret)
-                        });
-                    match key {
-                        Ok((key, _)) => held.push(Label {
-                            provider: data.name.clone(),
-                            pair: CredentialPair::for_provider(&data, &label),
-                            label,
-                            lua: lua.clone(),
-                            key,
-                        }),
-                        Err(_) => failures.push(failed(&data.name, &label)),
-                    }
-                }
-                (held, failures, Vec::new())
-            };
-            // A forced failure stands in for the `reads.run` spawn error
-            // no test can produce on purpose: the loader still records
-            // that provider's labels as failed and checks the rest.
-            #[cfg(test)]
-            let outcome = if fail {
-                Err(doors::failure(ErrorCode::IoFailed, "the read failed"))
-            } else {
-                self.reads.run("credential read", read)
-            };
-            #[cfg(not(test))]
-            let outcome = self.reads.run("credential read", read);
-            let (keep_going, held) = {
-                let mut state = support::lock(&self.state);
-                apply_outcome(&mut state, &provider, &names, outcome)
-            };
-            if !keep_going {
+            if !self.load_labels(&loader, extension, data, labels) {
                 return;
-            }
-            for label in held {
-                label.lua.refresh_quota(&label.pair, label.key.as_ref());
             }
         }
         // Every provider checked without a shutdown: later readers list
@@ -601,6 +535,123 @@ impl Store {
         if self.started.upgrade().is_some() {
             support::lock(&self.state).checked = true;
         }
+    }
+
+    /// Loads the labels that gained a key since the loader ran: a login
+    /// during the session. Labels already held, failed or silent are left
+    /// as they are, so each key is still read once. Call it only once the
+    /// loader has checked every provider.
+    pub(super) fn load_added(self: &Arc<Self>) {
+        let _adding = support::lock(&self.adding);
+        let loader = support::lock(&self.now).loader.clone();
+        for (extension, data) in &self.providers {
+            let mut labels = labels_with_key(&self.startup_config, data);
+            {
+                let state = support::lock(&self.state);
+                labels.retain(|label| !state.knows(&data.name, label));
+            }
+            if !self.load_labels(&loader, extension, data, labels) {
+                return;
+            }
+        }
+    }
+
+    /// Checks one provider for `quota()`, reads the keys of `labels`, holds
+    /// the outcome and starts their fetches. False once the session is
+    /// shutting down.
+    fn load_labels(
+        self: &Arc<Self>,
+        loader: &Loader,
+        extension: &str,
+        data: &ProviderData,
+        labels: Vec<String>,
+    ) -> bool {
+        if labels.is_empty() {
+            return true;
+        }
+        let names = labels.clone();
+        let provider = data.name.clone();
+        let this = Arc::clone(self);
+        let extension = extension.to_owned();
+        let data = data.clone();
+        // The non-closing `reads.run` error test's flag: read before
+        // the read closure moves the provider's name away.
+        #[cfg(test)]
+        let fail = self.fail_reads.lock().unwrap().as_deref() == Some(data.name.as_str());
+        let loader = loader.clone();
+        let read = move || {
+            let Some(started) = this.started.upgrade() else {
+                return (Vec::new(), Vec::new(), Vec::new());
+            };
+            let failures = labels
+                .iter()
+                .map(|label| failed(&data.name, label))
+                .collect();
+            let lua = started.start(&loader, &this.startup_config, &data.name, &extension);
+            drop(started);
+            let lua = match lua {
+                Ok(lua) => lua,
+                Err(_) => return (Vec::new(), failures, Vec::new()),
+            };
+            #[cfg(test)]
+            this.pause_before_register();
+            match lua.registers("quota") {
+                Ok(false) => {
+                    return (Vec::new(), Vec::new(), silent(&data.name, &labels));
+                }
+                Err(_) => return (Vec::new(), failures, Vec::new()),
+                Ok(true) => {}
+            }
+            #[cfg(test)]
+            this.pause_before_labels();
+            let mut held = Vec::new();
+            let mut failures = Vec::new();
+            for label in labels {
+                let run = |command: &mut std::process::Command, timeout| {
+                    this.reads.credential(command, timeout, &*loader.clock)
+                };
+                let key =
+                    crate::lua_providers::session_credential(Some(&lua), &data, &label, || {
+                        crate::credential::switch_credential(
+                            &this.startup_config,
+                            &data,
+                            &label,
+                            &run,
+                        )
+                        .map(|read| read.secret)
+                    });
+                match key {
+                    Ok((key, _)) => held.push(Label {
+                        provider: data.name.clone(),
+                        pair: CredentialPair::for_provider(&data, &label),
+                        label,
+                        lua: lua.clone(),
+                        key,
+                    }),
+                    Err(_) => failures.push(failed(&data.name, &label)),
+                }
+            }
+            (held, failures, Vec::new())
+        };
+        // A forced failure stands in for the `reads.run` spawn error
+        // no test can produce on purpose: the loader still records
+        // that provider's labels as failed and checks the rest.
+        #[cfg(test)]
+        let outcome = if fail {
+            Err(doors::failure(ErrorCode::IoFailed, "the read failed"))
+        } else {
+            self.reads.run("credential read", read)
+        };
+        #[cfg(not(test))]
+        let outcome = self.reads.run("credential read", read);
+        let (keep_going, held) = {
+            let mut state = support::lock(&self.state);
+            apply_outcome(&mut state, &provider, &names, outcome)
+        };
+        for label in held {
+            label.lua.refresh_quota(&label.pair, label.key.as_ref());
+        }
+        keep_going
     }
 
     #[cfg(test)]
