@@ -4453,12 +4453,42 @@ fn a_start_between_removal_and_replacement_loads_the_extension() {
     );
 }
 
+/// What a thread working on the installed set did first.
+#[derive(Debug, PartialEq)]
+enum Step<T> {
+    /// It found the lock on `extensions/` held and is about to wait.
+    Blocked,
+    Finished(T),
+}
+
+/// Runs `work` on its own thread, reporting each of its steps.
+fn reporting<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> mpsc::Receiver<Step<T>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let blocked = tx.clone();
+        crate::installed::ON_CONTENDED.set(Some(Box::new(move || {
+            let _sent = blocked.send(Step::Blocked);
+        })));
+        let _sent = tx.send(Step::Finished(work()));
+    });
+    rx
+}
+
+#[track_caller]
+fn next_step<T>(steps: &mpsc::Receiver<Step<T>>) -> Step<T> {
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(steps)
+        .expect("waited for the thread's next step")
+}
+
 /// A real swap of `noted` for a copy whose hook tags `new`, run on its own
 /// thread. With `pause`, it stops between its two renames until released.
 struct Swap {
     between: mpsc::Receiver<()>,
     release: mpsc::Sender<()>,
-    done: mpsc::Receiver<()>,
+    steps: mpsc::Receiver<Step<()>>,
 }
 
 impl Swap {
@@ -4477,8 +4507,7 @@ impl Swap {
         fs::write(paths.fresh.join("init.lua"), tagging("new", "transform")).unwrap();
         let (between_tx, between) = mpsc::channel();
         let (release, release_rx) = mpsc::channel::<()>();
-        let (done_tx, done) = mpsc::channel();
-        thread::spawn(move || {
+        let steps = reporting(move || {
             let fresh = paths.fresh.clone();
             crate::install::commit_all(
                 &[paths],
@@ -4492,18 +4521,14 @@ impl Swap {
                 |_, _| Ok(()),
             )
             .unwrap();
-            let _sent = done_tx.send(());
         });
         Self {
             between,
             release,
-            done,
+            steps,
         }
     }
 }
-
-/// How long a step that must be blocked is given to finish anyway.
-const BLOCKED_FOR: Duration = Duration::from_millis(200);
 
 #[test]
 fn a_start_past_the_lock_wait_waits_out_a_swap_between_its_renames() {
@@ -4516,17 +4541,20 @@ fn a_start_past_the_lock_wait_waits_out_a_swap_between_its_renames() {
         .recv(&swap.between)
         .expect("the swap to remove the old copy");
     let (dir, clock) = (home.home(), FakeClock::new());
-    let (loaded_tx, loaded) = mpsc::channel();
-    thread::spawn(move || {
+    let loading = reporting(move || {
         let locks = Arc::new(FakeLock::new());
-        let _sent = loaded_tx.send(SessionExtensions::load(&dir, &config, clock, locks, None));
+        SessionExtensions::load(&dir, &config, clock, locks, None)
     });
-    let early = loaded.recv_timeout(BLOCKED_FOR);
-    assert!(early.is_err(), "loaded between the two renames");
+    // With the main lock held throughout, only a load past its lock wait
+    // reaches the installed set.
+    assert!(
+        matches!(next_step(&loading), Step::Blocked),
+        "loaded between the two renames"
+    );
     swap.release.send(()).unwrap();
-    let session = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv(&loaded)
-        .expect("the session to load");
+    let Step::Finished(session) = next_step(&loading) else {
+        panic!("the load blocked twice");
+    };
     drop(lock);
     assert_eq!(session.loaded_names(), ["fiber.test/noted"]);
     let answer = after_tool(&Arc::new(session), "x");
@@ -4582,24 +4610,24 @@ fn a_swap_waits_for_a_session_that_is_loading() {
         held: std::sync::Mutex::new(Some((arrived_tx, release_rx))),
     });
     let dir = home.home();
-    let (loaded_tx, loaded) = mpsc::channel();
-    thread::spawn(move || {
+    let loading = reporting(move || {
         let locks = Arc::new(FakeLock::new());
-        let _sent = loaded_tx.send(SessionExtensions::load(&dir, &config, clock, locks, None));
+        SessionExtensions::load(&dir, &config, clock, locks, None)
     });
     Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv(&arrived)
         .expect("the load to reach an entry script");
     let swap = Swap::start(&home, false);
-    let early = swap.done.recv_timeout(BLOCKED_FOR);
-    assert!(early.is_err(), "swapped under a loading session");
+    assert_eq!(
+        next_step(&swap.steps),
+        Step::Blocked,
+        "swapped under a loading session"
+    );
     release.send(()).unwrap();
-    let session = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv(&loaded)
-        .expect("the session to load");
-    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-        .recv(&swap.done)
-        .expect("the swap to finish");
+    let Step::Finished(session) = next_step(&loading) else {
+        panic!("the load blocked");
+    };
+    assert_eq!(next_step(&swap.steps), Step::Finished(()));
     let answer = after_tool(&Arc::new(session), "x");
     assert_eq!(changed_content(&answer), Some("x|old"));
 }

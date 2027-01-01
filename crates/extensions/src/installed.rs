@@ -50,8 +50,28 @@ const SESSION_LOCK_TRIES: u32 = 200;
 /// directory adds no file to it.
 pub(crate) fn swap_lock(root: &Path) -> Result<File, Error> {
     let file = File::open(root).map_err(io(root))?;
+    #[cfg(test)]
+    report_contended(file.try_lock());
     file.lock().map_err(io(root))?;
     Ok(file)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Run once, by this thread, when the lock on `extensions/` is held
+    /// elsewhere and this thread is about to wait for it: how a test knows
+    /// the thread got there.
+    pub(crate) static ON_CONTENDED: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn report_contended(tried: Result<(), TryLockError>) {
+    if matches!(tried, Err(TryLockError::WouldBlock))
+        && let Some(report) = ON_CONTENDED.take()
+    {
+        report();
+    }
 }
 
 /// The file lock over `extensions/.lock`. A plan keeps one across approval.
@@ -204,6 +224,8 @@ pub(crate) fn read_entries(home: &Path) -> Result<Entries, Error> {
     };
     // Held as long as the entries are. The listing is taken again under it.
     let swap = File::open(&root).map_err(io(&root))?;
+    #[cfg(test)]
+    report_contended(swap.try_lock_shared());
     swap.lock_shared().map_err(io(&root))?;
     drop(entries);
     let entries = fs::read_dir(&root).map_err(io(&root))?;
