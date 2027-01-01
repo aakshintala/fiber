@@ -388,7 +388,7 @@ fn update_all_moves_a_dependency_to_its_newest_minor_and_floors_it() {
     // The dependency moved without becoming a person request, and the
     // floor, not just the installed version, is recorded.
     let line = muse_line(&setup).expect("muse is listed");
-    assert!(line.contains(" v1.5.0 "), "{line}");
+    assert!(line.contains(" 1.5.0 "), "{line}");
     let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
@@ -407,7 +407,7 @@ fn an_unrelated_install_keeps_the_floor() {
     let run = setup.fiber_with_env(&["extension", "install", &gh.opencode_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let line = muse_line(&setup).expect("muse is listed");
-    assert!(line.contains(" v1.5.0 "), "{line}");
+    assert!(line.contains(" 1.5.0 "), "{line}");
     let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");
@@ -455,7 +455,7 @@ fn removing_the_last_dependent_removes_the_floor_with_it() {
                 .stdout
         )
     });
-    assert!(line.contains(" v1.2.0 "), "{line}");
+    assert!(line.contains(" 1.2.0 "), "{line}");
     let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record.get("floor"), None, "{record}");
 }
@@ -470,13 +470,13 @@ fn update_all_stays_within_the_major_a_dependent_accepts() {
     let run = setup.fiber_with_env(&["extension", "install", &gh.needs_muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let line = muse_line(&setup).expect("muse is listed");
-    assert!(line.contains(" v1.2.0 "), "{line}");
+    assert!(line.contains(" 1.2.0 "), "{line}");
     let run = setup.fiber_with_env(&["extension", "update"], &gh.env());
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     // The dependent's 1.x minimum constrains the update to the newest
     // 1.x tag, floored there and still unrequested.
     let line = muse_line(&setup).expect("muse is listed");
-    assert!(line.contains(" v1.5.0 "), "{line}");
+    assert!(line.contains(" 1.5.0 "), "{line}");
     let record = muse_record(&setup, &gh.muse_name);
     assert_eq!(record["floor"], serde_json::json!("v1.5.0"), "{record}");
     assert_eq!(record["requested"], serde_json::json!(false), "{record}");

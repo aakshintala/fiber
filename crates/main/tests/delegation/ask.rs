@@ -1734,7 +1734,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains(&format!("{} v0.2.0 {v2}", gh.muse_name))),
+            .any(|line| line.contains(&format!("{} 0.2.0 {v2}", gh.muse_name))),
         "muse moves to v0.2.0 when update-all moves unrequested extensions: {:?}",
         listed.raw
     );
@@ -1742,7 +1742,7 @@ fn extension_update_all_moves_unrequested_dependencies_and_floors_them() {
         listed
             .raw
             .iter()
-            .any(|line| line.contains(&gh.needs_muse_name) && line.contains("v1.0.1")),
+            .any(|line| line.contains(&gh.needs_muse_name) && line.contains("1.0.1")),
         "{:?}",
         listed.raw
     );
@@ -1943,7 +1943,7 @@ fn install_by_short_name_fetches_from_git_headless_and_list_shows_the_commit() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.stderr, format!("fiber: installed {MUSE}\n"));
     let listed = setup.fiber_with_env(&["extension", "list"], &[]);
-    assert_eq!(listed.raw, [format!("{MUSE} v0.1.0 {commit}")]);
+    assert_eq!(listed.raw, [format!("{MUSE} 0.1.0 {commit}")]);
     assert!(
         setup
             .home()
@@ -1982,7 +1982,7 @@ fn an_install_ignores_a_redirected_git_dir() {
             .is_file()
     );
     let listed = setup.fiber_with_env(&["extension", "list"], &[]);
-    assert_eq!(listed.raw, [format!("{MUSE} v1.0.0 {commit}")]);
+    assert_eq!(listed.raw, [format!("{MUSE} 1.0.0 {commit}")]);
     assert_eq!(
         git(setup.deadline, &decoy, &["rev-parse", "HEAD"]),
         decoy_head
@@ -1998,7 +1998,7 @@ fn install_by_name_in_a_terminal_shows_the_version_asks_and_can_show_the_source(
     let declined = setup.fiber_typing_env(&["extension", "install", "muse"], "n\n", &gh.env());
     assert_eq!(declined.code, Some(1), "stderr: {}", declined.stderr);
     assert!(
-        declined.stderr.contains("Version v0.1.0\n"),
+        declined.stderr.contains("Version 0.1.0\n"),
         "{}",
         declined.stderr
     );
@@ -2024,10 +2024,10 @@ fn update_moves_to_the_newest_tag_and_a_terminal_shows_what_changed() {
     assert_eq!(declined.code, Some(1), "stderr: {}", declined.stderr);
     assert!(declined.stderr.contains("Update "), "{}", declined.stderr);
     assert!(declined.stderr.contains("NOTES.md"), "{}", declined.stderr);
-    assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains("v0.1.0"));
+    assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains(" 0.1.0 "));
     let run = setup.fiber_with_env(&["extension", "update", &gh.muse_name], &gh.env());
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains(" v0.2.0 "));
+    assert!(setup.fiber_with_env(&["extension", "list"], &[]).raw[0].contains(" 0.2.0 "));
 }
 
 #[test]
