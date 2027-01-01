@@ -3077,7 +3077,9 @@ fn hub_code(payload: &Map<String, Value>) -> ErrorCode {
 
 /// Whether a session line is the reviewer blocking a call: its deny, or an
 /// escalation to the person whose cause is a block (`docs/events.md`,
-/// `permission_requested`), except a failure for want of a reviewer model.
+/// `permission_requested`). A failed review has no verdict, so
+/// `reviewer_failed` is not one (`docs/permissions.md`, "What happens on a
+/// block").
 fn is_block(envelope: &Envelope) -> bool {
     let payload = &envelope.payload;
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
@@ -3087,21 +3089,11 @@ fn is_block(envelope: &Envelope) -> bool {
                 word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
             }
             ApprovalKind::PermissionRequested => {
-                let escalation = payload.get("escalation");
-                let cause = escalation
+                let cause = payload
+                    .get("escalation")
                     .and_then(|escalation| escalation.get("cause"))
                     .and_then(Value::as_str);
-                // With no reviewer model no reviewer ran, so nothing was
-                // blocked: the `no_model` notice already says what to set.
-                let no_model = escalation
-                    .and_then(|escalation| escalation.get("error"))
-                    .and_then(Value::as_object)
-                    .map(hub_code)
-                    == Some(ErrorCode::NoModel);
-                matches!(
-                    cause,
-                    Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
-                ) && !no_model
+                matches!(cause, Some("consecutive_blocks" | "session_blocks"))
             }
         },
         Section::ProcessBoundary(_)

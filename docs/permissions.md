@@ -866,9 +866,9 @@ lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
 of the notes are empty, the terminal shows one notice naming the command.
-A call escalated because no reviewer model is set (`no_model`) does not raise
-this notice; where no answer is possible it is a block like any other
-escalation ("Headless").
+A call escalated because the review failed (`reviewer_failed`, including no
+reviewer model set, `no_model`) does not raise this notice: nobody judged the
+call ("What happens on a block").
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
