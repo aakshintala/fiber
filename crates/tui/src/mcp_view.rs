@@ -188,12 +188,16 @@ impl Mcp {
         }
         let top = drawn.list.top();
         let page = shown.saturating_sub(1).max(1);
-        let next = match key {
-            Key::Up if top > start => top - 1,
-            Key::PageUp if top > start => top.saturating_sub(page).max(start),
-            Key::Down if top + shown < end => top + 1,
-            Key::PageDown if top + shown < end => (top + page).min(end - shown),
-            _ => return false,
+        let next = if *key == Key::Up && top > start {
+            top - 1
+        } else if *key == Key::PageUp && top > start {
+            top.saturating_sub(page).max(start)
+        } else if *key == Key::Down && top + shown < end {
+            top + 1
+        } else if *key == Key::PageDown && top + shown < end {
+            (top + page).min(end - shown)
+        } else {
+            return false;
         };
         self.list.set_line_window(self.list.selected(), next);
         true
