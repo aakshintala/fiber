@@ -385,6 +385,8 @@ fiber.provider("codex", {
           protocol = "openai-responses",
           base_url = "https://chatgpt.com/backend-api/codex",
           subscription = true,
+          web_search = "web_search",
+          extra_body = { include = { "reasoning.encrypted_content", "web_search_call.action.sources" } },
           compat = { store = false, cache_key_header = "session_id" },
         }
       end

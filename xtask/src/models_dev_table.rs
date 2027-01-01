@@ -355,7 +355,7 @@ const CODEX: Package = Package {
         "gpt-6.3-astra",
     ],
     protocol_overrides: &[],
-    every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"subscription":true}"#,
+    every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"subscription":true,"web_search":"web_search"}"#,
     by_protocol: &[],
     by_model: &[
         // openai/codex@f8cc658d4616, codex-rs/models-manager/models.json.
