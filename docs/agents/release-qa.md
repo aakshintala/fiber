@@ -87,6 +87,8 @@ so one tester does it before anything else:
 5. Repeat the candidate install (or the nightly update for a nightly pass).
    Session logs must keep their prefixes, and the installed version and commit
    must stay the same. The repeated nightly update must change nothing and exit 0.
+   "Nothing" means content: it prints `updated` for every extension and
+   rewrites the files with the same content.
 
 ## Installing a candidate
 

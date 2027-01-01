@@ -1346,7 +1346,8 @@ declares no `off`. A
 budget-tier model sends the level as
 `thinking: {type: "enabled", budget_tokens}` with no `output_config`:
 `minimal` sends 1024, `low` 2048, `medium` 8192, and `high`, `xhigh` and
-`max` 16384. The budget is measured against the sent `max_tokens`: with
+`max` 16384. `off` sends no `thinking` key at all, which is what such a model,
+for example `claude-haiku-4-5`, receives. The budget is measured against the sent `max_tokens`: with
 none, the level's budget is sent; at or below 1024, no `thinking` key is
 sent; otherwise the budget is capped so at least 1024 tokens stay for the
 reply, and is never below 1024.
