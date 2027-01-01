@@ -57,7 +57,9 @@ delete its key from the file of the layer that sets it (`config.json`,
 `.fiber/config.json` or `projects/<key>/config.json`). The layers below it then
 decide, and with none setting it, the built-in default applies.
 
-Objects merge key by key, so a layer changes only the keys it names. Any other
+Objects merge key by key, so a layer changes only the keys it names, though a
+file that names a role's `credential` must name its `model` too (`roles."<name>"`
+under "Keys"). Any other
 value, a list included, replaces the one below it. Each entry under a provider's
 `credentials` replaces the one below it as a whole: it does not merge key by key.
 Two values do not replace. `reviewer.context`: the reviewer reads the global
@@ -147,7 +149,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `model_lists.refresh_after` | `"24h"` | no | How old a provider's cached model list must be before Fiber refreshes it in the background, as a duration such as `"7d"`. The model picker's refresh button ignores it (`docs/model-routing.md`, "Model discovery"). |
 | `model_lists.models_dev` | `true` | no | Whether Fiber fetches models.dev's catalog to fill in model details, under the same age rule as `model_lists.refresh_after`; `false` keeps the details Fiber shipped with (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them"). |
 | `scoped_models` | none | yes | A list of model references the model picker shows; none means every installed model (`docs/tui.md`, "Swapped views"). |
-| `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
+| `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). The object needs `model` in the same file as `credential`: a `model` set in another layer does not count, so `fiber config set` refuses the `credential`, and a file written that way by hand is `config_invalid`. A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
 | `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it, `fiber config set hub.port null` removes it, and `fiber hub uninstall` clears it (`docs/invocation.md`, "The hub"). |
 | `hub.allowed_origins` | `[]` | no | The web page origins, such as `"https://fiber.example.ts.net"`, whose websockets the hub accepts (`docs/invocation.md`, "Remote clients"). |
 | `hub.idle_exit_ms` | 1800000 (30 minutes) | no | How long a hub a client started stays running with no client connected, the same default as `session.idle_exit_ms`; an installed hub never exits for being idle (`docs/invocation.md`, "The hub"). |
@@ -442,7 +444,7 @@ when (`docs/tui.md`, "Swapped views"):
 - `hub.port`, `hub.allowed_origins` and `hub.idle_exit_ms` when the hub starts again
 - `hub.default` and `hubs.*` at a client's next connection: the next `fiber` command, or the terminal's next start
 - `diagnostics.level` when each Fiber process starts again
-- `model`, `thinking`, `models."<provider/model>".thinking`, `providers."<name>".credential`, `providers."<name>".credentials` and `providers.databricks.request_tags` for sessions started after the write: a running session changes model, thinking level or credential only through a switch (`docs/model-routing.md`), never on `reload`
+- `model`, `thinking`, `models."<provider/model>".thinking`, `providers."<name>".credential`, `providers."<name>".credentials` and `providers.databricks.request_tags` and `instructions.global` for sessions started after the write: a running session changes model, thinking level or credential only through a switch (`docs/model-routing.md`), never on `reload`
 - `skills.disabled` at the next turn start
 - every other key on `/reload`, with the one prompt-cache miss it costs
 

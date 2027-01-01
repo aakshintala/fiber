@@ -69,9 +69,9 @@ pub enum ConfigError {
         /// Why, never a value.
         why: &'static str,
     },
-    /// A role's `credential` written before the role has a `model`: a role
-    /// object needs `model`, so the model comes first.
-    #[error("`{key}` cannot be set in {}: set `{role}.model` first.", file.display())]
+    /// A role's `credential` written to a file whose role has no `model`: a
+    /// file's role object needs its own `model`, whatever other layers set.
+    #[error("`{key}` cannot be set in {}: set `{role}.model` in the same file first.", file.display())]
     RoleNeedsModel {
         /// The key as typed.
         key: String,

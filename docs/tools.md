@@ -2005,7 +2005,9 @@ one of these happens:
 - a `delegate_models` call
 - a keypress, or the terminal regaining focus
 
-`/quota` always fetches. Nothing refetches on a timer, so an idle Fiber does
+`/quota` always fetches. It first loads the labels that gained a key since the
+loader ran, such as one added by `fiber login` during the session, starting
+their provider as the loader does. Nothing refetches on a timer, so an idle Fiber does
 no work, and a person returning to the terminal gets a fresh figure on focus.
 A fetch times out after 8 seconds. A failure is reported as `unreachable`,
 never as an error. If the loader has not checked every provider within 30
