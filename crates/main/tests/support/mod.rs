@@ -377,18 +377,18 @@ impl Drop for Setup {
                 }
             }
         }
-        stop_untracked_hubs(&self.home(), &self.hub_socket());
+        if std::thread::panicking() {
+            stop_untracked_hubs(&self.home());
+        }
     }
 }
 
 /// Kills a hub of `home` that a client under test started, which no hub slot
 /// holds: a test that fails before its `fiber stop` would otherwise leave it
-/// running. Listing processes is costly, so a passing test lists only when a
-/// hub still answers; a failing one always does, for a hub not yet listening.
-fn stop_untracked_hubs(home: &Path, socket: &Path) {
-    if !std::thread::panicking() && UnixStream::connect(socket).is_err() {
-        return;
-    }
+/// running. It matches by process, so it also finds a hub not yet listening.
+/// A passing test keeps its hubs for the temp dir's own check, which fails
+/// the test that leaves one.
+fn stop_untracked_hubs(home: &Path) {
     let home = home.to_string_lossy().into_owned();
     // A failed listing must not replace the test's own panic.
     let cleanup = std::panic::catch_unwind(|| {
