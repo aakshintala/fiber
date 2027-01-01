@@ -35,6 +35,9 @@ work from the code and the failed check's log, quote its failing assertion,
 and let the check step prove the fix. If neither settles a cause, say what
 evidence would. See `docs/testing/running.md`.
 
+Delete only the temp folders your own run made, by their exact paths; never a
+glob or a prefix in a shared temp folder.
+
 Area docs and `GLOSSARY.md` describe only Fiber. What other tools do, and
 measurements of how the owner works, are evidence: they live in
 `research/<topic>/` or an ADR, and the doc points at them in one line where
