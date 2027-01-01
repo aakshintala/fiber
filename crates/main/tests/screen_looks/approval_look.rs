@@ -371,12 +371,8 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
     }
     let facts = row_with(&grid, "the reviewer failed");
     assert!(
-        grid.rows[usize::from(facts)].contains("the reviewer failed: "),
-        "{}",
-        grid.contents
-    );
-    assert!(
-        grid.contents.contains("not reachable from this machine"),
+        grid.rows[usize::from(facts)]
+            .contains("the reviewer failed: The reviewer model is not reachable"),
         "{}",
         grid.contents
     );
