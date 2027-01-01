@@ -336,7 +336,9 @@ fn install_release_checked(
     // directory an older install used is stale. A stale directory that
     // cannot be removed fails the install, so success leaves one
     // directory.
+    let swapping = crate::installed::swap_lock(&config::extensions_dir(home))?;
     remove_stale_dirs(home, &members)?;
+    drop(swapping);
     names.sort();
     Ok(names)
 }

@@ -414,6 +414,7 @@ impl Switching {
         route: &r#loop::ReloadRoute,
         config: &Config,
         here: &crate::Here,
+        loader: &Loader,
     ) -> (
         Result<r#loop::Reviewer, Failure>,
         Option<contract::diag::Observe>,
@@ -433,7 +434,7 @@ impl Switching {
                         None
                     },
                 );
-                let got = self.read(want)?;
+                let got = self.read(want, loader)?;
                 let answer = (got.label.clone(), got.access.clone());
                 files.extend(got.file.clone());
                 if !own {
@@ -467,6 +468,58 @@ impl Switching {
         }
     }
 
+    /// The session's connection again, when its provider is registered by an
+    /// extension that `loader` holds and the session loaded no Lua provider
+    /// for it: the connection it has signs nothing. `None` otherwise. The
+    /// returned closure keeps the provider and its label once installed.
+    pub(crate) fn reconnect(
+        self: &Arc<Self>,
+        route: &r#loop::ReloadRoute,
+        here: &crate::Here,
+        loader: &Loader,
+    ) -> Result<Option<(r#loop::Connection, Applied)>, Failure> {
+        let resolved = self.resolved(&route.model)?;
+        let name = resolved.provider.name.clone();
+        if !loader.owners.contains_key(&name) || support::lock(&self.loaded).contains_key(&name) {
+            return Ok(None);
+        }
+        let want = self.want(&name, route.credential.as_deref());
+        let reader = Arc::clone(self);
+        let from = loader.clone();
+        let got: Result<Got, Failure> = self
+            .reads
+            .run("credential read", move || reader.read(want, &from))?;
+        let got = got?;
+        let key = got.access.key.clone();
+        let signer = got.access.signer.clone();
+        let lua = got.access.lua.as_ref().map(|lua| (lua, got.label.as_str()));
+        let (provider, observe) = match &self.diag {
+            Some(diag) => crate::connect_observed(
+                resolved,
+                key,
+                signer,
+                lua,
+                here,
+                &crate::parts::diagnostics(diag),
+            )?,
+            None => (crate::connect(resolved, key, signer, lua, here)?, None),
+        };
+        let shared = Arc::clone(self);
+        let keep: Applied = Box::new(move || {
+            if let Some(lua) = got.access.lua {
+                support::lock(&shared.loaded).insert(name.clone(), lua);
+            }
+            shared.repoint(&name, &got.label);
+            let mut remembered = support::lock(&shared.remembered);
+            remembered
+                .keys
+                .entry((name.clone(), got.label.clone()))
+                .or_insert(got.access.key);
+            remembered.selected.insert(name, got.label);
+        });
+        Ok(Some((r#loop::Connection { provider, observe }, keep)))
+    }
+
     /// Moves `provider` to `label`: the label the last applied switch
     /// landed on, read by the next `host.model` reach. Runs on apply only,
     /// never in `prepare`'s publish, so a rejected, failed or
@@ -494,9 +547,9 @@ impl Switching {
             let label = support::lock(&shared.current).get(&name).cloned();
             let want = shared.want(&name, label.as_deref());
             let reader = Arc::clone(&shared);
-            let read: Result<Got, Failure> = shared
-                .reads
-                .run("credential read", move || reader.read(want))?;
+            let read: Result<Got, Failure> = shared.reads.run("credential read", move || {
+                reader.read(want, &reader.loader())
+            })?;
             let got = read?;
             let loader = shared.loader();
             let here = crate::Here {
@@ -585,7 +638,7 @@ impl Switching {
     /// reads its key unless one was read before, and builds its signer. A
     /// scripted provider reads nothing. Writes neither the keys nor the
     /// loaded providers.
-    fn read(&self, want: Want) -> Result<Got, Failure> {
+    fn read(&self, want: Want, loader: &Loader) -> Result<Got, Failure> {
         let data = self.registry.get(&want.name).ok_or_else(|| {
             doors::failure(
                 ErrorCode::InvalidArguments,
@@ -593,13 +646,12 @@ impl Switching {
             )
         })?;
         let mut file = None;
-        let loader = self.loader();
         let access = crate::scripted::access(data, || {
             let lua = match (want.lua, loader.owners.get(&want.name)) {
                 (Some(lua), _) => Some(lua),
                 (None, Some(extension)) => Some(
                     self.started
-                        .start(&loader, &self.startup_config, &want.name, extension)
+                        .start(loader, &self.startup_config, &want.name, extension)
                         .map_err(|e| crate::failed(e.code(), e))?,
                 ),
                 (None, None) => None,
@@ -757,8 +809,9 @@ pub(crate) fn prepare(
     let read: Read = switching
         .reads
         .run("credential read", move || {
-            let got = shared.read(session_want)?;
-            Ok((got, judge_want.map(|want| shared.read(want))))
+            let loader = shared.loader();
+            let got = shared.read(session_want, &loader)?;
+            Ok((got, judge_want.map(|want| shared.read(want, &loader))))
         })
         .map_err(rejection)?;
     let (got, judge_got) = read.map_err(rejection)?;

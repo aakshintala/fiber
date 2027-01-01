@@ -1718,6 +1718,8 @@ The `reload` driver command (`docs/invocation.md`) reloads extensions. It is how
 a running session picks up an installed or updated extension. Each reloaded
 Lua extension with `init.lua` runs it again in a new VM before the new tool set is
 declared, except a lazy extension that never started, which stays unstarted. It is handed its current state again, as it stands in the session.
+When the session's model is on a provider whose extension the session had not
+loaded, the reload connects again, so the next request is signed by it.
 
 ## When an extension misbehaves
 
@@ -1996,6 +1998,12 @@ A fetch that fails, because git or the network failed, stops the install with
 
 Installed extensions live in [Fiber home](state.md), one directory each, at
 `extensions/<name>/`.
+
+**A session can start during an install.** A session start or reload waits up to
+two seconds for a running `install`, `update`, `remove` or `fiber update`, then
+reads what is installed anyway, since that operation may be fetching or waiting
+for an answer. It loads the old extensions or the new ones, never none:
+a directory is not renamed or deleted while a session is reading it, so the operation waits for a session that is loading.
 
 **A damaged extension does not block the others.** Each extension's directory
 holds an install record, `.fiber.json`, which says what was installed and from

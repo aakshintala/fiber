@@ -272,6 +272,7 @@ fn prepared() -> ReloadPrepared {
         },
         extension_failures: Vec::new(),
         hooks: None,
+        connection: None,
         reviewer: Err(Failure {
             code: ErrorCode::NoModel,
             message: "new reviewer failure".into(),
@@ -569,6 +570,24 @@ fn failed_preamble_append_ends_after_the_reload_ack_is_accepted() {
         kinds(&w.looped),
         ["session_started", "reloaded", "extensions_loaded"].map(EventKind::from_name)
     );
+}
+
+#[test]
+fn a_reload_with_a_connection_sends_later_requests_through_it() {
+    let mut w = world();
+    let restored = Arc::clone(&world().looped.provider);
+    let next = Arc::clone(&restored);
+    w.looped = w.looped.reloader(Arc::new(move |_| {
+        let mut ready = prepared();
+        ready.connection = Some(crate::reload::Connection {
+            provider: Arc::clone(&next),
+            observe: None,
+        });
+        Ok(ready)
+    }));
+    let (ack, _rx) = ack();
+    w.looped.take_reload(ack).unwrap();
+    assert!(Arc::ptr_eq(&w.looped.provider, &restored));
 }
 
 #[test]

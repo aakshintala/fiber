@@ -361,7 +361,8 @@ curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install
    first-party extension in place in Fiber home by extracting beside and
    renaming, as `fiber update` does. It takes the extensions lock, and records
    each extension at the release's version and the commit the binary was built
-   from.
+   from. A session that starts meanwhile loads the old or the new extensions
+   (`docs/extensions.md`, "Installing").
 7. runs `fiber setup` (`docs/invocation.md`, "Commands and flags"), which asks the
    rest: providers, import, default model, completions and the hub.
 

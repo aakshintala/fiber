@@ -1362,6 +1362,7 @@ fn a_hook_approved_in_the_offer_handles_messages_without_reload() {
                         },
                         extension_failures: Vec::new(),
                         hooks: Some(installed_hooks.clone()),
+                        connection: None,
                         reviewer: Err(Failure {
                             code: ErrorCode::NoModel,
                             message: "no reviewer".into(),
