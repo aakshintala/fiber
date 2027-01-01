@@ -3078,13 +3078,16 @@ fn hub_code(payload: &Map<String, Value>) -> ErrorCode {
 /// Whether a session line is the reviewer blocking a call: its deny, or an
 /// escalation to the person whose cause is a block (`docs/events.md`,
 /// `permission_requested`), except a failure for want of a reviewer model.
+/// A deny from a failed review judged nothing, so it is no block.
 fn is_block(envelope: &Envelope) -> bool {
     let payload = &envelope.payload;
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
     match envelope.kind().section() {
         Section::Approval(kind) => match kind {
             ApprovalKind::PermissionResolved => {
-                word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
+                word("decided_by") == Some("reviewer")
+                    && word("decision") == Some("deny")
+                    && payload.get("review_failed").and_then(Value::as_bool) != Some(true)
             }
             ApprovalKind::PermissionRequested => {
                 let escalation = payload.get("escalation");

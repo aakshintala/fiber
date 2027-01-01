@@ -4060,6 +4060,7 @@ fn reviewer_denied_carrying() -> Event {
                 confined: false,
             },
             always_reviewed: false,
+            review_failed: false,
             arguments: None,
             changed_by: None,
         }),

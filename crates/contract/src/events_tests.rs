@@ -1041,7 +1041,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({"decision": "deny", "decided_by": "reviewer",
             "reason": "no", "reviewer": {"model": "p/m", "stage": 1},
             "effects": ["executes"], "reversible": false,
-            "confined": true}),
+            "confined": true, "review_failed": true}),
         ),
         (
             "interaction_requested",

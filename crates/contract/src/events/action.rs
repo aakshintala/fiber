@@ -616,6 +616,9 @@ pub struct ReviewedCall {
     /// True when the tool declared the call always reviewed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_reviewed: bool,
+    /// True on a denial where the review failed, so nothing judged the call.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub review_failed: bool,
     /// The arguments the reviewer judged, when a `before_tool` hook rewrote them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Map<String, Value>>,

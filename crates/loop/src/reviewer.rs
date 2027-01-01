@@ -1598,7 +1598,10 @@ impl Loop {
             Some(permission_reason.clone()),
             reviewer,
         );
-        line.call = Some(reviewed_call(under));
+        line.call = Some(ReviewedCall {
+            review_failed: matches!(refusal, Refusal::FailedReview { .. }),
+            ..reviewed_call(under)
+        });
         self.append(&Event::PermissionResolved(line), under.turn, Some(under.id))?;
         self.check_block_end();
         Ok(refused(refusal, &permission_reason))
@@ -2015,6 +2018,7 @@ fn reviewed_call(under: &UnderReview<'_>) -> ReviewedCall {
     ReviewedCall {
         declared: under.prepared.effects.declared.clone(),
         always_reviewed: under.prepared.effects.always_reviewed,
+        review_failed: false,
         arguments,
         changed_by,
     }

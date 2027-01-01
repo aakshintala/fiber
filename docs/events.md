@@ -884,6 +884,7 @@ Durable. The envelope's `action_id` is the tool call.
 | `hosts` | array of strings | no | on an `allow` decided by `person` or `reviewer`, the hosts the allowed call declared, which become known in the session (`docs/tools.md`, "Web fetch and web search", "Effects") |
 | `always_reviewed` | boolean | no | as in "Declared effects", with the keys above |
 | `confined` | boolean | no | as in "Declared effects", with the keys above |
+| `review_failed` | boolean | no | `true` on a `deny` with no `request_id` where the review failed, so nothing judged the call; absent otherwise |
 | `arguments` | object | no | the arguments the reviewer judged, when a `before_tool` hook rewrote them, with the keys above |
 | `changed_by` | `changed_by` | no | with `arguments`, with the keys above |
 

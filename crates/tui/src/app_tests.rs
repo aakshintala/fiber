@@ -2844,6 +2844,21 @@ fn first_block_notice_only_a_reviewer_deny_shows() {
 }
 
 #[test]
+fn first_block_notice_a_failed_review_deny_stays_silent() {
+    let (mut app, _) = notice_app();
+    app.on_line(session_line(
+        S_A,
+        "permission_resolved",
+        serde_json::json!({"decision": "deny", "decided_by": "reviewer", "review_failed": true}),
+        Some("a_1"),
+    ));
+    assert_eq!(app.notice(), None, "nothing was judged");
+    // A later real block still raises it.
+    app.on_line(notice_verdict("reviewer", "deny"));
+    assert_eq!(app.notice(), Some(super::FIRST_BLOCK_NOTICE));
+}
+
+#[test]
 fn first_block_notice_opening_fold_replay_marks_nothing() {
     let (mut app, _) = notice_app();
     app.passes.push((
