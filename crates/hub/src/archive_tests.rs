@@ -809,6 +809,30 @@ fn recent_listing_defers_a_held_lock_without_archiving_it() {
     assert_eq!(archived_lines(&temp.log_text(23)).len(), 0);
 }
 
+// A resumed session can send a client its status before the feed has it.
+// `docs/invocation.md`, "What the hub speaks": `recent` lists exited
+// sessions.
+#[test]
+fn recent_listing_leaves_out_a_resumed_session_the_feed_has_not_seen() {
+    let temp = Temp::new();
+    let hub = temp.hub();
+    // 23 is resumed; 24 has exited and its process still holds the socket.
+    let workspace = temp.dir.to_str().unwrap().to_owned();
+    temp.logged_for_workspace(23, &["fiber_exited", "fiber_started"], &workspace);
+    temp.logged_for_workspace(24, &["fiber_exited"], &workspace);
+    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    for n in [23, 24] {
+        temp.indexed(n, &workspace, None);
+        fs::write(temp.dir.join("run").join(testkit::id(n)), "").unwrap();
+    }
+
+    let answer = feed::recent_for_hub(&hub, &args(serde_json::json!({})))
+        .unwrap()
+        .unwrap();
+    assert_eq!(answer["total"], 1);
+    assert_eq!(answer["sessions"][0]["session_id"], testkit::id(24));
+}
+
 #[test]
 fn recent_listing_repairs_a_marker_without_an_archived_row() {
     let temp = Temp::new();
