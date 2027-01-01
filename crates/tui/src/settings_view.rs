@@ -319,7 +319,8 @@ pub(crate) enum Applies {
     HubStart,
     /// When each Fiber process starts again.
     ProcessStart,
-    /// Route settings apply only to sessions started after the write.
+    /// Route settings and `instructions.global` apply only to sessions
+    /// started after the write.
     NewSessions,
     /// At the next turn start.
     NextTurn,
@@ -341,6 +342,7 @@ pub(crate) fn applies(key: &str) -> Applies {
         Applies::ProcessStart
     } else if key == "model"
         || key == "thinking"
+        || key == "instructions.global"
         || matches!(
             key.split('.').collect::<Vec<_>>().as_slice(),
             ["models", _, .., "thinking"]
