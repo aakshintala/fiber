@@ -468,7 +468,8 @@ it is missed.
   them (`scripts/partition-results`). It fails, naming each reason, when a
   partition is missing, unfinished or failed, when a test ran in two
   partitions, when the partitions disagree about the selected total, or when
-  the tests they ran do not add up to it. It prints how many tests ran.
+  the tests they ran do not add up to it. It prints how many tests ran, and
+  names each failed test's classname and name on stderr.
 
 The merge writes to `DIR` what the steps after a whole run read:
 

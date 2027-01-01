@@ -18,7 +18,8 @@
 #   head-failures.txt        the failed tests' nextest ids, one per line
 #
 # It exits 1, naming each reason, when a partition is missing, unfinished or
-# failed, or when the tests run are not exactly the tests selected.
+# failed, or when the tests run are not exactly the tests selected. It names
+# each failed test on stderr.
 # head-failures.txt can excuse a failed run whose tests also fail at the base,
 # so it is written only when those tests are the whole failure: not when the
 # partitions do not add up, nor when one failed its leak scan, nor when one
@@ -162,6 +163,8 @@ if not gaps and not unexplained:
     (out / "head-failures.txt").write_text("".join(f"{test}\n" for test in sorted(failed)))
 for reason in gaps + failures:
     print(f"scripts/partition-results: {reason}", file=sys.stderr)
+for test in sorted(failed):
+    print(f"scripts/partition-results: failed test: {test}", file=sys.stderr)
 print(f"tests run: {len(seen)} under nextest, from {len(records)} partitions")
 sys.exit(1 if gaps or failures else 0)
 PYEOF
