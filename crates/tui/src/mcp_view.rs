@@ -147,6 +147,10 @@ impl Mcp {
             return self.enter();
         }
         let shown = self.shown(ctx.width, ctx.height);
+        if self.scroll_within(key, ctx.width, ctx.height) {
+            self.said.clear();
+            return Act::Stay;
+        }
         let top = self.list.top();
         // `List` moves the selection over logical rows and scrolls in
         // them too: its scroll is put back, and the window is settled in
@@ -155,9 +159,54 @@ impl Mcp {
         self.list.set_line_window(self.list.selected(), top);
         if moved {
             self.settle(ctx.width, ctx.height, true);
+            if matches!(key, Key::Up | Key::PageUp) {
+                self.show_end(ctx.width, ctx.height);
+            }
             self.said.clear();
         }
         Act::Stay
+    }
+
+    /// Whether logical row `at` is a failed server's sentence, which the
+    /// keyboard reads line by line when it is taller than the window.
+    fn reads_by_line(&self, at: usize) -> bool {
+        self.servers
+            .get(at)
+            .is_some_and(|row| row.approved && row.state == McpServerState::Failed)
+    }
+
+    /// Scrolls inside a selected failed row taller than the window: ↑ and ↓ by one
+    /// display line, PageUp and PageDown by the window less one, as far as
+    /// the row's first and last lines. Whether it scrolled; at either end
+    /// the key is left to move the selection.
+    fn scroll_within(&mut self, key: &Key, columns: usize, height: usize) -> bool {
+        let drawn = self.frame(columns, height);
+        let shown = rows_height(&drawn, height);
+        let (start, end) = self.lines(columns).span(self.list.selected());
+        if !self.reads_by_line(self.list.selected()) || shown == 0 || end - start <= shown {
+            return false;
+        }
+        let top = drawn.list.top();
+        let page = shown.saturating_sub(1).max(1);
+        let next = match key {
+            Key::Up if top > start => top - 1,
+            Key::PageUp if top > start => top.saturating_sub(page).max(start),
+            Key::Down if top + shown < end => top + 1,
+            Key::PageDown if top + shown < end => (top + page).min(end - shown),
+            _ => return false,
+        };
+        self.list.set_line_window(self.list.selected(), next);
+        true
+    }
+
+    /// Shows the last lines of a selected failed row taller than the window: a move
+    /// up into it reads on from its end.
+    fn show_end(&mut self, columns: usize, height: usize) {
+        let shown = self.shown(columns, height);
+        let (start, end) = self.lines(columns).span(self.list.selected());
+        if self.reads_by_line(self.list.selected()) && end - start > shown {
+            self.list.set_line_window(self.list.selected(), end - shown);
+        }
     }
 
     /// Shifts the window one wheel step of display lines, keeping the

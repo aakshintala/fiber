@@ -729,3 +729,46 @@ fn the_wheel_scrolls_through_a_long_login_url_keeping_the_row_selected() {
         "the wheel reaches the note after the URL's last line"
     );
 }
+
+#[test]
+fn a_failed_row_taller_than_the_view_scrolls_line_by_line_and_by_page() {
+    let (fake, mut mcp) = opened(&[failed(&"n".repeat(4000)), ready("zeta")]);
+    let context = context(&fake);
+    let all = texts(&mcp);
+    // The failed row's lines come before `zeta` and the note.
+    let row = all.len() - 2;
+    let shown = rows_height(&mcp.frame(WIDTH, HEIGHT), HEIGHT);
+    assert!(row > shown * 2, "the row is taller than two windows");
+    let window = |mcp: &Mcp| {
+        let frame = mcp.frame(WIDTH, HEIGHT);
+        (frame.list.top(), frame.list.selected())
+    };
+    let last = row - shown;
+
+    for top in 1..=last {
+        mcp.key(&Key::Down, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+    // At the row's end ↓ moves on, and ↑ comes back to that end.
+    mcp.key(&Key::Down, &context);
+    assert_eq!(window(&mcp).1, row);
+    mcp.key(&Key::Up, &context);
+    assert_eq!(window(&mcp), (last, 0));
+    for top in (0..last).rev() {
+        mcp.key(&Key::Up, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+
+    let page = shown - 1;
+    let mut top = 0;
+    while top < last {
+        top = (top + page).min(last);
+        mcp.key(&Key::PageDown, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+    while top > 0 {
+        top = top.saturating_sub(page);
+        mcp.key(&Key::PageUp, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+}
