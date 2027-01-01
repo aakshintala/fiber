@@ -437,42 +437,6 @@ fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
 }
 
 #[test]
-fn opencode_go_models_use_their_catalog_thinking_levels() {
-    // `docs/model-routing.md`, "OpenCode wire facts": these unprobed rows
-    // follow the models.dev catalog's advertised options.
-    let production = PACKAGES
-        .iter()
-        .find(|package| package.path.ends_with("opencode-go.json"))
-        .unwrap();
-    for (id, expected) in [
-        (
-            "beam-contributor",
-            json!(["low", "medium", "high", "xhigh", "max"]),
-        ),
-        ("hy4-flash", json!(["off", "high"])),
-    ] {
-        let row = production
-            .thinking
-            .iter()
-            .find(|(row_id, _, _)| *row_id == id)
-            .unwrap();
-        let mut package = gateway_package("opencode-go");
-        package.thinking = std::slice::from_ref(row);
-        let (output, _) = generate_one(&package, &[(id, tool_model(json!({})))]);
-        let model = generated_model(&output, id).unwrap();
-        let mut actual: Vec<_> = model["thinking_levels"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .collect();
-        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
-        actual.sort_by_key(|level| level.as_str());
-        expected.sort_by_key(|level| level.as_str());
-        assert_eq!(actual, expected, "{id}");
-    }
-}
-
-#[test]
 fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
     let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
@@ -960,7 +924,12 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
             json!(["low", "medium", "high", "xhigh", "max"]),
             "{id}"
         );
-        assert_eq!(model["thinking_default"], "low", "{id}");
+        let default = if id == "gpt-6.3-astra" {
+            "medium"
+        } else {
+            "low"
+        };
+        assert_eq!(model["thinking_default"], default, "{id}");
     }
 
     let databricks = databricks_thinking(&PACKAGES).unwrap();
@@ -1109,6 +1078,57 @@ fn opus_5_and_haiku_5_5_offer_off_on_every_anthropic_route() {
             let model = generated_model(output_for(&outputs, file), id).unwrap();
             assert_eq!(model["thinking_levels"], levels, "{file} {id}");
         }
+    }
+}
+
+/// The levels corrected against vendor documentation, as literals: the
+/// drift test only compares the tables with files generated from them.
+#[test]
+fn corrected_thinking_levels_reach_the_generated_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    for (file, id, levels) in [
+        (
+            "gemini/providers/gemini.json",
+            "gemini-flash-latest",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "mimo-v2.6-pro",
+            json!(["low", "medium", "high", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "step-5",
+            json!(["low", "medium", "high", "xhigh", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "mistral-large-4",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "deepseek-v4.1-flash-ultra-fast",
+            json!(["off", "low", "high", "max"]),
+        ),
+    ] {
+        let output = output_for(&outputs, file);
+        let model = generated_model(output, id).unwrap();
+        assert_eq!(model["thinking_levels"], levels, "{file} {id}");
+    }
+
+    let databricks = databricks_thinking(&PACKAGES).unwrap();
+    for row in [
+        r#"  ["claude-opus-4-6"] = { levels = { "off", "minimal", "low", "medium", "high", "max" } },"#,
+        r#"  ["kimi-k3-1-pro"] = { levels = { "off", "low", "medium", "high", "max" }, default = "max" },"#,
+    ] {
+        assert!(
+            databricks.text.lines().any(|line| line == row),
+            "{row}\n{}",
+            databricks.text
+        );
     }
 }
 

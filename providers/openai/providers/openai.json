@@ -843,7 +843,7 @@
       "max_output_tokens": 128000,
       "name": "GPT-6.3 Astra",
       "protocol": "openai-responses",
-      "thinking_default": "low",
+      "thinking_default": "medium",
       "thinking_levels": [
         "low",
         "medium",

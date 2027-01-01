@@ -678,7 +678,6 @@
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
-        "off",
         "low",
         "medium",
         "high",
@@ -935,7 +934,13 @@
       "name": "Step 5",
       "protocol": "openai-completions",
       "subscription": true,
-      "thinking_levels": []
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://opencode.ai/zen/go/v1",

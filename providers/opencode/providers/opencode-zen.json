@@ -631,6 +631,7 @@
       "name": "DeepSeek V4.1 Flash 1214 Ultra Fast",
       "protocol": "openai-completions",
       "thinking_levels": [
+        "off",
         "low",
         "high",
         "max"
@@ -1730,7 +1731,7 @@
       "max_output_tokens": 128000,
       "name": "GPT-6.3 Astra",
       "protocol": "openai-responses",
-      "thinking_default": "low",
+      "thinking_default": "medium",
       "thinking_levels": [
         "low",
         "medium",
@@ -2078,7 +2079,8 @@
       "name": "Mistral Large 4",
       "protocol": "openai-completions",
       "thinking_levels": [
-        "off",
+        "low",
+        "medium",
         "high"
       ]
     },
