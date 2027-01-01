@@ -683,3 +683,16 @@ fn good_front_page_links_build() {
     );
     assert_eq!(code, Some(0), "{text}");
 }
+
+#[test]
+fn a_front_page_commit_after_the_stable_tag_is_published() {
+    let fixture = Fixture::new();
+    fixture.commit_front_page("tagged");
+    fixture.tag("v0.1.0");
+    fixture.commit_text("index.html", "corrected:index.html\n", "correct the page");
+    let out = TempDir::new("xtask-site-out");
+    let out_dir = out.path().join("site");
+    let (code, text) = site_out(&fixture.repo, &out_dir);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(read_site(&out_dir, "index.html"), "corrected:index.html\n");
+}
