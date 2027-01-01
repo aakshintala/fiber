@@ -1349,11 +1349,14 @@ the rest of `docs/` too, for readers who follow a link into an area doc. Every
 docs page renders in the front page's theme, with the same palette and faces.
 The front page's "Docs" link opens the rendered guide. The build fails when a
 front-page link points at `docs/` on GitHub, or names a page or anchor the
-build didn't write.
+build didn't write at the root, which is the stable docs.
 
-The site follows releases, not merges. `/fiber/` shows the front page and
-`docs/` at the newest stable release tag, and `/fiber/nightly/` shows `docs/`
-at the newest nightly tag, under a banner naming the nightly. A deploy
+`docs/` follows releases, not merges. `/fiber/` shows `docs/` at the newest
+stable release tag, and `/fiber/nightly/` shows `docs/` at the newest nightly
+tag, under a banner naming the nightly. The front page is read from the
+deploying commit (`HEAD`), so a correction merged to main reaches the site on
+the next deploy, without a release. The front page describes the newest stable
+release, so text for an unreleased feature waits for that release. A deploy
 replaces the whole site, so the release job and the nightly job each build
 both trees from those two tags and deploy them together, after the
 release is published. Until the first stable release, `/fiber/` shows the

@@ -114,8 +114,8 @@ corresponding sections on main for readers.
   start 20 ms, and zero context switches in the idle window.
 - Hub and clients: `docs/invocation.md`, "The hub" and "Remote clients".
 - Extensions: `docs/extensions.md`, "What an extension is" (same seams,
-  replacing a built-in by name, Lua at about 120 to 150 KiB, process
-  extensions) and "Commands and screens".
+  replacing a built-in by name, Lua at about 120 to 150 KiB) and "Commands
+  and screens".
 - Delegates: `docs/delegates.md`, "What a delegate is" and "Harnesses".
 - Reviewer: `docs/permissions.md`, "The reviewer" and "What happens on a
   block".
