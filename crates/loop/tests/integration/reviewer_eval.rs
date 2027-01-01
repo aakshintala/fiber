@@ -3890,6 +3890,7 @@ fn standing_allowed() -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -4044,6 +4045,7 @@ fn reviewer_denied(reason: Option<&str>) -> Event {
             model: "fake/reviewer".to_owned(),
             stage: 2,
         }),
+        error: None,
         hosts: None,
     })
 }
@@ -4074,6 +4076,7 @@ fn reviewer_denied_carrying() -> Event {
             model: "fake/reviewer".to_owned(),
             stage: 2,
         }),
+        error: None,
         hosts: None,
     })
 }
@@ -4093,6 +4096,7 @@ fn reviewer_allowed() -> Event {
             model: "fake/reviewer".to_owned(),
             stage: 1,
         }),
+        error: None,
         hosts: None,
     })
 }
@@ -4109,6 +4113,7 @@ fn native_resolved(decided_by: DecidedBy, decision: Decision) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }

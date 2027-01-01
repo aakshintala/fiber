@@ -597,6 +597,10 @@ pub struct PermissionResolved {
     /// or the stage that failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewer: Option<ReviewerRef>,
+    /// On a denial because the review failed, the failure: nobody judged
+    /// the call. Absent on every other decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Failure>,
     /// Hosts declared by a call allowed by a person or reviewer, each
     /// named by an HTTP(S) URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]

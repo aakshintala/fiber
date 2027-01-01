@@ -2804,6 +2804,15 @@ fn first_block_notice_a_failed_review_stays_silent() {
         ));
         assert_eq!(app.notice(), None, "{code}: nothing was blocked");
     }
+    // Where no person can answer, the failed review is logged as a deny.
+    app.on_line(session_line(
+        S_A,
+        "permission_resolved",
+        serde_json::json!({"decision": "deny", "decided_by": "reviewer",
+            "error": {"code": "provider_unavailable", "message": "down"}}),
+        Some("a_1"),
+    ));
+    assert_eq!(app.notice(), None, "a headless failure blocked nothing");
     // The silent lines did not use up the session's one notice.
     app.on_line(notice_verdict("reviewer", "deny"));
     assert_eq!(app.notice(), Some(super::FIRST_BLOCK_NOTICE));

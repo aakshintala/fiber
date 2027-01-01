@@ -878,6 +878,7 @@ Durable. The envelope's `action_id` is the tool call.
 | `grant` | object | no | on a person's `allow` that added a session grant: `tool` and `prefix` (strings), the later calls it allows (`docs/permissions.md`, "What a rule matches") |
 | `rule` | object | no | on a person's `allow` that added a standing rule to the project's rules file: `tool` and `prefix` (strings) |
 | `reviewer` | object | no | present whenever `decided_by` is `reviewer`: `model` (string, a model reference) and `stage` (integer, `1` or `2`), the stage that decided or, on a reviewer failure, the stage that failed |
+| `error` | `error` | no | on a `deny` written because the review failed and no person could answer (`reviewer` or `no_reviewer`): the failure. Nobody judged the call, so it is not a block by the reviewer's verdict (`docs/permissions.md`, "What happens on a block") |
 | `effects` | array of strings | no | as in "Declared effects", on a reviewed call's decision that has no `request_id` |
 | `reversible` | boolean | no | as in "Declared effects", with the keys above |
 | `paths` | array of strings | no | as in "Declared effects", with the keys above |

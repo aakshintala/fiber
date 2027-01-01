@@ -3086,7 +3086,11 @@ fn is_block(envelope: &Envelope) -> bool {
     match envelope.kind().section() {
         Section::Approval(kind) => match kind {
             ApprovalKind::PermissionResolved => {
-                word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
+                // A failed review denies with its `error` where no person
+                // can answer.
+                word("decided_by") == Some("reviewer")
+                    && word("decision") == Some("deny")
+                    && !payload.contains_key("error")
             }
             ApprovalKind::PermissionRequested => {
                 let cause = payload
