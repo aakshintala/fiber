@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -816,21 +816,26 @@ fn recent_listing_defers_a_held_lock_without_archiving_it() {
 fn recent_listing_leaves_out_a_resumed_session_the_feed_has_not_seen() {
     let temp = Temp::new();
     let hub = temp.hub();
-    // 23 is resumed; 24 has exited and its process still holds the socket.
+    // 23 is resumed; 24 has exited and its process still holds the socket;
+    // 25 crashed, leaving a socket file nothing accepts on.
     let workspace = temp.dir.to_str().unwrap().to_owned();
     temp.logged_for_workspace(23, &["fiber_exited", "fiber_started"], &workspace);
     temp.logged_for_workspace(24, &["fiber_exited"], &workspace);
+    temp.logged_for_workspace(25, &["fiber_started"], &workspace);
     fs::create_dir_all(temp.dir.join("run")).unwrap();
-    for n in [23, 24] {
+    let [resumed, exiting, crashed] = [23, 24, 25].map(|n| {
         temp.indexed(n, &workspace, None);
-        fs::write(temp.dir.join("run").join(testkit::id(n)), "").unwrap();
-    }
+        UnixListener::bind(temp.dir.join("run").join(testkit::id(n))).unwrap()
+    });
+    drop(crashed);
 
     let answer = feed::recent_for_hub(&hub, &args(serde_json::json!({})))
         .unwrap()
         .unwrap();
-    assert_eq!(answer["total"], 1);
-    assert_eq!(answer["sessions"][0]["session_id"], testkit::id(24));
+    assert_eq!(answer["total"], 2);
+    assert_eq!(answer["sessions"][0]["session_id"], testkit::id(25));
+    assert_eq!(answer["sessions"][1]["session_id"], testkit::id(24));
+    drop((resumed, exiting));
 }
 
 #[test]

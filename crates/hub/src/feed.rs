@@ -71,13 +71,16 @@ pub(crate) fn recent_for_hub(
         .map(|(id, _)| id.clone())
         .collect();
     // A resumed session can send a client its status before the feed has
-    // it: its socket and a log past `fiber_exited` show it running.
+    // it: a log past `fiber_exited` and a socket that accepts show it
+    // running. A crashed session leaves its socket file, which refuses.
     running.extend(
         newest_snapshot
             .iter()
             .map(|row| &row.session_id)
             .filter(|id| {
-                hub.feed.socket(id.as_str()).exists() && !crate::resume::exited(&hub.home, id)
+                hub.feed.socket(id.as_str()).exists()
+                    && !crate::resume::exited(&hub.home, id)
+                    && crate::resume::connect_live(hub, id).is_ok()
             })
             .map(|id| id.as_str().to_owned()),
     );
