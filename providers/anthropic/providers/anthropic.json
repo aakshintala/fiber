@@ -184,6 +184,7 @@
       "name": "Claude Haiku 5.5",
       "protocol": "anthropic-messages",
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",
@@ -305,6 +306,7 @@
       "name": "Claude Opus 5",
       "protocol": "anthropic-messages",
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",

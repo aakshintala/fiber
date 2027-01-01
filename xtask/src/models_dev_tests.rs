@@ -1043,6 +1043,44 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
     );
 }
 
+/// `off` is offered on Claude Opus 5 and Claude Haiku 5.5, which can turn
+/// thinking off. The drift test only compares the tables with files generated
+/// from them, so these are literals.
+#[test]
+fn opus_5_and_haiku_5_5_offer_off_on_every_anthropic_route() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let levels = json!(["off", "low", "medium", "high", "xhigh", "max"]);
+    for (file, ids) in [
+        ("anthropic.json", &["claude-opus-5", "claude-haiku-5-5"][..]),
+        (
+            "opencode-zen.json",
+            &["claude-opus-5", "claude-haiku-5-5"][..],
+        ),
+        ("opencode-go.json", &["claude-haiku-5-5"][..]),
+        (
+            "bedrock.json",
+            &[
+                "au.anthropic.claude-opus-5",
+                "eu.anthropic.claude-opus-5",
+                "global.anthropic.claude-opus-5",
+                "in.anthropic.claude-opus-5",
+                "us.anthropic.claude-opus-5",
+                "au.anthropic.claude-haiku-5-5",
+                "eu.anthropic.claude-haiku-5-5",
+                "global.anthropic.claude-haiku-5-5",
+                "jp.anthropic.claude-haiku-5-5",
+                "us.anthropic.claude-haiku-5-5",
+            ][..],
+        ),
+    ] {
+        for id in ids {
+            let model = generated_model(output_for(&outputs, file), id).unwrap();
+            assert_eq!(model["thinking_levels"], levels, "{file} {id}");
+        }
+    }
+}
+
 /// The levels corrected against vendor documentation, as literals: the
 /// drift test only compares the tables with files generated from them.
 #[test]
@@ -1896,7 +1934,7 @@ fn databricks_thinking_inherits_known_vendor_ids() {
     let output = databricks_thinking(&PACKAGES).unwrap();
     assert!(
         output.text.contains(
-            "  [\"claude-opus-5\"] = { levels = { \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
+            "  [\"claude-opus-5\"] = { levels = { \"off\", \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
         ),
         "{}",
         output.text

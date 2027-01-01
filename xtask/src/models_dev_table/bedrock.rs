@@ -396,7 +396,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "au.anthropic.claude-haiku-5-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -416,7 +416,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "au.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -447,7 +447,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "eu.anthropic.claude-haiku-5-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -472,7 +472,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "eu.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -513,7 +513,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "global.anthropic.claude-haiku-5-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -538,7 +538,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "global.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -578,7 +578,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "in.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -596,7 +596,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "jp.anthropic.claude-haiku-5-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -658,7 +658,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "us.anthropic.claude-haiku-5-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
@@ -683,7 +683,7 @@ pub(super) const BEDROCK: Package = Package {
         ),
         (
             "us.anthropic.claude-opus-5",
-            LOW_MEDIUM_HIGH_XHIGH_MAX,
+            OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
         (
