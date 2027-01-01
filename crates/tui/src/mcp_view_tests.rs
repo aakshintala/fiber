@@ -732,7 +732,12 @@ fn the_wheel_scrolls_through_a_long_login_url_keeping_the_row_selected() {
 
 #[test]
 fn a_failed_row_taller_than_the_view_scrolls_line_by_line_and_by_page() {
-    let (fake, mut mcp) = opened(&[failed(&"n".repeat(4000)), ready("zeta")]);
+    let name = "n".repeat(4000);
+    let mut down = failed(&name);
+    down.reason = format!(
+        "The MCP server '{name}' failed to start: Fiber could not reach the server. Check its `url`."
+    );
+    let (fake, mut mcp) = opened(&[down, ready("zeta")]);
     let context = context(&fake);
     let all = texts(&mcp);
     // The failed row's lines come before `zeta` and the note.
@@ -744,11 +749,30 @@ fn a_failed_row_taller_than_the_view_scrolls_line_by_line_and_by_page() {
         (frame.list.top(), frame.list.selected())
     };
     let last = row - shown;
+    // The text an 80-column screen shows, its lines joined by spaces.
+    let screen = |mcp: &Mcp| {
+        let area = ratatui::layout::Rect::new(0, 0, 80, 22);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        crate::swapped::render(
+            &mcp.frame(WIDTH, HEIGHT),
+            area,
+            &mut buffer,
+            &mut Vec::new(),
+        );
+        let text: String = (0..area.height)
+            .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+            .map(|at| buffer[at].symbol())
+            .collect();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let ending = "Check its `url`.";
+    assert!(!screen(&mcp).contains(ending));
 
     for top in 1..=last {
         mcp.key(&Key::Down, &context);
         assert_eq!(window(&mcp), (top, 0));
     }
+    assert!(screen(&mcp).contains(ending), "{}", screen(&mcp));
     // At the row's end ↓ moves on, and ↑ comes back to that end.
     mcp.key(&Key::Down, &context);
     assert_eq!(window(&mcp).1, row);
