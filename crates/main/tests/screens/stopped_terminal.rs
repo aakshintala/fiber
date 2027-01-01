@@ -512,6 +512,12 @@ fn a_failed_terminal_test_leaves_no_hub_running() {
         let report = Report::new(&setup);
         let _run = terminal(&setup, &report, "the terminal");
         home = setup.home().to_string_lossy().into_owned();
+        // The first frame does not wait for the hub: wait until it listens,
+        // so it cannot bind the socket again after the removal below.
+        let socket = setup.hub_socket();
+        fakes::wait_until("the hub to listen", setup.deadline, move || {
+            UnixStream::connect(&socket).is_ok()
+        });
         assert_eq!(hubs(&home).len(), 1, "the terminal started a hub");
         fs::remove_file(setup.hub_socket()).unwrap();
         panic!("the test fails with its hub running");
