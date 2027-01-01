@@ -350,13 +350,13 @@ impl Mcp {
         frame
     }
 
-    /// One server's display lines: its name, layer and state, with the
-    /// login wait and its URL while one is in flight. The URL is cut to
-    /// the frame's body at `columns`; when the cut leaves part of it out,
-    /// the whole URL wraps beneath the row at the same width, so the
-    /// screen and a copy give all of it. A repository's server nobody
-    /// approved never starts: its row says so, and Enter gives the
-    /// `fiber approve` advice.
+    /// One server's display lines: its name, layer and state. A failed
+    /// row too wide for the body wraps, so its whole reason shows. A login
+    /// wait shows with its URL, cut to the frame's body at `columns`; when
+    /// the cut leaves part of it out, the whole URL wraps beneath the row
+    /// at the same width, so the screen and a copy give all of it. A
+    /// repository's server nobody approved never starts: its row says so,
+    /// and Enter gives the `fiber approve` advice.
     fn server_lines(&self, row: &McpServerRow, columns: usize) -> Vec<Line> {
         if !row.approved {
             return vec![(
@@ -421,6 +421,9 @@ impl Mcp {
             }
             text.push_str(&shown);
         }
+        if row.state == McpServerState::Failed && width(&text) > body {
+            return wrapped(&text, body, ink);
+        }
         let mut lines = vec![(vec![(text, None, ink)], Join::Break)];
         lines.extend(
             under
@@ -448,6 +451,20 @@ impl Mcp {
         lines.joins.push(Join::Break);
         lines
     }
+}
+
+/// A row's `text`, indented two columns, wrapped to `body` columns. Only
+/// the first line is indented: an indent on a later line would land in a
+/// copy of the sentence.
+fn wrapped(text: &str, body: usize, ink: Ink) -> Vec<Line> {
+    wrap_joined(text.trim_start(), body.saturating_sub(2))
+        .into_iter()
+        .enumerate()
+        .map(|(at, (line, join))| {
+            let line = if at == 0 { format!("  {line}") } else { line };
+            (vec![(line, None, ink)], join)
+        })
+        .collect()
 }
 
 /// The display lines of `/mcp`, and where each logical row starts among

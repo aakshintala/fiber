@@ -160,12 +160,13 @@ fn a_name_exactly_the_column_wide_is_not_cut() {
 fn rows_show_name_layer_state_and_count() {
     let (_fake, mcp) = opened(&[ready("linear"), failed("down"), needs_login("remote")]);
     assert_eq!(
-        texts(&mcp)[..3],
+        texts(&mcp)[..4],
         [
             format!(
-                "  {} · project · failed · The MCP server 'down' failed to start: refused.",
+                "  {} · project · failed · The MCP server 'down' failed to",
                 fit_name("down")
             ),
+            "start: refused.".to_owned(),
             format!("  {} · global · ready · 3 tools", fit_name("linear")),
             format!("  {} · global · needs-login", fit_name("remote")),
         ]
@@ -191,10 +192,11 @@ fn states_keep_their_colours_and_the_note_is_dim() {
         failed("down"),
         needs_login("remote"),
     ]);
-    // Sorted: down, new, remote, up, then the note.
+    // Sorted: down (two lines), new, remote, up, then the note.
     assert_eq!(
         inks(&mcp),
         [
+            Ink::Role(Role::Error),
             Ink::Role(Role::Error),
             Ink::Muted,
             Ink::Role(Role::Attention),
@@ -525,8 +527,13 @@ fn esc_closes_and_moving_clears_what_was_said() {
 fn clicking_selects_and_acts_on_the_row() {
     let (fake, mut mcp) = opened(&[failed("down"), needs_login("remote")]);
     let context = context(&fake);
+    // Line 1 is the wrapped end of `down`'s reason.
     assert!(matches!(
         mcp.click(Spot::Row(1), &context),
+        Act::McpReconnect(name) if name == "down"
+    ));
+    assert!(matches!(
+        mcp.click(Spot::Row(2), &context),
         Act::McpLogin(name) if name == "remote"
     ));
 }
