@@ -1044,6 +1044,12 @@ fn samples() -> Vec<(&'static str, Value)> {
             "confined": true}),
         ),
         (
+            "permission_resolved",
+            json!({"decision": "deny", "decided_by": "reviewer",
+            "reason": "down", "reviewer": {"model": "p/m", "stage": 1},
+            "error": {"code": "timeout", "message": "down"}}),
+        ),
+        (
             "interaction_requested",
             json!({"request_id": "r", "kind": "multi_select",
             "action_ids": ["a"], "extension": "e", "prompt": "p",

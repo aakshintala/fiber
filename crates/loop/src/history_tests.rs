@@ -193,6 +193,7 @@ fn denied() -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -448,6 +449,7 @@ fn settled(id: &str, decided_by: DecidedBy) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -468,6 +470,7 @@ fn allowed_with_grant(id: &str) -> Event {
         }),
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -486,6 +489,7 @@ fn allowed_by(decided_by: DecidedBy) -> Event {
             model: "fake/reviewer-1".to_owned(),
             stage: 2,
         }),
+        error: None,
         hosts: None,
     })
 }
@@ -502,6 +506,7 @@ fn denied_by(decided_by: DecidedBy) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -2354,6 +2359,7 @@ fn granted(tool: &str) -> Event {
         }),
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -2617,6 +2623,7 @@ fn a_workspace_change_clears_grants_and_offers_only_without_a_parent() {
             }),
             rule: None,
             reviewer: None,
+            error: None,
             hosts: None,
         })
     }

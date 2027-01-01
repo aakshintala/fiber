@@ -866,9 +866,9 @@ lines. Two write paths stay closed: no agent edit reaches the notes except
 through that call, and the call writes only on a confirm the person answers.
 The first time in a session that the reviewer blocks a call while both layers
 of the notes are empty, the terminal shows one notice naming the command.
-A call escalated because no reviewer model is set (`no_model`) does not raise
-this notice; where no answer is possible it is a block like any other
-escalation ("Headless").
+A call escalated because the review failed (`reviewer_failed`, including no
+reviewer model set, `no_model`) does not raise this notice: nobody judged the
+call ("What happens on a block").
 
 It proposes lines, one topic at a time, in the order of the bullets above.
 Each proposal comes from evidence:
@@ -1266,7 +1266,8 @@ added from an approval is written to the project's rules file, and its
 An escalation where no answer is possible writes no `permission_requested`.
 It is the reviewer's block, recorded as a `permission_resolved` with
 `decided_by: reviewer`, or with `decided_by: no_reviewer` when no reviewer
-could be set up ("How it runs"). The denial carries the call's declared effects,
+could be set up ("How it runs"). When the review failed, the line also carries
+the failure as `error`, so a client can tell it from a verdict. The denial carries the call's declared effects,
 its paths and its rewrite, as `permission_resolved` above says. A standing ask where no answer is possible is
 denied at once, the same way: no `permission_requested`, and a
 `permission_resolved` with `decision: deny` and `decided_by: standing_rule`.

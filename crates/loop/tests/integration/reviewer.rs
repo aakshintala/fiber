@@ -3475,6 +3475,7 @@ fn a_headless_block_at_the_limit_logs_the_calls_declared_effects() {
         json!({"model": REVIEWER_MODEL, "stage": 2})
     );
     assert_eq!(resolved.payload.get("request_id"), None);
+    assert_eq!(resolved.payload.get("error"), None);
     assert_eq!(resolved.payload["effects"], json!(["executes"]));
     assert_eq!(resolved.payload["reversible"], true);
     assert!(tool.ran().is_empty());
@@ -3511,6 +3512,7 @@ fn a_headless_reviewer_failure_logs_the_calls_declared_effects() {
         resolved.payload["reviewer"],
         json!({"model": REVIEWER_MODEL, "stage": 1})
     );
+    assert_eq!(resolved.payload["error"]["code"], "timeout");
     assert_eq!(resolved.payload["effects"], json!(["executes"]));
     assert_eq!(resolved.payload["reversible"], true);
     assert!(tool.ran().is_empty());

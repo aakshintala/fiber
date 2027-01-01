@@ -2125,6 +2125,7 @@ mod window {
                 model: MODEL.into(),
                 stage: 1,
             }),
+            error: None,
             hosts: None,
         })
     }

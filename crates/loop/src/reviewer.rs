@@ -614,7 +614,7 @@ impl Loop {
                 reason: reason.clone(),
             }
         } else {
-            let completed = self.reviewer_deny(under, Refusal::Block, reason, reviewer)?;
+            let completed = self.reviewer_deny(under, Refusal::Block, None, reason, reviewer)?;
             return Ok(Err(completed));
         };
         self.escalate(under, cause, reason, reviewer)
@@ -691,7 +691,11 @@ impl Loop {
             }
         };
         if self.no_answer_possible() {
-            let completed = self.reviewer_deny(under, refusal, reason, reviewer)?;
+            let error = match escalation {
+                Escalation::ReviewerFailed { error } => Some(error),
+                Escalation::ConsecutiveBlocks { .. } | Escalation::SessionBlocks { .. } => None,
+            };
+            let completed = self.reviewer_deny(under, refusal, error, reason, reviewer)?;
             return Ok(Err(completed));
         }
         match self.ask(
@@ -1574,6 +1578,7 @@ impl Loop {
         &mut self,
         under: &UnderReview<'_>,
         refusal: Refusal,
+        error: Option<Failure>,
         reason: String,
         reviewer: Option<ReviewerRef>,
     ) -> Result<Box<ToolCallCompleted>, Error> {
@@ -1599,6 +1604,7 @@ impl Loop {
             reviewer,
         );
         line.call = Some(reviewed_call(under));
+        line.error = error;
         self.append(&Event::PermissionResolved(line), under.turn, Some(under.id))?;
         self.check_block_end();
         Ok(refused(refusal, &permission_reason))
@@ -2040,6 +2046,7 @@ fn resolved(
         grant: None,
         rule: None,
         reviewer,
+        error: None,
         hosts: None,
     }
 }

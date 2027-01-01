@@ -2782,7 +2782,7 @@ fn first_block_notice_second_block_stays_silent() {
 
 #[test]
 fn first_block_notice_each_block_escalation_cause_shows() {
-    for cause in ["consecutive_blocks", "session_blocks", "reviewer_failed"] {
+    for cause in ["consecutive_blocks", "session_blocks"] {
         let (mut app, _) = notice_app();
         app.on_line(notice_escalation(Some(cause)));
         assert_eq!(app.notice(), Some(super::FIRST_BLOCK_NOTICE), "{cause}");
@@ -2790,33 +2790,31 @@ fn first_block_notice_each_block_escalation_cause_shows() {
 }
 
 #[test]
-fn first_block_notice_a_reviewer_failure_for_no_model_stays_silent() {
+fn first_block_notice_a_failed_review_stays_silent() {
     let (mut app, _) = notice_app();
+    for code in ["provider_unavailable", "no_model"] {
+        app.on_line(session_line(
+            S_A,
+            "permission_requested",
+            serde_json::json!({"request_id": "r_8", "effects": ["executes"],
+                "reversible": true, "step": "review",
+                "escalation": {"cause": "reviewer_failed",
+                    "error": {"code": code, "message": "failed"}}}),
+            Some("a_1"),
+        ));
+        assert_eq!(app.notice(), None, "{code}: nothing was blocked");
+    }
+    // Where no person can answer, the failed review is logged as a deny.
     app.on_line(session_line(
         S_A,
-        "permission_requested",
-        serde_json::json!({"request_id": "r_8", "effects": ["executes"],
-            "reversible": true, "step": "review",
-            "escalation": {"cause": "reviewer_failed",
-                "error": {"code": "no_model", "message": "No reviewer model is set."}}}),
+        "permission_resolved",
+        serde_json::json!({"decision": "deny", "decided_by": "reviewer",
+            "error": {"code": "provider_unavailable", "message": "down"}}),
         Some("a_1"),
     ));
-    assert_eq!(
-        app.notice(),
-        None,
-        "no reviewer ran, so nothing was blocked"
-    );
-    // Other failures of the reviewer still count, and the silent line did
-    // not mark the session done.
-    app.on_line(session_line(
-        S_A,
-        "permission_requested",
-        serde_json::json!({"request_id": "r_9", "effects": ["executes"],
-            "reversible": true, "step": "review",
-            "escalation": {"cause": "reviewer_failed",
-                "error": {"code": "provider_unavailable", "message": "down"}}}),
-        Some("a_2"),
-    ));
+    assert_eq!(app.notice(), None, "a headless failure blocked nothing");
+    // The silent lines did not use up the session's one notice.
+    app.on_line(notice_verdict("reviewer", "deny"));
     assert_eq!(app.notice(), Some(super::FIRST_BLOCK_NOTICE));
 }
 
