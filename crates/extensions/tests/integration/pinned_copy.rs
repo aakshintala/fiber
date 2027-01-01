@@ -707,7 +707,7 @@ fn a_finished_copy_with_dependencies_is_reused_without_fetching() {
     assert!(depends_home(&setup, &digest).join(".complete").is_file());
     assert_eq!(
         dep_version(&setup, &digest, "example.com/acme/helper"),
-        "v1.0.0"
+        "1.0.0"
     );
 }
 

@@ -367,7 +367,7 @@ fn scoped_git_dependencies_keep_existing_global_state_and_write_all_projects_fir
                     .find(|i| i.name == dep)
                     .unwrap()
                     .version,
-                "v1.1.0"
+                "1.1.0"
             );
         },
     );
@@ -1779,6 +1779,12 @@ fn update_all_moves_a_dependency_and_leaves_it_unrequested() {
         &mut unread,
     );
     assert_eq!(got.unwrap(), 0, "{err}");
+    let listed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    let dep = listed.installed.iter().find(|i| i.name == NAME_B).unwrap();
+    assert_eq!(
+        dep.version, "1.0.0",
+        "an install records a tag without its v"
+    );
     // A newer tag arrives after the install.
     fs::write(dep_source.join("notes.txt"), "new").unwrap();
     for args in [
@@ -1798,7 +1804,7 @@ fn update_all_moves_a_dependency_and_leaves_it_unrequested() {
     let listed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
     assert!(listed.damaged.is_empty());
     let dep = listed.installed.iter().find(|i| i.name == NAME_B).unwrap();
-    assert_eq!(dep.version, "v1.1.0");
+    assert_eq!(dep.version, "1.1.0");
     assert!(!dep.requested, "an update-all dependency stays unrequested");
     assert_eq!(dep.floor.as_deref(), Some("v1.1.0"));
     let root = listed.installed.iter().find(|i| i.name == NAME_A).unwrap();
@@ -2711,7 +2717,7 @@ fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_memb
             .find(|item| item.name == ARCHIVE_EXPORT)
             .unwrap()
             .version,
-        "v0.1.0"
+        "0.1.0"
     );
     let paths: Vec<String> = server
         .requests()
@@ -2778,7 +2784,7 @@ fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
             .find(|item| item.name == NAME_A)
             .unwrap()
             .version,
-        "v1.1.0"
+        "1.1.0"
     );
     assert!(
         server
@@ -2945,7 +2951,7 @@ fn archive_extension_update_named_third_party_keeps_the_git_path() {
         .into_iter()
         .find(|item| item.name == NAME_A)
         .unwrap();
-    assert_eq!(item.version, "v1.1.0");
+    assert_eq!(item.version, "1.1.0");
 }
 
 #[test]
