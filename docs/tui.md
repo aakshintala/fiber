@@ -1388,9 +1388,13 @@ install still running.
   tool count. The state is `not started` for a server never started this
   session, `starting` while its session-start attempt is in flight, `ready`
   for a running one, `failed` with the hub's `mcp_server_failed` sentence,
-  or `needs-login`. A failed row is in `error`, a needs-login row in
-  `attention`, a starting or not-started row dim, a ready row in the text
-  colour. A starting row has no spinner or accent. Enter on a failed server
+  or `needs-login`. A failed row wider than the view wraps onto more lines, so
+  the whole sentence can be read. On a failed row
+  taller than the view, ↑, ↓, PageUp and PageDown scroll through its lines
+  before they move to another row, and a move up into it shows its end. A
+  failed row is in `error`, a needs-login row in `attention`, a starting or
+  not-started row dim, a ready row in the text colour. A starting row has no
+  spinner or accent. Enter on a failed server
   reconnects that one server; Enter on one that needs a login runs the login
   `fiber mcp login` runs (`docs/mcp.md`, "What Fiber does with MCP"): it
   opens the browser and waits for the loopback callback, and the row shows

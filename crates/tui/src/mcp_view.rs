@@ -147,6 +147,10 @@ impl Mcp {
             return self.enter();
         }
         let shown = self.shown(ctx.width, ctx.height);
+        if self.scroll_within(key, ctx.width, ctx.height) {
+            self.said.clear();
+            return Act::Stay;
+        }
         let top = self.list.top();
         // `List` moves the selection over logical rows and scrolls in
         // them too: its scroll is put back, and the window is settled in
@@ -155,9 +159,58 @@ impl Mcp {
         self.list.set_line_window(self.list.selected(), top);
         if moved {
             self.settle(ctx.width, ctx.height, true);
+            if matches!(key, Key::Up | Key::PageUp) {
+                self.show_end(ctx.width, ctx.height);
+            }
             self.said.clear();
         }
         Act::Stay
+    }
+
+    /// Whether logical row `at` is a failed server's sentence, which the
+    /// keyboard reads line by line when it is taller than the window.
+    fn reads_by_line(&self, at: usize) -> bool {
+        self.servers
+            .get(at)
+            .is_some_and(|row| row.approved && row.state == McpServerState::Failed)
+    }
+
+    /// Scrolls inside a selected failed row taller than the window: ↑ and ↓ by one
+    /// display line, PageUp and PageDown by the window less one, as far as
+    /// the row's first and last lines. Whether it scrolled; at either end
+    /// the key is left to move the selection.
+    fn scroll_within(&mut self, key: &Key, columns: usize, height: usize) -> bool {
+        let drawn = self.frame(columns, height);
+        let shown = rows_height(&drawn, height);
+        let (start, end) = self.lines(columns).span(self.list.selected());
+        if !self.reads_by_line(self.list.selected()) || shown == 0 || end - start <= shown {
+            return false;
+        }
+        let top = drawn.list.top();
+        let page = shown.saturating_sub(1).max(1);
+        let next = if *key == Key::Up && top > start {
+            top - 1
+        } else if *key == Key::PageUp && top > start {
+            top.saturating_sub(page).max(start)
+        } else if *key == Key::Down && top + shown < end {
+            top + 1
+        } else if *key == Key::PageDown && top + shown < end {
+            (top + page).min(end - shown)
+        } else {
+            return false;
+        };
+        self.list.set_line_window(self.list.selected(), next);
+        true
+    }
+
+    /// Shows the last lines of a selected failed row taller than the window: a move
+    /// up into it reads on from its end.
+    fn show_end(&mut self, columns: usize, height: usize) {
+        let shown = self.shown(columns, height);
+        let (start, end) = self.lines(columns).span(self.list.selected());
+        if self.reads_by_line(self.list.selected()) && end - start > shown {
+            self.list.set_line_window(self.list.selected(), end - shown);
+        }
     }
 
     /// Shifts the window one wheel step of display lines, keeping the
@@ -350,13 +403,13 @@ impl Mcp {
         frame
     }
 
-    /// One server's display lines: its name, layer and state, with the
-    /// login wait and its URL while one is in flight. The URL is cut to
-    /// the frame's body at `columns`; when the cut leaves part of it out,
-    /// the whole URL wraps beneath the row at the same width, so the
-    /// screen and a copy give all of it. A repository's server nobody
-    /// approved never starts: its row says so, and Enter gives the
-    /// `fiber approve` advice.
+    /// One server's display lines: its name, layer and state. A failed
+    /// row too wide for the body wraps, so its whole reason shows. A login
+    /// wait shows with its URL, cut to the frame's body at `columns`; when
+    /// the cut leaves part of it out, the whole URL wraps beneath the row
+    /// at the same width, so the screen and a copy give all of it. A
+    /// repository's server nobody approved never starts: its row says so,
+    /// and Enter gives the `fiber approve` advice.
     fn server_lines(&self, row: &McpServerRow, columns: usize) -> Vec<Line> {
         if !row.approved {
             return vec![(
@@ -421,6 +474,9 @@ impl Mcp {
             }
             text.push_str(&shown);
         }
+        if row.state == McpServerState::Failed && width(&text) > body {
+            return wrapped(&text, body, ink);
+        }
         let mut lines = vec![(vec![(text, None, ink)], Join::Break)];
         lines.extend(
             under
@@ -448,6 +504,20 @@ impl Mcp {
         lines.joins.push(Join::Break);
         lines
     }
+}
+
+/// A row's `text`, indented two columns, wrapped to `body` columns. Only
+/// the first line is indented: an indent on a later line would land in a
+/// copy of the sentence.
+fn wrapped(text: &str, body: usize, ink: Ink) -> Vec<Line> {
+    wrap_joined(text.trim_start(), body.saturating_sub(2))
+        .into_iter()
+        .enumerate()
+        .map(|(at, (line, join))| {
+            let line = if at == 0 { format!("  {line}") } else { line };
+            (vec![(line, None, ink)], join)
+        })
+        .collect()
 }
 
 /// The display lines of `/mcp`, and where each logical row starts among

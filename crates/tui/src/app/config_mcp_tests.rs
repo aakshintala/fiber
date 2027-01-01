@@ -140,10 +140,11 @@ fn the_answer_to_the_sent_id_fills_the_rows() {
                 .collect::<String>()
         })
         .collect();
-    assert_eq!(texts.len(), 3);
+    // `down`'s reason wraps onto a second line.
+    assert_eq!(texts.len(), 4);
     assert!(texts[0].contains("down") && texts[0].contains("failed"));
-    assert!(texts[1].contains("remote") && texts[1].contains("needs-login"));
-    assert!(texts[2].contains("Per-tool on/off switches stay in `/tools`."));
+    assert!(texts[2].contains("remote") && texts[2].contains("needs-login"));
+    assert!(texts[3].contains("Per-tool on/off switches stay in `/tools`."));
 }
 
 #[test]
@@ -251,7 +252,7 @@ fn a_pending_login_requeries_until_its_url_arrives() {
         Some("a_1"),
     ));
     let frame = app.config_view_screen().expect("the view is open");
-    let row: String = frame.rows[1]
+    let row: String = frame.rows[2]
         .iter()
         .map(|(text, _, _)| text.as_str())
         .collect();

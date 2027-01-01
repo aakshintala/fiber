@@ -317,3 +317,48 @@ fn pending_mcp_login_gives_the_whole_url_at_100_columns() {
         url.len() > 100 && joined.contains(&url)
     });
 }
+
+/// `/mcp` at 80 columns gives a failed server's whole sentence, to its
+/// closing advice (`docs/tui.md`, "Swapped views").
+#[test]
+fn failed_mcp_row_gives_the_whole_sentence_at_80_columns() {
+    let setup = Setup::new();
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    // Nothing listens on port 1, so the connection is refused.
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {"gone": {"url": "http://127.0.0.1:1/mcp"}}},
+        }),
+    );
+    let mut run =
+        Run::spawn_debug_build(&setup, 80, 24, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
+    let typed = run.write(b"/mcp");
+    run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
+    let opened = run.write(b"\r");
+    run.wait_screen(
+        opened,
+        "the end of the failed server's sentence",
+        |screen| {
+            let joined: Vec<&str> = screen
+                .rows
+                .iter()
+                .flat_map(|row| row.split_whitespace())
+                .collect();
+            joined
+                .join(" ")
+                .contains("Fiber could not reach the server. Check its `url`.")
+        },
+    );
+}

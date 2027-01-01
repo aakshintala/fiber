@@ -160,12 +160,13 @@ fn a_name_exactly_the_column_wide_is_not_cut() {
 fn rows_show_name_layer_state_and_count() {
     let (_fake, mcp) = opened(&[ready("linear"), failed("down"), needs_login("remote")]);
     assert_eq!(
-        texts(&mcp)[..3],
+        texts(&mcp)[..4],
         [
             format!(
-                "  {} · project · failed · The MCP server 'down' failed to start: refused.",
+                "  {} · project · failed · The MCP server 'down' failed to",
                 fit_name("down")
             ),
+            "start: refused.".to_owned(),
             format!("  {} · global · ready · 3 tools", fit_name("linear")),
             format!("  {} · global · needs-login", fit_name("remote")),
         ]
@@ -191,10 +192,11 @@ fn states_keep_their_colours_and_the_note_is_dim() {
         failed("down"),
         needs_login("remote"),
     ]);
-    // Sorted: down, new, remote, up, then the note.
+    // Sorted: down (two lines), new, remote, up, then the note.
     assert_eq!(
         inks(&mcp),
         [
+            Ink::Role(Role::Error),
             Ink::Role(Role::Error),
             Ink::Muted,
             Ink::Role(Role::Attention),
@@ -525,8 +527,13 @@ fn esc_closes_and_moving_clears_what_was_said() {
 fn clicking_selects_and_acts_on_the_row() {
     let (fake, mut mcp) = opened(&[failed("down"), needs_login("remote")]);
     let context = context(&fake);
+    // Line 1 is the wrapped end of `down`'s reason.
     assert!(matches!(
         mcp.click(Spot::Row(1), &context),
+        Act::McpReconnect(name) if name == "down"
+    ));
+    assert!(matches!(
+        mcp.click(Spot::Row(2), &context),
         Act::McpLogin(name) if name == "remote"
     ));
 }
@@ -721,4 +728,71 @@ fn the_wheel_scrolls_through_a_long_login_url_keeping_the_row_selected() {
         frame.rows.len(),
         "the wheel reaches the note after the URL's last line"
     );
+}
+
+#[test]
+fn a_failed_row_taller_than_the_view_scrolls_line_by_line_and_by_page() {
+    let name = "n".repeat(4000);
+    let mut down = failed(&name);
+    down.reason = format!(
+        "The MCP server '{name}' failed to start: Fiber could not reach the server. Check its `url`."
+    );
+    let (fake, mut mcp) = opened(&[down, ready("zeta")]);
+    let context = context(&fake);
+    let all = texts(&mcp);
+    // The failed row's lines come before `zeta` and the note.
+    let row = all.len() - 2;
+    let shown = rows_height(&mcp.frame(WIDTH, HEIGHT), HEIGHT);
+    assert!(row > shown * 2, "the row is taller than two windows");
+    let window = |mcp: &Mcp| {
+        let frame = mcp.frame(WIDTH, HEIGHT);
+        (frame.list.top(), frame.list.selected())
+    };
+    let last = row - shown;
+    // The text an 80-column screen shows, its lines joined by spaces.
+    let screen = |mcp: &Mcp| {
+        let area = ratatui::layout::Rect::new(0, 0, 80, 22);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        crate::swapped::render(
+            &mcp.frame(WIDTH, HEIGHT),
+            area,
+            &mut buffer,
+            &mut Vec::new(),
+        );
+        let text: String = (0..area.height)
+            .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+            .map(|at| buffer[at].symbol())
+            .collect();
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let ending = "Check its `url`.";
+    assert!(!screen(&mcp).contains(ending));
+
+    for top in 1..=last {
+        mcp.key(&Key::Down, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+    assert!(screen(&mcp).contains(ending), "{}", screen(&mcp));
+    // At the row's end ↓ moves on, and ↑ comes back to that end.
+    mcp.key(&Key::Down, &context);
+    assert_eq!(window(&mcp).1, row);
+    mcp.key(&Key::Up, &context);
+    assert_eq!(window(&mcp), (last, 0));
+    for top in (0..last).rev() {
+        mcp.key(&Key::Up, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+
+    let page = shown - 1;
+    let mut top = 0;
+    while top < last {
+        top = (top + page).min(last);
+        mcp.key(&Key::PageDown, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
+    while top > 0 {
+        top = top.saturating_sub(page);
+        mcp.key(&Key::PageUp, &context);
+        assert_eq!(window(&mcp), (top, 0));
+    }
 }
