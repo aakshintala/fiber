@@ -2431,8 +2431,11 @@ An approval request is a panel at the bottom that replaces the input box
   allows, the one the request offers (`docs/permissions.md`, "What a rule
   matches"). A request that offers no rule shows neither.
 - The panel says why it asked: the standing rule that asked, the reviewer's
-  reason when the reviewer escalated, that the reviewer failed, or that the
-  tool requires person approval.
+  reason when the reviewer escalated, that the reviewer failed with its reason
+  (Fiber's message, then the provider's own message, the same reason the log
+  has; `docs/permissions.md`, "What happens on a block"), cut with "…" at three
+  panel widths of columns so a long reason never pushes the choices off the
+  panel, or that the tool requires person approval.
 - The panel's tint follows why it asked. A reviewer's escalation gets the
   alert tint; a standing ask gets the normal approval tint. A call that
   declares itself irreversible says "irreversible" in the panel's header, as
@@ -2496,7 +2499,7 @@ A review that offers a rule shows the remembering choices:
 - Then one dim facts line: the call's declared effects joined by ", ",
   " · " and the paths it names, and
   " · " and why it asked: "asked by the <scope> rule <prefix>", "a standing
-  ask rule matches it", "it would leave readonly", "the reviewer failed",
+  ask rule matches it", "it would leave readonly", "the reviewer failed: <reason>",
   "the tool requires person approval", "the reviewer blocked the last calls:
   <reason>" or "the reviewer has blocked too many calls: <reason>".
 - After a blank row, the choices, numbered: "▸ " in `attention` on the
