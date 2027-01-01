@@ -560,8 +560,8 @@ The `stress` job runs only on the push to `main`, never on a pull request.
 A test the push adds or changes runs 30 times under the `stress`
 profile, which never retries. When the push fixes a flaky test,
 each test the linked flake issue names runs 100 times, in every binary
-that compiles it. One failure fails the run. On a pull request, the retry
-above passes only for tests the pull request did not touch.
+that compiles it. One failure fails the run. On a pull request, a pass on the
+retry above fails the test job when the pull request touched the test.
 
 The `stress` job runs on Linux x86_64 beside the
 test jobs and builds from the same restored cache. Its plan reads
