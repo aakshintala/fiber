@@ -1573,3 +1573,39 @@ fn logging_out_a_silent_or_failed_label_removes_its_row_and_keeps_the_rest() {
         "the notice reader still lists a logged-out label"
     );
 }
+
+#[test]
+fn a_credential_added_after_the_first_fetch_gets_a_row() {
+    let fixture = fixture(false, false, &[]);
+    let root = fixture._root.path();
+    let home = root.join("home");
+    // `late` has no key until after the first fetch, so the loader never
+    // started it; `qp` is already loaded.
+    install_provider(
+        root,
+        &home,
+        "late",
+        json!({"name":"late", "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
+        "fiber.provider('late', { quota = { timeout = 1000, run = function() return { windows = { {name = 'weekly', used_percent = 35} } } end } })",
+    );
+    let config =
+        crate::test_support::load(&home, &root.join("workspace"), "test", Vec::<&str>::new());
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    let names = |rows: Vec<QuotaInfo>| -> Vec<String> {
+        rows.into_iter()
+            .map(|row| format!("{}/{}", row.provider, row.credential))
+            .collect()
+    };
+    assert_eq!(
+        names(store.answer_fetch().0),
+        ["qp/broken", "qp/home", "qp/work"]
+    );
+    std::fs::create_dir_all(home.join("credentials/late")).unwrap();
+    std::fs::write(home.join("credentials/late/new"), "key").unwrap();
+    std::fs::write(home.join("credentials/qp/added"), "key").unwrap();
+    let all = ["late/new", "qp/added", "qp/broken", "qp/home", "qp/work"];
+    assert_eq!(names(store.answer_fetch().0), all);
+    // A later fetch lists each added label once.
+    assert_eq!(names(store.answer_fetch().0), all);
+}
