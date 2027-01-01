@@ -2,3 +2,4 @@ target/
 .claude/worktrees/
 mutants.out*/
 research/harness-bench/__pycache__/
+*.pending-snap
