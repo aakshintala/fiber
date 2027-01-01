@@ -496,3 +496,32 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
     );
     stop_and_reap(&setup, &report, "the replacement hub to exit");
 }
+
+/// A test that fails before its `fiber stop` leaves no hub behind: dropping
+/// its terminal and setup, as unwinding does, stops the hub the terminal
+/// started.
+#[test]
+fn a_dropped_terminal_test_leaves_no_hub_running() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([]).unwrap();
+    setup.provider(&server);
+    let report = Report::new(&setup);
+    let run = terminal(&setup, &report, "the terminal");
+    let home = setup.home().to_string_lossy().into_owned();
+    let listing = std::time::Duration::from_secs(10);
+    let hubs = || support::pty::hub_pids(&support::pty::list_processes(listing), &home);
+    assert_eq!(hubs().len(), 1, "the terminal started a hub");
+
+    drop(run);
+    drop(report);
+    // The temp dir's own check panics while a hub outlives it.
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(setup)));
+
+    let left = hubs();
+    // Clean up before asserting, so this failure leaks nothing itself.
+    for pid in &left {
+        drop(fakes::kill_group(*pid, "KILL"));
+    }
+    assert!(left.is_empty(), "hubs left running: {left:?}");
+    assert!(dropped.is_ok(), "the setup drops cleanly");
+}
