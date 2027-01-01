@@ -1586,7 +1586,7 @@ fn a_credential_added_after_the_first_fetch_gets_a_row() {
         &home,
         "late",
         json!({"name":"late", "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
-        "fiber.provider('late', { quota = { timeout = 1000, run = function() return { windows = { {name = 'weekly', used_percent = 35} } } end } })",
+        "fiber.provider('late', { quota = { timeout = 1000, run = function() return { windows = { {name = 'weekly', used_percent = 62} } } end } })",
     );
     let config =
         crate::test_support::load(&home, &root.join("workspace"), "test", Vec::<&str>::new());
@@ -1605,7 +1605,18 @@ fn a_credential_added_after_the_first_fetch_gets_a_row() {
     std::fs::write(home.join("credentials/late/new"), "key").unwrap();
     std::fs::write(home.join("credentials/qp/added"), "key").unwrap();
     let all = ["late/new", "qp/added", "qp/broken", "qp/home", "qp/work"];
-    assert_eq!(names(store.answer_fetch().0), all);
+    let rows = store.answer_fetch().0;
+    // The added labels' quota is fetched, not just their names listed.
+    for (provider, credential, percent_used) in [("late", "new", 62.0), ("qp", "added", 35.0)] {
+        let row = rows
+            .iter()
+            .find(|row| row.provider == provider && row.credential == credential);
+        assert_eq!(
+            serde_json::to_value(row).unwrap(),
+            json!({"provider":provider, "credential":credential, "windows":[{"name":"weekly", "percent_used":percent_used}]})
+        );
+    }
+    assert_eq!(names(rows), all);
     // A later fetch lists each added label once.
     assert_eq!(names(store.answer_fetch().0), all);
 }
