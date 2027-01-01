@@ -4606,6 +4606,14 @@ fn a_credential_write_applies_to_new_sessions() {
 }
 
 #[test]
+fn a_global_instructions_write_applies_to_new_sessions() {
+    assert_eq!(
+        applies_text("instructions.global", Some(180_000)),
+        "Applies to new sessions."
+    );
+}
+
+#[test]
 fn client_hub_keys_apply_at_the_next_connection() {
     for key in ["hub.default", "hubs.box.address"] {
         assert_eq!(

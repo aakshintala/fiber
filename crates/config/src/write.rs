@@ -625,8 +625,8 @@ fn set_role_field(
 
 /// The role a field write leaves behind, checked for `source` and returned
 /// whole. The file's model string stands for `{model}`, and a role with no
-/// value is an empty object. A global role's credential needs a model in the
-/// role, so the model comes first; a repository's role cannot name a
+/// value is an empty object. A role's credential needs a model in the
+/// same file, so the model comes first; a repository's role cannot name a
 /// credential at all (`refused_why`).
 fn role_as_written(
     root: Option<&Value>,
