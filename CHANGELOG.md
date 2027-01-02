@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0
+
+### New features
+
+- Skipping the global `AGENTS.md`: set `instructions.global` to `false`, in your global or project settings or with `-c` for one run, to leave the `AGENTS.md` in Fiber's home folder out. Repository instruction files are still sent, delegates leave the file out too, and a repository's own value is ignored with a notice. The setting is read when a session's process starts, so `/reload` does not apply a change. A resumed session that had already sent the file keeps it, and sends later changes to it, until a compaction.
+
+### Improvements
+
+- Thinking levels: Claude Opus 5 and Claude Haiku 5.5 offer `off` on the Anthropic, Bedrock and OpenCode routes that list them, and several other models' levels are corrected. OpenAI's `gpt-6.3-astra` now defaults to `medium`.
+- Codex web search: Codex models are offered the provider's hosted web search.
+- Why a review failed: the approval panel says why, not only that the reviewer failed.
+- Failed reviews in the log: when a review fails and no person can answer, the logged deny carries the failure as `error`, so a program can tell it from a block.
+- `/mcp` view: a long login link or reason a server is unreachable wraps, so you can read all of it.
+
+### Bug fixes
+
+- Thinking off: on Claude models that think adaptively, level `off` now turns thinking off.
+- Failed reviews: a review that fails no longer raises the notice that the reviewer blocked a call.
+- Installing while a session starts: a session that starts or reloads during an extension install, update or removal no longer loads none or a mix of the extensions, and `/reload` brings a provider back for the next prompt.
+- `/quota`: a credential added during a session is shown, and a label you log out of is dropped.
+- Home counts: a session you resume no longer stays counted as exited.
+- Delegates: a finished delegate's context figure no longer shows its size from before compaction, and usage reported as a delegate exits is no longer lost.
+- Extension versions: `fiber extension install` records a version without the leading `v`, as an update does.
+- Clearer messages: setting a role's `credential` before its `model` says to set the model in the same file first, and an unreachable MCP server's message no longer repeats the advice to check its `url`. A role `credential` that is not text is refused, or ignored with a notice in a repository's settings.
+
 ## 1.2.0
 
 ### Removed
