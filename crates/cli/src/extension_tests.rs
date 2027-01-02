@@ -2989,3 +2989,41 @@ fn stable_extension_update_without_stable_release_fails() {
         Err(CliError::Extensions(extensions::Error::StableNoRelease))
     ));
 }
+
+/// A candidate reports a final version that has no release yet.
+#[test]
+fn a_candidate_named_update_does_not_ask_for_its_unpublished_release() {
+    let setup = Setup::new();
+    install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+    let manifest = archive_extension_manifest(ARCHIVE_MEMORY, "1.1.0");
+    let server = serve_extension_archive("1.1.0", &[("memory", &manifest)]);
+    let bases = ReleaseBases {
+        web: server.url(),
+        api: server.url(),
+    };
+    let origin = Origin::new("fiber-no-such-git-program", |repo| repo.to_owned());
+    let clock = fakes::clock::FakeClock::new();
+    let result = super::update_from_channel(
+        &setup.home(),
+        Some("memory"),
+        ExtensionUpdateContext {
+            fiber_version: "1.2.0",
+            running_commit: Some(ARCHIVE_RELEASE_COMMIT),
+            channel: Channel::Stable,
+            bases: &bases,
+            origin: &origin,
+            clock: clock.as_ref(),
+        },
+        Io {
+            terminal: false,
+            input: &mut Unread,
+            err: &mut Vec::new(),
+        },
+    );
+    let paths: Vec<String> = server.requests().iter().map(|r| r.path.clone()).collect();
+    assert!(
+        paths.iter().all(|path| !path.contains("v1.2.0")),
+        "asked for the unpublished release ({}): {paths:?}",
+        result.map_or_else(|error| error.to_string(), |code| code.to_string())
+    );
+}
