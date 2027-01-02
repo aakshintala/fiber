@@ -231,6 +231,16 @@ pub(crate) fn newest_within(
         .ok_or_else(|| no_version(name, wants))
 }
 
+/// Whether `have` is a version no tag reaches yet, no higher than `running`:
+/// what a candidate's release archives record before the release is tagged.
+pub(crate) fn unreleased(have: &str, running: &str, tags: &[String]) -> bool {
+    let (Ok(key), Ok(running)) = (version_key(have), version_key(running)) else {
+        return false;
+    };
+    let wants = BTreeMap::from([(String::new(), have.to_owned())]);
+    key <= running && selectable(&wants, tags).iter().all(|(tag, _)| *tag < key)
+}
+
 /// The lowest tag at or above every minimum in `wants`; the newest tag is
 /// not taken unless a minimum asks for it.
 pub(crate) fn pick(

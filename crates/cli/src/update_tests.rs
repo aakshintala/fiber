@@ -941,6 +941,17 @@ fn candidate_update_keeps_the_binary_and_updates_extensions() {
     );
 }
 
+/// A fresh candidate install holds the final version its archives were built
+/// for, above the newest tag; the no-name update still exits 0.
+#[test]
+fn candidate_update_of_a_fresh_candidate_install_takes_the_newest_tag() {
+    let world = World::new("0.3.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    fakes::git::git(&world.fiber, &["tag", "-d", "v0.3.0"]);
+    let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(member_version(&world.home), "0.2.0", "{err}");
+}
+
 #[test]
 fn candidate_update_fails_when_an_extension_update_fails() {
     let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);

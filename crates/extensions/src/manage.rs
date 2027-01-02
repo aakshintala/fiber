@@ -19,7 +19,7 @@ use crate::install::{
 use crate::installed::{Damaged, Installed, Lock, lock, read};
 use crate::prepare::{Observe, prepare};
 use crate::release::EXTENSIONS;
-use crate::resolve::{Want, meets, newest, newest_within, pick, root_meets};
+use crate::resolve::{Want, meets, newest, newest_within, pick, root_meets, unreleased};
 
 /// What is asked for.
 pub enum Request {
@@ -989,14 +989,18 @@ impl Ctx<'_, '_> {
                     minima.insert(other.name.clone(), min.clone());
                 }
             }
-            if member.requested {
-                minima.insert("your install".into(), member.version.clone());
-            }
             if let Some(floor) = &member.floor {
                 minima.insert("your update".into(), floor.clone());
             }
             let (repo, _) = split(&member.name)?;
             let tags = self.origin.tags(repo, self.clock)?;
+            // A candidate's own first-party version has no tag until the
+            // release, so it is no minimum here, as for an update by name.
+            let from_candidate = config::short_name(&member.name) != member.name
+                && unreleased(&member.version, self.fiber_version, &tags);
+            if member.requested && !from_candidate {
+                minima.insert("your install".into(), member.version.clone());
+            }
             let tag = newest_within(&member.name, &minima, &tags)?;
             self.add_git(plan, &member.name, Some(tag), false, None, true)
         })();
