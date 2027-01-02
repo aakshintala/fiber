@@ -917,15 +917,36 @@ fn stable_older_than_running_takes_the_already_newest_path() {
 /// binary stays and the extensions still update.
 #[test]
 fn candidate_update_keeps_the_binary_and_updates_extensions() {
-    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let world = World::new_with_keeper(
+        "0.1.0",
+        "0.2.0",
+        "v0.2.0",
+        None,
+        OLD_BINARY,
+        Some(KEEPER_MARKER),
+        Some(OLD_KEEPER),
+    );
+    let docs = world.home.join("docs/README.md");
+    fs::write(&docs, "candidate docs").unwrap();
     let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    let keeper = world.binary.with_file_name("fiber-keeper");
+    assert_eq!(fs::read(keeper).unwrap(), OLD_KEEPER);
+    assert_eq!(fs::read_to_string(docs).unwrap(), "candidate docs");
     assert_eq!(member_version(&world.home), "0.2.0", "{err}");
     assert!(
         err.contains("fiber: 0.3.0 is not published, so only extensions were updated."),
         "{err}"
     );
+}
+
+#[test]
+fn candidate_update_fails_when_an_extension_update_fails() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let (result, err) = world.run_with_origin("0.3.0", Channel::Stable, &world.no_git_origin());
+    assert!(result.is_err(), "{err}");
+    assert!(!err.contains("only extensions were updated"), "{err}");
 }
 
 #[test]
