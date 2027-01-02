@@ -198,6 +198,16 @@ expect_fail "identity without a commit printed" "printed 'fiber $V'" identity "$
 reset
 expect_ok "install passes" install "$V"
 
+# The wanted rows come first and the names after them overflow the pipe
+# buffer, so a check that pipes the names to a reader that stops at its
+# match breaks the writer.
+reset
+long=$(printf '%01000d' 0)
+for ((i = 0; i < 200; i++)); do
+  printf 'example.com/%s/%s %s abc1234\n' "$long" "$i" "$V"
+done >>"$stub/list"
+expect_ok "install with a listing larger than the pipe buffer" install "$V"
+
 reset
 rm "$bin/fiber-keeper"
 expect_fail "install without fiber-keeper" "fiber-keeper is not an executable file" install "$V"
