@@ -555,7 +555,8 @@ The default cards, in order:
   its data arrives. The bar is drawn empty with 17 cells
   in rule and a dim "—" for context size until its figures are known. Zero is
   shown as zero. "turns" counts every turn the session has started, the
-  running one included, as `session_status` counts them (`docs/events.md`).
+  running one included, as `session_status` counts them (`docs/events.md`). Turns
+  a fork or rewind inherits from its parent do not count.
 - **Changed files:** the five files with the most lines changed, and totals.
 - **Delegates:** one six-row card, running first, with finished delegates
   folded and whole-entry scrolling. Detail rows retain each delegate's

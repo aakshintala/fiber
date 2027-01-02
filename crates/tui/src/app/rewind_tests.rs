@@ -2352,6 +2352,10 @@ fn rewind_does_not_inherit_a_pending_summary_subscription() {
 fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = attached();
+    for line in segment_a() {
+        app.on_line(crate::link::Line::Session(line));
+    }
+    assert_ne!(app.panel_state().turns(), 0);
     let lines = open(&mut app, &clock);
     accept(&mut app, &lines[0]["id"], segment_a());
     let out = send_rewind(&mut app, &clock);
@@ -2385,6 +2389,8 @@ fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     // The terminal attaches to the new session; the view closes.
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
     assert!(app.session_view_screen(80).is_none());
+    // The turns the new session inherited are not ones it started.
+    assert_eq!(app.panel_state().turns(), 0);
 }
 
 #[test]
@@ -5136,6 +5142,7 @@ fn a_fork_draws_its_rewind_line_once() {
     for line in segment_a() {
         app.on_line(crate::link::Line::Session(line));
     }
+    assert_ne!(app.panel_state().turns(), 0);
     let request = sent(enter(&mut app, "/fork"));
     app.on_line(crate::link::Line::Session(history_line(
         SESSION,
@@ -5162,4 +5169,16 @@ fn a_fork_draws_its_rewind_line_once() {
     let screen = rendered_screen(&app);
     assert_eq!(screen.matches('⟲').count(), 1, "one marker:\n{screen}");
     assert!(screen.contains("first"), "{screen}");
+    // The fork has started no turn; the source's are not its own
+    // (`docs/tui.md`, "The panel").
+    assert_eq!(app.panel_state().turns(), 0);
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "turn_started",
+        1,
+        Some("t_new"),
+        None,
+        message_input("next"),
+    )));
+    assert_eq!(app.panel_state().turns(), 1);
 }
