@@ -198,14 +198,25 @@ pub(crate) fn root_meets(
 }
 
 /// No tag, or the version at hand, meets the highest minimum in `wants`.
+/// Where several ask for it, an extension is named before the person's own
+/// version.
 fn no_version(name: &str, wants: &BTreeMap<String, Want>) -> Error {
-    Error::NoVersion {
-        name: name.into(),
-        needs: wants
-            .values()
-            .max_by_key(|m| minimum(m).ok())
-            .cloned()
-            .unwrap_or_default(),
+    let asked = wants
+        .iter()
+        .map(|(requirer, min)| conflict_side(requirer, min))
+        .max_by_key(|side| {
+            (
+                minimum(&side.minimum).ok(),
+                matches!(side.requirer, ConflictRequirer::Extension(_)),
+            )
+        });
+    match asked {
+        Some(asked) => Error::NoVersion {
+            name: name.into(),
+            asked: Box::new(asked),
+        },
+        // Nothing asks for a minimum, so no tag is there to take.
+        None => Error::NoTag { name: name.into() },
     }
 }
 

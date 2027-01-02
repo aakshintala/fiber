@@ -287,12 +287,12 @@ pub enum Error {
         context: ConflictContext,
     },
     /// No tag meets the minimums.
-    #[error("No version of `{name}` is {needs} or later.")]
+    #[error("No version of `{name}` is {} or later: {asked}.", asked.minimum)]
     NoVersion {
         /// The dependency.
         name: String,
-        /// The highest minimum asked.
-        needs: String,
+        /// Who asks for the highest minimum, and that minimum.
+        asked: Box<ConflictSide>,
     },
     /// The dependencies' versions kept changing one another.
     #[error("The dependencies' versions could not be settled.")]
