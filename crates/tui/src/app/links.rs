@@ -729,8 +729,9 @@ impl App {
         }
         let listing = sent.iter().find_map(|line| {
             let line: serde_json::Value = serde_json::from_str(line).ok()?;
-            (line["command"] == "directories" && line["args"]["path"] == "~/")
-                .then(|| line["id"].as_str().map(str::to_owned))?
+            let field = |pointer| line.pointer(pointer).and_then(serde_json::Value::as_str);
+            (field("/command") == Some("directories") && field("/args/path") == Some("~/"))
+                .then(|| field("/id").map(str::to_owned))?
         });
         if let Some(id) = listing {
             self.remote_home_ask = Some(CommandId(id));

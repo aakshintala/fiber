@@ -2731,8 +2731,10 @@ or trailing `:line` or `:line:column` is dropped. A relative path starts from
 the workspace of the session on screen. Drawing reads no disk. At the click,
 symbolic links are resolved, and the result must be a regular file with a
 listed extension; the opener gets that absolute path as one argument. The
-check holds at the click: the opener and the program it starts read the path
-afterwards. A file
+check holds at the click only: the opener and the program it starts read the
+path afterwards, so a process able to write the file's folder, including a
+command confined by the sandbox writing the workspace, could swap the file in
+between, and the swapped file would open outside the sandbox. A file
 that is missing or refused opens nothing: a notice says why and the path is
 copied. On a remote hub the file is on the hub's machine, so the click copies
 the path and shows "Copied"; `~/` is the hub's home, which the terminal asks
