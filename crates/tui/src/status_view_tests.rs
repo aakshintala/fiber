@@ -73,6 +73,38 @@ fn each_value_draws_in_its_documented_colour() {
     assert_eq!(ink(14, 2), Ink::Muted, "the terminal count");
 }
 
+/// The bar's filled and track lengths follow the context share, rounded
+/// down, with any context filling one of its 17 cells.
+#[test]
+fn the_context_bar_fills_its_share_of_the_window() {
+    for (tokens, window, filled, track) in [
+        (0, 1_000_000, 0, 17),
+        (1, 1_000_000, 1, 16),
+        (268_000, 1_000_000, 4, 13),
+        (500_000, 1_000_000, 8, 9),
+        (1_000_000, 1_000_000, 17, 0),
+        (1_200_000, 1_000_000, 17, 0),
+    ] {
+        let mut status = status(serde_json::Value::Null, None, 0, None);
+        status.context = serde_json::from_value(json!({"tokens": tokens, "window": window}))
+            .unwrap_or_else(|error| panic!("a context: {error}"));
+        let built = frame(
+            &Facts {
+                session: None,
+                status: Some(&status),
+                credential: None,
+                hub: None,
+                version: None,
+                mode: "auto",
+            },
+            List::default(),
+            0,
+        );
+        let bar = |cell: usize| built.rows[9][cell].0.chars().count();
+        assert_eq!((bar(1), bar(2)), (filled, track), "{tokens} of {window}");
+    }
+}
+
 /// A value wider than its column ends in "…": nothing is clipped away
 /// unmarked, on a 60-column view and on its frame's inner width.
 #[test]
