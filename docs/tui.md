@@ -718,7 +718,7 @@ the panel.
 
 The branch and status come from the person's shell command
 (`docs/invocation.md`, `shell`): `git --no-optional-locks status` when the
-person clicks for it, and `git rev-parse --abbrev-ref HEAD` on attach and
+person clicks for it, and `git branch --show-current` on attach and
 after each turn. Nothing polls. A rail card's branch comes instead from that
 session's `session_status` (`docs/events.md`), which the session updates when
 it starts and after each turn.

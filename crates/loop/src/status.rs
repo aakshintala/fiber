@@ -1463,21 +1463,22 @@ pub(crate) fn clients_of(log: &Weak<Log>) -> u32 {
     }
 }
 
-/// The workspace's branch: `HEAD` is a detached head, and a failed or
-/// absent `git`, or a directory outside a repository, is no repository.
+/// The workspace's branch, named before the first commit too: no name is a
+/// detached head, and a failed or absent `git`, or a directory outside a
+/// repository, is no repository.
 fn branch(workspace: &PathBuf, git_child: &GitChild, clock: &dyn Clock) -> Option<Git> {
     let mut command = support::git::command("git");
     command
         .arg("-C")
         .arg(workspace)
-        .args(["rev-parse", "--abbrev-ref", "HEAD"]);
+        .args(["branch", "--show-current"]);
     let out = git_child.output(&mut command, GIT_BRANCH_BOUND, clock)?;
     if !out.status.success() {
         return None;
     }
     let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     Some(Git {
-        branch: (name != "HEAD").then_some(name),
+        branch: (!name.is_empty()).then_some(name),
     })
 }
 
