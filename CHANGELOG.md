@@ -4,7 +4,7 @@
 
 ### New features
 
-- Skipping the global `AGENTS.md`: set `instructions.global` to `false`, in your global or project settings or with `-c` for one run, to leave the `AGENTS.md` in Fiber's home folder out. Repository instruction files are still sent, delegates leave the file out too, and a repository's own value is ignored with a notice.
+- Skipping the global `AGENTS.md`: set `instructions.global` to `false`, in your global or project settings or with `-c` for one run, to leave the `AGENTS.md` in Fiber's home folder out. Repository instruction files are still sent, delegates leave the file out too, and a repository's own value is ignored with a notice. The setting is read when a session's process starts, so `/reload` does not apply a change. A resumed session that had already sent the file keeps it, and sends later changes to it, until a compaction.
 
 ### Improvements
 
