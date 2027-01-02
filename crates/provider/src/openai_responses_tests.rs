@@ -320,3 +320,28 @@ fn a_tool_search_call_without_a_call_id_has_no_provider_id() {
     let (reply, _) = replied(&[done(item)]);
     assert!(only_call(&reply).provider_id.is_none());
 }
+
+#[test]
+fn a_shipped_openai_model_with_thinking_on_asks_for_a_reasoning_summary() {
+    for data in [
+        include_str!("../../../providers/codex/providers/codex.json"),
+        include_str!("../../../providers/openai/providers/openai.json"),
+    ] {
+        let data: Value = serde_json::from_str(data).unwrap();
+        let compat = data["models"][0]["compat"].as_object().unwrap();
+        let endpoint = Endpoint {
+            compat: crate::Compat::from_data(compat),
+            ..Endpoint::default()
+        };
+        let mut request = request();
+        request.thinking = Some(contract::ThinkingLevel::Low);
+        let body: Value =
+            serde_json::from_slice(&Responses::new(endpoint).request(&request).body).unwrap();
+        assert_eq!(
+            body["reasoning"],
+            json!({"effort": "low", "summary": "auto"}),
+            "{}",
+            data["models"][0]["id"]
+        );
+    }
+}
