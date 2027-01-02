@@ -43,6 +43,7 @@ mod tui_click_extension;
 mod tui_command_extension;
 mod tui_context_after_cd;
 mod tui_key_whole_screen;
+mod unborn_branch;
 mod wheel_garble;
 mod wheel_scroll;
 mod workspace_picker;
