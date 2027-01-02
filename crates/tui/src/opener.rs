@@ -5,7 +5,8 @@
 //! [`DOCUMENTS`]; only its form is read here, and `app::links` checks the
 //! file itself at the click. Either fits in 2,048 bytes; anything else draws
 //! as text with no target. A click runs `open` or `xdg-open` on the
-//! terminal's machine; over SSH or with no opener it copies instead.
+//! terminal's machine ([`command`] gives the order); over SSH or with no
+//! opener it copies instead.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -113,23 +114,36 @@ fn decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The program that opens a URL: none over SSH, else `open`, else
-/// `xdg-open`, else none. It runs as [`crate::helper::spawn_detached`] runs a
-/// copy: its own thread and process group, never a shell, never waited on.
+/// The program that opens a URL: none over SSH, else on macOS `open` then
+/// `xdg-open`, elsewhere `xdg-open` then `open` (on Ubuntu `open` can be
+/// run-mailcap, which does not open links), else none. It runs as
+/// [`crate::helper::spawn_detached`] runs a copy: its own thread and process
+/// group, never a shell, never waited on.
 pub(crate) fn command(
     env: impl Fn(&str) -> Option<OsString>,
     exists: impl Fn(&str) -> bool,
 ) -> Option<Vec<&'static str>> {
+    command_for(env, exists, cfg!(target_os = "macos"))
+}
+
+/// [`command`] for macOS or not, so a test reaches both orders on one host.
+fn command_for(
+    env: impl Fn(&str) -> Option<OsString>,
+    exists: impl Fn(&str) -> bool,
+    macos: bool,
+) -> Option<Vec<&'static str>> {
     if env("SSH_CONNECTION").is_some() || env("SSH_TTY").is_some() {
         return None;
     }
-    if exists("open") {
-        return Some(vec!["open"]);
-    }
-    if exists("xdg-open") {
-        return Some(vec!["xdg-open"]);
-    }
-    None
+    let order = if macos {
+        ["open", "xdg-open"]
+    } else {
+        ["xdg-open", "open"]
+    };
+    order
+        .into_iter()
+        .find(|name| exists(name))
+        .map(|name| vec![name])
 }
 
 #[cfg(test)]

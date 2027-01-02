@@ -2750,7 +2750,8 @@ hub's home folder is not known.
 
 A Markdown link to anything else draws as ordinary text, followed by its
 destination in parentheses when that differs from the label. A click runs
-`open` or `xdg-open` on the terminal's machine; over SSH or with no opener
+an opener on the terminal's machine: on macOS `open`, else `xdg-open`;
+elsewhere `xdg-open`, else `open`. Over SSH or with no opener
 the click copies the URL, or a file link's absolute path, and shows "Copied".
 When the
 opener cannot start or exits non-zero, a notice says the link could not be
