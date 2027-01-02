@@ -25,11 +25,13 @@
 - Delegates: a finished delegate's context figure no longer shows its size from before compaction, and usage reported as a delegate exits is no longer lost.
 - Extension versions: `fiber extension install` records a version without the leading `v`, as an update does.
 - Clearer messages: setting a role's `credential` before its `model` says to set the model in the same file first, and an unreachable MCP server's message no longer repeats the advice to check its `url`. A role `credential` that is not text is refused, or ignored with a notice in a repository's settings.
-- Links that cannot open: a link Fiber cannot open draws as plain text with its destination shown, and when the computer's opener fails, a notice says the link could not be opened and copies its URL.
+- Links that cannot open: a link to a destination Fiber does not open draws as plain text with its destination shown. A link to a file of a type Fiber opens draws as a link even when the file is missing; a click then says the file could not be opened, and copies its path. When the computer's opener fails, a notice says the link could not be opened and copies its URL.
 - OpenAI thinking: the OpenAI and Codex models Fiber lists with thinking on now ask for a thinking summary, so the conversation shows it. Level `off` asks for none.
 - `/status` in a yolo session: it shows `permissions  yolo`, not `auto`, and an extension's input status row is given the mode as `yolo`.
 - Input box extensions: registering `input_box` raises a notice that replacing the input box is not built yet, where it did nothing in silence. `/reload` shows the notice again.
 - View names: an extension that registers the built-in `view:model` view is refused at load with a notice naming the slot, as the other built-in views are.
+- Extension updates on a candidate build: `fiber extension update`, with or without a name, moves first-party extensions to their newest release tag through git, where it failed with a 404 error.
+- Updates on a candidate build: `fiber update` updates the installed extensions and says the version is not published, where it failed with a 404 error. The `fiber` binary, `fiber-keeper` and the docs are left as they are.
 
 ## 1.2.0
 
