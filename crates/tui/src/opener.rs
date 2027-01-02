@@ -116,9 +116,18 @@ fn decode(text: &str) -> Option<String> {
 
 /// The program that opens a URL: none over SSH, else on macOS `open` then
 /// `xdg-open`, elsewhere `xdg-open` then `open` (on Ubuntu `open` can be
-/// run-mailcap, which does not open links), else none. It runs as [`crate::helper::spawn_detached`] runs a
-/// copy: its own thread and process group, never a shell, never waited on.
+/// run-mailcap, which does not open links), else none. It runs as
+/// [`crate::helper::spawn_detached`] runs a copy: its own thread and process
+/// group, never a shell, never waited on.
 pub(crate) fn command(
+    env: impl Fn(&str) -> Option<OsString>,
+    exists: impl Fn(&str) -> bool,
+) -> Option<Vec<&'static str>> {
+    command_for(env, exists, cfg!(target_os = "macos"))
+}
+
+/// [`command`] for macOS or not, so a test reaches both orders on one host.
+fn command_for(
     env: impl Fn(&str) -> Option<OsString>,
     exists: impl Fn(&str) -> bool,
     macos: bool,

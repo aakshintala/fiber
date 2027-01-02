@@ -337,12 +337,8 @@ pub(crate) fn run_with(
     app.set_size(width, height);
     let retry = Retry::new(&clock);
     router.set_retry(Arc::clone(&retry));
-    let open = crate::opener::command(
-        |name| std::env::var_os(name),
-        clipboard::on_path,
-        cfg!(target_os = "macos"),
-    )
-    .map(|argv| argv.into_iter().map(str::to_owned).collect());
+    let open = crate::opener::command(|name| std::env::var_os(name), clipboard::on_path)
+        .map(|argv| argv.into_iter().map(str::to_owned).collect());
     // The viewer opens what an opener opens with: none over SSH or
     // with no opener on PATH, where a click says why.
     let viewer = open
