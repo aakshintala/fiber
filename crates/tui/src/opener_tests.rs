@@ -64,23 +64,25 @@ fn valid_caps_the_length_at_2048_bytes() {
 }
 
 #[test]
-fn the_opener_prefers_open_then_xdg_open() {
-    assert_eq!(command(no_env, |_| true), Some(vec!["open"]));
-    assert_eq!(
-        command(no_env, |name| name == "xdg-open"),
-        Some(vec!["xdg-open"])
-    );
-    assert_eq!(command(no_env, |_| false), None);
+fn the_opener_prefers_each_platforms_own_program() {
+    for (macos, first, other) in [(true, "open", "xdg-open"), (false, "xdg-open", "open")] {
+        assert_eq!(command(no_env, |_| true, macos), Some(vec![first]));
+        assert_eq!(
+            command(no_env, |name| name == other, macos),
+            Some(vec![other])
+        );
+        assert_eq!(command(no_env, |_| false, macos), None);
+    }
 }
 
 #[test]
 fn a_session_over_ssh_opens_nothing() {
     for var in ["SSH_CONNECTION", "SSH_TTY"] {
         let env = |name: &str| (name == var).then(|| OsString::from("x"));
-        assert_eq!(command(env, |_| true), None, "{var}");
+        assert_eq!(command(env, |_| true, true), None, "{var}");
     }
     let other = |name: &str| (name == "TERM").then(|| OsString::from("x"));
-    assert_eq!(command(other, |_| true), Some(vec!["open"]));
+    assert_eq!(command(other, |_| true, true), Some(vec!["open"]));
 }
 
 #[test]
