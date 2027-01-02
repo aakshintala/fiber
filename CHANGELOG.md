@@ -32,7 +32,7 @@
 - View names: an extension that registers the built-in `view:model` view is refused at load with a notice naming the slot, as the other built-in views are.
 - Extension updates on a candidate build: `fiber extension update`, with or without a name, moves first-party extensions to their newest release tag through git, where it failed with a 404 error.
 - Updates on a candidate build: `fiber update` updates the installed extensions and says the version is not published, where it failed with a 404 error. The `fiber` binary, `fiber-keeper` and the docs are left as they are.
-- Compaction notes: a note keeps the facts you gave that you may still be asked for, such as a name or a number, word for word, even when unrelated to the current work, including those an earlier note carried. Secrets are still left out.
+- Compaction notes: Fiber asks the model to keep the facts you gave that you may still be asked for, such as a name or a number, word for word, even when unrelated to the current work, including those an earlier note carried. The model may still omit or change one, and Fiber asks it to leave out secrets.
 - Turns count after a fork: after `/fork`, the side panel's figures start from the new session, and its turns count leaves out the turns it inherits from the source.
 - `/status` layout: it draws the Session, Model and Fiber groups with separate id, name and activity rows, the context row with its bar, size, window and percentage, and the hub row with the number of terminals attached.
 - Thinking line while live: a thinking line with no summary text, and a tool call logged before the reply's text, stand above the reply, as they do when the session is reopened.
