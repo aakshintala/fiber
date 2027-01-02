@@ -57,6 +57,7 @@ fn viewed(rx: &mpsc::Receiver<Input>) -> Result<(), String> {
             | Input::HooksOfferNames { .. }
             | Input::HooksInstalled { .. }
             | Input::Login { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed
             | Input::Tick,
         ) => panic!("the worker answered something else"),

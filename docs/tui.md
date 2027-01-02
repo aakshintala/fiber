@@ -2718,10 +2718,14 @@ How search reads a large session is "History and paging".
 Mouse capture turns off the terminal's own link detection, so links are
 handled on click: an escape sequence in a cell breaks the width measure.
 Markdown links (tables included) and bare `http://`/`https://` URLs open
-on click; schemes are `http`, `https` and `mailto`. A click runs `open` or
-`xdg-open` on the terminal's machine; over SSH or with no opener the click
-copies the URL and shows "Copied". A link is in the accent colour,
-underlined. A focused link sits on the `surface_raised` tint, with "Enter opens
+on click; schemes are `http`, `https` and `mailto`. A Markdown link to
+anything else (a file path, a relative link, `file://`) draws as ordinary
+text, followed by its destination in parentheses when that differs from the
+label. A click runs `open` or `xdg-open` on the terminal's machine; over SSH
+or with no opener the click copies the URL and shows "Copied". When the
+opener cannot start or exits non-zero, a notice says the link could not be
+opened and the URL is copied; an opener stopped at the 10-second limit is not
+a failure. A link is in the accent colour, underlined. A focused link sits on the `surface_raised` tint, with "Enter opens
 · y copies" dim under it when the window has a row under it, and opens with Enter and copies with `y`. A hovered
 link takes the `hover` tint.
 A focused link keeps the `surface_raised` tint under hover, whether the pointer is on the link itself or on a wider target that covers its cells.

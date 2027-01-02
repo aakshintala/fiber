@@ -1243,6 +1243,7 @@ impl<B: Backend> Loop<B> {
             | Input::Image { .. }
             | Input::Viewed { .. }
             | Input::Converted { .. }
+            | Input::LinkFailed(_)
             | Input::Models(_)
             | Input::Feedback(_)
             | Input::Login { .. }
@@ -1346,6 +1347,20 @@ impl<B: Backend> Loop<B> {
             Input::Disconnected => self.hub.on_disconnected(&mut self.app),
             Input::WriteFailed(unsent) => self.app.write_failed_inner(&unsent),
             Input::Files { generation, result } => self.app.on_files_inner(generation, result),
+            Input::LinkFailed(url) => {
+                self.app.push_notice(
+                    ErrorCode::Other("link".to_owned()),
+                    format!("Could not open the link; copied its URL: {url}"),
+                );
+                let lock = Arc::clone(&self.tty_lock);
+                let _guard = lock.loop_write();
+                clipboard::copy(
+                    Some(&self.tty),
+                    self.programs.copy.as_deref(),
+                    url,
+                    &self.clock,
+                );
+            }
             Input::Models(result) => {
                 self.app.on_models_inner(result);
                 self.diag.debug_event(
@@ -2192,16 +2207,30 @@ impl<B: Backend> Loop<B> {
     /// Opens `url` with the terminal's opener: `open` or `xdg-open` on the
     /// terminal's machine. Over SSH or with no opener nothing launches;
     /// the URL is drawn either way and the flow completes when it is
-    /// visited (`docs/tui.md`, "Links").
+    /// visited (`docs/tui.md`, "Links"). An opener that cannot start or
+    /// exits non-zero answers with [`Input::LinkFailed`]; one stopped at
+    /// the deadline is not a failure.
     fn open_link(&self, url: String) {
         if let Some(argv) = self.programs.open.clone() {
             let mut argv = argv;
-            argv.push(url);
-            drop(crate::helper::spawn_detached(
-                argv,
-                None,
-                Arc::clone(&self.clock),
-            ));
+            argv.push(url.clone());
+            let clock = Arc::clone(&self.clock);
+            let out = self.files_out.clone();
+            let failed = url.clone();
+            let spawned = crate::sources::builder("tui-open").spawn(move || {
+                let opened = match crate::helper::run_bounded(&argv, None, &clock) {
+                    Ok(crate::helper::Ended::Exited(status)) => status.success(),
+                    Ok(crate::helper::Ended::DeadlinePassed) => true,
+                    Err(_) => false,
+                };
+                if !opened {
+                    // A loop that has quit no longer listens.
+                    drop(out.send(Input::LinkFailed(failed)));
+                }
+            });
+            if spawned.is_err() {
+                drop(self.files_out.send(Input::LinkFailed(url)));
+            }
         }
     }
 

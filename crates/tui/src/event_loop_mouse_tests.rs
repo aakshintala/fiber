@@ -5,7 +5,7 @@ use super::Input;
 use super::tests::{Sink, feed, new_loop, offering};
 use crate::link::Line;
 use contract::{HubEventKind, events::EventKind};
-use fakes::Deadline;
+use fakes::{Deadline, MUST_SUCCEED_WITHIN};
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, TestBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
@@ -1635,6 +1635,61 @@ fn a_link_click_runs_the_opener() {
         Some("https://example.com/a")
     );
     watchdog.stand_down(fakes::Deadline::after(LINK_DEADLINE));
+}
+
+#[test]
+fn a_failing_opener_raises_a_notice_and_copies_the_url() {
+    let url = "https://example.com/a";
+    let dir = fakes::TempDir::new("tui-link-fail");
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    for (opener, fails) in [
+        (vec!["/bin/sh", "-c", "exit 1"], true),
+        (vec![missing.as_str()], true),
+        (vec!["/bin/sh", "-c", "exit 0"], false),
+    ] {
+        let copied = dir.path().join("copied").display().to_string();
+        let watchdog = fakes::Watchdog::matching(&copied);
+        let (mut lp, _) = new_loop(TestBackend::new(80, 12), None);
+        let (out, posted) = std::sync::mpsc::channel();
+        lp.files_out = out;
+        lp.programs.open = Some(opener.iter().map(|&arg| arg.to_owned()).collect());
+        lp.programs.copy = Some(
+            ["/bin/sh", "-c", "cat > \"$0\"", &copied]
+                .map(str::to_owned)
+                .to_vec(),
+        );
+        lp.open_link(url.to_owned());
+        // Only the opener's thread holds a sender now: a success ends the
+        // channel with nothing posted.
+        lp.files_out = std::sync::mpsc::channel().0;
+        let answer = Deadline::after(MUST_SUCCEED_WITHIN).recv(&posted);
+        if !fails {
+            assert!(
+                matches!(answer, Err(std::sync::mpsc::RecvTimeoutError::Disconnected)),
+                "{opener:?} posted an input or hung"
+            );
+        } else {
+            let input = answer.unwrap_or_else(|err| panic!("{opener:?}: {err}"));
+            feed(&mut lp, vec![input]);
+            let screen = lp.screen.backend().buffer();
+            find_on(screen, "Could not open the link");
+            let path = copied.clone();
+            fakes::within(
+                "the copy command to write",
+                Deadline::after(MUST_SUCCEED_WITHIN),
+                move || {
+                    let (_pace_tx, pace) = std::sync::mpsc::channel::<()>();
+                    while std::fs::read_to_string(&path).ok().as_deref() != Some(url) {
+                        Deadline::after(std::time::Duration::from_millis(1))
+                            .recv(&pace)
+                            .unwrap_or(());
+                    }
+                },
+            );
+            std::fs::remove_file(&copied).unwrap_or_else(|err| panic!("remove: {err}"));
+        }
+        watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+    }
 }
 
 /// `turns` turns that each read one file: every turn leaves a group line,
