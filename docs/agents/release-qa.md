@@ -43,7 +43,7 @@ report; Fiber's role decides and writes the reason on the finding's ticket.
 
 One page for each tester, written by Fiber's role for that pass. It names:
 
-- the build under test: the candidate's version and full commit for release or
+- the build under test: the candidate's full tag and commit for release or
   scoped release QA; a nightly version and commit for a separate nightly pass
 - how to reach the test machine, and the tester's own user on it
 - the model to use, and which providers are signed in
@@ -80,7 +80,7 @@ so one tester does it before anything else:
 2. For each, record the turn count, the last lines, and the SHA-256 and length
    of its `events.jsonl`.
 3. Leave the job's session open. For release QA, install the named candidate
-   from another window with `scripts/install-candidate <version>` (below),
+   from another window with `scripts/install-candidate <candidate>` (below),
    preserving the existing home and sessions. Record output, exit code and
    time. For a separate nightly pass, use `fiber update --channel nightly`.
 4. Each closed session's log must still start with exactly the bytes it had.
@@ -92,15 +92,21 @@ so one tester does it before anything else:
 
 ## Installing a candidate
 
-A candidate is a build of a chosen commit, such as `1.2.0`
+A candidate is a build of a chosen commit, such as `1.2.0`, or `1.2.0-rc.2` for
+the second one of that version
 (`docs/releasing.md`, "Release candidates"). From a checkout of the
 repository, with curl and python3:
 
 ```sh
 scripts/install-candidate 1.2.0
+scripts/install-candidate 1.2.0-rc.2
 ```
 
-It downloads `candidate-1.2.0`'s files and serves them as `download/v1.2.0/`
+The second line installs a later candidate. Every candidate of `1.2.0` reports
+version `1.2.0`, so tell them apart by the commit `fiber --version` prints. Only
+the newest can be released, so a pass on an older one does not count for it.
+
+The first downloads `candidate-1.2.0`'s files and serves them as `download/v1.2.0/`
 on this machine, then runs the candidate's own `install.sh` against them. Arguments after the version reach
 `install.sh`. No nightly is deleted or replaced to test a commit, and old
 candidates are kept. Release and scoped release passes run on this candidate,
@@ -108,8 +114,9 @@ including step 0's real-session machine; do not substitute a nightly or mix
 candidate binaries with nightly extensions. The installer preserves the home
 and session logs, whose exact prefixes step 0 checks.
 On a candidate, `fiber update` fails until a release at or above its version
-exists: its own version's stable download path is not published yet. A tester's
-failed `1.2.0` updates to `1.2.1` as usual once that release is published.
+exists: its own version's stable download path is not published yet. Move to a
+later candidate of the same version with `scripts/install-candidate`. Once
+`1.2.0` or a later version is released, `fiber update` works as usual.
 
 ## Driving the terminal
 

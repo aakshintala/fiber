@@ -569,7 +569,12 @@ fn major_conflict_keeps_its_existing_display_text() {
 
 #[test]
 fn no_tag_search_picks_a_candidate() {
-    let all = tags(&["v1.1.0", "candidate-1.2.0", "v1.2.0-rc.1"]);
+    let all = tags(&[
+        "v1.1.0",
+        "candidate-1.2.0",
+        "candidate-1.2.0-rc.2",
+        "v1.2.0-rc.1",
+    ]);
     assert_eq!(newest(&all).as_deref(), Some("v1.1.0"));
     assert_eq!(
         newest_within("h", &BTreeMap::new(), &all).unwrap(),
@@ -579,7 +584,7 @@ fn no_tag_search_picks_a_candidate() {
         let w = wants(&[("a", min)]);
         assert_eq!(pick("h", &w, &all).unwrap(), "v1.1.0");
         assert_eq!(newest_within("h", &w, &all).unwrap(), "v1.1.0");
-        let only_candidates = tags(&["candidate-1.2.0", "v1.2.0-rc.1"]);
+        let only_candidates = tags(&["candidate-1.2.0", "candidate-1.2.0-rc.2", "v1.2.0-rc.1"]);
         assert_eq!(newest(&only_candidates), None);
         assert!(matches!(
             newest_within("h", &BTreeMap::new(), &only_candidates),

@@ -19,7 +19,7 @@ fake_curl() {
   printf '%s\n' "$url" >> "$CANDIDATE_TEST_CALLS"
   case $url in
     http://127.0.0.1:*) exec "$CANDIDATE_TEST_CURL" "$@" ;;
-    https://github.com/aakshintala/fiber/releases/download/candidate-1.2.0/*)
+    https://github.com/aakshintala/fiber/releases/download/"${CANDIDATE_TEST_TAG:-candidate-1.2.0}"/*)
       cp "$CANDIDATE_TEST_ASSETS/${url##*/}" "$out" 2> /dev/null || exit 22
       exit 0
       ;;
@@ -140,7 +140,14 @@ expect_cleanup 'a passing install'
 
 run "v$version" --no-setup --no-path || fail "a leading v was refused: $(cat "$tmp/out")"
 
-for bad in '' 1.2.0-rc.1 candidate-1.2.0 1.2 01.2.0 1.2.0-nightly.20261211 '1.2.0/..'; do
+# A later candidate comes from its own tag and installs as the final version.
+CANDIDATE_TEST_TAG=candidate-1.2.0-rc.12 run 1.2.0-rc.12 --no-setup --no-path ||
+  fail "a later candidate was refused: $(cat "$tmp/out")"
+grep -Fqx "release-install $version --base-url" "$tmp/fiber-calls" ||
+  fail "a later candidate did not install $version: $(cat "$tmp/fiber-calls")"
+expect_cleanup 'a later candidate'
+
+for bad in '' 1.2.0-rc.1 1.2.0-rc.02 1.2.0-rc.2/.. 1.2.0-rc. candidate-1.2.0 1.2 01.2.0 1.2.0-nightly.20261211 '1.2.0/..'; do
   if run "$bad"; then fail "accepted version '$bad'"; fi
   grep -Fq 'not a candidate version' "$tmp/out" || fail "'$bad' was not named: $(cat "$tmp/out")"
   [ ! -s "$calls" ] || fail "'$bad' made a request."

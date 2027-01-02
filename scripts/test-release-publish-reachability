@@ -166,7 +166,14 @@ expect_job_line candidate-publish "name: Candidate publish"
 expect_job_line candidate-publish "\"\$pack\" candidate-draft \"\$GITHUB_WORKSPACE\" notes.md \"\$RUNNER_TEMP/candidate-digests/SHA256SUMS\""
 expect_job_line candidate-publish 'run: scripts/release-pack candidate-publish'
 # shellcheck disable=SC2016 # workflow expression matched as written
-expect_job_line candidate-publish 'name: candidate-${{ env.VERSION }}'
+expect_job_line candidate-publish 'name: ${{ env.CANDIDATE_TAG }}'
+for job in candidate-publish candidate-install-smoke; do
+  expect_job_line "$job" "CANDIDATE_TAG: \${{ needs.candidate-preflight.outputs.candidate-tag }}"
+done
+# shellcheck disable=SC2016 # workflow expression matched as written
+expect_job_line candidate-preflight 'candidate-tag: ${{ steps.select.outputs.candidate-tag }}'
+# shellcheck disable=SC2016 # shell text matched as written
+expect_job_line candidate-preflight '"$COMMIT" "$VERSION" "$BUILD" >>'
 expect_job_line candidate-publish 'retention-days: 90'
 expect_job_line candidate-publish 'if-no-files-found: error'
 expect_job_line candidate-publish 'overwrite: true'
@@ -179,11 +186,11 @@ awk '
   inside && /run: scripts\/release-pack candidate-publish/ { publish = NR }
   END { exit !(draft && artifact > draft && publish > artifact) }
 ' "$top/.github/workflows/release.yml" || fail 'candidate becomes public before its digests are retained'
-expect_job_line candidate-publish "release-pack candidate-cleanup \"\$VERSION\""
+expect_job_line candidate-publish "release-pack candidate-cleanup \"\$CANDIDATE_TAG\""
 expect_job_line candidate-publish 'environment: release'
 expect_job_line macos-sign "needs.candidate-gate.result == 'success')"
-expect_job_line nightly-preflight '!inputs.candidate_commit && !inputs.candidate_version'
-expect_job_line rehearsal '!inputs.candidate_commit && !inputs.candidate_version'
+expect_job_line nightly-preflight '!inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build'
+expect_job_line rehearsal '!inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build'
 for job in nightly-failure site nightly-install-smoke-report; do
   if job_has "$job" 'candidate'; then
     fail "workflow job $job reads the candidate path"
@@ -195,12 +202,12 @@ for job in nightly-preflight candidate-preflight rehearsal stable-release-publis
   expect_job_line "$job" 'inputs.site_only != true'
 done
 expect_job_line nightly-site 'inputs.site_only == true && inputs.rehearse != true'
-expect_job_line nightly-site '!inputs.candidate_commit && !inputs.candidate_version'
+expect_job_line nightly-site '!inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build'
 expect_job_line nightly-site "needs.nightly-publish.result == 'success'"
 if job_has nightly-site 'needs.candidate'; then
   fail 'workflow job nightly-site reads the candidate path'
 fi
-grep -Fq "(inputs.candidate_commit || inputs.candidate_version) && 'release-candidate'" "$top/.github/workflows/release.yml" ||
+grep -Fq "(inputs.candidate_commit || inputs.candidate_version || inputs.candidate_build) && 'release-candidate'" "$top/.github/workflows/release.yml" ||
   fail 'candidate runs have no concurrency group of their own'
 # The only write scope on the candidate path is the publish job's release.
 for job in candidate-preflight candidate-build candidate-assets candidate-gate candidate-hooks-version; do
