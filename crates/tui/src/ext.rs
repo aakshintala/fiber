@@ -209,6 +209,11 @@ pub enum Decision<T = Vec<Vec<RawSpan>>> {
 /// One Lua-provided rectangle before the terminal validates and casts it.
 pub type RawRect = contract::LayoutRect;
 
+/// The load notice for an `input_box` registration (`docs/tui.md`, "When an
+/// extension fails"). `/reload` shows it again.
+pub const INPUT_BOX_NOT_BUILT: &str =
+    "input_box: replacing the input box is not built yet; the built-in box draws";
+
 /// Builds terminal-thread renderers from current local files.
 pub trait Load: Send + Sync {
     /// The replacement renderer (possibly empty) and load notices.

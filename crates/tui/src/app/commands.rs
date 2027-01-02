@@ -448,7 +448,11 @@ pub(super) fn run_reload(app: &mut App, _rest: &str) -> Option<Effect> {
         let (renderer, notices) = loader.load();
         app.use_renderer(renderer);
         for (code, text) in notices {
-            app.push_notice(ErrorCode::from_name(&code), text);
+            let code = ErrorCode::from_name(&code);
+            if text == crate::ext::INPUT_BOX_NOT_BUILT {
+                app.notices.unsee(code.clone(), &text);
+            }
+            app.push_notice(code, text);
         }
     }
     Some(app.send_kind(Kind::Reload, Command::Reload).0)
