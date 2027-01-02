@@ -289,7 +289,8 @@ pub fn extension_update_with_bases(
 
 /// Resolves the command's source and commits updates only after the shared
 /// approval step. Archive members follow the same selected release as
-/// `fiber update`; third-party names continue to use Git.
+/// `fiber update`; third-party names continue to use Git, as does every name
+/// on a version with no published release.
 fn update_from_channel(
     home: &Path,
     name: Option<&str>,
@@ -323,11 +324,6 @@ fn update_from_channel(
         }
     }
 
-    let Io {
-        terminal,
-        input,
-        err,
-    } = io;
     let writer = std::env::current_dir()
         .ok()
         .and_then(|workspace| crate::debug_writer::cli_writer(home, &workspace));
@@ -335,17 +331,22 @@ fn update_from_channel(
         debug: writer,
         clock,
     };
-    let selected = match crate::update::release_version(
-        fiber_version,
-        running_commit,
-        channel,
-        bases,
-        &observe,
-    ) {
-        Ok((selected, _)) => selected,
-        Err(error) => return Err(error),
-    };
-    let crate::update::SelectedRelease { version, commit } = selected;
+    let (selected, _) =
+        crate::update::release_version(fiber_version, running_commit, channel, bases, &observe)?;
+    if crate::update::unpublished(&selected, channel, bases, &observe)? {
+        return match name {
+            Some(name) => update_named_git(home, name, fiber_version, origin, clock, io),
+            None => update_all(home, fiber_version, origin, clock, io),
+        };
+    }
+    let Io {
+        terminal,
+        input,
+        err,
+    } = io;
+    let crate::update::SelectedRelease {
+        version, commit, ..
+    } = selected;
     let staged = extensions::stage_extensions_update_observed_with_commit(
         home,
         &extensions::Target {

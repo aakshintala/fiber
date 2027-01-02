@@ -112,6 +112,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )
@@ -130,6 +131,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             true
         )
@@ -148,6 +150,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.3.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: true,
             },
             true
         )
@@ -176,6 +179,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0-nightly.20240102".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )

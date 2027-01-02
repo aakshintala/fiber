@@ -140,6 +140,9 @@ fn target_key(tag: &str) -> Result<TargetKey, extensions::Error> {
 pub(crate) struct SelectedRelease {
     pub(crate) version: String,
     pub(crate) commit: Option<String>,
+    /// The running version is above the channel's newest tag, so nothing
+    /// says a release is published under it.
+    pub(crate) ahead: bool,
 }
 
 /// The channel-selected release, or the running release when the selected
@@ -169,6 +172,7 @@ pub(crate) fn release_version(
                     .unwrap_or(fiber_version)
                     .to_owned(),
                 commit: running_commit.map(str::to_owned),
+                ahead: true,
             },
             true,
         )),
@@ -180,11 +184,35 @@ pub(crate) fn release_version(
                 SelectedRelease {
                     version: bare,
                     commit: Some(commit),
+                    ahead: false,
                 },
                 already,
             ))
         }
     }
+}
+
+/// Whether the selected release is the running one and was never published:
+/// a final version above the newest stable release, as a candidate's is. A
+/// pre-release version is a nightly, which has its own release.
+pub(crate) fn unpublished(
+    selected: &SelectedRelease,
+    channel: Channel,
+    bases: &ReleaseBases,
+    observe: &extensions::Observe<'_>,
+) -> Result<bool, CliError> {
+    if !selected.ahead || selected.version.contains('-') {
+        return Ok(false);
+    }
+    // On stable, the tag it is ahead of is the newest stable release. A
+    // nightly tag says nothing about stable, so that one is asked for.
+    if channel == Channel::Stable {
+        return Ok(true);
+    }
+    let Some(tag) = extensions::latest_stable_tag_observed(&bases.web, observe)? else {
+        return Ok(false);
+    };
+    Ok(target_key(&tag)?.0 < extensions::version_key(&selected.version)?)
 }
 
 /// Proves the binary directory takes a write before the commit renames
@@ -251,7 +279,9 @@ fn run(
     };
     let (selected, already) =
         release_version(fiber_version, running_commit, channel, bases, &observe)?;
-    let SelectedRelease { version, commit } = selected;
+    let SelectedRelease {
+        version, commit, ..
+    } = selected;
     let base = format!("{}/releases", bases.web.trim_end_matches('/'));
     // An already-newest run whose docs are present stages no docs: with
     // the binary replacement skipped, the docs stage only when missing.
