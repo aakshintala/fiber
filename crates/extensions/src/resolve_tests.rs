@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{Want, meets, newest, newest_within, pick, root_meets, version_key};
-use crate::Error;
+use crate::{ConflictRequirer, Error};
 
 fn tags(list: &[&str]) -> Vec<String> {
     list.iter().map(|t| (*t).to_owned()).collect()
@@ -85,12 +85,19 @@ fn two_majors_stop_naming_both() {
 
 #[test]
 fn a_minimum_no_tag_meets_names_the_dependency_and_the_highest_minimum() {
+    // Either name order, so the answer follows the minimum, not the place.
+    for (list, asking) in [
+        ([("a", "1.2"), ("b", "1.10")], "b"),
+        ([("a", "1.10"), ("b", "1.2")], "a"),
+    ] {
+        let err = pick("h", &wants(&list), &tags(ALL)).unwrap_err();
+        assert!(
+            matches!(&err, Error::NoVersion { asked, .. } if asked.minimum == "1.10"
+                && asked.requirer == ConflictRequirer::Extension(asking.into())),
+            "{err}"
+        );
+    }
     let w = wants(&[("a", "1.2"), ("b", "1.10")]);
-    let err = pick("h", &w, &tags(ALL)).unwrap_err();
-    assert!(
-        matches!(&err, Error::NoVersion { asked, .. } if asked.minimum == "1.10"),
-        "{err}"
-    );
     let err = pick("h", &w, &[]).unwrap_err();
     assert!(matches!(err, Error::NoVersion { .. }));
 }

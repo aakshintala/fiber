@@ -1929,10 +1929,13 @@ tag meets: the message names the dependency and who asks for that minimum.
 What happens to the other extensions depends on where the update takes them
 from. From a release's extensions archive (`fiber update`, and `fiber extension
 update` with a first-party extension installed from git, once that release is
-published), they are all planned together, and a failure leaves every extension
-as it was. Otherwise, as on a candidate, an update of everything takes them one
-at a time, in name order, and stops at the first that fails: those before it
-stay updated, and those after it are not tried.
+published), they are all planned and put in place together, and a failure before
+that finishes leaves every extension as it was. `fiber update` can still fail
+afterwards, replacing the docs or a binary, and the extensions then stay
+updated. Otherwise, as on a candidate, an update of everything takes them one at
+a time, in name order, and stops at the first that fails. What earlier ones
+updated stays updated, including dependencies they moved, whatever their names;
+the ones after the failed one get no update of their own.
 
 A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
