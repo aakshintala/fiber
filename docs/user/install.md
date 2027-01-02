@@ -30,7 +30,15 @@ The installer does not stop or restart a running hub. The hub keeps running the 
 
 `fiber setup` asks for your default model from the providers you are signed in to. It lists each provider's recommended models, then `Other… (type to filter)`. Answer with a number or a model name; answering `Other…` lists every model, and typing part of a name lists the models that match. A provider you are not signed in to adds nothing to the list. The login prompt that asks which model reviews a provider's calls works the same way (see [Logging in](../model-routing.md#logging-in)).
 
-The installer's setup skips its providers step when it has no terminal, such as when the installer runs from a pipe, or when no provider is installed. The skip prints `skipped providers: run fiber login`, even on a machine already signed in, because the skip does not check for credentials. To sign in, run `fiber login` in a terminal ([Logging in](login.md)).
+The installer's setup skips its providers step when there is no terminal and no `--provider` flag, or when no provider is installed. Under `curl | sh` from an interactive terminal the installer reopens the terminal for setup, so the step asks which providers to sign in to instead of skipping. A `--provider` flag logs that provider in whether or not there is a terminal. The skip prints `skipped providers: run fiber login`, even on a machine already signed in, because the skip does not check for credentials. To sign in later, run `fiber login` in a terminal ([Logging in](login.md)).
+
+To install with no terminal at all, run the installer in a session that has none, such as a remote command run over `ssh` without `-t`, or a CI step. Such a process has no `/dev/tty`, so setup asks nothing and skips the providers step unless `--provider` is given:
+
+```sh
+ssh build-host 'curl -fsSL https://github.com/aakshintala/fiber/releases/latest/download/install.sh | sh -s -- -- --no-hub'
+```
+
+Here setup prints the providers skip line, and each step that has a flag answers it.
 
 The script follows a channel setting, stable by default: `--channel nightly`
 or `FIBER_CHANNEL=nightly` installs the newest nightly pre-release instead.
