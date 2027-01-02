@@ -151,7 +151,8 @@ fn mode_in_group(file: &File, old: Old) -> io::Result<u32> {
         return Ok(old.mode);
     }
     let both = (old.mode >> 3) & old.mode & 0o7;
-    Ok((old.mode & !0o2077) | (both << 3) | both)
+    // Added, not ORed: the three never share a bit.
+    Ok((old.mode & !0o2077) + both * 0o11)
 }
 
 /// An empty temp file beside `target`. A `private` one can be opened only by
