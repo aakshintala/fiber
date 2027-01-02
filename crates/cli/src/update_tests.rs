@@ -942,14 +942,55 @@ fn candidate_update_keeps_the_binary_and_updates_extensions() {
 }
 
 /// A fresh candidate install holds the final version its archives were built
-/// for, above the newest tag; the no-name update still exits 0.
+/// for, above the newest tag; the no-name update moves every such member and
+/// exits 0, with another member at that version or at an older one.
 #[test]
 fn candidate_update_of_a_fresh_candidate_install_takes_the_newest_tag() {
-    let world = World::new("0.3.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
-    fakes::git::git(&world.fiber, &["tag", "-d", "v0.3.0"]);
-    let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
-    assert_eq!(result.unwrap(), 0, "{err}");
-    assert_eq!(member_version(&world.home), "0.2.0", "{err}");
+    for muse_has in ["0.3.0", "0.1.0"] {
+        let world = World::new("0.3.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+        let name = "github.com/aakshintala/fiber/providers/muse";
+        let manifest =
+            serde_json::json!({"name": name, "version": "0.1.0", "fiber": "0.0.0", "api": 1});
+        let muse = world.fiber.join("providers/muse");
+        fs::create_dir_all(&muse).unwrap();
+        fs::write(muse.join("extension.json"), manifest.to_string()).unwrap();
+        let release = |tag: &str| {
+            fakes::git::git(&world.fiber, &["add", "."]);
+            fakes::git::git(&world.fiber, &["commit", "--quiet", "-m", tag]);
+            fakes::git::git(&world.fiber, &["tag", tag]);
+        };
+        fakes::git::git(&world.fiber, &["tag", "-d", "v0.2.0", "v0.3.0"]);
+        release("v0.1.0");
+        extensions::plan(
+            &world.home,
+            &extensions::Request::Install(name.into()),
+            "0.1.0",
+            &world.origin(),
+            &fakes::clock::SystemClock,
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        fs::write(muse.join("changed"), "0.2.0").unwrap();
+        release("v0.2.0");
+        let record = |member: &str| -> serde_json::Value {
+            let path = world.home.join("extensions").join(member);
+            serde_json::from_slice(&fs::read(path.join(".fiber.json")).unwrap()).unwrap()
+        };
+        let mut edited = record("muse");
+        edited["version"] = muse_has.into();
+        fs::write(
+            world.home.join("extensions/muse/.fiber.json"),
+            edited.to_string(),
+        )
+        .unwrap();
+
+        let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
+        assert_eq!(result.unwrap(), 0, "{err}");
+        for member in ["anthropic", "muse"] {
+            assert_eq!(record(member)["version"], "0.2.0", "{member}: {err}");
+        }
+    }
 }
 
 #[test]
