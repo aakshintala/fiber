@@ -1934,7 +1934,9 @@ pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
 released. Until `v1.2.0` exists, a first-party short name on that binary
 installs from the newest stable tag. `fiber extension update` on that binary,
 with or without a name, also moves first-party extensions to their newest tag
-through git, because there is no release archive to take them from.
+through git, because there is no release archive to take them from. The
+exception is the nightly channel once a nightly above `1.2.0` is published: the
+update takes them from that nightly's archive, as on any other binary.
 
 A release's own archives are checked against the base version of a nightly,
 on a fresh install and on an update, so a bundled extension that needs
