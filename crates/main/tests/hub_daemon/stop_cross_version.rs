@@ -154,6 +154,33 @@ fn keeper_wait_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+/// The session's directory, searched for, not derived: the older build names
+/// its project folder differently from the current one.
+fn session_directory(home: &Path, id: &str) -> Option<PathBuf> {
+    fs::read_dir(home.join("projects"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|project| project.path().join("sessions").join(id))
+        .find(|session| session.is_dir())
+}
+
+/// A watch on the crash session's keeper, armed while it is alive, so a
+/// timeout can say how it ended and who held `session.lock`. A failed lookup
+/// is text for the timeout message.
+fn keeper_watch(home: &Path, id: &str, lookup_bound: Duration) -> Result<fakes::ExitWatch, String> {
+    let pids = fakes::matching(&format!("keeper --id {id}"), lookup_bound)
+        .map_err(|error| format!("keeper lookup before the kill failed: {error}"))?;
+    let &[pid] = pids.as_slice() else {
+        return Err(format!(
+            "keeper lookup before the kill matched {pids:?}, not one process"
+        ));
+    };
+    let session = session_directory(home, id)
+        .ok_or_else(|| "session directory not found before the kill".to_owned())?;
+    Ok(fakes::ExitWatch::arm(pid, session.join("session.lock")))
+}
+
 /// How far the keeper's takeover got, read from the crashed session's
 /// directory. The older keeper's stderr is discarded and its exit status is
 /// not the test's to read, so these two files are what says where it ended:
@@ -161,15 +188,7 @@ fn keeper_wait_message(payload: &Box<dyn std::any::Any + Send>) -> String {
 /// holds `keeper_started` once the keeper opened it and `keeper_bound` once
 /// its socket was bound (`docs/tools.md`, "The keeper").
 fn keeper_takeover_evidence(home: &Path, id: &str) -> String {
-    // Searched for, not derived: the older build names its project folder
-    // differently from the current one.
-    let session = fs::read_dir(home.join("projects"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|project| project.path().join("sessions").join(id))
-        .find(|session| session.is_dir());
-    let Some(session) = session else {
+    let Some(session) = session_directory(home, id) else {
         return "session directory not found".to_owned();
     };
     let lock = match fs::read_to_string(session.join("session.lock")) {
@@ -230,8 +249,7 @@ fn keeper_takeover_evidence_reports_what_the_session_directory_holds() {
 }
 
 /// Timeout context for the older-keeper socket wait, gathered once after the
-/// wait expired: whether a keeper for `crash_id` is alive or gone (a keeper
-/// the test did not spawn has no exit status to report), the socket path it
+/// wait expired: whether a keeper for `crash_id` is alive or gone, the socket path it
 /// was given and whether that path exists, and the time from the crash
 /// session's spawn and from the wait's start. The single `matching` lookup
 /// is the only process started here, bounded by the test deadline's
@@ -255,10 +273,7 @@ fn keeper_socket_diagnostics(
             })
             .collect::<Vec<_>>()
             .join(", "),
-        Ok(_) => {
-            "gone (no matching keeper process; exit status unavailable: not a child of the test)"
-                .to_owned()
-        }
+        Ok(_) => "gone (no matching keeper process)".to_owned(),
         Err(error) => format!("keeper lookup failed: {error}"),
     };
     format!(
@@ -395,7 +410,10 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         group_has_live_members(job),
         "the job group is alive before the crash"
     );
+    let keeper_watch = keeper_watch(&setup.home(), &crash_id, setup.deadline.left());
+    let killed = SystemClock.now();
     fakes::kill_group(crash_group, "KILL").unwrap();
+    let keeper_observer = keeper_watch.map(|watch| watch.observe(killed));
     assert!(!reap(crash, setup.deadline).success());
     assert!(fakes::group_empties(
         crash_group,
@@ -429,7 +447,8 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         }))
         .unwrap_or_else(|_| "timeout diagnostics unavailable (snapshot panicked)".to_owned());
         let takeover = keeper_takeover_evidence(&setup.home(), &crash_id);
-        panic!("{original}\nkeeper diagnostics: {diagnostics}; {takeover}");
+        let end = keeper_observer.map_or_else(|error| error, fakes::Observing::report);
+        panic!("{original}\nkeeper diagnostics: {diagnostics}; {takeover}; {end}");
     }
     assert!(
         live_socket.exists(),

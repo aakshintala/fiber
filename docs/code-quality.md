@@ -126,6 +126,7 @@ the code and the list disagree.
 | `support` | `crates/support/src/peer.rs` | on macOS, `getsockopt` with `LOCAL_PEERPID` reads the socket peer's pid from a borrowed fd, `proc_pidinfo` with `PROC_PIDT_SHORTBSDINFO` reads one process's parent pid and effective uid, and `sysctl` with `KERN_PROCARGS2` reads its argument vector into a caller-sized buffer |
 | `fakes` | `crates/fakes/src/temp_dir.rs` | on macOS, the test-only temp-dir scan uses `proc_listallpids` to fill a caller-sized pid buffer, `proc_pidinfo` with `PROC_PIDVNODEPATHINFO` to read a process's current directory, and `proc_pidpath` to fill a caller-sized executable-path buffer |
 | `fakes` | `crates/fakes/src/crash_ports.rs` | on macOS, `pre_exec` calls `task_set_exception_ports` so a re-run child's deliberate `abort()` writes no ReportCrash report; its test reads the port back with `task_get_exception_ports` |
+| `fakes` | `crates/fakes/src/exit_watch.rs` | on Linux, the `PIDFD_GET_INFO` ioctl reads the exit status of a process a test did not spawn into a caller-owned `pidfd_info` |
 | `diag` | `crates/diag/src/diag/memory.rs` | on macOS, `proc_pid_rusage` reads the peak physical footprint for a `resources` line |
 | `cli` | `crates/cli/src/stop_tests.rs` | the close-wait test wraps a write-only file fd as a `UnixStream`, forcing the read error the wait reports as lost |
 | `fakes` | `crates/fakes/src/alloc.rs` | the counting allocator implements `GlobalAlloc`, an unsafe trait, and forwards every call to `System` |
