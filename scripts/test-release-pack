@@ -698,7 +698,7 @@ fi
 selected=$before
 
 # A candidate at the current commit is not a nightly and cannot suppress one.
-needed=$(printf '%s refs/tags/candidate-1.3.0\n' "$selected" |
+needed=$(printf '%s refs/tags/candidate-1.3.0\n%s refs/tags/candidate-1.3.0-rc.2\n' "$selected" "$selected" |
   bash "$top/scripts/release-pack" nightly-needed "$selected")
 [ "$needed" = publish ] || fail "candidate suppressed nightly: $needed"
 
@@ -732,6 +732,7 @@ expect_candidate() {
   shift
   run_candidate workflow_dispatch refs/heads/main "$@" || fail "candidate preflight refused $*: $(cat "$stderr")"
   grep -Fqx "candidate-version=$want" "$stdout" || fail "candidate preflight did not pick $want: $(cat "$stdout")"
+  grep -Fqx "candidate-tag=candidate-$want${3:+-rc.$3}" "$stdout" || fail "candidate preflight named another tag: $(cat "$stdout")"
   grep -Fqx "release-commit=$1" "$stdout" || fail "candidate preflight lost the commit: $(cat "$stdout")"
 }
 
@@ -819,6 +820,47 @@ git -C "$repo" remote set-url origin "$tmp/missing-remote"
 # shellcheck disable=SC2086 # dispatch is two words
 expect_candidate_rejection 'could not list tags at origin' $dispatch "$selected" 1.10.0
 git -C "$repo" remote set-url origin "$origin"
+
+# A later candidate of one version needs its first, and a number above every
+# build of it. Releases and tags count alike, and a draft holds its number.
+list_releases() {
+  prepare_candidate_api
+  printf '%s\n' "$@" | jq -Rnc '[inputs | split(" ") | {tag_name: .[0], draft: (.[1] == "draft")}]' \
+    > "$fixtures/token/releases-1.json"
+}
+# shellcheck disable=SC2086 # dispatch is two words
+{
+  list_releases v1.3.0 candidate-1.3.0
+  expect_candidate_rejection '1.4.0 has no first candidate' $dispatch "$selected" 1.4.0 2
+  list_releases 'candidate-1.4.0 draft'
+  expect_candidate_rejection '1.4.0 has no first candidate' $dispatch "$selected" 1.4.0 2
+  list_releases v1.3.0 candidate-1.4.0
+  expect_candidate 1.4.0 "$selected" 1.4.0 2
+  for bad in 0 1 02 -2 2.0 rc.2 ' 2'; do
+    expect_candidate_rejection 'build number is 2 or higher' $dispatch "$selected" 1.4.0 "$bad"
+  done
+  list_releases candidate-1.4.0 candidate-1.4.0-rc.2 candidate-1.4.0-rc.10
+  expect_candidate 1.4.0 "$selected" 1.4.0 11
+  expect_candidate_rejection 'candidate-1.4.0-rc.2 already exists' $dispatch "$selected" 1.4.0 2
+  expect_candidate_rejection 'must be above candidate-1.4.0-rc.10' $dispatch "$selected" 1.4.0 9
+  expect_candidate_rejection 'candidate-1.4.0 already exists' $dispatch "$selected" 1.4.0
+  expect_candidate_rejection 'must be above candidate-1.4.0' $dispatch "$selected" 1.3.9
+  list_releases candidate-1.4.0 'candidate-1.4.0-rc.3 draft'
+  expect_candidate_rejection 'candidate-1.4.0-rc.3 already exists' $dispatch "$selected" 1.4.0 3
+  expect_candidate_rejection 'must be above candidate-1.4.0-rc.3' $dispatch "$selected" 1.4.0 2
+  for above in candidate-1.5.0 candidate-1.5.0-rc.2 v1.5.0; do
+    list_releases candidate-1.4.0 "$above"
+    expect_candidate_rejection "must be above $above" $dispatch "$selected" 1.4.0 2
+  done
+  list_releases candidate-1.4.0 v1.4.0
+  expect_candidate_rejection 'must be above v1.4.0' $dispatch "$selected" 1.4.0 2
+  # Tags alone, with no release listed, count the same.
+  prepare_candidate_api
+  for tag in candidate-1.4.0 candidate-1.4.0-rc.2; do git -C "$repo" push -q origin "$selected:refs/tags/$tag"; done
+  expect_candidate_rejection 'candidate-1.4.0-rc.2 already exists' $dispatch "$selected" 1.4.0 2
+  expect_candidate 1.4.0 "$selected" 1.4.0 3
+  for tag in candidate-1.4.0 candidate-1.4.0-rc.2; do git -C "$repo" push -q origin ":refs/tags/$tag"; done
+}
 prepare_candidate_api
 
 # Publishing a candidate creates a pre-release that links its run, and never
@@ -835,7 +877,7 @@ candidate_pack() {
   : > "$gh_calls"
   (cd "$assets" && env PATH="$tmp/bin:$PATH" \
     GITHUB_REPOSITORY=aakshintala/fiber GITHUB_RUN_ID=77 GITHUB_RUN_ATTEMPT=2 \
-    VERSION=1.4.0 RELEASE_COMMIT="$selected" \
+    CANDIDATE_TAG="${candidate_tag-candidate-1.4.0}" RELEASE_COMMIT="$selected" \
     RELEASE_PACK_TEST_GH_CALLS="$gh_calls" RELEASE_PACK_TEST_GH_DRAFT="${gh_draft:-missing}" \
     RELEASE_PACK_TEST_GH_FAIL="${gh_fail:-}" RELEASE_PACK_TEST_GH_BODY="$tmp/gh-body" \
     RELEASE_PACK_TEST_GH_TARGET="$selected" \
@@ -854,6 +896,19 @@ grep -Fq 'release edit candidate-1.4.0 --draft=false' "$gh_calls" || fail 'candi
 [ "$(head -n 1 "$assets/candidate-notes.md")" = "$run_url" ] || fail "the notes do not link the run: $(cat "$assets/candidate-notes.md")"
 grep -Fqx "Commit: $selected" "$assets/candidate-notes.md" || fail 'the notes do not name the commit'
 grep -Fqx 'the notes' "$assets/candidate-notes.md" || fail 'the notes lost their text'
+# A later candidate's draft, files and publish all name its own full tag.
+candidate_tag=candidate-1.4.0-rc.2
+candidate_pack candidate-draft "$repo" notes.md "$tmp/digests/SHA256SUMS" || fail "a later candidate was refused: $(cat "$stderr")"
+grep -Fq 'release create candidate-1.4.0-rc.2 --draft --prerelease' "$gh_calls" || fail 'the later draft has another tag'
+grep -Fq -- '--title candidate-1.4.0-rc.2 ' "$gh_calls" || fail 'the later draft has another title'
+grep -Fq 'release upload candidate-1.4.0-rc.2 ' "$gh_calls" || fail 'the later files went to another release'
+candidate_pack candidate-publish || fail 'the later candidate was not published'
+grep -Fq 'release edit candidate-1.4.0-rc.2 --draft=false' "$gh_calls" || fail 'another candidate was published'
+for candidate_tag in '' v1.4.0 candidate-1.4.0-rc.1; do
+  if candidate_pack candidate-publish; then fail "published the tag '$candidate_tag'"; fi
+  [ ! -s "$gh_calls" ] || fail "'$candidate_tag' reached GitHub"
+done
+unset candidate_tag
 
 for gh_draft in true false error; do
   rm -f "$tmp/digests/SHA256SUMS"
@@ -881,18 +936,20 @@ gh_fail=
 # Cleanup deletes only the draft that links this run attempt.
 printf '%s\r\nCommit: x\r\n' "$run_url" > "$tmp/gh-body"
 gh_draft=true
-candidate_pack candidate-cleanup 1.4.0 || fail "cleanup failed: $(cat "$stderr")"
+candidate_pack candidate-cleanup candidate-1.4.0 || fail "cleanup failed: $(cat "$stderr")"
 grep -Fq 'release delete candidate-1.4.0 --cleanup-tag -y' "$gh_calls" || fail 'cleanup left this run draft'
+candidate_pack candidate-cleanup candidate-1.4.0-rc.2 || fail "cleanup failed: $(cat "$stderr")"
+grep -Fq 'release delete candidate-1.4.0-rc.2 --cleanup-tag -y' "$gh_calls" || fail 'cleanup named another candidate'
 printf '%s\n' "${run_url%2}1" > "$tmp/gh-body"
-candidate_pack candidate-cleanup 1.4.0 || fail "cleanup of another draft failed: $(cat "$stderr")"
+candidate_pack candidate-cleanup candidate-1.4.0 || fail "cleanup of another draft failed: $(cat "$stderr")"
 if grep -Fq 'release delete' "$gh_calls"; then fail 'cleanup deleted another attempt draft'; fi
 printf '%s\n' "$run_url" > "$tmp/gh-body"
 for gh_draft in false missing; do
-  candidate_pack candidate-cleanup 1.4.0 || fail "cleanup failed in state $gh_draft"
+  candidate_pack candidate-cleanup candidate-1.4.0 || fail "cleanup failed in state $gh_draft"
   if grep -Fq 'release delete' "$gh_calls"; then fail "cleanup deleted in state $gh_draft"; fi
 done
 gh_draft=error
-if candidate_pack candidate-cleanup 1.4.0; then fail 'cleanup passed on an unreadable release'; fi
+if candidate_pack candidate-cleanup candidate-1.4.0; then fail 'cleanup passed on an unreadable release'; fi
 
 python3 "$top/scripts/test-release-promote"
 bash "$top/scripts/test-release-stamp-version"

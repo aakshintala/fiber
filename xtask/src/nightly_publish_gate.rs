@@ -956,7 +956,10 @@ impl ExpressionParser<'_> {
         if name == "inputs.site_only" {
             return Ok(ExpressionValue::Bool(self.path.site_only));
         }
-        if name == "inputs.candidate_commit" || name == "inputs.candidate_version" {
+        if matches!(
+            name,
+            "inputs.candidate_commit" | "inputs.candidate_version" | "inputs.candidate_build"
+        ) {
             let value = if self.path.candidate { "set" } else { "" };
             return Ok(ExpressionValue::Text(value.to_owned()));
         }

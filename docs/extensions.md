@@ -1929,8 +1929,8 @@ when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 
 A candidate reports the final version it is for, such as `1.2.0`. Its tag,
-`candidate-1.2.0`, is no version tag, so no search picks it; nor does a search
-pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
+`candidate-1.2.0` or `candidate-1.2.0-rc.2`, is no version tag, so no search
+picks it; nor does a search pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
 released. Until `v1.2.0` exists, a first-party short name on that binary
 installs from the newest stable tag. `fiber extension update` on that binary,
 with or without a name, also moves first-party extensions to their newest tag

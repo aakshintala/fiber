@@ -79,14 +79,15 @@ def fake():
                     archive.writestr(config.get("zip_name", path.name), path.read_bytes())
             sys.stdout.buffer.write(data.getvalue())
     elif args[:2] == ["release", "download"]:
-        assert args[2] == "candidate-1.2.3"
+        assert args[2] == config.get("candidate", "candidate-1.2.3")
+        page = "releases/tags/" + args[2]
         destination = Path(args[args.index("--dir") + 1])
         for path in (root / "assets").iterdir():
             shutil.copy2(path, destination / path.name, follow_symlinks=False)
         responses = load(root / "responses.json")
-        for asset in responses[PAGE][1]["assets"]:
+        for asset in responses[page][1]["assets"]:
             asset["download_count"] += 1
-        responses[PAGE][1]["assets"][0].update(config.get("download_asset_changes", {}))
+        responses[page][1]["assets"][0].update(config.get("download_asset_changes", {}))
         save(root / "responses.json", responses)
     elif args[:2] == ["release", "view"]:
         if not state.get("draft"):
@@ -117,6 +118,9 @@ def fake():
         if config.get("replace_stable_tag"):
             subprocess.run(["git", "-C", str(root / "origin"), "update-ref",
                             "refs/tags/v1.2.3", state["target"]], check=True)
+        if config.get("new_candidate"):
+            subprocess.run(["git", "-C", str(root / "origin"), "update-ref",
+                            "refs/tags/candidate-1.2.3-rc.2", state["before"]], check=True)
         if config.get("replace_tag"):
             subprocess.run(["git", "-C", str(root / "origin"), "update-ref",
                             "refs/tags/candidate-1.2.3", state["before"]], check=True)
@@ -216,9 +220,9 @@ class Promotion(unittest.TestCase):
             text += '\n[package.metadata.release]\ncommit = "' + selected + '"\n'
         (self.tree / "crates/main/Cargo.toml").write_text(text)
 
-    def tag(self, target, annotated=False):
-        self.git("tag", "-f", *( ["-a", "-m", "candidate"] if annotated else []), "candidate-1.2.3", target)
-        self.git("push", "-q", "--force", "origin", "refs/tags/candidate-1.2.3")
+    def tag(self, target, annotated=False, name="candidate-1.2.3"):
+        self.git("tag", "-f", *( ["-a", "-m", "candidate"] if annotated else []), name, target)
+        self.git("push", "-q", "--force", "origin", "refs/tags/" + name)
 
     def run_pack(self, *args, reason=None):
         save(self.root / "responses.json", self.responses)
@@ -308,6 +312,55 @@ class Promotion(unittest.TestCase):
             self.responses[JOBS][1]["jobs"] = jobs
             self.preflight("install smoke is missing")
 
+    def later_candidate(self, tag="candidate-1.2.3-rc.2", **change):
+        """A newer candidate of the selected commit, published by its own run 78."""
+        page = copy.deepcopy(self.original[PAGE])
+        page[1].update({"id": 43, "tag_name": tag, "body": page[1]["body"].replace("/77/", "/78/")}, **change)
+        self.responses["releases/tags/" + tag] = page
+        for route in (RUN, PUBLISHER, JOBS, ARTIFACTS):
+            self.responses[route.replace("/77", "/78")] = copy.deepcopy(self.original[route])
+        self.responses["actions/runs/78"][1]["id"] = 78
+        artifact = self.responses[ARTIFACTS.replace("/77", "/78")][1]["artifacts"][0]
+        artifact.update({"name": tag, "workflow_run": {"id": 78}})
+
+    def test_only_the_newest_candidate_is_promoted(self):
+        # The first candidate holds the older source; rc.10 is above rc.9.
+        self.tag(self.before)
+        self.tag(self.before, name="candidate-1.2.3-rc.9")
+        self.tag(self.selected, annotated=True, name="candidate-1.2.3-rc.10")
+        # Another version's candidate, a draft and a malformed number are not in the running.
+        self.tag(self.before, name="candidate-1.2.30-rc.11")
+        self.tag(self.before, name="candidate-1.2.3-rc.011")
+        self.later_candidate("candidate-1.2.3-rc.10")
+        self.responses[STABLES][1].append({"tag_name": "candidate-1.2.3-rc.11", "draft": True, "prerelease": True})
+        self.config = {"candidate": "candidate-1.2.3-rc.10"}
+        self.preflight()
+        self.acquire()
+        provenance = load(self.handoff / "evidence/provenance.json")
+        self.assertEqual((provenance["tag"], provenance["run"]), ("candidate-1.2.3-rc.10", 78))
+        self.publish()
+        state = load(self.root / "state.json")
+        self.assertTrue(state["published"])
+        self.assertEqual(state["target"], self.selected)
+
+    def test_older_candidate_is_refused(self):
+        self.tag(self.before, name="candidate-1.2.3-rc.2")
+        older = "is the commit of the older candidate candidate-1.2.3; only the newest candidate of 1.2.3, candidate-1.2.3-rc.2"
+        self.preflight(older)
+        self.acquire(older)
+        # A published release whose tag is gone still stops the older one.
+        self.git("push", "-q", "origin", ":refs/tags/candidate-1.2.3-rc.2")
+        self.responses[STABLES][1].append({"tag_name": "candidate-1.2.3-rc.2", "draft": False, "prerelease": True})
+        self.preflight("candidate tag candidate-1.2.3-rc.2 is missing")
+
+    def test_newest_candidate_needs_its_own_smoke(self):
+        # Both candidates are of one commit; the first one's pass is no evidence.
+        self.tag(self.selected, name="candidate-1.2.3-rc.2")
+        self.later_candidate()
+        self.preflight()
+        self.responses[JOBS.replace("/77", "/78")][1]["jobs"][0]["conclusion"] = "failure"
+        self.preflight("candidate install smoke failed for candidate-1.2.3-rc.2")
+
     def test_stable_order_pagination_and_api_fallback(self):
         self.responses["releases/tags/v1.2.3"] = [200, {"draft": False, "prerelease": True}]
         self.preflight("v1.2.3 is already published")
@@ -327,7 +380,7 @@ class Promotion(unittest.TestCase):
         self.responses["releases?per_page=100&page=2"] = [200, [{"tag_name": "v1.10.0", "draft": False, "prerelease": False}]]
         self.preflight("equal to or higher")
         self.responses["releases?per_page=100&page=2"] = [200, {}]
-        self.preflight("could not list stable releases")
+        self.preflight("could not list releases")
         self.responses = copy.deepcopy(self.original)
         # A paginated latest-attempt listing still locates its one smoke.
         self.responses[JOBS][1]["jobs"] = [{"name": "Other", "status": "completed", "conclusion": "success"}] * 100
@@ -446,6 +499,7 @@ class Promotion(unittest.TestCase):
     def test_late_refusal_removes_only_own_draft(self):
         self.acquire()
         cases = [({"replace_assets": True}, "changed:"), ({"replace_tag": True}, "does not point at"),
+                 ({"new_candidate": True}, "older candidate"),
                  ({"replace_stable_tag": True}, "stable tag appeared or changed"),
                  ({"fail": "release upload"}, "could not upload release files"),
                  ({"late_responses": {ARTIFACTS: [200, {"artifacts": [dict(self.original[ARTIFACTS][1]["artifacts"][0], expired=True)]}]}}, "expired or have invalid provenance"),
@@ -459,7 +513,8 @@ class Promotion(unittest.TestCase):
                 self.config = config
                 save(self.root / "state.json", {"before": self.before})
                 self.tag(self.selected)
-                subprocess.run(["git", "-C", str(self.root / "origin"), "update-ref", "-d", "refs/tags/v1.2.3"], check=True)
+                for tag in ("v1.2.3", "candidate-1.2.3-rc.2"):
+                    subprocess.run(["git", "-C", str(self.root / "origin"), "update-ref", "-d", "refs/tags/" + tag], check=True)
                 for name, data in original_assets.items():
                     (self.root / "assets" / name).write_bytes(data)
                 result = self.publish(reason)

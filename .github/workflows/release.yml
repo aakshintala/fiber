@@ -27,8 +27,8 @@ name: Release
 # skips the nightly path. A dispatch with `-f site_only=true` runs only the
 # `nightly-site` job, which deploys the site without a release. A dispatch
 # with `-f candidate_commit=<id>` and `-f candidate_version=<version>` builds
-# a release candidate of that commit instead (docs/releasing.md, "Release
-# candidates").
+# a release candidate of that commit instead, and `-f candidate_build=<n>` a
+# later one of the same version (docs/releasing.md, "Release candidates").
 # After a release is published, or on a `site_only` dispatch, a site job
 # builds the user docs site from the newest stable and nightly tags and
 # deploys it to Pages (docs/ci.md, "The user docs site"). A nightly is also
@@ -56,6 +56,10 @@ on:
         description: The version the candidate is for, such as 1.2.0.
         type: string
         default: ''
+      candidate_build:
+        description: The number of a later candidate of that version, 2 or higher. Empty builds its first.
+        type: string
+        default: ''
       site_only:
         description: Deploy only the site, without building or publishing a release.
         type: boolean
@@ -70,7 +74,7 @@ on:
 # blocks a nightly. The release workflow permits up to 100 pending runs in each
 # of its groups; arrivals after a group's queue is full are cancelled.
 concurrency:
-  group: ${{ github.event_name == 'push' && 'release-push' || ((inputs.candidate_commit || inputs.candidate_version) && 'release-candidate' || (inputs.rehearse == true && 'release-nightly-rehearsal' || 'release-nightly')) }}
+  group: ${{ github.event_name == 'push' && 'release-push' || ((inputs.candidate_commit || inputs.candidate_version || inputs.candidate_build) && 'release-candidate' || (inputs.rehearse == true && 'release-nightly-rehearsal' || 'release-nightly')) }}
   cancel-in-progress: false
   queue: max
 
@@ -113,7 +117,7 @@ jobs:
 
   nightly-preflight:
     name: Nightly preflight
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true && inputs.site_only != true && !inputs.candidate_commit && !inputs.candidate_version
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.rehearse != true && inputs.site_only != true && !inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build
     runs-on: ubuntu-24.04
     # The selection job it mirrors gets 5 minutes (docs/ci.md, "Job time limits").
     timeout-minutes: 5
@@ -444,12 +448,13 @@ jobs:
           [ -n "$(ls "$probe/home/extensions")" ] || { printf 'release: %s\n' "release-install staged no extensions." >&2; exit 1; }
   candidate-preflight:
     name: Candidate preflight
-    if: github.event_name == 'workflow_dispatch' && inputs.site_only != true && (inputs.candidate_commit || inputs.candidate_version)
+    if: github.event_name == 'workflow_dispatch' && inputs.site_only != true && (inputs.candidate_commit || inputs.candidate_version || inputs.candidate_build)
     runs-on: ubuntu-24.04
     # The selection job it mirrors gets 5 minutes (docs/ci.md, "Job time limits").
     timeout-minutes: 5
     outputs:
       candidate-version: ${{ steps.select.outputs.candidate-version }}
+      candidate-tag: ${{ steps.select.outputs.candidate-tag }}
       release-commit: ${{ steps.select.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,10 +468,11 @@ jobs:
           REHEARSE: ${{ inputs.rehearse }}
           COMMIT: ${{ inputs.candidate_commit }}
           VERSION: ${{ inputs.candidate_version }}
+          BUILD: ${{ inputs.candidate_build }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$REHEARSE" != true ] || { printf 'release: %s\n' "a candidate dispatch takes no rehearse." >&2; exit 1; }
-          scripts/release-pack candidate-preflight "$GITHUB_WORKSPACE" "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$COMMIT" "$VERSION" >> "$GITHUB_OUTPUT"
+          scripts/release-pack candidate-preflight "$GITHUB_WORKSPACE" "$GITHUB_EVENT_NAME" "$GITHUB_REF" "$COMMIT" "$VERSION" "$BUILD" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   # debt: the candidate build, assets and gate jobs repeat the nightly ones
@@ -1056,7 +1062,7 @@ jobs:
     # The deployment itself; the environment deploys only from main.
     environment: release
     env:
-      VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      CANDIDATE_TAG: ${{ needs.candidate-preflight.outputs.candidate-tag }}
       RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1079,11 +1085,11 @@ jobs:
           cd "$RUNNER_TEMP/release" || exit 1
           last_stable=$(git -C "$GITHUB_WORKSPACE" tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           "$pack" nightly-notes "${last_stable:-}" "$RELEASE_COMMIT" > notes.md
-          [ -s notes.md ] || { printf 'release: %s\n' "the $VERSION notes are empty." >&2; exit 1; }
+          [ -s notes.md ] || { printf 'release: %s\n' "the $CANDIDATE_TAG notes are empty." >&2; exit 1; }
           "$pack" candidate-draft "$GITHUB_WORKSPACE" notes.md "$RUNNER_TEMP/candidate-digests/SHA256SUMS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-${{ env.VERSION }}
+          name: ${{ env.CANDIDATE_TAG }}
           path: ${{ runner.temp }}/candidate-digests/SHA256SUMS
           if-no-files-found: error
           retention-days: 90
@@ -1096,7 +1102,7 @@ jobs:
         if: failure() || cancelled()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release-pack candidate-cleanup "$VERSION"
+        run: scripts/release-pack candidate-cleanup "$CANDIDATE_TAG"
 
   candidate-hooks-version:
     name: Candidate hooks version
@@ -1132,6 +1138,7 @@ jobs:
     timeout-minutes: 20
     env:
       VERSION: ${{ needs.candidate-preflight.outputs.candidate-version }}
+      CANDIDATE_TAG: ${{ needs.candidate-preflight.outputs.candidate-tag }}
       RELEASE_COMMIT: ${{ needs.candidate-preflight.outputs.release-commit }}
     steps:
       - name: Install what the installer and the checks need
@@ -1164,7 +1171,7 @@ jobs:
             echo "nightly-install-smoke: /dev/tty opens: the container has a terminal." >&2
             exit 1
           fi
-          bash scripts/install-candidate "$VERSION" --no-path -- --model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --reviewer-model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --no-hub
+          bash scripts/install-candidate "${CANDIDATE_TAG#candidate-}" --no-path -- --model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --reviewer-model "scripted/$GITHUB_WORKSPACE/scripts/nightly-install-smoke.json" --no-hub
       - name: Check the version and commit
         run: bash scripts/nightly-install-smoke identity "$VERSION" "$RELEASE_COMMIT"
       - name: Check both binaries and the extensions
@@ -1183,7 +1190,7 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
-        run: printf "Candidate \`%s\` (tag \`candidate-%s\`), built from \`%s\`, install smoke result \`%s\`.\n" "$VERSION" "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+        run: printf "Candidate \`%s\` (version \`%s\`), built from \`%s\`, install smoke result \`%s\`.\n" "$CANDIDATE_TAG" "$VERSION" "$RELEASE_COMMIT" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
 
   nightly-update-check:
     name: Nightly update check
@@ -1658,7 +1665,7 @@ jobs:
 
   rehearsal:
     name: Rehearsal
-    if: inputs.rehearse == true && inputs.site_only != true && !inputs.candidate_commit && !inputs.candidate_version
+    if: inputs.rehearse == true && inputs.site_only != true && !inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build
     runs-on: ubuntu-24.04
     # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
     timeout-minutes: 15
@@ -1751,7 +1758,7 @@ jobs:
     if: >-
       always() &&
       ((inputs.site_only == true && inputs.rehearse != true &&
-        !inputs.candidate_commit && !inputs.candidate_version) ||
+        !inputs.candidate_commit && !inputs.candidate_version && !inputs.candidate_build) ||
        (needs.nightly-preflight.outputs.nightly-needed == 'publish' &&
         needs.nightly-preflight.result == 'success' &&
         needs.nightly-publish.result == 'success'))

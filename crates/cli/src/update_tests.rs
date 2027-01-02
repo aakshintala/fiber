@@ -979,6 +979,7 @@ fn neither_channel_selects_a_candidate() {
     let list = serde_json::json!([
         {"tag_name": "v9.0.0-rc.1", "prerelease": true, "draft": false},
         {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0-rc.2", "prerelease": true, "draft": false},
         {"tag_name": "v0.2.0-nightly.20240102", "prerelease": true, "draft": false},
     ]);
     for (channel, want) in [
@@ -1059,6 +1060,7 @@ fn nightly_skips_non_matching_entries_and_takes_the_maximum_unsorted() {
         {"tag_name": "v0.3.0-nightly.20240201", "prerelease": true, "draft": false},
         {"tag_name": "v0.9.0-rc.1", "prerelease": true, "draft": false},
         {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0-rc.2", "prerelease": true, "draft": false},
     ]);
     let world = World::new(
         "0.1.0",

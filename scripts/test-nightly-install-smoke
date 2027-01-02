@@ -685,7 +685,7 @@ job candidate-install-smoke >"$tmp/candidate-job"
 # shellcheck disable=SC2016 # workflow expressions and shell text, matched as written
 for line in 'name: Candidate install smoke' 'needs: [candidate-preflight, candidate-publish, candidate-hooks-version]' \
   'ref: ${{ needs.candidate-preflight.outputs.release-commit }}' \
-  'bash scripts/install-candidate "$VERSION" --no-path -- ' 'python3' \
+  'bash scripts/install-candidate "${CANDIDATE_TAG#candidate-}" --no-path -- ' 'python3' \
   'bash scripts/nightly-install-smoke identity "$VERSION" "$RELEASE_COMMIT"' \
   'RESULT: ${{ job.status }}' 'GITHUB_STEP_SUMMARY'; do
   grep -Fq -- "$line" "$tmp/candidate-job" || fail "the candidate smoke job lacks: $line"
@@ -702,9 +702,10 @@ fi
 awk '/- name: Report the candidate/ { found = 1 } found' "$tmp/candidate-job" >"$tmp/summary-step"
 grep -Fq 'if: always()' "$tmp/summary-step" || fail "the candidate summary step does not always run"
 sed -n 's/^ *run: //p' "$tmp/summary-step" >"$tmp/summary.sh"
-env VERSION=1.2.0 RELEASE_COMMIT="$commit" RESULT=failure GITHUB_STEP_SUMMARY="$tmp/summary" \
+env VERSION=1.2.0 CANDIDATE_TAG=candidate-1.2.0-rc.2 RELEASE_COMMIT="$commit" RESULT=failure GITHUB_STEP_SUMMARY="$tmp/summary" \
   bash "$tmp/summary.sh"
-for word in 1.2.0 candidate-1.2.0 "$commit" failure; do
+# shellcheck disable=SC2016 # backticks are the summary's Markdown
+for word in '`1.2.0`' '`candidate-1.2.0-rc.2`' "$commit" failure; do
   grep -Fq "$word" "$tmp/summary" || fail "the candidate summary does not name $word: $(cat "$tmp/summary")"
 done
 job candidate-hooks-version > "$tmp/hooks-job"

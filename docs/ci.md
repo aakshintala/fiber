@@ -1079,9 +1079,13 @@ match the release merge's tree, so the release API can publish without wider
 workflow permissions. Do not merge between choosing that commit and publishing;
 a workflow change makes the candidate ineligible.
 
-The version and full commit identify exactly `candidate-<version>`, never a
-nightly or another candidate found by search. Its tag must point at that commit
-(annotated tags are peeled), and its Release must be a published pre-release.
+The version identifies its newest candidate: the highest build number among
+origin's `candidate-<version>` and `candidate-<version>-rc.<n>` tags and the
+published releases of those names, never a nightly. Its tag must point at the
+selected commit (annotated tags are peeled), and its Release must be a
+published pre-release. A commit that an older candidate of the version points
+at refuses with a message naming both candidates. Every later check, its smoke
+included, reads that one tag's page and run.
 The page must link one publishing attempt of a `release.yml` dispatch from
 `main` in this repository, with a successful `Candidate publish` job. The latest
 attempt of that same run must have exactly one completed, successful
@@ -1110,10 +1114,10 @@ version, version decrease, or missing merge section also refuses.
 
 `candidate-files` acquires that candidate's files and the independent SHA-256
 manifest retained by its publishing run. It requires one unexpired artifact
-named `candidate-<version>` on that exact run, downloads its validated ID, and
+named for the full candidate tag on that exact run, downloads its validated ID, and
 accepts only a zip containing the regular file `SHA256SUMS`. The artifact is
 retained for 90 days. Missing, deleted, expired, ambiguous or unreadable evidence
-refuses with the next-number remedy. Every upload must match the manifest:
+refuses and says to build a later candidate. Every upload must match the manifest:
 exactly the installer, five archives and five sidecars, with no missing, extra,
 changed, unsafe or nonregular entry. Sidecars on the release page are not the
 authority; replacing an archive and its sidecar together still refuses. Evidence
@@ -1188,12 +1192,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the final version and refuses reused
-or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
+job runs. Adding `candidate_build=<n>`, 2 or higher, builds a later candidate of
+that version. Any one of the three inputs selects the candidate path, so an
+incomplete dispatch refuses instead of starting a nightly.
+`candidate-preflight` validates the final version and build number, and refuses
+reused or out-of-order ones before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
 commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release under `candidate-<version>` and uploads the
+creates the draft pre-release under the full candidate tag
+(`candidate-<version>`, or `candidate-<version>-rc.<n>`) and uploads the
 files. Before publishing, it saves SHA-256 digests of every uploaded file in a
 workflow artifact named for the candidate tag, retained for 90 days. Only
 publish holds `contents: write`. A failed or cancelled publish deletes only
@@ -1203,7 +1211,7 @@ the draft whose page links that run attempt.
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
 nightly smoke's four checks ("The nightly install smoke"), after one that
 `fiber --version` names the candidate version and the commit's first seven
-characters. Its last step writes the candidate, its full commit and the result
+characters. Its last step writes the full candidate tag, its commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
 
@@ -1371,8 +1379,8 @@ gh workflow run release.yml --ref main -f site_only=true
 
 It runs only the `nightly-site` job, which builds from the newest stable and
 nightly tags, and builds, tags and publishes no release. It waits behind a
-running nightly. Combined with `rehearse`, `candidate_commit` or
-`candidate_version`, it deploys nothing.
+running nightly. Combined with `rehearse`, `candidate_commit`,
+`candidate_version` or `candidate_build`, it deploys nothing.
 
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate
