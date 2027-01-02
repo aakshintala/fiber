@@ -604,3 +604,14 @@ fn no_tag_search_picks_a_candidate() {
         Err(Error::BadVersion { .. })
     ));
 }
+
+#[test]
+fn an_unmet_minimum_names_the_extension_asking() {
+    let w = wants(&[("local-ext", "1.10")]);
+    let text = newest_within("hooks", &w, &tags(ALL))
+        .unwrap_err()
+        .to_string();
+    for part in ["hooks", "local-ext", "1.10"] {
+        assert!(text.contains(part), "{text}");
+    }
+}
