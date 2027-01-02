@@ -922,6 +922,10 @@ fn candidate_update_keeps_the_binary_and_updates_extensions() {
     assert_eq!(result.unwrap(), 0, "{err}");
     assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
     assert_eq!(member_version(&world.home), "0.2.0", "{err}");
+    assert!(
+        err.contains("fiber: 0.3.0 is not published, so only extensions were updated."),
+        "{err}"
+    );
 }
 
 #[test]

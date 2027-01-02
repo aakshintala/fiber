@@ -589,7 +589,7 @@ fn report_still_off(home: &Path, planned: Vec<String>, clock: &dyn Clock, err: &
     }
 }
 
-fn update_all(
+pub(crate) fn update_all(
     home: &Path,
     fiber_version: &str,
     origin: &Origin,

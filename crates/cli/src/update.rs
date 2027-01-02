@@ -244,7 +244,8 @@ fn check_writable(directory: &Path) -> Result<(), CliError> {
 /// staged keeper before `fiber`, and restarts the hub with sessions kept.
 /// An already-newest run still updates extensions and installs or replaces
 /// `fiber-keeper` whenever the release archive carries it; it stages docs only
-/// when `docs/` is missing.
+/// when `docs/` is missing. A running version with no published release
+/// updates only the extensions, through git.
 #[allow(
     clippy::too_many_arguments,
     reason = "the run takes what main parsed plus the seams tests replace"
@@ -279,6 +280,31 @@ fn run(
     };
     let (selected, already) =
         release_version(fiber_version, running_commit, channel, bases, &observe)?;
+    // A version with no published release has no archive to take, and an
+    // older one is never installed: only the extensions update.
+    if unpublished(&selected, channel, bases, &observe)? {
+        let Io {
+            terminal,
+            input,
+            err,
+        } = io;
+        let extensions_only = Io {
+            terminal,
+            input,
+            err: &mut *err,
+        };
+        let code =
+            crate::extension::update_all(home, fiber_version, origin, clock, extensions_only)?;
+        if code == 0 {
+            writeln!(
+                err,
+                "fiber: {} is not published, so only extensions were updated.",
+                selected.version
+            )
+            .unwrap_or(());
+        }
+        return Ok(code);
+    }
     let SelectedRelease {
         version, commit, ..
     } = selected;
