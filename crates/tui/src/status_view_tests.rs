@@ -3,6 +3,7 @@
 use super::{Facts, frame};
 use crate::mouse::{TargetId, hit};
 use crate::swapped::{Ink, List, Spot, render};
+use crate::theme::Role;
 use contract::SessionId;
 use contract::events::SessionStatus;
 use ratatui::buffer::Buffer;
@@ -48,7 +49,7 @@ fn lines(facts: &Facts<'_>) -> Vec<String> {
 }
 
 #[test]
-fn every_row_names_what_the_terminal_holds() {
+fn each_value_draws_in_its_documented_colour() {
     let session = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
     let status = status(json!({"branch": "main"}), Some(3), 12, Some(1.35));
     let facts = Facts {
@@ -59,28 +60,17 @@ fn every_row_names_what_the_terminal_holds() {
         version: Some("0.4.0"),
         mode: "auto",
     };
-    assert_eq!(
-        lines(&facts),
-        [
-            "session      s_aaaaaaaaaaaaaaaa · fix the parser",
-            "workspace    /w/fiber · branch main",
-            "model        anthropic/opus · thinking high",
-            "credential   work",
-            "permissions  auto",
-            "hub          this machine",
-            "version      0.4.0",
-            "context      268k of 1M tokens",
-            "spend        $1.35 billed · $0.50 subscription",
-            "turns        3 turns · 12 calls",
-            "clients      2",
-        ]
-    );
     let built = frame(&facts, List::default(), 0);
-    assert_eq!(built.title, "Status");
-    assert_eq!(built.command, "/status");
-    // The name dim, the value plain.
-    assert_eq!(built.rows[0][0].2, Ink::Muted);
-    assert_eq!(built.rows[0][1].2, Ink::Plain);
+    let ink = |row: usize, cell: usize| built.rows[row][cell].2;
+    assert_eq!(ink(0, 0), Ink::Heading);
+    assert_eq!(ink(1, 0), Ink::Role(Role::Muted));
+    assert_eq!(ink(1, 1), Ink::Role(Role::Info), "the id");
+    assert_eq!(ink(3, 1), Ink::Role(Role::Info), "the path");
+    assert_eq!(ink(3, 3), Ink::Role(Role::Secondary), "the branch");
+    assert_eq!(ink(7, 2), Ink::Muted, "the thinking level");
+    assert_eq!(ink(9, 1), Ink::Role(Role::Accent), "the bar");
+    assert_eq!(ink(9, 2), Ink::Role(Role::Rule), "the track");
+    assert_eq!(ink(14, 2), Ink::Muted, "the terminal count");
 }
 
 /// A value wider than its column ends in "…": nothing is clipped away
@@ -112,7 +102,7 @@ fn a_value_that_does_not_fit_ends_in_an_ellipsis() {
         .expect("the workspace row");
     assert_eq!(
         row.trim_end(),
-        "  workspace    /w/directory/directory/directory/directory…"
+        "    workspace   /w/directory/directory/directory/director…"
     );
 }
 
@@ -129,21 +119,21 @@ fn values_not_received_yet_say_so_dim() {
     let built = frame(&facts, List::default(), 0);
     let rows = lines(&facts);
     for (at, name) in [
-        (0, "session"),
-        (1, "workspace"),
-        (2, "model"),
-        (3, "credential"),
-        (6, "version"),
-        (7, "context"),
-        (8, "spend"),
-        (9, "turns"),
-        (10, "clients"),
+        (1, "id"),
+        (2, "name"),
+        (3, "workspace"),
+        (4, "activity"),
+        (7, "model"),
+        (8, "credential"),
+        (9, "context"),
+        (10, "spend"),
+        (15, "version"),
     ] {
-        assert_eq!(rows[at], format!("{name:<13}not known yet"), "{name}");
+        assert_eq!(rows[at], format!("  {name:<12}not known yet"), "{name}");
         assert_eq!(built.rows[at][1].2, Ink::Muted, "{name}");
     }
-    assert_eq!(rows[4], "permissions  auto");
-    assert_eq!(rows[5], "hub          work-box");
+    assert_eq!(rows[13], "  permissions auto");
+    assert_eq!(rows[14], "  hub         work-box");
 }
 
 #[test]
@@ -161,19 +151,38 @@ fn the_rows_follow_what_the_status_says() {
         mode: "auto",
     };
     let rows = lines(&facts);
-    assert_eq!(rows[1], "workspace    /w/fiber · detached");
-    assert_eq!(rows[3], "credential   none");
-    assert_eq!(rows[8], "spend        unknown billed · $0.50 subscription");
-    assert_eq!(rows[9], "turns        1 call");
-    // Outside a git repository, and one turn.
-    let plain = status(serde_json::Value::Null, Some(1), 2, Some(0.0));
-    let facts = Facts {
-        status: Some(&plain),
-        ..facts
+    assert_eq!(rows[3], "  workspace   /w/fiber · detached");
+    assert_eq!(rows[4], "  activity    1 call");
+    assert_eq!(rows[8], "  credential  none");
+    assert_eq!(
+        rows[10],
+        "  spend       unknown billed · $0.50 on subscription"
+    );
+    // Outside a git repository, one turn, and each side of the spend at zero.
+    let mut plain = status(serde_json::Value::Null, Some(1), 2, Some(0.0));
+    let spend = |status: &SessionStatus| {
+        lines(&Facts {
+            status: Some(status),
+            ..facts
+        })
     };
-    let rows = lines(&facts);
-    assert_eq!(rows[1], "workspace    /w/fiber");
-    assert_eq!(rows[9], "turns        1 turn · 2 calls");
+    let rows = spend(&plain);
+    assert_eq!(rows[3], "  workspace   /w/fiber");
+    assert_eq!(rows[4], "  activity    1 turn · 2 calls");
+    assert_eq!(
+        rows[10],
+        "  spend       $0.50 on subscription · nothing billed"
+    );
+    plain.spend.subscription_cost = 0.0;
+    assert_eq!(
+        spend(&plain)[10],
+        "  spend       nothing billed · nothing on subscription"
+    );
+    plain.spend.cost = Some(1.35);
+    assert_eq!(
+        spend(&plain)[10],
+        "  spend       $1.35 billed · nothing on subscription"
+    );
 }
 
 #[test]
@@ -191,7 +200,7 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
     let built = frame(&facts, List::default(), 0);
     assert_eq!(built.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert!(built.footer_action);
-    let area = Rect::new(0, 0, 80, 16);
+    let area = Rect::new(0, 0, 80, 20);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&built, area, &mut buffer, &mut targets);
@@ -229,5 +238,5 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    insta::assert_snapshot!("status_80x16", screen);
+    insta::assert_snapshot!("status_80x20", screen);
 }

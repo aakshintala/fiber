@@ -1,0 +1,24 @@
+---
+source: crates/tui/src/status_view_tests.rs
+expression: screen
+---
+ Status  /status
+
+  Session
+    id          s_aaaaaaaaaaaaaaaa
+    name        fix the parser
+    workspace   /w/fiber · main
+    activity    3 turns · 12 calls
+
+  Model
+    model       anthropic/opus · thinking high
+    credential  work
+    context     ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆  268k of 1M tokens · 26%
+    spend       $1.35 billed · $0.50 on subscription
+
+  Fiber
+    permissions auto
+    hub         this machine · 2 terminals attached
+    version     0.4.0
+
+↑↓/PgUp/PgDn move · Esc close
