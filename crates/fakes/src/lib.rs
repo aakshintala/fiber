@@ -13,6 +13,8 @@ mod connect_proxy;
 #[cfg(target_os = "macos")]
 mod crash_ports;
 pub mod deadline;
+#[cfg(target_os = "linux")]
+mod exit_watch;
 mod fifo;
 mod finished;
 mod gated_http;
@@ -46,6 +48,8 @@ pub use client::Client;
 pub use clock::FakeClock;
 pub use connect_proxy::ConnectProxy;
 pub use deadline::Deadline;
+#[cfg(target_os = "linux")]
+pub use exit_watch::{ExitWatch, Observing};
 pub use fifo::fifo;
 pub use finished::finished;
 pub use gated_http::GatedHttp;
