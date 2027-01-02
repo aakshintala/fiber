@@ -469,6 +469,15 @@ and the docs are installed if `docs/` is missing from Fiber home. Fiber
 installs or replaces `fiber-keeper` whenever the release archive carries
 one. `fiber update` never installs an older version.
 
+A candidate newer than the channel's newest release has no published release
+("Release candidates"). There `fiber update` leaves `fiber`, `fiber-keeper`
+and `docs/` as they are, downloads no release archive, and does not restart the
+hub. It updates installed extensions as `fiber extension update` does on a
+candidate (`docs/extensions.md`, "Staying current"), says that this version is
+not published so only extensions were updated, and exits 0. An extension
+update that fails still fails the command. Once the channel publishes a newer
+release, or this version itself, the update runs the steps above.
+
 `fiber update` also installs or replaces `fiber-keeper` whenever the release
 archive carries one.
 
