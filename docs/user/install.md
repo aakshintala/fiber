@@ -28,7 +28,7 @@ Rolling back is installing an older version the same way. There is no Homebrew f
 
 The installer does not stop or restart a running hub. The hub keeps running the build it started with until `fiber stop`; the next launch starts the new one. `fiber update` restarts the hub ([Installing](../releasing.md#installing)).
 
-`fiber setup` asks for your default model from the providers you are signed in to. It lists each provider's recommended models, then `Other… (type to filter)`. Answer with a number or a model name; answering `Other…` lists every model, and typing part of a name lists the models that match. A provider you are not signed in to adds nothing to the list. The login prompt that asks which model reviews a provider's calls works the same way (see [Logging in](../model-routing.md#logging-in)).
+`fiber setup` asks for your default model from the providers you are signed in to. It lists each provider's recommended models, then `Other… (type to filter)`. A provider that recommends nothing lists all its models, with no `Other…` row. Answer with a number or a model name; answering `Other…` lists every model, and typing part of a name lists the models that match. A provider you are not signed in to adds nothing to the list. The login prompt that asks which model reviews a provider's calls works the same way (see [Logging in](../model-routing.md#logging-in)).
 
 The installer's setup skips its providers step when there is no terminal and no `--provider` flag, or when no provider is installed. Under `curl | sh` from an interactive terminal the installer reopens the terminal for setup, so the step asks which providers to sign in to instead of skipping. A `--provider` flag logs that provider in whether or not there is a terminal. The skip prints `skipped providers: run fiber login`, even on a machine already signed in, because the skip does not check for credentials. To sign in later, run `fiber login` in a terminal ([Logging in](login.md)).
 
@@ -56,6 +56,6 @@ and the token is not placed on any command line.
 
 Don't start or resume a session while `fiber update` runs. Wait for it to finish first.
 
-For each extension it installs, `fiber update` prints `fiber: updated <name>`, even when that extension's files did not change. The line does not mean a change was made. This is a known code bug, not yet filed as an issue.
+For each extension it installs from a published release, `fiber update` prints `fiber: updated <name>`, even when that extension's files did not change. The line does not mean a change was made. This is a known code bug, not yet filed as an issue. On a release candidate newer than the channel's newest release, it updates only the extensions and prints `fiber: installed <full name>` for each one ([Updating](../releasing.md)).
 
 `fiber upgrade` runs the same command. If the running version is already the newest, `fiber update` still updates the extensions, installs `docs/` when Fiber home lacks it, and installs or replaces `fiber-keeper` when the release archive carries one ([Updating](../releasing.md)). It never installs an older version. Nothing checks for a new version on its own.
