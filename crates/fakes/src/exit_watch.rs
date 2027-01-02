@@ -2,19 +2,19 @@
 //! meanwhile (`docs/testing/running.md`, "Flaky tests"). It only builds
 //! failure text: every failed lookup, open or read becomes part of the text.
 
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{major, minor};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use support::clock::Clock;
 
@@ -82,13 +82,13 @@ fn watch(watch: ExitWatch, stopped: &mpsc::Receiver<()>) -> Seen {
     let mut holder = None;
     let mut lock_error = None;
     let mut poll_error = None;
-    // The inode stays the same for the file's life, and is looked up once it
-    // exists.
-    let mut inode = None;
+    // The device and inode stay the same for the file's life, and are looked
+    // up once it exists.
+    let mut file = None;
     loop {
         // Asked before sampling, so one last sample follows the stop.
         let last = !matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Empty));
-        match flock_holder(&lock, &mut inode) {
+        match flock_holder(&lock, &mut file) {
             Ok(Some(pid)) => {
                 let alive = u32::try_from(pid).is_ok_and(|pid| pid > 0 && pid_alive(pid));
                 holder = Some((pid, alive));
@@ -133,26 +133,49 @@ fn readable(fd: &OwnedFd, within: Duration) -> io::Result<bool> {
     Ok(poll(&mut fds, Some(&timeout))? > 0)
 }
 
-/// The pid `/proc/locks` shows holding an flock on `path`'s inode. That is the
+/// The pid `/proc/locks` shows holding an flock on `path`'s file. That is the
 /// process that took the lock, not one that inherited the descriptor, so it
 /// can name a process that has exited while another still holds the lock.
-fn flock_holder(path: &PathBuf, inode: &mut Option<u64>) -> io::Result<Option<i64>> {
-    let inode = match *inode {
-        Some(inode) => inode,
-        None => *inode.insert(fs::metadata(path)?.ino()),
+fn flock_holder(path: &Path, file: &mut Option<(u64, u64)>) -> io::Result<Option<i64>> {
+    let (dev, inode) = match *file {
+        Some(file) => file,
+        None => {
+            let metadata = fs::metadata(path)?;
+            *file.insert((metadata.dev(), metadata.ino()))
+        }
     };
-    let wanted = OsString::from(inode.to_string());
-    Ok(fs::read_to_string("/proc/locks")?.lines().find_map(|line| {
-        // `1: FLOCK ADVISORY WRITE <pid> <major>:<minor>:<inode> 0 EOF`; a
-        // blocked waiter has `->` second, and holds nothing.
+    Ok(holder_in(&fs::read_to_string("/proc/locks")?, dev, inode))
+}
+
+/// The holder of an flock on the file with `dev` and `inode` in the text of
+/// `/proc/locks`. Inode numbers repeat between filesystems, so both must match.
+fn holder_in(locks: &str, dev: u64, inode: u64) -> Option<i64> {
+    let wanted = format!("{:02x}:{:02x}:{inode}", major(dev), minor(dev));
+    locks.lines().find_map(|line| {
+        // `1: FLOCK ADVISORY WRITE <pid> <major>:<minor>:<inode> 0 EOF`, the
+        // device in hex; a blocked waiter has `->` second, and holds nothing.
         let mut fields = line.split_whitespace().skip(1);
         if fields.next() != Some("FLOCK") {
             return None;
         }
         let pid = fields.nth(2)?.parse().ok()?;
-        let on = fields.next()?.rsplit(':').next()?;
-        (wanted == on).then_some(pid)
-    }))
+        (fields.next()? == wanted).then_some(pid)
+    })
+}
+
+/// The last holder seen, and any lookup that failed, which may have hidden a
+/// later one.
+fn holder_text(holder: Option<(i64, bool)>, lock_error: Option<String>) -> String {
+    let seen = holder.map(|(holder, alive)| {
+        let alive = if alive { "alive" } else { "not alive" };
+        format!("last flock holder seen: pid={holder} ({alive})")
+    });
+    match (seen, lock_error) {
+        (Some(seen), Some(error)) => format!("{seen}; a flock holder lookup failed: {error}"),
+        (Some(seen), None) => seen,
+        (None, Some(error)) => format!("flock holder unavailable: {error}"),
+        (None, None) => "no flock holder seen".to_owned(),
+    }
 }
 
 /// The wait status the kernel kept for a pidfd's process, readable once the
@@ -203,14 +226,7 @@ impl Observing {
                 }
             }
         };
-        let holder = match (seen.holder, seen.lock_error) {
-            (Some((holder, alive)), _) => {
-                let alive = if alive { "alive" } else { "not alive" };
-                format!("last flock holder seen: pid={holder} ({alive})")
-            }
-            (None, Some(error)) => format!("flock holder unavailable: {error}"),
-            (None, None) => "no flock holder seen".to_owned(),
-        };
+        let holder = holder_text(seen.holder, seen.lock_error);
         format!("process {pid} {ended}; {holder}")
     }
 }

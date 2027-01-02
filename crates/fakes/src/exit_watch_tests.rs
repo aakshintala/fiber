@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use rustix::fs::{FlockOperation, flock};
 use support::clock::Clock;
 
-use super::ExitWatch;
+use super::{ExitWatch, holder_in, holder_text};
 use crate::clock::SystemClock;
 use crate::{Deadline, TempDir};
 
@@ -40,6 +40,17 @@ fn watched_orphan(end: &str) -> String {
     observing.report()
 }
 
+/// Whether this kernel keeps a reaped process's exit status for a pidfd,
+/// which Linux does from 6.15. Read from the release, not from the call under
+/// test, so a broken call does not pass as a missing one.
+fn kernel_keeps_exit_status() -> bool {
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap();
+    let mut parts = release
+        .split(|c: char| !c.is_ascii_digit())
+        .map(|part| part.parse::<u32>().unwrap());
+    (parts.next().unwrap(), parts.next().unwrap()) >= (6, 15)
+}
+
 #[test]
 fn an_orphans_end_is_reported_as_it_ended() {
     for (end, status) in [
@@ -48,9 +59,11 @@ fn an_orphans_end_is_reported_as_it_ended() {
         ("kill -KILL $$", "signal: 9 (SIGKILL)"),
     ] {
         let report = watched_orphan(end);
+        // An older kernel may have the call by backport, so there either is
+        // right.
         assert!(
             report.contains(&format!("ended with {status} "))
-                || report.contains("exit status unavailable: "),
+                || (!kernel_keeps_exit_status() && report.contains("exit status unavailable: ")),
             "{end}: {report}"
         );
         assert!(report.contains(" after the kill"), "{end}: {report}");
@@ -76,6 +89,23 @@ fn a_held_lock_names_its_holder_and_a_free_one_has_none() {
     assert_eq!(
         report(),
         format!("process {me} still running; last flock holder seen: pid={me} (alive)")
+    );
+}
+
+#[test]
+fn a_lock_on_the_same_inode_of_another_device_is_not_the_holder() {
+    // Device 0x10301 is major 0x103, minor 1.
+    let locks = "1: FLOCK  ADVISORY  WRITE 11 08:01:42 0 EOF\n\
+                 2: FLOCK  ADVISORY  WRITE 22 103:01:42 0 EOF\n";
+    assert_eq!(holder_in(locks, 0x10301, 42), Some(22));
+    assert_eq!(holder_in(locks, 0x802, 42), None);
+}
+
+#[test]
+fn a_failed_lookup_is_said_after_a_holder_was_seen() {
+    assert_eq!(
+        holder_text(Some((7, true)), Some("denied".to_owned())),
+        "last flock holder seen: pid=7 (alive); a flock holder lookup failed: denied"
     );
 }
 
