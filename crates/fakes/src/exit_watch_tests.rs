@@ -1,8 +1,10 @@
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use rustix::fs::{FlockOperation, flock};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use support::clock::Clock;
 
 use super::{ExitWatch, holder_in, holder_text};
@@ -40,32 +42,43 @@ fn watched_orphan(end: &str) -> String {
     observing.report()
 }
 
-/// Whether this kernel keeps a reaped process's exit status for a pidfd,
-/// which Linux does from 6.15. Read from the release, not from the call under
-/// test, so a broken call does not pass as a missing one.
+/// Whether this kernel keeps a reaped process's exit status for a pidfd. The
+/// running kernel is asked, by a call of the test's own, because a release
+/// number misses a backport and the call under test cannot vouch for itself.
+#[allow(
+    unsafe_code,
+    reason = "PIDFD_GET_INFO is an ioctl with no safe wrapper in the crates Fiber uses"
+)]
 fn kernel_keeps_exit_status() -> bool {
-    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap();
-    let mut parts = release
-        .split(|c: char| !c.is_ascii_digit())
-        .map(|part| part.parse::<u32>().unwrap());
-    (parts.next().unwrap(), parts.next().unwrap()) >= (6, 15)
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+    // Opened before the reap, while the pid is still the child's.
+    let pidfd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
+    child.wait().unwrap();
+    // SAFETY: `pidfd_info` is plain integers, so all zeroes is a value of it.
+    let mut info: libc::pidfd_info = unsafe { std::mem::zeroed() };
+    info.mask = u64::from(libc::PIDFD_INFO_EXIT);
+    // SAFETY: the request number carries the size of `pidfd_info`, and `info`
+    // is a live, writable value of that type for the whole call.
+    let result = unsafe { libc::ioctl(pidfd.as_raw_fd(), libc::PIDFD_GET_INFO, &raw mut info) };
+    result == 0 && info.mask & u64::from(libc::PIDFD_INFO_EXIT) != 0
 }
 
 #[test]
 fn an_orphans_end_is_reported_as_it_ended() {
+    let keeps = kernel_keeps_exit_status();
     for (end, status) in [
         ("exit 0", "exit status: 0"),
         ("exit 1", "exit status: 1"),
         ("kill -KILL $$", "signal: 9 (SIGKILL)"),
     ] {
         let report = watched_orphan(end);
-        // An older kernel may have the call by backport, so there either is
-        // right.
-        assert!(
-            report.contains(&format!("ended with {status} "))
-                || (!kernel_keeps_exit_status() && report.contains("exit status unavailable: ")),
-            "{end}: {report}"
-        );
+        let expected = if keeps {
+            format!("ended with {status} ")
+        } else {
+            "exit status unavailable: ".to_owned()
+        };
+        assert!(report.contains(&expected), "{end}: {report}");
         assert!(report.contains(" after the kill"), "{end}: {report}");
     }
 }
