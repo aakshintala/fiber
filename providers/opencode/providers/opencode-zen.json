@@ -925,31 +925,6 @@
       },
       "context_window": 1000000,
       "cost": {
-        "cache_read": 0.52,
-        "input": 2.8,
-        "output": 8.8
-      },
-      "id": "glm-5.3-fast",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 131072,
-      "name": "GLM-5.3 Fast",
-      "protocol": "openai-completions",
-      "thinking_levels": [
-        "low",
-        "high",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true
-      },
-      "context_window": 1000000,
-      "cost": {
         "cache_read": 0.03,
         "input": 0.15,
         "output": 0.5
@@ -1923,33 +1898,6 @@
         "cache_key_header": "x-opencode-session",
         "max_tokens": true
       },
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.4,
-        "cache_write": 4,
-        "input": 4,
-        "output": 20
-      },
-      "id": "kimi-k3.1-pro-fast",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 1048576,
-      "name": "Kimi K3.1 Pro Fast",
-      "protocol": "openai-completions",
-      "thinking_levels": [
-        "low",
-        "high",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true
-      },
       "context_window": 204800,
       "cost": {
         "cache_read": 0.06,
@@ -2606,9 +2554,6 @@
       "glm-5.3": [
         "compat"
       ],
-      "glm-5.3-fast": [
-        "compat"
-      ],
       "glm-5.3-flash": [
         "compat"
       ],
@@ -2705,9 +2650,6 @@
         "compat"
       ],
       "kimi-k3": [
-        "compat"
-      ],
-      "kimi-k3.1-pro-fast": [
         "compat"
       ],
       "minimax-m2.5": [
