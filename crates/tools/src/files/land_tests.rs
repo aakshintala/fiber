@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use fakes::TempDir;
 
-use super::{Ending, TEMP_SEQ, ending_of, land, shape_replacement, temporary_name};
+use super::{Ending, TEMP_SEQ, ending_of, fresh_temp, land, shape_replacement, temporary_name};
 
 fn fiber_temps(dir: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
@@ -53,6 +53,19 @@ fn permission_bits_are_kept() {
         fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o640
     );
+}
+
+#[test]
+fn the_temp_file_of_a_private_target_is_private_before_any_content() {
+    let dir = TempDir::new("fiber-land-private");
+    let target = dir.path().join("a.txt");
+    fs::write(&target, b"old").unwrap();
+    fakes::set_mode(&target, 0o600);
+    let permissions = fs::metadata(&target).unwrap().permissions();
+    let (_, file) = fresh_temp(&target, Some(&permissions)).unwrap();
+    let meta = file.metadata().unwrap();
+    assert_eq!(meta.len(), 0);
+    assert_eq!(meta.permissions().mode() & 0o077, 0);
 }
 
 #[test]

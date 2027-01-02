@@ -442,7 +442,13 @@ path's directory, ending in `/`.
 
 - `write` and `edit` write a temporary file in the same directory and rename
   it over the target, so a crash leaves the old file or the new one, never
-  half of either. The file's permission bits are kept.
+  half of either. The file's permission bits are kept. When it replaces a
+  file, only the owner can read the temporary file until the contents are
+  written and the target's bits are set on it, so it is never readable by more
+  users than the target.
+- A crash or kill before the rename can leave the temporary file,
+  `.<name>.fiber-<pid>-<n>.tmp`, beside the target, holding some or all of the
+  new contents. Fiber does not remove it, on resume or later.
 - A file with more than one name on disk (a hard link) is written in place
   instead, so every name sees the change. A crash during that write can leave
   it partly written.

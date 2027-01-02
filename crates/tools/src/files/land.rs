@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -110,7 +110,7 @@ fn replace(
     bytes: &[u8],
     permissions: Option<std::fs::Permissions>,
 ) -> io::Result<()> {
-    let (path, mut file) = fresh_temp(target)?;
+    let (path, mut file) = fresh_temp(target, permissions.as_ref())?;
     let mut temp = TempFile { path, armed: true };
     file.write_all(bytes)?;
     file.sync_all()?;
@@ -123,12 +123,20 @@ fn replace(
     Ok(())
 }
 
-fn fresh_temp(target: &Path) -> io::Result<(PathBuf, File)> {
+/// An empty temp file beside `target`. When `permissions` says there is a
+/// file to replace, only the owner can open it, from creation on; [`replace`]
+/// sets the file's own bits once the contents are written.
+fn fresh_temp(target: &Path, permissions: Option<&fs::Permissions>) -> io::Result<(PathBuf, File)> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if permissions.is_some() {
+        options.mode(0o600);
+    }
     let pid = std::process::id();
     for _ in 0..64 {
         let n = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let path = temporary_name(target, pid, n);
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
+        match options.open(&path) {
             Ok(file) => {
                 return Ok((path, file));
             }
