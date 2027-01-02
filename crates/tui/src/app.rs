@@ -1058,6 +1058,12 @@ impl App {
         self.chrome.invalidate_placement();
     }
 
+    /// Shows that opening `url` failed, on every failed attempt.
+    pub(crate) fn link_failed(&mut self, url: &str) {
+        self.notices.link_failed(url);
+        self.chrome.invalidate_placement();
+    }
+
     /// The first live block of the attached session while both layers of
     /// the reviewer notes are empty shows the notice naming the skill
     /// that sets them up. A later block stays silent, as does a block for

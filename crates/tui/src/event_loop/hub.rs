@@ -536,6 +536,7 @@ impl Connection {
                 | Input::FindDue(_)
                 | Input::Image { .. }
                 | Input::Viewed { .. }
+                | Input::LinkFailed(_)
                 | Input::Models(_)
                 | Input::Feedback(_)
                 | Input::Install { .. }

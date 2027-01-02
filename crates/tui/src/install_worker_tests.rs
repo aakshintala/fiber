@@ -295,6 +295,7 @@ fn a_hooks_thread_that_cannot_start_posts_the_failure_as_the_result() {
             | Input::Install { .. }
             | Input::Tick
             | Input::Signal(_)
+            | Input::LinkFailed(_)
             | Input::KittyFailed => unreachable!("the worker posts a hooks answer"),
         };
         assert_eq!(error.code, ErrorCode::IoFailed);

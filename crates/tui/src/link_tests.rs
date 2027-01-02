@@ -378,6 +378,7 @@ fn identity(input: &Input) -> String {
         | Input::HooksOfferNames { .. }
         | Input::HooksInstalled { .. }
         | Input::Login { .. }
+        | Input::LinkFailed(_)
         | Input::KittyFailed => panic!("a hub line, not another input"),
     }
 }

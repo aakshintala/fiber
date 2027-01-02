@@ -1333,3 +1333,14 @@ fn no_color_code_slabs_draw_their_own_sides_in_the_conversation() {
         }
     }
 }
+
+#[test]
+fn a_link_that_cannot_open_has_no_link_style_and_shows_its_path() {
+    let rendered = render("see [the entry](src/main.rs) now", 60);
+    let line = &rendered.lines[0];
+    let label = style_at(line, 4);
+    assert_ne!(label.fg, fg(Role::Accent), "{:?}", text(line));
+    assert!(!label.add_modifier.contains(Modifier::UNDERLINED));
+    assert!(rendered.text.iter().all(|text| text.links.is_empty()));
+    assert!(text(line).contains("src/main.rs"), "{:?}", text(line));
+}

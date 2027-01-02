@@ -1196,6 +1196,7 @@ fn inputs_during_the_wait_are_handled_after_the_frame_in_order() {
             | Input::Image { .. }
             | Input::Feedback(_)
             | Input::Viewed { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed => "other".to_owned(),
             Input::Hub(Line::PreSessionExit(_)) => "other".to_owned(),
             Input::Converted { .. } => "other".to_owned(),
@@ -3556,6 +3557,7 @@ fn hooks_results_waiting_on_history_are_stashed_then_folded_stale() {
             | Input::Install { .. }
             | Input::Tick
             | Input::Signal(_)
+            | Input::LinkFailed(_)
             | Input::KittyFailed => "other".to_owned(),
         })
         .collect();
