@@ -1507,6 +1507,28 @@ fn unmeasured_reviewers_keep_all_history_and_use_the_full_window() {
 }
 
 #[test]
+fn budget_cutting_limit_is_seventy_percent_of_the_window() {
+    // .config/nextest.toml runs this first under mutation: these faults make
+    // other reviewer tests wait out their deadlines.
+    assert_eq!(super::budget::limit(32_768), 22_937);
+    let request = ModelRequest {
+        system_prompt: "shared".into(),
+        tools: Vec::new(),
+        thinking: None,
+        tool_choice: "auto".into(),
+        cache_lifetime: CacheLifetime::OneHour,
+        cache_key: "s_test:reviewer".into(),
+        conversation: Vec::new().into(),
+        previous_end: None,
+        sent_tools: None,
+        max_output_tokens: None,
+        media: Default::default(),
+    };
+    // A request well under the limit is sent.
+    assert!(super::budget::overflow(&request, 32_768, true, None).is_none());
+}
+
+#[test]
 fn budget_exact_cut_priority_and_target() {
     // Direct boundary coverage: losing provenance changes permission decisions.
     let entry = |id: usize, tool: &str, args: serde_json::Value| super::Reviewed {
