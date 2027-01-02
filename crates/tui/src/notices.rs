@@ -204,6 +204,11 @@ impl Notices {
         );
     }
 
+    /// Forgets that `text` showed under `code`, so its next push shows.
+    pub(crate) fn unsee(&mut self, code: ErrorCode, text: &str) {
+        self.seen.remove(&(code.name().to_owned(), text.to_owned()));
+    }
+
     /// Reports that opening `url` failed. Each failed attempt shows again,
     /// replacing the row of an earlier one for the same URL.
     pub(crate) fn link_failed(&mut self, url: &str) {

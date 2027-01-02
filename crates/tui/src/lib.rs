@@ -156,8 +156,8 @@ pub use paging_session::{paging_session, ticket_session};
 pub use event_loop::{Error, run};
 
 pub use ext::{
-    CallState, Failure, Input as RendererInput, LedgerResult, LedgerRow, RawSpan, Renderer,
-    RowError,
+    CallState, Failure, INPUT_BOX_NOT_BUILT, Input as RendererInput, LedgerResult, LedgerRow,
+    RawSpan, Renderer, RowError,
 };
 
 /// Connects to the hub, starting one when none runs: the stream and the

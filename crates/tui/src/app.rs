@@ -1825,15 +1825,6 @@ impl App {
                 stashed.pages_mut().ext.handle = self.handle;
             }
         }
-        // Replacing the input box is not built, so say so rather than
-        // draw the built-in box in silence (`docs/tui.md`, "The slots").
-        if renderer.fills("input_box") {
-            self.push_notice(
-                ErrorCode::ExtensionFailed,
-                "input_box: replacing the input box is not built yet; the built-in box draws"
-                    .to_owned(),
-            );
-        }
         self.handle.set(renderer);
         // A new renderer brings new TUI commands: refresh the `/` list
         // from it, covering both install paths.

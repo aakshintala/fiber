@@ -350,6 +350,19 @@ fn render(renderer: &dyn Renderer, ctx: &SessionCtx) -> Decision {
     )
 }
 #[test]
+fn registering_input_box_raises_the_not_built_notice() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "box",
+        None,
+        Some("fiber.slot('input_box',{timeout=100,render=function() return {} end})"),
+    );
+    let (_, notices) = loader.load();
+    assert_eq!(notices, input_box_not_built());
+}
+
+#[test]
 fn client_only_receives_each_session_and_reload_rereads_source() {
     let (_dir, loader) = fixture();
     let dir = package(
@@ -2327,6 +2340,14 @@ fn clickable_error_line(body: &str) -> String {
     clickable("error_line", body)
 }
 
+/// The load notices of a package that registers `input_box`.
+fn input_box_not_built() -> [(String, String); 1] {
+    [(
+        "extension_failed".to_owned(),
+        tui::INPUT_BOX_NOT_BUILT.to_owned(),
+    )]
+}
+
 /// A slot whose focused-key handler is `body`.
 fn keyable(slot: &str, body: &str) -> String {
     format!(
@@ -2369,7 +2390,7 @@ fn focused_key_dispatch_forwards_each_input_kind() {
             )),
         );
         let (renderer, notices) = loader.load();
-        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(notices, input_box_not_built());
         assert_eq!(
             renderer.on_key_result(&ctx(None), "input_box", event),
             HandlerResult::Handled(true),
@@ -2390,7 +2411,7 @@ fn focused_key_missing_or_incompatible_slot_falls_through() {
         Some(&keyable("input_box", "return true")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     let event = FocusedInput::Key("esc");
     assert_eq!(
         renderer.on_key_result(&ctx(None), "missing", event),
@@ -2415,7 +2436,7 @@ fn focused_key_failure_is_not_handled_and_noticed_once() {
         Some(&keyable("input_box", "error('boom')")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     for _ in 0..2 {
         assert_eq!(
             renderer.on_key_result(&ctx(None), "input_box", FocusedInput::Text("x")),
@@ -2448,7 +2469,7 @@ fn focused_key_timeout_switches_off_the_extension() {
         Some(&keyable("input_box", "return true")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     clock.advance();
     for _ in 0..2 {
         assert_eq!(

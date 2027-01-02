@@ -534,6 +534,14 @@ impl Load for Loader {
                 )),
             }
         }
+        // Replacing the input box is not built, so say so rather than
+        // draw the built-in box in silence (`docs/tui.md`, "The slots").
+        if composite.fills("input_box") {
+            notices.push((
+                "extension_failed".into(),
+                tui::INPUT_BOX_NOT_BUILT.to_owned(),
+            ));
+        }
         // Key-slot winners name an extension the same way drawable slots
         // do, with the suffix canonicalized by the key parser. Neither an
         // unparseable suffix nor a parseable setting naming no contender
