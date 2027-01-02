@@ -1369,3 +1369,15 @@ fn a_focused_link_keeps_surface_raised_when_a_line_hover_covers_it() {
     );
     assert_focused_link_cells(&buf, &app, id);
 }
+
+#[test]
+fn a_markdown_link_to_an_html_file_is_a_link() {
+    let dir = fakes::TempDir::new("tui-file-link");
+    let file = dir.path().join("report.html");
+    std::fs::write(&file, "<p>report</p>").unwrap();
+    let dest = file.to_str().unwrap();
+    let mut app = replied(200, 12, &format!("[report]({dest})"));
+    app.set_opener(true);
+    let (id, _) = link_for(&app, dest);
+    assert_ne!(app.on_click(id), Effect::None);
+}
