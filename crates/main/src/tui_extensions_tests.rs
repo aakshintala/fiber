@@ -2215,42 +2215,64 @@ fn malformed_key_registrations_become_extension_failed_load_notices() {
 
 #[test]
 fn a_builtin_view_registration_is_refused_with_one_named_notice() {
-    let (_dir, loader) = fixture();
-    let dir = package(
-        &loader,
-        "a",
-        None,
-        Some(
-            "fiber.slot('view:settings', { timeout = 100, \
-             render = function() return {} end, \
-             on_key = { timeout = 100, run = function() return true end } })",
-        ),
-    );
-    std::fs::write(
-        dir.join("init.lua"),
-        "fiber.command('probe', {description='Session probe', timeout=100, run=function() return 'session works' end})",
-    ).unwrap();
+    for slot in [
+        "view:settings",
+        "view:theme",
+        "view:tools",
+        "view:skills",
+        "view:rules",
+        "view:mcp",
+        "view:credential",
+        "view:doctor",
+        "view:keys",
+        "view:usage",
+        "view:quota",
+        "view:context",
+        "view:status",
+        "view:diff",
+        "view:release_notes",
+        "view:running_delegates",
+        "view:jobs",
+        "view:delegates",
+        "view:call",
+        "view:rewind",
+        "view:hooks",
+        "view:model",
+        "view:model_picker",
+        "view:login",
+        "view:logout",
+    ] {
+        let (_dir, loader) = fixture();
+        let dir = package(
+            &loader,
+            "a",
+            None,
+            Some(&format!(
+                "fiber.slot('{slot}', {{ timeout = 100, \
+                 render = function() return {{}} end, \
+                 on_key = {{ timeout = 100, run = function() return true end }} }})"
+            )),
+        );
+        std::fs::write(
+            dir.join("init.lua"),
+            "fiber.command('probe', {description='Session probe', timeout=100, run=function() return 'session works' end})",
+        ).unwrap();
 
-    let (renderer, notices) = loader.load();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
-    assert_eq!(
-        notices[0].1,
-        format!(
-            "{}: fiber.slot: `view:settings` is not a slot name",
-            dir.display()
-        )
-    );
-    assert_eq!(
-        renderer.fills_for(&ctx(None), "view:settings"),
-        SlotSelection::Absent
-    );
-    let session = extensions::LuaExtension::new("a", &dir, &dir, FakeClock::new());
-    assert_eq!(
-        session.commands().unwrap(),
-        vec![("probe".to_owned(), "Session probe".to_owned())]
-    );
-    assert_eq!(session.command("probe", "").unwrap(), "session works");
+        let (renderer, notices) = loader.load();
+        assert_eq!(notices.len(), 1, "{slot}: {notices:?}");
+        assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
+        assert_eq!(
+            notices[0].1,
+            format!("{}: fiber.slot: `{slot}` is not a slot name", dir.display())
+        );
+        assert_eq!(renderer.fills_for(&ctx(None), slot), SlotSelection::Absent);
+        let session = extensions::LuaExtension::new("a", &dir, &dir, FakeClock::new());
+        assert_eq!(
+            session.commands().unwrap(),
+            vec![("probe".to_owned(), "Session probe".to_owned())]
+        );
+        assert_eq!(session.command("probe", "").unwrap(), "session works");
+    }
 }
 
 #[test]

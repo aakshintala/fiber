@@ -42,7 +42,7 @@ pub(crate) const SLOT_NAMES: [&str; 17] = [
 pub(crate) const SLOT_PREFIXES: [&str; 4] = ["ledger_row:", "card:", "view:", "overlay:"];
 
 /// Built-in swapped views whose input and key handling belong to the terminal.
-pub(crate) const BUILT_IN_VIEW_SLOTS: &[&str] = &[
+const BUILT_IN_VIEW_SLOTS: &[&str] = &[
     "view:settings",
     "view:theme",
     "view:tools",
