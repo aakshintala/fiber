@@ -183,6 +183,7 @@ Fiber is about to restart your context. Write a compaction note. The next agent 
 - Record the decisions made and why, and what failed and why.
 - Quote the person's standing orders and limits, such as "read-only" or "don't touch X", and say which of the person's messages each one came from.
 - Refer to specs, issues, commits, files, artifacts and searches of the session log by path or URL. Do not copy their content.
+- Keep every fact the person gave that may still be asked for, such as a name or a number, word for word, even when it has nothing to do with the current work. Keep those an earlier compaction note carried too.
 - Name the skills the next agent should load.
 - Leave out secrets, such as keys, tokens and passwords.
 

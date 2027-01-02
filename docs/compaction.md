@@ -209,6 +209,9 @@ The note is written so a fresh agent can continue the work. It:
 
 - refers to specs, issues, commits, files, artifacts and searches of the
   session log by path or URL instead of copying them
+- keeps every fact the person gave that may still be asked for, such as a name
+  or a number, word for word, even when it has nothing to do with the current
+  work, including those an earlier note carried
 - names the skills the next agent should load, where skills exist
 - quotes the person's standing orders and limits, such as "read-only", and says
   which of the person's messages each came from

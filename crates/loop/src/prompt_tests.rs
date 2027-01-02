@@ -231,8 +231,8 @@ fn opening_md_bytes_are_pinned() {
 fn messages_md_bytes_are_pinned() {
     pinned(
         include_bytes!("../prompt/messages.md"),
-        7733,
-        0xbe44cd02f0b1a9f8,
+        7944,
+        0xd8504214782cca7c,
     );
 }
 

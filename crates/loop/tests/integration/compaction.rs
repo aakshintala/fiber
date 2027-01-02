@@ -2553,6 +2553,15 @@ fn a_person_compaction_during_a_turn_runs_at_the_next_step_boundary() {
     assert_eq!(requests.len(), 3);
     let asked = note_request(&requests[1]);
     assert!(asked.starts_with("Fiber is about to restart your context."));
+    // `docs/compaction.md`, "The compaction note": the person's facts are kept.
+    assert!(
+        asked.contains(
+            "\n- Keep every fact the person gave that may still be asked for, such as a name or a \
+             number, word for word, even when it has nothing to do with the current work. Keep \
+             those an earlier compaction note carried too.\n"
+        ),
+        "{asked}"
+    );
     assert!(
         asked.ends_with(&format!(
             "{NOTE_REQUEST_END}\n\nThe person asked that the next stretch of work focus on:\n\nfocus on tests"
