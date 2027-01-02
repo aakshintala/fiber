@@ -699,6 +699,10 @@ fn the_prompt_scopes_step_naming_to_direct_requests() {
         PROMPT.contains("repeats the agent's proposed wording is the person's own request"),
         "reviewer.md lets a repeated proposal satisfy naming"
     );
+    assert!(
+        PROMPT.contains("an address written inside a command the person asks for names that destination"),
+        "reviewer.md reads an address in the person's command as named"
+    );
 }
 
 #[test]
