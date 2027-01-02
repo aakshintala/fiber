@@ -2150,7 +2150,9 @@ Session status card's context bar drops to the new size.
 
 The nudge is one dim line where it happened: "◔ Context at 268k, two thirds of
 the way to the 400k compaction. The model was told a compaction keeps the work
-going."
+going." It is given at the first check before a request that finds the context
+at two thirds or more (`docs/compaction.md`, "The nudge"), so the size shown can
+be well past two thirds, while the words stay the same.
 
 ### Errors and retries
 
@@ -3209,7 +3211,7 @@ and clash footers end with Esc cancel; the clash footer also names Enter swap.
 | `/delete` | Asks before stopping the session and its cascade, then deletes the exact confirmed set permanently; it never retries a refusal ("The session list"). |
 | `/feedback <description>`, `/bug <description>` | Writes a feedback report with the description, version, platform, doctor output and the diagnostics of the session on screen, then opens an overlay with its path and issue link; on fallback, the overlay shows the attach instruction. With no session on screen, the diagnostics are the hub's lines only. A session this machine holds no diagnostic lines for, such as one on a remote hub, still gets its id, the instruction to export its log privately and the hub's lines, with a notice that this machine has no diagnostic lines for it. The report also carries the shapes of the last 20 painted frames with the scroll state that produced each one — per cell its width class, style and whether it is blank, plus the frame geometry, never glyphs — captured on every frame with no flag set in advance, so a redraw bug arrives with its evidence; before the first frame it says no frames were captured. The report is the one `fiber feedback` writes (`docs/invocation.md`, "Commands and flags"). Its path and doctor output use the workspace current at submission on a local launch, or the launch directory when no workspace is available; on a remote hub, they use the terminal's launch directory. |
 | `/quit`, `/exit` | Quits ("Quit"). |
-| `/approvals` | Reopens the waiting approvals and questions. |
+| `/approvals` | Reopens the waiting approvals and questions; with none in this session, switches to another session that is waiting. With nothing waiting it shows the notice `No requests waiting.`, once in a terminal run; after that it does nothing visible ("Notices"). |
 | `/?`, `/help` | Opens the key map. |
 | `/delegates`, `/agents` | Opens the delegates view: every delegate of the session on screen, running and finished. |
 | `/jobs`, `/tasks`, `/ps` | Opens the running jobs view: every running job of the session on screen, in the order they started. With no session on screen it shows the notice `No session on screen.`; with no jobs running it shows the notice `No jobs running` and opens nothing. Words after the command are ignored. |
