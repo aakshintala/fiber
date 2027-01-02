@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.3.0
+## 1.3.1
 
 ### New features
 
 - Skipping the global `AGENTS.md`: set `instructions.global` to `false`, in your global or project settings or with `-c` for one run, to leave the `AGENTS.md` in Fiber's home folder out. Repository instruction files are still sent, delegates leave the file out too, and a repository's own value is ignored with a notice. The setting is read when a session's process starts, so `/reload` does not apply a change. A resumed session that had already sent the file keeps it, and sends later changes to it, until a compaction.
+- Opening files from links: a click on a Markdown link to an HTML, PDF, image or text file opens it in the computer's program for that type. Over SSH or on a remote hub, the click copies the file's path instead.
 
 ### Improvements
 
@@ -24,6 +25,11 @@
 - Delegates: a finished delegate's context figure no longer shows its size from before compaction, and usage reported as a delegate exits is no longer lost.
 - Extension versions: `fiber extension install` records a version without the leading `v`, as an update does.
 - Clearer messages: setting a role's `credential` before its `model` says to set the model in the same file first, and an unreachable MCP server's message no longer repeats the advice to check its `url`. A role `credential` that is not text is refused, or ignored with a notice in a repository's settings.
+- Links that cannot open: a link Fiber cannot open draws as plain text with its destination shown, and when the computer's opener fails, a notice says the link could not be opened and copies its URL.
+- OpenAI thinking: the OpenAI and Codex models Fiber lists with thinking on now ask for a thinking summary, so the conversation shows it. Level `off` asks for none.
+- `/status` in a yolo session: it shows `permissions  yolo`, not `auto`, and an extension's input status row is given the mode as `yolo`.
+- Input box extensions: registering `input_box` raises a notice that replacing the input box is not built yet, where it did nothing in silence. `/reload` shows the notice again.
+- View names: an extension that registers the built-in `view:model` view is refused at load with a notice naming the slot, as the other built-in views are.
 
 ## 1.2.0
 
