@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use ratatui::layout::Rect;
 
@@ -23,6 +24,27 @@ pub(crate) struct VisibleLink {
     pub(crate) id: TargetId,
     pub(crate) rects: Vec<Rect>,
     pub(crate) url: String,
+}
+
+/// The absolute path the opener gets for `path`, symbolic links resolved:
+/// a regular file of an openable type, or why not. It starts with `/`, so
+/// the opener never reads it as an option.
+fn openable(path: &Path) -> Result<String, String> {
+    if !path.is_absolute() {
+        return Err("no workspace or home directory to find it in".to_owned());
+    }
+    let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+    let meta = resolved.metadata().map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    if !crate::opener::document(&resolved) {
+        return Err("not a type that opens".to_owned());
+    }
+    resolved
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "its name is not UTF-8".to_owned())
 }
 
 /// The hash of the destination drawn, so a stale frame never opens
@@ -652,7 +674,10 @@ impl App {
             return Effect::None;
         };
         if !crate::opener::valid(&link.url) {
-            return Effect::None;
+            return match crate::opener::file_path(&link.url) {
+                Some(path) => self.follow_file(&path),
+                None => Effect::None,
+            };
         }
         if self.opener {
             Effect::OpenLink(link.url)
@@ -662,12 +687,64 @@ impl App {
         }
     }
 
-    /// A focused link's URL, for `y` (`docs/tui.md`, "Links").
+    /// A click on a link to the file `path` names: opens the file it
+    /// resolves to, or says why not and copies the path. With no opener, or
+    /// on a remote hub, whose paths are not this machine's, only copies
+    /// (`docs/tui.md`, "Links").
+    fn follow_file(&mut self, path: &str) -> Effect {
+        let full = self.full_path(path);
+        if !self.opener || self.on_remote_hub() {
+            self.copied = true;
+            return Effect::Copy(full);
+        }
+        match openable(Path::new(&full)) {
+            Ok(resolved) => Effect::OpenLink(resolved),
+            Err(why) => {
+                self.notices.file_refused(&full, &why);
+                self.chrome.invalidate_placement();
+                Effect::Copy(full)
+            }
+        }
+    }
+
+    /// `path` made absolute: `~/` from the home directory, a relative path
+    /// from the workspace of the session on screen. A remote hub's home is
+    /// unknown here, so `~/` stays as written there.
+    fn full_path(&self, path: &str) -> String {
+        let full = if let Some(rest) = path.strip_prefix("~/") {
+            self.home_path
+                .as_ref()
+                .filter(|_| !self.on_remote_hub())
+                .map(|home| home.join(rest))
+        } else {
+            self.panel_state
+                .workspace()
+                .map(PathBuf::from)
+                .or_else(|| self.workspace())
+                .map(|workspace| workspace.join(path))
+        };
+        full.and_then(|full| full.into_os_string().into_string().ok())
+            .unwrap_or_else(|| path.to_owned())
+    }
+
+    /// Whether the session on screen runs on a remote hub's machine.
+    fn on_remote_hub(&self) -> bool {
+        matches!(
+            self.home.launch.location,
+            crate::home::LaunchLocation::Remote { .. }
+        )
+    }
+
+    /// A focused link's URL, or a file link's path, for `y`
+    /// (`docs/tui.md`, "Links").
     pub(in crate::app) fn link_text(&self, id: TargetId) -> Option<String> {
         self.visible_links(self.conversation_area())
             .into_iter()
             .find(|link| link.id == id)
-            .map(|link| link.url)
+            .map(|link| match crate::opener::file_path(&link.url) {
+                Some(path) if !crate::opener::valid(&link.url) => self.full_path(&path),
+                _ => link.url,
+            })
     }
 
     /// Whether a link opener is on `PATH`.

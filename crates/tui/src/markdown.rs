@@ -334,7 +334,7 @@ impl Writer {
             Tag::Strikethrough => self.strike = self.strike.saturating_add(1),
             Tag::Link { dest_url, .. } => {
                 let dest = dest_url.into_string();
-                let opens = crate::opener::valid(&dest);
+                let opens = crate::opener::opens(&dest);
                 self.link_stack.push((opens, self.inline.len(), dest));
                 if opens {
                     self.link = self.link.saturating_add(1);
