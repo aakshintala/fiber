@@ -2131,8 +2131,9 @@ impl crate::ext::Renderer for CachedFailureRenderer {
         &self.failure.extension
     }
 
-    fn fills(&self, _slot: &str) -> bool {
-        true
+    fn fills(&self, slot: &str) -> bool {
+        // `input_box` would raise its own not-built notice.
+        slot != "input_box"
     }
 
     fn take_pending(&self) -> Vec<(String, String)> {

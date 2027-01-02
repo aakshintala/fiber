@@ -3976,7 +3976,7 @@ Built-in Buffer views are not offered.
 | `card:<name>` | A panel card: `session`, `changed_files`, `delegates`, `jobs`, or one an extension adds. `card:quota` is not a slot: the Quota card stays built-in, and an extension reads quota through `status_rows` |
 | `working_line` | The working line |
 | `steering_queue` | The queued steering messages |
-| `input_box` | The input box |
+| `input_box` | The input box. Replacing it is not built yet: its `on_key` gets the input box's keys, and registering it raises a notice |
 | `input_status` | The input box status row |
 | `status_rows` | The input box's status line |
 | `view:<name>` | A swapped view an extension adds; a built-in view's name is refused |
@@ -4516,7 +4516,10 @@ and a timeout switches the extension off as a still one does.
   overlay owned by the disabled extension closes. An abandoned VM may keep
   using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
-**Not built yet (replaced input box).**
+**Not built yet (replaced input box).** The terminal always draws the
+built-in box. An extension that registers `input_box` loads, its `on_key`
+runs, and its `render` is never called. Loading it, and each `/reload`,
+raises one `extension_failed` notice naming `input_box`.
 
 - **A replaced input box that fails** hands over to the built-in box with the
   draft intact, because the terminal holds the draft.
