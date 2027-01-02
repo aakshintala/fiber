@@ -997,6 +997,37 @@ fn usage_with_no_open_turn_and_an_unknown_id_is_dropped() {
     );
 }
 
+#[test]
+fn thinking_with_no_text_stands_above_the_reply_it_preceded_in_the_log() {
+    let shown = |streamed: bool, after_a_call: bool| {
+        let mut app = app();
+        start(&mut app, "go", 0);
+        step(&mut app, 0);
+        if after_a_call {
+            call(&mut app, "a_1", "read", json!({"path": "a.rs"}), 0);
+            step(&mut app, 0);
+        }
+        if streamed {
+            delta(&mut app, "a_m", "Done.", 0);
+        }
+        think(&mut app, "a_t", "", 0, 0);
+        text(&mut app, "a_m", "Done.", 0);
+        if after_a_call {
+            app.open(group(&app));
+        }
+        texts(&app)
+    };
+    let live = shown(true, false);
+    let row = |text: &str| live.iter().position(|line| line.contains(text));
+    assert!(
+        row("+ Thought").unwrap() < row("Done.").unwrap(),
+        "{live:?}"
+    );
+    assert_eq!(live, shown(false, false));
+    // After a call the block joins the call's group.
+    assert_eq!(shown(true, true), shown(false, true));
+}
+
 /// A turn with one group of two steps: a thought and a read, then an edit,
 /// a failed, a denied, a cancelled and a running call.
 fn ledger_app() -> App {

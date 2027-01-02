@@ -334,8 +334,9 @@ impl Turn {
         let found = self
             .entries
             .iter_mut()
-            .filter_map(|entry| match entry {
-                Entry::Reply { action: has, reply } if has == action => Some(reply),
+            .enumerate()
+            .filter_map(|(at, entry)| match entry {
+                Entry::Reply { action: has, reply } if has == action => Some((at, reply)),
                 Entry::Reply { .. }
                 | Entry::Steer(_)
                 | Entry::Group(_)
@@ -346,10 +347,50 @@ impl Turn {
             })
             .nth(nth);
         match found {
-            Some(reply) => reply.set(text),
+            Some((at, reply)) => {
+                reply.set(text);
+                self.below_thinking(at);
+            }
             None => self.reply(action, text, fold),
         }
         true
+    }
+
+    /// Moves the streamed reply at entry `at` below the thinking logged
+    /// before it. A block the provider streamed no text for reaches the log
+    /// only once the reply has streamed, so it was placed under it. It joins
+    /// the group above the reply, as it does when the log is read back
+    /// (`docs/tui.md`, "Thinking").
+    fn below_thinking(&mut self, mut at: usize) {
+        while let Some(&Entry::Group(index)) = self.entries.get(at.saturating_add(1))
+            && self.groups.get(index).is_some_and(Group::is_ended_thinking)
+        {
+            let above = match at.checked_sub(1).and_then(|at| self.entries.get(at)) {
+                Some(&Entry::Group(above)) => Some(above),
+                _ => None,
+            };
+            if self.open_group == Some(index) {
+                self.open_group = None;
+            }
+            let last = index.saturating_add(1) == self.groups.len();
+            if let Some(above) = above.filter(|_| last)
+                && let Some(moved) = self.groups.pop()
+                && let Some(group) = self.groups.get_mut(above)
+            {
+                group.absorb(moved);
+                self.entries.remove(at.saturating_add(1));
+                if at.saturating_add(1) < self.entry_seqs.len() {
+                    self.entry_seqs.remove(at.saturating_add(1));
+                }
+            } else {
+                let next = at.saturating_add(1);
+                self.entries.swap(at, next);
+                if next < self.entry_seqs.len() {
+                    self.entry_seqs.swap(at, next);
+                }
+                at = next;
+            }
+        }
     }
 
     /// A new reply, which ends the open group.

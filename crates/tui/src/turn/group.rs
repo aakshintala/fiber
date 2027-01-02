@@ -265,6 +265,21 @@ impl Group {
         &mut self.sections[at]
     }
 
+    /// Whether the group is only thinking, every block of it ended.
+    pub(in crate::turn) fn is_ended_thinking(&self) -> bool {
+        !self.has_ledger()
+            && self.streaming.is_empty()
+            && self.thoughts().all(|thought| thought.ended.is_some())
+    }
+
+    /// Takes the thinking of `later`, a group [`Self::is_ended_thinking`].
+    pub(in crate::turn) fn absorb(&mut self, later: Self) {
+        self.touch(later.last);
+        for section in later.sections {
+            self.section(section.step).thoughts.extend(section.thoughts);
+        }
+    }
+
     pub(in crate::turn) fn thought(&mut self, action: &str) -> Option<&mut Thought> {
         self.sections
             .iter_mut()
