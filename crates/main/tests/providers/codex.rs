@@ -258,7 +258,10 @@ fn a_thinking_suffix_is_sent_and_an_undeclared_level_is_invalid_arguments() {
     let calls = turn_requests(&server);
     assert_eq!(calls.len(), 1);
     let body: Value = serde_json::from_slice(&calls[0].body).unwrap();
-    assert_eq!(body["reasoning"], json!({"effort": "xhigh"}));
+    assert_eq!(
+        body["reasoning"],
+        json!({"effort": "xhigh", "summary": "auto"})
+    );
 
     let bad = setup.codex_run_with_input(&["ask", "--model", "codex/gpt-6-luna:minimal", "hi"], "");
     assert_eq!(bad.code, Some(1), "{}", bad.stderr);

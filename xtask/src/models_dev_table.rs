@@ -92,8 +92,7 @@ const DEFERRED_THINKING_DISPLAY: &str =
     r#"{"compat":{"thinking_display":true},"deferred_tools":true}"#;
 
 /// The compat layer for Codex's probed forced-choice model.
-const CODEX_FORCED_TOOL_CHOICE: &str =
-    r#"{"compat":{"cache_key_header":"session_id","store":false,"tool_choice":"forced"}}"#;
+const CODEX_FORCED_TOOL_CHOICE: &str = r#"{"compat":{"cache_key_header":"session_id","reasoning_summary":true,"store":false,"tool_choice":"forced"}}"#;
 
 /// The compat layer for OpenCode Go's probed completions models.
 const OPENCODE_GO_FORCED_TOOL_CHOICE: &str = r#"{"compat":{"cache_key_header":"x-opencode-session","max_tokens":true,"store":false,"tool_choice":"forced"}}"#;
@@ -250,7 +249,7 @@ const OPENAI: Package = Package {
     skip: &["gpt-5.6"],
     only: &[],
     protocol_overrides: &[],
-    every_model: r#"{"compat":{"store":false}}"#,
+    every_model: r#"{"compat":{"reasoning_summary":true,"store":false}}"#,
     by_protocol: &[],
     by_model: &[
         ("gpt-4.1", OPENAI_SEARCH),
@@ -355,7 +354,7 @@ const CODEX: Package = Package {
         "gpt-6.3-astra",
     ],
     protocol_overrides: &[],
-    every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"subscription":true,"web_search":"web_search"}"#,
+    every_model: r#"{"compat":{"cache_key_header":"session_id","reasoning_summary":true,"store":false},"context_window":272000,"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"subscription":true,"web_search":"web_search"}"#,
     by_protocol: &[],
     by_model: &[
         // openai/codex@f8cc658d4616, codex-rs/models-manager/models.json.

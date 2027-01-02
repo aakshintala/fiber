@@ -345,3 +345,28 @@ fn a_shipped_openai_model_with_thinking_on_asks_for_a_reasoning_summary() {
         );
     }
 }
+
+#[test]
+fn the_summary_is_asked_for_only_when_opted_in_and_thinking_and_extra_body_keeps_it() {
+    let body = |opted_in: bool, level, extra: Value| {
+        let endpoint = Endpoint {
+            compat: crate::Compat {
+                reasoning_summary: opted_in,
+                ..crate::Compat::default()
+            },
+            extra_body: extra.as_object().unwrap().clone(),
+            ..Endpoint::default()
+        };
+        let mut request = request();
+        request.thinking = Some(level);
+        let sent = Responses::new(endpoint).request(&request).body;
+        serde_json::from_slice::<Value>(&sent).unwrap()["reasoning"].clone()
+    };
+    use contract::ThinkingLevel::{Low, Off};
+    assert_eq!(body(false, Low, json!({})), json!({"effort": "low"}));
+    assert_eq!(body(true, Off, json!({})), json!({"effort": "none"}));
+    assert_eq!(
+        body(true, Low, json!({"reasoning": {"context": "all_turns"}})),
+        json!({"context": "all_turns", "effort": "low", "summary": "auto"})
+    );
+}
