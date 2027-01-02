@@ -113,10 +113,11 @@ candidates are kept. Release and scoped release passes run on this candidate,
 including step 0's real-session machine; do not substitute a nightly or mix
 candidate binaries with nightly extensions. The installer preserves the home
 and session logs, whose exact prefixes step 0 checks.
-On a candidate, `fiber update` fails until a release at or above its version
-exists: its own version's stable download path is not published yet. Move to a
-later candidate of the same version with `scripts/install-candidate`. Once
-`1.2.0` or a later version is released, `fiber update` works as usual.
+On a candidate newer than the channel's newest release, `fiber update` updates
+only the installed extensions and exits 0 (`docs/releasing.md`, "Updating").
+It does not move the binary: move to a later candidate of the same version with
+`scripts/install-candidate`. Once `1.2.0` or a later version is released,
+`fiber update` works as usual.
 
 ## Driving the terminal
 
