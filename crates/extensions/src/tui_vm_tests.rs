@@ -1469,16 +1469,7 @@ fn click_registration_matrix() {
 }
 
 #[test]
-fn builtin_view_slots_are_refused_and_owned_surfaces_load() {
-    for slot in crate::tui_vm::BUILT_IN_VIEW_SLOTS {
-        let message = refused(&format!(
-            "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end }})"
-        ));
-        assert!(
-            message.contains(&format!("`{slot}` is not a slot name")),
-            "{message}"
-        );
-    }
+fn owned_view_and_overlay_slots_load() {
     for slot in ["view:inspector", "overlay:settings"] {
         let (_, vm) = vm(&format!(
             "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end }})"

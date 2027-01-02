@@ -82,3 +82,29 @@ fn a_session_over_ssh_opens_nothing() {
     let other = |name: &str| (name == "TERM").then(|| OsString::from("x"));
     assert_eq!(command(other, |_| true), Some(vec!["open"]));
 }
+
+#[test]
+fn a_file_destination_names_a_document_by_its_form() {
+    for (dest, path) in [
+        ("/a/b.pdf", "/a/b.pdf"),
+        ("~/notes.MD", "~/notes.MD"),
+        ("docs/shot.Png:4", "docs/shot.Png"),
+        ("file:///a/b%20c.txt", "/a/b c.txt"),
+        ("FILE://LocalHost/a.svg", "/a.svg"),
+        ("a%23b.htm#part", "a#b.htm"),
+    ] {
+        assert_eq!(super::file_path(dest).as_deref(), Some(path), "{dest}");
+    }
+    for dest in [
+        "run.command",
+        "tool.app",
+        "file://elsewhere/a.html",
+        "ftp://example.com/a.html",
+        "javascript:a.html",
+        "a%00.html",
+        "a.html?x=1",
+        "src/main.rs",
+    ] {
+        assert_eq!(super::file_path(dest), None, "{dest}");
+    }
+}

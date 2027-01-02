@@ -1274,3 +1274,25 @@ fn set_of_a_repository_role_credential_says_a_repository_role_cannot_name_one() 
         "{e}"
     );
 }
+
+#[test]
+fn set_of_a_non_string_role_credential_names_the_credential() {
+    let setup = Setup::new();
+    setup.write(&setup.global(), r#"{"roles": {"qap": {"model": "a/b"}}}"#);
+    for value in [json!(5), json!(["a"]), json!(null)] {
+        let e = set(
+            &setup.home(),
+            &setup.workspace(),
+            &key(),
+            Layer::Global,
+            "roles.qap.credential",
+            value.clone(),
+        )
+        .unwrap_err();
+        assert!(
+            e.to_string()
+                .contains("`roles.qap.credential` must be a string."),
+            "{value}: {e}"
+        );
+    }
+}

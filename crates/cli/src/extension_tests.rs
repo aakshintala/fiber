@@ -2989,3 +2989,50 @@ fn stable_extension_update_without_stable_release_fails() {
         Err(CliError::Extensions(extensions::Error::StableNoRelease))
     ));
 }
+
+/// A candidate reports a final version that has no release yet, so both
+/// forms of update take the newest tag through git.
+#[test]
+fn a_candidate_update_moves_first_party_extensions_to_the_newest_git_tag() {
+    for name in [Some("memory"), None] {
+        let setup = Setup::new();
+        install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+        let repo = setup.root.path().join("first-party-repo");
+        write_file(
+            &repo.join("extensions/memory/extension.json"),
+            &archive_extension_manifest(ARCHIVE_MEMORY, "v0.2.0"),
+        );
+        fakes::git::git(&repo, &["add", "."]);
+        fakes::git::git(&repo, &["commit", "--quiet", "-m", "v0.2.0"]);
+        fakes::git::git(&repo, &["tag", "v0.2.0"]);
+        let origin = Origin::new("git", move |_| format!("file://{}", repo.display()));
+        let server = serve_extension_archive("1.1.0", &[]);
+        let bases = ReleaseBases {
+            web: server.url(),
+            api: server.url(),
+        };
+        let clock = fakes::clock::FakeClock::new();
+        let mut err = Vec::new();
+        let result = super::update_from_channel(
+            &setup.home(),
+            name,
+            ExtensionUpdateContext {
+                fiber_version: "1.2.0",
+                running_commit: Some(ARCHIVE_RELEASE_COMMIT),
+                channel: Channel::Stable,
+                bases: &bases,
+                origin: &origin,
+                clock: clock.as_ref(),
+            },
+            Io {
+                terminal: false,
+                input: &mut Unread,
+                err: &mut err,
+            },
+        );
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(result.unwrap(), 0, "{name:?}: {err}");
+        let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+        assert_eq!(listing.installed[0].version, "0.2.0", "{name:?}: {err}");
+    }
+}

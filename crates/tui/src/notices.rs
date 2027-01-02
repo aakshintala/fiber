@@ -213,6 +213,24 @@ impl Notices {
         self.push(code, text);
     }
 
+    /// Reports why a click did not open the file at `path`, replacing the
+    /// row of an earlier refusal of the same path.
+    pub(crate) fn file_refused(&mut self, path: &str, why: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("Could not open the file ({why}); copied its path: {path}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
+    /// Reports that the remote hub's home, which `path` starts from, is not
+    /// known, so no path was copied.
+    pub(crate) fn home_unknown(&mut self, path: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("The hub's home folder is not known; nothing copied: {path}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
     /// Adds `text` under `code` on top, dropping a same-code same-text
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside

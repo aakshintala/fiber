@@ -28,6 +28,12 @@ priority = 100
 filter = 'test(=remote::tests::delete_stored_carries_selection_note_separately)'
 priority = 100
 
+# reviewer/budget.rs limit() or overflow()'s `>` mutated: other reviewer tests
+# then wait out their deadlines. Run the test that fails on it first.
+[[profile.mutants.overrides]]
+filter = 'test(=reviewer::tests::budget_cutting_limit_is_seventy_percent_of_the_window)'
+priority = 100
+
 # Run in-source unit tests first so they catch mutants before integration
 # binaries spend time on their longer waits (docs/testing/mutants.md,
 # "Proving a test bites").

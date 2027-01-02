@@ -153,7 +153,7 @@ the session starts in a new worktree of the workspace, by the same rules a
 delegate's worktree follows (`docs/invocation.md`, "Isolation"). Outside a git
 repository the switch is not shown.
 
-**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. A level the running session accepts for that model shows on the chip at once. Clicking the model or thinking chip opens the model picker. The thinking chip opens it on the model's thinking levels, with focus starting on the level chips.
+**The model and thinking chips** name the configured model and its thinking level (the one a `:<level>` suffix names, else the one the configuration layers give the session, which may shadow a level saved from the picker; a configured level the model does not take gives way to the model's default), or the session-only choice while one is pending: then the model chip reads `[ⓢ <model>]` with only the `ⓢ` dim, until the session starts or the person picks again. A level the running session accepts for that model shows on the chip at once. Clicking either chip opens the same model picker. The thinking chip opens it with the current model's row selected, so Enter there saves only the level, not the model. If the current model is not in the catalogue, the thinking chip opens the picker as the model chip does.
 
 **The reviewer switch** follows the thinking chip. It reads `[reviewer: auto]` or
 `[reviewer: yolo]`, starting with the effective reviewer setting. Click it, or
@@ -201,7 +201,10 @@ the missing steps itself, in this order, each one only if it is not done:
    key read from the environment such as `OPENCODE_API_KEY`. The terminal
    opens on home with the `/login` overlay up ("Logging in"). It opens this
    way on every launch until a credential exists, and keeps no record of
-   having opened. A remote terminal reads the hub's credentials.
+   having opened. A remote terminal reads the hub's credentials. With no
+   provider installed there is no provider to sign in to, so this step does
+   not open; step 2 then opens the model picker with no models listed
+   (`docs/user/extensions.md`, "The model picker with no provider installed").
 2. **The model.** No model is configured ("Choosing the model" in
    `docs/model-routing.md`). Once the login's last step saves, the overlay
    closes and the model picker opens ("The model picker"), with no row
@@ -1960,7 +1963,7 @@ while the call runs or waits, ✓ in `success` once it completes, ⊘ dim when
 cancelled, ✗ dim otherwise. Then the call's kind in `info`, padded to nine
 columns, its target cut with "…", and its result: "N lines" for a read, "N
 matches" for a search, "N paths" for a listing, "+N −N" for an edit, "exit N
-· N lines" for a command, otherwise the first line of its output, all dim
+· N lines" for a command, where the lines are those of its result text, which ends with the "Exit code N." line (or "Killed by …."): one line of output that exits 0 reads "exit 0 · 2 lines". Otherwise the first line of its output, all dim
 but the edit's counts. A call whose arguments a `before_tool` hook rewrote
 draws the arguments that ran: `tool_call_started`'s `arguments`, or
 `permission_resolved`'s on a reviewed call's decision that has no request
@@ -2720,15 +2723,37 @@ How search reads a large session is "History and paging".
 Mouse capture turns off the terminal's own link detection, so links are
 handled on click: an escape sequence in a cell breaks the width measure.
 Markdown links (tables included) and bare `http://`/`https://` URLs open
-on click; schemes are `http`, `https` and `mailto`. A Markdown link to
-anything else (a file path, a relative link, `file://`) draws as ordinary
-text, followed by its destination in parentheses when that differs from the
-label. A click runs `open` or `xdg-open` on the terminal's machine; over SSH
-or with no opener the click copies the URL and shows "Copied". When the
+on click: schemes `http`, `https` and `mailto`, and markdown links to files.
+
+A file link's destination is an absolute path, a `~/` path, a relative path
+or a `file://` URL with an empty or `localhost` host, and ends in `html`,
+`htm`, `pdf`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `txt` or `md`, in
+any case. The model writes these links and an opener can run a script or an
+app, so no other type opens. Percent-encoding is decoded, and a `#fragment`
+or trailing `:line` or `:line:column` is dropped. A relative path starts from
+the workspace of the session on screen. Drawing reads no disk. At the click,
+symbolic links are resolved, and the result must be a regular file with a
+listed extension; the opener gets that absolute path as one argument. The
+check holds at the click only: the opener and the program it starts read the
+path afterwards, so a process able to write the file's folder, including a
+command confined by the sandbox writing the workspace, could swap the file in
+between, and the swapped file would open outside the sandbox. A file
+that is missing or refused opens nothing: a notice says why and the path is
+copied. On a remote hub the file is on the hub's machine, so the click copies
+the path and shows "Copied"; `~/` is the hub's home, which the terminal asks
+for with `directories` when it connects. Until the hub has answered, or if
+it refused, a click or `y` on a `~/` link copies nothing and a notice says the
+hub's home folder is not known.
+
+A Markdown link to anything else draws as ordinary text, followed by its
+destination in parentheses when that differs from the label. A click runs
+`open` or `xdg-open` on the terminal's machine; over SSH or with no opener
+the click copies the URL, or a file link's absolute path, and shows "Copied".
+When the
 opener cannot start or exits non-zero, a notice says the link could not be
 opened and the URL is copied; an opener stopped at the 10-second limit is not
 a failure. A link is in the accent colour, underlined. A focused link sits on the `surface_raised` tint, with "Enter opens
-· y copies" dim under it when the window has a row under it, and opens with Enter and copies with `y`. A hovered
+· y copies" dim under it when the window has a row under it, and opens with Enter and copies with `y` (a file link's absolute path). A hovered
 link takes the `hover` tint.
 A focused link keeps the `surface_raised` tint under hover, whether the pointer is on the link itself or on a wider target that covers its cells.
 
