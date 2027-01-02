@@ -241,6 +241,7 @@ spoiled 'partition 2 has a malformed junit.xml' bad_junit
 FIXTURE_RED=1 partitions red 2
 check --merge red
 expect 1 "the merge with a failed test"
+says 'failed test: main::area red_at_base'
 [ "$(cat "$work/red/head-failures.txt")" = 'main::area red_at_base' ] || fail "head-failures.txt is not the one failed test"
 [ "$(cat "$work/red/collection-complete.txt")" = true ] || fail "a failed test made the collection incomplete"
 eligible() {
@@ -270,6 +271,7 @@ expect 100 "a partition with a failed test and a leaked process"
 check --merge red-leaked
 expect 1 "the merge with a failed test and a leak"
 says "partition $index failed its leak scan (exit 1)"
+says 'failed test: main::area red_at_base'
 [ ! -e "$work/red-leaked/head-failures.txt" ] || fail "a leak beside a failed test wrote head-failures.txt"
 
 # A rerun refused by the preflight leaves no earlier result to merge.

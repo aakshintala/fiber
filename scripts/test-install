@@ -30,6 +30,11 @@ cat >"$tmp/list.json" <<'EOF'
     "prerelease": true
   },
   {
+    "tag_name": "candidate-9.0.0-rc.2",
+    "draft": false,
+    "prerelease": true
+  },
+  {
     "tag_name": "v9.0.0-rc.1",
     "draft": false,
     "prerelease": true

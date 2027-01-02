@@ -1718,6 +1718,8 @@ The `reload` driver command (`docs/invocation.md`) reloads extensions. It is how
 a running session picks up an installed or updated extension. Each reloaded
 Lua extension with `init.lua` runs it again in a new VM before the new tool set is
 declared, except a lazy extension that never started, which stays unstarted. It is handed its current state again, as it stands in the session.
+When the session's model is on a provider whose extension the session had not
+loaded, the reload connects again, so the next request is signed by it.
 
 ## When an extension misbehaves
 
@@ -1927,10 +1929,18 @@ when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 
 A candidate reports the final version it is for, such as `1.2.0`. Its tag,
-`candidate-1.2.0`, is no version tag, so no search picks it; nor does a search
-pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
+`candidate-1.2.0` or `candidate-1.2.0-rc.2`, is no version tag, so no search
+picks it; nor does a search pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
 released. Until `v1.2.0` exists, a first-party short name on that binary
-installs from the newest stable tag.
+installs from the newest stable tag. `fiber extension update` on that binary,
+with or without a name, also moves first-party extensions to their newest tag
+through git, because there is no release archive to take them from. An
+installed first-party version that no tag reaches and that is not above the
+binary's, such as `1.2.0` from a candidate's archive, is no minimum then, so
+the update can move it down to the newest tag. A minimum another extension
+states still counts. The
+exception is the nightly channel once a nightly above `1.2.0` is published: the
+update takes them from that nightly's archive, as on any other binary.
 
 A release's own archives are checked against the base version of a nightly,
 on a fresh install and on an update, so a bundled extension that needs
@@ -1966,7 +1976,8 @@ say it will do nothing. It stays installed.
 In a terminal, `install` and `update` show a summary and ask before going
 ahead. The summary is the one in
 [What an install shows](#what-an-install-shows), and on update it adds the
-diff since the installed version. `remove` lists the extension, its data,
+stat of the changes since the installed commit: each changed file with its
+line counts, not the diff itself. `remove` lists the extension, its data,
 settings and `extensions."<name>".enabled` key, then asks before deleting. Without a terminal, `install` and `update`
 go ahead without asking, so scripts can set up a machine; `remove` refuses
 unless `--yes` is given.
@@ -1995,6 +2006,12 @@ A fetch that fails, because git or the network failed, stops the install with
 
 Installed extensions live in [Fiber home](state.md), one directory each, at
 `extensions/<name>/`.
+
+**A session can start during an install.** A session start or reload waits up to
+two seconds for a running `install`, `update`, `remove` or `fiber update`, then
+reads what is installed anyway, since that operation may be fetching or waiting
+for an answer. It loads the old extensions or the new ones, never none:
+a directory is not renamed or deleted while a session is reading it, so the operation waits for a session that is loading.
 
 **A damaged extension does not block the others.** Each extension's directory
 holds an install record, `.fiber.json`, which says what was installed and from
@@ -2123,6 +2140,8 @@ counts. A `summary` connection and the `fiber ask` door never are.
 - **With none,** as in a `fiber ask` run, a schedule or a CI job, it does not
   wait. Each unapproved item is skipped, and a `notice` with code
   `repository_code_skipped` names it and says to run `fiber approve`. An item
+  the person chose `never` on in an earlier run gets the same notice, because
+  that choice is not counted as a skip here; within one run it gets none. An item
   the repository marks `required` fails the run instead, with
   `extension_unapproved`, `hook_unapproved` or `mcp_server_unapproved`.
   An item this session already answered is not offered again, so a skip
@@ -2234,7 +2253,10 @@ extension that is on elsewhere. It writes the keys before it installs, so a
 failed install leaves nothing loading outside the project. A plain `install` or
 `update` never writes or clears the key, and `remove` clears it in every layer;
 `fiber config set extensions."<name>".enabled true` enables a scoped extension
-everywhere.
+everywhere. A plain `install` of an extension whose global key is `false`,
+or of one that depends on it, prints one line for it naming that command,
+quoted for the shell. It sets the default: a project that sets the key itself
+keeps its own value.
 
 ### What an install shows
 

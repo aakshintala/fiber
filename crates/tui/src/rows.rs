@@ -61,6 +61,11 @@ pub(crate) struct RowText {
     /// working line's tick (`docs/tui.md`, "The working line"); none in
     /// [`RowText::plain`].
     pub(crate) spin: Option<u16>,
+    /// The wall moment (Unix milliseconds) the row's running time next
+    /// shows a new second, asked for when the row draws; none when the row
+    /// shows no running time. Set with [`RowText::spin`], so only a drawn
+    /// running line asks for its next second.
+    pub(crate) wall: Option<u64>,
     /// The animated item that drew the row, if any: what the paint pass
     /// marks as visible (`docs/tui.md`, "Animation").
     pub(crate) anim: Option<crate::ext::anim::AnimKey>,
@@ -80,6 +85,7 @@ impl RowText {
             clicks: Vec::new(),
             scopes: Vec::new(),
             spin: None,
+            wall: None,
             // A still row draws no animated item until an animated
             // replacement tags it.
             anim: None,
@@ -438,7 +444,11 @@ impl Rows {
                     // Every piece paints the same item, so each keeps
                     // its tag: a split row still marks its item visible.
                     anim: text.anim.clone(),
+                    wall: None,
                 };
+                // A piece asks for the wall moment only with its spin cell, so
+                // a split running line asks from the piece that spins.
+                piece_text.wall = piece_text.spin.and(text.wall);
                 let target = (index == 0).then_some(target).flatten();
                 let mut row = (piece, target);
                 prefix_row(&mut row.0, &mut piece_text, pad);

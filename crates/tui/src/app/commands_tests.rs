@@ -92,6 +92,7 @@ fn first_run_enter_login(model: Option<String>) {
         crate::login_worker::LoginStep::Reviewer(Ok(crate::configure::ReviewerModels {
             models: vec!["m1".to_owned()],
             selected: Some("m1".to_owned()),
+            saved: false,
             notices: Vec::new(),
         })),
     );
@@ -263,6 +264,37 @@ fn reload_rebuilds_renderer_and_installs_an_empty_replacement() {
     );
 }
 
+#[test]
+fn each_reload_shows_the_input_box_notice_again_after_it_faded() {
+    struct NotBuilt;
+    impl crate::ext::Load for NotBuilt {
+        fn load(&self) -> (std::rc::Rc<dyn crate::ext::Renderer>, Vec<(String, String)>) {
+            let (renderer, _) = crate::ext::tests::TestLoad::new("box").load();
+            let notice = crate::ext::INPUT_BOX_NOT_BUILT.to_owned();
+            (renderer, vec![("extension_failed".into(), notice)])
+        }
+    }
+    let shows = |app: &App| {
+        app.notices().iter().any(|line| {
+            matches!(line, crate::app::NoticeLine::Notice { text, .. }
+                if text == crate::ext::INPUT_BOX_NOT_BUILT)
+        })
+    };
+    let mut app = attached();
+    let mut launch = crate::app::testkit::launch();
+    launch.extensions = Some(std::sync::Arc::new(NotBuilt));
+    app.set_home(launch);
+    let now = contract::clock::Clock::now(&*fakes::clock::FakeClock::new());
+    for reload in 0..2u64 {
+        enter(&mut app, "/reload");
+        assert!(shows(&app), "reload {reload}");
+        let born = now + std::time::Duration::from_secs(reload * 60);
+        app.sweep_notices(born);
+        app.sweep_notices(born + crate::app::FADE);
+        assert!(!shows(&app), "faded after reload {reload}");
+    }
+}
+
 /// `/hooks` sends the no-argument session command and opens its swapped
 /// view (`docs/invocation.md`, "What each command does").
 #[test]
@@ -284,6 +316,32 @@ fn reload_sends_reload_without_args() {
     assert_eq!(lines[0]["command"], "reload");
     assert_eq!(lines[0]["session_id"], SESSION);
     assert_eq!(lines[0].get("args"), None);
+}
+
+#[test]
+fn a_successful_reload_shows_a_notice() {
+    let mut app = attached();
+    let lines = sent(enter(&mut app, "/reload"));
+    let id = lines[0]["id"].clone();
+    app.on_line(session_line(
+        "reloaded",
+        json!({"servers": {"kept": [], "restarted": [], "started": [], "stopped": []}, "extensions": []}),
+    ));
+    app.on_line(session_line("command_accepted", json!({"command_id": id})));
+    assert_eq!(app.notices().len(), 1, "a successful /reload says nothing");
+}
+
+#[test]
+fn a_rejected_reload_shows_only_its_refusal_notice() {
+    let mut app = attached();
+    let lines = sent(enter(&mut app, "/reload"));
+    let id = lines[0]["id"].clone();
+    app.on_line(session_line(
+        "command_rejected",
+        json!({"command_id": id, "code": "busy", "message": "Busy."}),
+    ));
+    assert_eq!(app.notices().len(), 1);
+    assert_eq!(app.notice(), Some("Busy."));
 }
 
 #[test]

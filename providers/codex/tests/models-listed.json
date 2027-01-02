@@ -30,19 +30,31 @@
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna from vendor",
       "protocol": "openai-responses",
-      "base_url": "https://chatgpt.com/backend-api/codex"
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "web_search": "web_search",
+      "extra_body": {
+        "include": ["reasoning.encrypted_content", "web_search_call.action.sources"]
+      }
     },
     {
       "id": "gpt-vendor-only",
       "name": "GPT Vendor Only",
       "protocol": "openai-responses",
-      "base_url": "https://chatgpt.com/backend-api/codex"
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "web_search": "web_search",
+      "extra_body": {
+        "include": ["reasoning.encrypted_content", "web_search_call.action.sources"]
+      }
     },
     {
       "id": "codex-functionless",
       "name": "Codex Functionless",
       "protocol": "openai-responses",
-      "base_url": "https://chatgpt.com/backend-api/codex"
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "web_search": "web_search",
+      "extra_body": {
+        "include": ["reasoning.encrypted_content", "web_search_call.action.sources"]
+      }
     }
   ]
 }

@@ -291,6 +291,12 @@ pub(crate) struct App {
     home: home::Home,
     /// The validated client home directory used by configuration views.
     home_path: Option<PathBuf>,
+    /// On a remote hub, a link owes the ask for the hub's home until the
+    /// next outgoing pass: then the command id of the ask, and the home
+    /// once it answers. A `~/` file link copies under it.
+    remote_home_owed: bool,
+    remote_home_ask: Option<CommandId>,
+    remote_home: Option<PathBuf>,
     draft: Draft,
     /// The last `/feedback` submission's full draft text, while its
     /// report write is pending: completion clears the draft only when it
@@ -521,6 +527,9 @@ impl App {
             installed_floor: None,
             home: home::Home::new(seed),
             home_path,
+            remote_home_owed: false,
+            remote_home_ask: None,
+            remote_home: None,
             draft: Draft::default(),
             feedback_submitted: None,
             feedback_overlay: None,
@@ -839,6 +848,9 @@ impl App {
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn on_line_inner(&mut self, line: Line) -> Vec<String> {
         let answer = answer::Answer::of(&line, &self.outbox);
+        if let Some(answer) = &answer {
+            self.note_remote_home(answer);
+        }
         if let Line::Session(envelope) = &line {
             // The attached session's last live process boundary decides
             // whether a drop that follows is an explicit stop (`docs/tui.md`,
@@ -944,6 +956,7 @@ impl App {
             Vec::new()
         };
         outgoing.extend(self.poll_mcp_progress());
+        outgoing.extend(self.poll_login_url());
         outgoing
     }
 
@@ -952,6 +965,7 @@ impl App {
         self.settle();
         let mut outgoing = self.find_outgoing();
         outgoing.extend(self.poll_mcp_progress());
+        outgoing.extend(self.poll_login_url());
         outgoing
     }
 
@@ -1053,6 +1067,12 @@ impl App {
     pub(crate) fn push_notice(&mut self, code: ErrorCode, text: String) {
         self.notices.push(code, text);
         // A newly visible notice can reserve conversation rows before settle.
+        self.chrome.invalidate_placement();
+    }
+
+    /// Shows that opening `url` failed, on every failed attempt.
+    pub(crate) fn link_failed(&mut self, url: &str) {
+        self.notices.link_failed(url);
         self.chrome.invalidate_placement();
     }
 
@@ -1281,6 +1301,15 @@ impl App {
     /// connection has not ended since.
     pub(crate) fn connected(&self) -> bool {
         self.outbox.is_up()
+    }
+
+    /// Whether a prompt or a steering message written to the hub still
+    /// has no answer.
+    pub(crate) fn awaiting_prompt_answer(&self) -> bool {
+        self.connected()
+            && self.outbox.pending.iter().any(|(id, (kind, _))| {
+                matches!(kind, Kind::Prompt | Kind::Steer) && self.outbox.is_kept(id)
+            })
     }
 
     /// The attached session, if any.
@@ -1919,6 +1948,7 @@ impl App {
                     lines.push(sent.line);
                 }
                 lines.extend(self.reconnected());
+                self.remote_home_owed = self.on_remote_hub();
                 self.outbox.link = Link::Up;
                 lines
             }
@@ -2328,6 +2358,7 @@ impl App {
                 | Kind::Reply
                 | Kind::Shell
                 | Kind::Command
+                | Kind::Reload
                 | Kind::Import(_)),
                 draft,
             )) => {
@@ -2419,6 +2450,9 @@ impl App {
             }
             None => return None,
         };
+        if let Some((Kind::Reload, _)) = entry.as_ref() {
+            self.notices.reloaded();
+        }
         if let Some((Kind::Import(source), _)) = entry.as_ref() {
             let opened = accepted.is_some_and(|answer| {
                 self.import_answered(source.map(|s| s.name()).map(str::to_owned), answer)
@@ -2990,6 +3024,29 @@ impl App {
         }
     }
 
+    /// PageUp and PageDown on a question whose preview overflows move the
+    /// preview a page of its visible rows; `false` when the key goes on
+    /// (`docs/tui.md`, "Keys").
+    pub(crate) fn scroll_panel_preview(&mut self, key: &Key) -> bool {
+        let up = if *key == Key::PageUp {
+            true
+        } else if *key == Key::PageDown {
+            false
+        } else {
+            return false;
+        };
+        let width = self.screen.width();
+        let room = usize::from(self.screen.height());
+        let Some(panel) = self.panel_at(width) else {
+            return false;
+        };
+        if panel.preview == 0 {
+            return false;
+        }
+        let (total, page) = crate::view::request::preview_extent(&panel, width, room);
+        self.queue.scroll_preview(up, total, page)
+    }
+
     /// PageUp and PageDown move by the conversation height less one.
     /// The input boundary owns the layout pass. While an opening pass
     /// runs, the screen stays as it was, so the page is dropped.
@@ -3039,31 +3096,27 @@ fn hub_code(payload: &Map<String, Value>) -> ErrorCode {
 
 /// Whether a session line is the reviewer blocking a call: its deny, or an
 /// escalation to the person whose cause is a block (`docs/events.md`,
-/// `permission_requested`), except a failure for want of a reviewer model.
+/// `permission_requested`). A failed review has no verdict, so
+/// `reviewer_failed` is not one (`docs/permissions.md`, "What happens on a
+/// block").
 fn is_block(envelope: &Envelope) -> bool {
     let payload = &envelope.payload;
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
     match envelope.kind().section() {
         Section::Approval(kind) => match kind {
             ApprovalKind::PermissionResolved => {
-                word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
+                // A failed review denies with its `error` where no person
+                // can answer.
+                word("decided_by") == Some("reviewer")
+                    && word("decision") == Some("deny")
+                    && !payload.contains_key("error")
             }
             ApprovalKind::PermissionRequested => {
-                let escalation = payload.get("escalation");
-                let cause = escalation
+                let cause = payload
+                    .get("escalation")
                     .and_then(|escalation| escalation.get("cause"))
                     .and_then(Value::as_str);
-                // With no reviewer model no reviewer ran, so nothing was
-                // blocked: the `no_model` notice already says what to set.
-                let no_model = escalation
-                    .and_then(|escalation| escalation.get("error"))
-                    .and_then(Value::as_object)
-                    .map(hub_code)
-                    == Some(ErrorCode::NoModel);
-                matches!(
-                    cause,
-                    Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
-                ) && !no_model
+                matches!(cause, Some("consecutive_blocks" | "session_blocks"))
             }
         },
         Section::ProcessBoundary(_)

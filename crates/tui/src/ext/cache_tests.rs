@@ -1586,6 +1586,7 @@ fn input_status<'a>(model: Option<&'a str>, flat: bool) -> Input<'a> {
             tokens: 268_000,
             window: 1_000_000,
         }),
+        mode: "auto",
         flat,
     })
 }
@@ -1853,6 +1854,12 @@ fn the_input_status_key_covers_its_figures_and_flat() {
     }
     .key("input_status");
     assert_ne!(same, regrown, "changed context misses");
+    let disabled = InputStatus {
+        mode: "yolo",
+        ..*status
+    }
+    .key("input_status");
+    assert_ne!(same, disabled, "a changed mode misses");
     let flattened = InputStatus {
         flat: true,
         ..*status

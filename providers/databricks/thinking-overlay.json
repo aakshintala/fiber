@@ -10,7 +10,8 @@
     "levels": ["off", "minimal", "low", "medium", "high"]
   },
   "claude-opus-4-6": {
-    "levels": ["off", "minimal", "low", "medium", "high"]
+    "source": "https://platform.claude.com/docs/en/build-with-claude/effort and https://models.dev/api.json, fetched 2027-01-01",
+    "levels": ["off", "minimal", "low", "medium", "high", "max"]
   },
   "claude-opus-5-5": {
     "levels": ["low", "medium", "high", "xhigh", "max"],
@@ -138,7 +139,8 @@
     "default": "max"
   },
   "kimi-k3-1-pro": {
-    "levels": ["off", "low", "high", "max"],
+    "source": "https://docs.databricks.com/aws/en/machine-learning/model-serving/query-reason-models, fetched 2027-01-01",
+    "levels": ["off", "low", "medium", "high", "max"],
     "default": "max"
   },
   "qwen3-next-80b-a3b-instruct": {

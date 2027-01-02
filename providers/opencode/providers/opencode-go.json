@@ -64,6 +64,7 @@
       "protocol": "anthropic-messages",
       "subscription": true,
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",
@@ -124,6 +125,7 @@
       "max_output_tokens": 384000,
       "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
+      "reviewer_history_cutting": true,
       "subscription": true,
       "thinking_levels": [
         "off",
@@ -676,7 +678,6 @@
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": [
-        "off",
         "low",
         "medium",
         "high",
@@ -933,7 +934,13 @@
       "name": "Step 5",
       "protocol": "openai-completions",
       "subscription": true,
-      "thinking_levels": []
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
     },
     {
       "base_url": "https://opencode.ai/zen/go/v1",
@@ -1006,6 +1013,7 @@
       ],
       "deepseek-v4.1-flash": [
         "compat",
+        "reviewer_history_cutting",
         "subscription"
       ],
       "deepseek-v4.1-flash-fast": [

@@ -806,7 +806,20 @@ fn the_panel_says_why_it_asked_and_tints_an_escalation() {
         (
             serde_json::json!({"escalation": {"cause": "reviewer_failed",
                 "error": {"code": "io_failed", "message": "no model"}}}),
-            "runs a command · the reviewer failed",
+            "runs a command · the reviewer failed: no model",
+        ),
+        (
+            serde_json::json!({"escalation": {"cause": "reviewer_failed",
+                "error": {"code": "context_overflow",
+                    "message": "estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again."}}}),
+            "runs a command · the reviewer failed: estimated at 287752 tokens, above its limit of 272000. Call compact, then try the command again.",
+        ),
+        (
+            serde_json::json!({"escalation": {"cause": "reviewer_failed",
+                "error": {"code": "io_failed", "message": "the reviewer model did not answer",
+                    "provider": {"name": "anthropic", "status": 529,
+                        "code": "overloaded_error", "message": "Overloaded"}}}}),
+            "runs a command · the reviewer failed: the reviewer model did not answer Overloaded",
         ),
     ];
     for (extra, facts) in cases {
@@ -832,6 +845,18 @@ fn the_panel_says_why_it_asked_and_tints_an_escalation() {
         row(&queue, 1),
         "runs a command · asked by the project rule git push"
     );
+}
+
+#[test]
+fn the_panel_says_why_the_review_failed() {
+    let queue = folded(&[review(
+        S_A,
+        "r_1",
+        serde_json::json!({"escalation": {"cause": "reviewer_failed",
+            "error": {"code": "io_failed", "message": "no credential"}}}),
+    )]);
+    let facts = row(&queue, 1);
+    assert!(facts.contains("no credential"), "{facts}");
 }
 
 #[test]
@@ -2572,4 +2597,55 @@ fn retiring_a_session_preserves_other_sessions_decline_ownership() {
         None,
         "ownership is consumed once"
     );
+}
+
+#[test]
+fn delegate_spawn_and_session_message_panels_show_what_they_send() {
+    let queue = folded(&[
+        call(
+            S_A,
+            "a_1",
+            "delegate_spawn",
+            json!({"description": "tidy", "prompt": "delete the old logs",
+                "model": "worker", "reviewer": "yolo"}),
+        ),
+        request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+    ]);
+    let spawn = panel(&queue).join("\n");
+    let queue = folded(&[
+        call(
+            S_A,
+            "a_1",
+            "session_message",
+            json!({"id": S_B, "text": "please stop the build"}),
+        ),
+        request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+    ]);
+    let message = panel(&queue).join("\n");
+    assert!(
+        spawn.contains("delete the old logs")
+            && spawn.contains("yolo")
+            && message.contains(S_B)
+            && message.contains("please stop the build"),
+        "spawn panel:\n{spawn}\nmessage panel:\n{message}"
+    );
+}
+
+#[test]
+fn a_long_prompt_or_message_is_cut_so_the_choices_stay_near() {
+    let long = "stop\n".repeat(500);
+    for (tool, arguments) in [
+        ("delegate_spawn", json!({"prompt": long})),
+        ("session_message", json!({"id": S_B, "text": long})),
+    ] {
+        let queue = folded(&[
+            call(S_A, "a_1", tool, arguments),
+            request(S_A, "a_1", "r_1", json!({"step": "approval"})),
+        ]);
+        let lines = panel(&queue);
+        let row = lines.iter().find(|line| line.starts_with(tool));
+        let row = row.expect("the tool row");
+        assert!(row.contains("stop stop") && row.ends_with('…'), "{row}");
+        assert!(row.chars().count() <= 3 * 80, "{row}");
+    }
 }

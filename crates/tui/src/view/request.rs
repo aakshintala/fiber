@@ -43,16 +43,78 @@ fn styled<'a>(panel: &'a Panel, line: usize, text: &'a str) -> Line<'a> {
     Line::from(spans)
 }
 
+/// One part of the panel on screen: the rows of its lines from `start`,
+/// the rows scrolled off its top, the rows it shows, and how far below the
+/// panel's top it sits.
+#[derive(Clone, Copy)]
+struct Region {
+    start: usize,
+    skip: usize,
+    shown: usize,
+    offset: usize,
+}
+
 /// Where the panel's lines land in the rows above `bottom`.
 struct Layout {
     /// Each line's wrapped rows.
     rows: Vec<usize>,
-    /// The panel's rows scrolled off its top.
-    skip: usize,
+    /// The leading lines of the preview, the rest being answer rows.
+    preview: usize,
+    /// The preview's region, then the answer rows' region.
+    regions: [Region; 2],
     /// The panel's top row on screen.
     top: u16,
     /// The rows it shows.
     shown: usize,
+}
+
+/// Each line's wrapped rows at `width`, the panel's text inset.
+fn line_rows(panel: &Panel, width: u16) -> Vec<usize> {
+    panel
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(line, text)| rows(&styled(panel, line, text), surface::inset(width)))
+        .collect()
+}
+
+/// The preview and the answer rows in `space` rows. The answer rows show
+/// first, scrolled by the fewest rows that keep the cursor's last row in
+/// view; the preview takes the rows left, scrolled by its own offset.
+fn regions(panel: &Panel, rows: &[usize], space: usize) -> [Region; 2] {
+    let preview = panel.preview.min(rows.len());
+    let preview_rows: usize = rows.iter().take(preview).sum();
+    let answer_rows: usize = rows.iter().skip(preview).sum();
+    let answer_shown = answer_rows.min(space);
+    let answer_skip = panel
+        .cursor
+        .filter(|cursor| *cursor >= preview)
+        .map_or(0, |cursor| {
+            let end: usize = rows
+                .iter()
+                .skip(preview)
+                .take(cursor.saturating_add(1).saturating_sub(preview))
+                .sum();
+            end.saturating_sub(answer_shown)
+        });
+    let preview_shown = preview_rows.min(space.saturating_sub(answer_shown));
+    let preview_skip = panel
+        .preview_top
+        .min(preview_rows.saturating_sub(preview_shown));
+    [
+        Region {
+            start: 0,
+            skip: preview_skip,
+            shown: preview_shown,
+            offset: 0,
+        },
+        Region {
+            start: preview_rows,
+            skip: answer_skip,
+            shown: answer_shown,
+            offset: preview_shown,
+        },
+    ]
 }
 
 impl Layout {
@@ -60,25 +122,17 @@ impl Layout {
     /// text inset two columns, the stripe's and the gap's, where they fit
     /// (`docs/tui.md`, "Look"). A panel taller than its rows keeps its
     /// top, except that a form scrolls by the fewest rows that keep its
-    /// cursor line's last row shown.
+    /// cursor line's last row shown, and a question's preview scrolls on
+    /// its own with the rows left over.
     fn new(panel: &Panel, area: Rect, bottom: u16) -> Self {
-        let width = surface::inset(area.width);
-        let rows: Vec<usize> = panel
-            .lines
-            .iter()
-            .enumerate()
-            .map(|(line, text)| rows(&styled(panel, line, text), width))
-            .collect();
+        let rows = line_rows(panel, area.width);
         let space = usize::from(bottom.saturating_sub(area.y));
-        let total: usize = rows.iter().sum();
-        let shown = total.min(space);
-        let skip = panel.cursor.map_or(0, |cursor| {
-            let end: usize = rows.iter().take(cursor.saturating_add(1)).sum();
-            end.saturating_sub(space)
-        });
+        let regions = regions(panel, &rows, space);
+        let shown = regions.iter().map(|region| region.shown).sum();
         Self {
+            preview: panel.preview.min(rows.len()),
             rows,
-            skip,
+            regions,
             top: bottom.saturating_sub(to_u16(shown)),
             shown,
         }
@@ -93,15 +147,17 @@ impl Layout {
     fn place(&self, line: usize, area: Rect) -> Option<(Rect, usize)> {
         let start: usize = self.rows.iter().take(line).sum();
         let next = start.saturating_add(*self.rows.get(line)?);
-        let end = self.skip.saturating_add(self.shown);
-        let first = start.max(self.skip);
+        let region = *self.regions.get(usize::from(line >= self.preview))?;
+        let window = region.start.saturating_add(region.skip);
+        let end = window.saturating_add(region.shown);
+        let first = start.max(window);
         let count = next
             .min(end)
             .checked_sub(first)
             .filter(|count| *count > 0)?;
-        let y = self
-            .top
-            .saturating_add(to_u16(first.saturating_sub(self.skip)));
+        let y = self.top.saturating_add(to_u16(
+            region.offset.saturating_add(first.saturating_sub(window)),
+        ));
         let width = surface::inset(area.width);
         let x = if surface::box_fit(area.width) {
             area.x.saturating_add(1)
@@ -111,6 +167,14 @@ impl Layout {
         let rect = Rect::new(x, y, width, to_u16(count));
         Some((rect, first.saturating_sub(start)))
     }
+}
+
+/// A question's preview at `width` in `room` rows: its total rows, and how
+/// many of them show, which is the page PageUp and PageDown move by.
+pub(crate) fn preview_extent(panel: &Panel, width: u16, room: usize) -> (usize, usize) {
+    let rows = line_rows(panel, width);
+    let [preview, answers] = regions(panel, &rows, room);
+    (answers.start, preview.shown)
 }
 
 /// The panel's text rows at the column's width: its lines wrapped at

@@ -359,7 +359,7 @@ fn a_check_then_an_allow_sends_two_requests_identical_up_to_the_stage() {
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].max_output_tokens, Some(4096));
-    assert_eq!(requests[1].max_output_tokens, None);
+    assert_eq!(requests[1].max_output_tokens, Some(32_768));
     for request in &requests {
         assert_eq!(request.thinking, None);
     }
@@ -489,7 +489,7 @@ fn every_reviewer_stage_asks_for_the_lowest_declared_thinking_level() {
     assert_eq!(requests[2].thinking, Some(ThinkingLevel::Medium));
     assert_eq!(requests[0].max_output_tokens, Some(4096));
     assert_eq!(requests[1].max_output_tokens, Some(4096));
-    assert_eq!(requests[2].max_output_tokens, None);
+    assert_eq!(requests[2].max_output_tokens, Some(32_768));
 }
 
 #[test]
@@ -3475,6 +3475,7 @@ fn a_headless_block_at_the_limit_logs_the_calls_declared_effects() {
         json!({"model": REVIEWER_MODEL, "stage": 2})
     );
     assert_eq!(resolved.payload.get("request_id"), None);
+    assert_eq!(resolved.payload.get("error"), None);
     assert_eq!(resolved.payload["effects"], json!(["executes"]));
     assert_eq!(resolved.payload["reversible"], true);
     assert!(tool.ran().is_empty());
@@ -3511,6 +3512,7 @@ fn a_headless_reviewer_failure_logs_the_calls_declared_effects() {
         resolved.payload["reviewer"],
         json!({"model": REVIEWER_MODEL, "stage": 1})
     );
+    assert_eq!(resolved.payload["error"]["code"], "timeout");
     assert_eq!(resolved.payload["effects"], json!(["executes"]));
     assert_eq!(resolved.payload["reversible"], true);
     assert!(tool.ran().is_empty());

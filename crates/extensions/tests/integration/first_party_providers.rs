@@ -124,8 +124,9 @@ fn a_provider_no_first_party_package_serves_gets_the_generic_hint() {
 /// The first-party models whose provider hosts a search (`docs/tools.md`,
 /// "Hosted by the provider"): every Anthropic model, every muse model on
 /// `/v1/responses`, the OpenAI API's models that accept the hosted search,
-/// the Gemini models marked in `xtask/src/models_dev_table.rs`, and
-/// OpenCode's OpenAI pass-through.
+/// the Gemini models marked in `xtask/src/models_dev_table.rs`,
+/// OpenCode's OpenAI pass-through, and every codex model, which also asks for
+/// the search's result URLs.
 #[test]
 fn first_party_hosted_searches_are_the_marked_models() {
     let mut pairs = Vec::new();
@@ -137,6 +138,17 @@ fn first_party_hosted_searches_are_the_marked_models() {
         for model in &models {
             if let Some(kind) = &model.web_search {
                 pairs.push((format!("{}/{}", data.name, model.id), kind.clone()));
+            }
+            if data.name == "codex" {
+                assert_eq!(
+                    model.extra_body.get("include"),
+                    Some(&serde_json::json!([
+                        "reasoning.encrypted_content",
+                        "web_search_call.action.sources"
+                    ])),
+                    "codex/{} asks for the search's URLs",
+                    model.id
+                );
             }
             if let Some(include) = model.extra_body.get("include") {
                 assert_eq!(
@@ -167,6 +179,14 @@ fn first_party_hosted_searches_are_the_marked_models() {
         ("anthropic/claude-sonnet-4-6", "web_search_20250305"),
         ("anthropic/claude-sonnet-5", "web_search_20250305"),
         ("anthropic/claude-sonnet-5-5", "web_search_20250305"),
+        ("codex/gpt-6-astra", "web_search"),
+        ("codex/gpt-6-luna", "web_search"),
+        ("codex/gpt-6-sol", "web_search"),
+        ("codex/gpt-6.1-sol", "web_search"),
+        ("codex/gpt-6.1-terra", "web_search"),
+        ("codex/gpt-6.2-astra", "web_search"),
+        ("codex/gpt-6.2-sol", "web_search"),
+        ("codex/gpt-6.3-astra", "web_search"),
         ("muse/muse-ember-1.0", "web_search"),
         ("muse/muse-ember-1.1", "web_search"),
         ("muse/muse-spark-1.1", "web_search"),

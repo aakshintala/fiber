@@ -294,14 +294,15 @@ fn close_all_exits_every_selected_session_when_one_is_open_elsewhere() {
     assert_not_resumed(&setup, &second_id);
 }
 
-/// An active turn, its conversation and a draft survive `fiber stop`. Enter
-/// after the stop resumes the same session.
+/// An active turn, its conversation and a draft survive `fiber stop`. One
+/// Enter after the stop resumes the same session and starts the draft's turn.
 #[test]
 fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
     let setup = Setup::new();
     let server = ProviderServer::start([
         support::text_reply("First answer."),
         support::text_reply("Second answer."),
+        support::text_reply("Third answer."),
     ])
     .unwrap();
     setup.provider(&server);
@@ -369,9 +370,15 @@ fn fiber_stop_during_an_active_turn_waits_for_a_prompt() {
 
     let prompt = run.write(b"\r");
     wait_for_process_runs(&setup, &id, 2);
-    let resumed = run.wait_screen(prompt, "the explicit session resume", |grid| {
+    assert!(
+        server.await_requests(3, setup.deadline),
+        "the one Enter starts the draft's turn"
+    );
+    server.release_one();
+    let resumed = run.wait_screen(prompt, "the resumed session's new turn", |grid| {
         grid.contents.contains("First answer.")
             && grid.contents.contains("draft text")
+            && grid.contents.contains("Third answer.")
             && !grid.contents.contains(STOPPED)
     });
     assert!(
@@ -475,8 +482,7 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
 
     let resume = run.write(b"resume\r");
     wait_for_process_runs(&setup, &id, 2);
-    // The prompt stays a draft, under the approval the resumed session
-    // raises again.
+    // The resumed session raises the approval again.
     run.wait_screen(resume, "the approval after the explicit prompt", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
@@ -489,4 +495,43 @@ fn fiber_stop_with_an_open_approval_waits_for_a_prompt() {
         "the prompt resumes the same session"
     );
     stop_and_reap(&setup, &report, "the replacement hub to exit");
+}
+
+/// A test that fails before its `fiber stop` leaves no hub behind: unwinding
+/// stops the hub the terminal started, even one nothing can connect to.
+#[test]
+fn a_failed_terminal_test_leaves_no_hub_running() {
+    let mut home = String::new();
+    let listing = std::time::Duration::from_secs(10);
+    let hubs = |home: &str| support::pty::hub_pids(&support::pty::list_processes(listing), home);
+
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let setup = Setup::new();
+        let server = ProviderServer::start([]).unwrap();
+        setup.provider(&server);
+        let report = Report::new(&setup);
+        let _run = terminal(&setup, &report, "the terminal");
+        home = setup.home().to_string_lossy().into_owned();
+        // The first frame does not wait for the hub: wait until it listens,
+        // so it cannot bind the socket again after the removal below.
+        let socket = setup.hub_socket();
+        fakes::wait_until("the hub to listen", setup.deadline, move || {
+            UnixStream::connect(&socket).is_ok()
+        });
+        assert_eq!(hubs(&home).len(), 1, "the terminal started a hub");
+        fs::remove_file(setup.hub_socket()).unwrap();
+        panic!("the test fails with its hub running");
+    }));
+
+    let left = hubs(&home);
+    // Clean up before asserting, so this failure leaks nothing itself.
+    for pid in &left {
+        drop(fakes::kill_group(*pid, "KILL"));
+    }
+    let message = failed.unwrap_err();
+    assert_eq!(
+        message.downcast_ref::<&str>(),
+        Some(&"the test fails with its hub running")
+    );
+    assert!(left.is_empty(), "hubs left running: {left:?}");
 }

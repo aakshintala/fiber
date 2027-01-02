@@ -61,6 +61,7 @@ fn described(inputs: &[Input]) -> Vec<String> {
             | Input::HooksOfferNames { .. }
             | Input::HooksInstalled { .. }
             | Input::Login { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed
             | Input::Models(_) => "other".to_owned(),
         })

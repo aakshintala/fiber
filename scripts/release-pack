@@ -56,13 +56,13 @@
 #   candidate-files <tree> <version> <commit> <handoff>
 #   verify-candidate-files <assets> <SHA256SUMS>
 #   draft-delete <version>
-#   candidate-draft <tree> <notes-file> <digest-file>, with VERSION and RELEASE_COMMIT set
-#   candidate-publish, with VERSION set
-#   candidate-cleanup <version>
+#   candidate-draft <tree> <notes-file> <digest-file>, with CANDIDATE_TAG and RELEASE_COMMIT set
+#   candidate-publish, with CANDIDATE_TAG set
+#   candidate-cleanup <candidate-tag>
 #   rehearsal-cleanup <version> <commit>
 #   stable-preflight <tree> <before-sha> <merge-sha>
 #   rehearsal-target <tree> <github-sha>
-#   candidate-preflight <tree> <event> <ref> <commit> <version>
+#   candidate-preflight <tree> <event> <ref> <commit> <version> [build-number]
 #   parse-time-l <file>
 #   parse-footprint <file>
 set -euo pipefail
@@ -450,8 +450,8 @@ job_count() {
 
 # Appends the install smoke of run $2 to the evidence file $5 as
 # `<start> <kind> <status> <conclusion>`, from the jobs listing $4. $1 is
-# `nightly` or `candidate`, $3 the API root and $6 the commit. A smoke that
-# is not there refuses.
+# `nightly` or `candidate`, $3 the API root and $6 what the refusal names.
+# A smoke that is not there refuses.
 record_smoke() {
   local kind=$1 run_id=$2 api_root=$3 jobs=$4 evidence=$5 selected=$6 name attempt=1
   case $kind in
@@ -490,6 +490,52 @@ smoke_refusal() {
   esac
 }
 
+# The tag of build $2 of version $1: the first candidate's has no suffix.
+candidate_tag() {
+  if [ "$2" = 1 ]; then
+    printf 'candidate-%s\n' "$1"
+  else
+    printf 'candidate-%s-rc.%s\n' "$1" "$2"
+  fi
+}
+
+# Reads tag names on stdin and prints the build number of each candidate of
+# version $1, lowest first. `sort -n` compares numbers of any length.
+candidate_builds() {
+  awk -v first="candidate-$1" '
+    $0 == first { print 1; next }
+    index($0, first "-rc.") == 1 {
+      build = substr($0, length(first) + 5)
+      if (build ~ /^[1-9][0-9]*$/ && build != "1") print build
+    }
+  ' | sort -n -u
+}
+
+# Fails unless $1 is a candidate tag: `candidate-<version>`, or
+# `candidate-<version>-rc.<n>` with n at least 2.
+check_candidate_tag() {
+  [[ "$1" =~ ^candidate-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.([2-9]|[1-9][0-9]+))?$ ]] ||
+    fail "${1:-empty} is not a candidate tag such as candidate-1.2.0 or candidate-1.2.0-rc.2."
+}
+
+# Reads every release, drafts the token can see included, into $2 as
+# `<tag> <draft>` lines, through $1 as the API root. An unreadable or
+# malformed page refuses.
+read_release_tags() {
+  local root=$1 out=$2 page=1 count
+  : > "$out"
+  while :; do
+    [ "$page" -le 100 ] || fail "the release list is longer than 100 pages."
+    api_read_json "$root/releases?per_page=100&page=$page" \
+      'type == "array" and all(.[]; (.tag_name | type == "string") and (.draft | type == "boolean"))' \
+      "$out.page" || fail "could not list releases after retries."
+    jq -r '.[] | "\(.tag_name) \(.draft)"' "$out.page" >> "$out"
+    count=$(jq length "$out.page")
+    [ "$count" -eq 100 ] || return 0
+    page=$((page + 1))
+  done
+}
+
 # Refuses published stable releases equal to or above the selected version.
 # Listings are paginated and fail closed, including malformed later pages.
 stable_order() {
@@ -512,23 +558,50 @@ stable_order() {
   done
 }
 
-# Qualifies only candidate-$2, never another build of the same source. The
+# Prints the commit tag $1 points at in the `git ls-remote` lines $2, peeling
+# an annotated tag, or nothing when the tag is not there.
+tag_target() {
+  printf '%s\n' "$2" | awk -v ref="refs/tags/$1" '
+    $2 == ref { direct = $1 }
+    $2 == ref "^{}" { peeled = $1 }
+    END { print peeled ? peeled : direct }
+  '
+}
+
+# Qualifies only the newest published candidate of version $2, never another
+# build of the same source. Newest is the highest build number any tag at
+# origin or published release carries, so a candidate missing either one
+# refuses instead of letting an older candidate through. The
 # page's attempt proves publication; the latest attempt proves smoke, allowing
 # a smoke-only rerun without moving digest provenance to a different run.
 # Evidence is written beside, never inside, the upload directory.
 qualify_candidate() {
-  local tree=$1 version=$2 selected=$3 temp=$4 repo root tag refs target link run attempt start kind status conclusion refusal
+  local tree=$1 version=$2 selected=$3 temp=$4 repo root tag refs build newest older target link run attempt start kind status conclusion refusal
   [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "promotion needs a full 40-character lowercase commit id."
   repo=${GITHUB_REPOSITORY:-${GH_REPO:-}}
   [ -n "$repo" ] || fail "GITHUB_REPOSITORY and GH_REPO are unset."
   [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "promotion needs a final version."
   root="https://api.github.com/repos/$repo"
-  tag=candidate-$version
   mkdir -p "$temp"
-  refs=$(git -C "$tree" ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}") || fail "could not list candidate tags at origin."
-  target=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$tag" '$2 == ref {direct=$1} $2 == ref "^{}" {peeled=$1} END {print peeled ? peeled : direct}')
+  refs=$(git -C "$tree" ls-remote --tags origin "refs/tags/candidate-$version*") || fail "could not list candidate tags at origin."
+  read_release_tags "$root" "$temp/releases"
+  {
+    printf '%s\n' "$refs" | awk '{ sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2 }'
+    awk '$2 == "false" { print $1 }' "$temp/releases"
+  } | candidate_builds "$version" > "$temp/builds"
+  newest=$(tail -n 1 "$temp/builds")
+  tag=$(candidate_tag "$version" "${newest:-1}")
+  target=$(tag_target "$tag" "$refs")
   [ -n "$target" ] || fail "candidate tag $tag is missing."
-  [ "$target" = "$selected" ] || fail "candidate tag $tag does not point at $selected."
+  if [ "$target" != "$selected" ]; then
+    while IFS= read -r build; do
+      older=$(candidate_tag "$version" "$build")
+      [ "$older" != "$tag" ] || continue
+      [ "$(tag_target "$older" "$refs")" != "$selected" ] ||
+        fail "$selected is the commit of the older candidate $older; only the newest candidate of $version, $tag at $target, can be released."
+    done < "$temp/builds"
+    fail "candidate tag $tag does not point at $selected."
+  fi
   api_read_json "$root/releases/tags/$tag" \
     'type == "object" and (.id | type == "number") and (.tag_name | type == "string") and (.draft | type == "boolean") and (.prerelease | type == "boolean")' \
     "$temp/candidate.json" || fail "candidate release $tag is missing or unreadable."
@@ -553,9 +626,9 @@ qualify_candidate() {
       fail "candidate publishing run has an unsuccessful or ambiguous latest publish."
   fi
   : > "$temp/smoke"
-  record_smoke candidate "$run" "$root" "$temp/jobs.json" "$temp/smoke" "$selected"
+  record_smoke candidate "$run" "$root" "$temp/jobs.json" "$temp/smoke" "$tag at $selected"
   read -r start kind status conclusion < "$temp/smoke"
-  refusal=$(smoke_refusal candidate "$status" "$conclusion" "$selected")
+  refusal=$(smoke_refusal candidate "$status" "$conclusion" "$tag at $selected")
   [ -z "$refusal" ] || fail "$refusal"
   [[ "$start" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "candidate install smoke has no readable start time."
   stable_order "$version" "$root" "$temp"
@@ -574,12 +647,12 @@ candidate_digest_artifact() {
   tag=$(jq -r .tag "$temp/provenance.json")
   api_read_pages "$root/actions/runs/$run/artifacts?per_page=100" artifacts \
     'type == "object" and (.artifacts | type == "array")' "$temp/artifacts.json" ||
-    fail "candidate digests are unreadable; use the next version."
+    fail "candidate digests are unreadable; build a later candidate."
   jq --arg tag "$tag" '[.[] | select(.name == $tag)]' "$temp/artifacts.json" > "$temp/matching.json"
-  [ "$(jq length "$temp/matching.json")" -eq 1 ] || fail "candidate digests are missing or ambiguous; use the next version."
+  [ "$(jq length "$temp/matching.json")" -eq 1 ] || fail "candidate digests are missing or ambiguous; build a later candidate."
   jq -e --argjson run "$run" '.[0] | (.id | type == "number") and .expired == false and .workflow_run.id == $run and
     (.expires_at | type == "string") and (try (.expires_at | fromdateiso8601) catch 0) > now' "$temp/matching.json" > /dev/null ||
-    fail "candidate digests are expired or have invalid provenance; use the next version."
+    fail "candidate digests are expired or have invalid provenance; build a later candidate."
   jq '.[0] | {id, name, expires_at, workflow_run}' "$temp/matching.json" > "$temp/artifact.json"
 }
 
@@ -596,7 +669,7 @@ import sys
 
 
 def refuse(reason):
-    sys.exit("release-pack: candidate files " + reason + "; use the next version.")
+    sys.exit("release-pack: candidate files " + reason + "; build a later candidate.")
 
 
 assets, manifest = map(pathlib.Path, sys.argv[1:])
@@ -660,7 +733,7 @@ candidate_files() {
   # Download the validated ID, not a name whose meaning could change. Inspect
   # the zip before extraction; no archive path is ever used as a destination.
   gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$out/digests.zip" ||
-    fail "could not download candidate digests; use the next version."
+    fail "could not download candidate digests; build a later candidate."
   python3 - "$out/digests.zip" "$temp/SHA256SUMS" <<'PY'
 import pathlib
 import stat
@@ -677,7 +750,7 @@ try:
             raise ValueError("nonregular manifest")
         pathlib.Path(sys.argv[2]).write_bytes(archive.read(entries[0]))
 except (OSError, ValueError, zipfile.BadZipFile) as error:
-    sys.exit("release-pack: candidate digest artifact has " + str(error) + "; use the next version.")
+    sys.exit("release-pack: candidate digest artifact has " + str(error) + "; build a later candidate.")
 PY
   rm "$out/digests.zip"
   download_candidate_files "$temp" "$out/assets"
@@ -749,18 +822,23 @@ stable_preflight() {
   printf 'version-changed=true\nversion=%s\nrelease-commit=%s\n' "$version" "$selected"
 }
 
-# Validates a candidate dispatch before anything builds. Every published
-# candidate spends its final version, so the next must exceed every stable
-# release and earlier candidate.
+# Validates a candidate dispatch before anything builds. Without a build number
+# it is the version's first candidate, which must exceed every stable release
+# and every earlier candidate. A build number, 2 or higher, makes another
+# candidate of a version that has its first: the version may then equal the
+# newest candidate's, and the number must exceed every build of that version.
 candidate_preflight() {
-  [ "$#" -eq 5 ] || fail "usage: release-pack candidate-preflight <tree> <event> <ref> <commit> <version>." 2
-  local tree=$1 event=$2 ref=$3 selected=$4 version=$5
-  local tags release_tags all_release_tags highest name prior repo api_root api_temp page count result
+  [ "$#" -eq 5 ] || [ "$#" -eq 6 ] || fail "usage: release-pack candidate-preflight <tree> <event> <ref> <commit> <version> [build-number]." 2
+  local tree=$1 event=$2 ref=$3 selected=$4 version=$5 build=${6:-1}
+  local tag tags published builds newest highest name prior repo api_root api_temp
   [ "$event" = workflow_dispatch ] || fail "a candidate is built only by a manual dispatch."
   [ "$ref" = refs/heads/main ] || fail "a candidate is dispatched from main, not $ref."
   [[ "$selected" =~ ^[0-9a-f]{40}$ ]] || fail "candidate commit is not a full 40-character lowercase commit id."
   [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
     fail "a candidate version is three dot-separated numbers, not ${version:-empty}."
+  [ -z "${6:-}" ] || [[ "$build" =~ ^([2-9]|[1-9][0-9]+)$ ]] ||
+    fail "a candidate build number is 2 or higher, not $build; leave it out for a version's first candidate."
+  tag=$(candidate_tag "$version" "$build")
   [ -d "$tree" ] || fail "$tree is not a release tree."
   git -C "$tree" cat-file -e "$selected^{commit}" 2> /dev/null || fail "candidate commit does not exist: $selected."
   git -C "$tree" merge-base --is-ancestor "$selected" HEAD 2> /dev/null || fail "candidate commit is not on main: $selected."
@@ -781,35 +859,36 @@ candidate_preflight() {
   trap "rm -rf '$api_temp'" EXIT
   refuse_published_release "$version" "$api_root" "$api_temp/stable-release.json"
 
-  release_tags=
-  all_release_tags=
-  page=1
-  while :; do
-    [ "$page" -le 100 ] || fail "the release list is longer than 100 pages."
-    result=0
-    api_read_json "$api_root/releases?per_page=100&page=$page" \
-      'type == "array" and all(.[]; (.tag_name | type == "string") and (.draft | type == "boolean"))' "$api_temp/releases.json" || result=$?
-    [ "$result" -eq 0 ] || fail "could not list releases after retries."
-    all_release_tags=$all_release_tags$(jq -r '.[].tag_name' "$api_temp/releases.json")$'\n'
-    release_tags=$release_tags$(jq -r '.[] | select(.draft == false) | .tag_name' "$api_temp/releases.json")$'\n'
-    count=$(jq length "$api_temp/releases.json")
-    [ "$count" -eq 100 ] || break
-    page=$((page + 1))
-  done
-
-  if printf '%s\n%s\n' "$tags" "$all_release_tags" | grep -Fxq -- "candidate-$version"; then
-    fail "candidate-$version already exists; use the next version."
+  read_release_tags "$api_root" "$api_temp/releases"
+  # awk reads to the end: an early exit would fail the pipeline and lose the refusal.
+  if { printf '%s\n' "$tags"; cat "$api_temp/releases"; } |
+    awk -v tag="$tag" '$1 == tag { found = 1 } END { exit !found }'; then
+    fail "$tag already exists; give a higher build number or use the next version."
   fi
-  highest=
+  published=$tags$'\n'$(awk '$2 == "false" { print $1 }' "$api_temp/releases")
   while IFS= read -r name; do
-    [[ "$name" =~ ^(v|candidate-)(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || continue
-    prior=${name#candidate-}
-    prior=${prior#v}
+    [[ "$name" =~ ^(v|candidate-)((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))(-rc\.[1-9][0-9]*)?$ ]] || continue
+    prior=${BASH_REMATCH[2]}
+    # A stable tag has no -rc form; v1.2.0-rc.1 is no release of Fiber's.
+    [ "${BASH_REMATCH[1]}" = candidate- ] || [ -z "${BASH_REMATCH[6]}" ] || continue
+    if [ "$build" != 1 ] && [ "${BASH_REMATCH[1]}" = candidate- ] && [ "$prior" = "$version" ]; then
+      continue
+    fi
     highest=$(printf '%s\n%s\n' "$version" "$prior" | sort -V | tail -n 1)
     [ "$version" = "$highest" ] && [ "$version" != "$prior" ] ||
       fail "candidate version $version must be above $name; use the next version."
-  done < <(printf '%s\n%s\n' "$tags" "$release_tags")
-  printf 'candidate-version=%s\nrelease-commit=%s\n' "$version" "$selected"
+  done <<< "$published"
+  if [ "$build" != 1 ]; then
+    builds=$(printf '%s\n' "$published" | candidate_builds "$version")
+    [ "${builds%%$'\n'*}" = 1 ] ||
+      fail "$version has no first candidate; leave out the build number to build $(candidate_tag "$version" 1)."
+    # A leftover draft counts too: it holds its number until it is deleted.
+    newest=$({ printf '%s\n' "$published"; awk '{ print $1 }' "$api_temp/releases"; } | candidate_builds "$version" | tail -n 1)
+    highest=$(printf '%s\n%s\n' "$build" "$newest" | sort -n | tail -n 1)
+    [ "$highest" = "$build" ] ||
+      fail "candidate build $build of $version must be above $(candidate_tag "$version" "$newest"); use a higher build number."
+  fi
+  printf 'candidate-version=%s\ncandidate-tag=%s\nrelease-commit=%s\n' "$version" "$tag" "$selected"
 }
 
 # Prints the nightly pre-release version for the fiber crate in the tree at
@@ -1047,19 +1126,19 @@ candidate_run_line() {
     "$GH_REPO" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
 }
 
-# Prints the draft flag of `candidate-$1`, or `missing`. Any other lookup failure
+# Prints the draft flag of the candidate tag $1, or `missing`. Any other lookup failure
 # fails: a release that cannot be read may exist.
 candidate_release_state() {
   local err state
   err=$(mktemp) || fail "could not stage the release lookup error file."
-  if state=$(gh release view "candidate-$1" --json isDraft --jq .isDraft 2> "$err"); then
+  if state=$(gh release view "$1" --json isDraft --jq .isDraft 2> "$err"); then
     printf '%s\n' "$state"
   elif grep -qiE 'not found|could not find|no release|404' "$err"; then
     echo missing
   else
     cat "$err" >&2
     rm -f "$err"
-    fail "could not check whether candidate-$1 exists."
+    fail "could not check whether $1 exists."
   fi
   rm -f "$err"
 }
@@ -1069,13 +1148,13 @@ candidate_release_state() {
 candidate_draft() {
   [ "$#" -eq 3 ] || fail "usage: release-pack candidate-draft <tree> <notes-file> <digest-file>." 2
   local tree=$1 notes=$2 digests=$3 state tags run
-  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-draft needs a final VERSION."
+  check_candidate_tag "${CANDIDATE_TAG:-}"
   [[ "${RELEASE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || fail "candidate-draft needs RELEASE_COMMIT."
   run=$(candidate_run_line)
-  state=$(candidate_release_state "$VERSION")
-  [ "$state" = missing ] || fail "candidate-$VERSION already exists; refusing to replace it."
-  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/candidate-$VERSION") || fail "could not list tags at origin."
-  [ -z "$tags" ] || fail "the tag candidate-$VERSION already exists; refusing to replace it."
+  state=$(candidate_release_state "$CANDIDATE_TAG")
+  [ "$state" = missing ] || fail "$CANDIDATE_TAG already exists; refusing to replace it."
+  tags=$(git -C "$tree" ls-remote --tags origin "refs/tags/$CANDIDATE_TAG") || fail "could not list tags at origin."
+  [ -z "$tags" ] || fail "the tag $CANDIDATE_TAG already exists; refusing to replace it."
   set -- install.sh fiber-*.tar.gz fiber-*.tar.gz.sha256
   mkdir -p "$(dirname "$digests")"
   if command -v sha256sum > /dev/null 2>&1; then
@@ -1087,35 +1166,36 @@ candidate_draft() {
     printf '%s\nCommit: %s\n\n' "$run" "$RELEASE_COMMIT"
     cat "$notes"
   } > candidate-notes.md
-  gh release create "candidate-$VERSION" --draft --prerelease --target "$RELEASE_COMMIT" \
-    --title "candidate-$VERSION" --notes-file candidate-notes.md
-  gh release upload "candidate-$VERSION" "$@"
+  gh release create "$CANDIDATE_TAG" --draft --prerelease --target "$RELEASE_COMMIT" \
+    --title "$CANDIDATE_TAG" --notes-file candidate-notes.md
+  gh release upload "$CANDIDATE_TAG" "$@"
 }
 
 candidate_publish() {
   [ "$#" -eq 0 ] || fail "usage: release-pack candidate-publish." 2
-  [[ "${VERSION:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || fail "candidate-publish needs a final VERSION."
-  gh release edit "candidate-$VERSION" --draft=false
+  check_candidate_tag "${CANDIDATE_TAG:-}"
+  gh release edit "$CANDIDATE_TAG" --draft=false
 }
 
-# Deletes the draft `candidate-$1` this run attempt created, with its tag, after a
+# Deletes the draft of the candidate tag $1 this run attempt created, with its tag, after a
 # failed or cancelled publish. A published release, or a draft that does not
 # link this attempt, stays.
 candidate_cleanup() {
-  [ "$#" -eq 1 ] || fail "usage: release-pack candidate-cleanup <version>." 2
+  [ "$#" -eq 1 ] || fail "usage: release-pack candidate-cleanup <candidate-tag>." 2
   local state run body
+  check_candidate_tag "$1"
   run=$(candidate_run_line)
   state=$(candidate_release_state "$1")
   case $state in
     missing) return 0 ;;
     true) ;;
-    *) echo "candidate-$1 is published; leaving it."; return 0 ;;
+    *) echo "$1 is published; leaving it."; return 0 ;;
   esac
-  body=$(gh release view "candidate-$1" --json body --jq .body) || fail "could not read the draft candidate-$1."
+  body=$(gh release view "$1" --json body --jq .body) || fail "could not read the draft $1."
   if printf '%s\n' "$body" | tr -d '\r' | grep -Fxq -- "$run"; then
-    gh release delete "candidate-$1" --cleanup-tag -y
+    gh release delete "$1" --cleanup-tag -y
   else
-    echo "the draft candidate-$1 is not this run's; leaving it."
+    echo "the draft $1 is not this run's; leaving it."
   fi
 }
 

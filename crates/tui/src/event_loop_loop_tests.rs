@@ -1196,6 +1196,7 @@ fn inputs_during_the_wait_are_handled_after_the_frame_in_order() {
             | Input::Image { .. }
             | Input::Feedback(_)
             | Input::Viewed { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed => "other".to_owned(),
             Input::Hub(Line::PreSessionExit(_)) => "other".to_owned(),
             Input::Converted { .. } => "other".to_owned(),
@@ -3442,6 +3443,54 @@ fn an_empty_batch_with_no_senders_ends_the_loop() {
 }
 
 #[test]
+fn the_silence_wait_restarts_on_each_hub_line_and_ends_with_the_answer() {
+    let mut conn = Connection::new(super::tests::idle_retry());
+    let mut app = App::new(PathBuf::from("/w"));
+    let start = crate::app::testkit::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    assert_eq!(conn.watch_silence(true, at(0), &mut app), Some(at(10)));
+    assert_eq!(conn.watch_silence(true, at(9), &mut app), Some(at(10)));
+    conn.heard();
+    assert_eq!(conn.watch_silence(true, at(10), &mut app), Some(at(20)));
+    assert_eq!(conn.watch_silence(false, at(30), &mut app), None);
+    assert_eq!(conn.watch_silence(true, at(40), &mut app), Some(at(50)));
+}
+
+#[test]
+fn an_unanswered_steer_is_lost_only_after_ten_silent_seconds() {
+    let (mut lp, theirs, _tx, rx) = opened();
+    let clock = fakes::clock::FakeClock::new();
+    lp.clock = clock.clone();
+    // A running turn, so what Enter sends steers it.
+    let turn = line("turn_started", None, None, json!({"input": []}));
+    lp.app.on_line(Line::Session(turn));
+    let (lp, rx) = stepped(lp, rx, Input::Bytes(b"more\r".to_vec()));
+    theirs
+        .set_read_timeout(Some(DEADLINE))
+        .unwrap_or_else(|err| panic!("timeout: {err}"));
+    let mut sent = String::new();
+    BufReader::new(&theirs)
+        .read_line(&mut sent)
+        .unwrap_or_else(|err| panic!("read the steer: {err}"));
+    let sent: Value = serde_json::from_str(&sent).unwrap_or_default();
+    assert_eq!(sent["command"], "steer");
+
+    // A line at 9 s starts the silence over, so the connection outlives
+    // the deadline the steer started with.
+    clock.sleep(Duration::from_secs(9));
+    let other = Input::Hub(Line::Session(line("step_started", None, None, json!({}))));
+    let (lp, rx) = stepped(lp, rx, other);
+    clock.sleep(Duration::from_secs(9));
+    let (lp, rx) = stepped(lp, rx, Input::Tick);
+    assert!(lp.hub.has_stream(), "18 s in, 9 s after the last line");
+
+    clock.sleep(Duration::from_secs(1));
+    let (lp, _rx) = stepped(lp, rx, Input::Tick);
+    assert!(!lp.hub.has_stream(), "10 s after the last line");
+    assert!(!lp.app.connected());
+}
+
+#[test]
 fn hooks_results_waiting_on_history_are_stashed_then_folded_stale() {
     let (mut lp, theirs, tx, rx) = opened();
     let mut serve_all = answers_all();
@@ -3508,6 +3557,7 @@ fn hooks_results_waiting_on_history_are_stashed_then_folded_stale() {
             | Input::Install { .. }
             | Input::Tick
             | Input::Signal(_)
+            | Input::LinkFailed(_)
             | Input::KittyFailed => "other".to_owned(),
         })
         .collect();

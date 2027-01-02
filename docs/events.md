@@ -606,11 +606,11 @@ subscribes, at either level, is sent the latest.
 | `process_started` | integer | no | a per-session process watermark: the greater of the latest `fiber_started`'s `ts` and the previous process watermark plus one; absent from writers that predate the field |
 | `calls` | integer | yes | tool calls the session has made so far |
 | `repeats` | integer | no | how many tool calls in a row, ending with the latest, had the same name and the same arguments; absent when it is 1 |
-| `turns` | integer | no | turns the session has started so far, the running one included; the usage view and the side panel show it (`docs/tui.md`); a client draws no turn count when it is absent |
+| `turns` | integer | no | turns the session has started so far, the running one included, and none it inherits from a parent through a fork or rewind; the usage view and the side panel show it (`docs/tui.md`); a client draws no turn count when it is absent |
 | `step` | string | no | after the first tool call: the latest call's tool name, then a space and its subject, such as "read app.rs"; the name alone when the subject is empty or the call has none (`docs/permissions.md`, "What a rule matches") |
 | `git` | object | no | present in a git repository: `branch`, a string, or `null` when HEAD is detached |
 | `context` | object | no | after the first request: `tokens`, the context's size in tokens at the latest request that reported its input tokens, and `window`, the model's context window (integers) |
-| `cache_expires` | integer | no | after the first model request: when the session's prompt cache expires, as `ts`: the end of its latest model request, a warming refresh included, plus its cache lifetime (`docs/prompt-cache.md`, "Cache lifetime") |
+| `cache_expires` | integer | no | after the first model request: when the session's prompt cache expires, as `ts`: the end of its latest model request, a warming refresh included, plus its cache lifetime (`docs/prompt-cache.md`, "Cache lifetime"); absent for a `scripted/` model, which has no prompt cache |
 | `spend` | `usage` | yes | the session's spend so far, delegates included, from the `usage` fold |
 | `delegates` | integer | yes | delegates running |
 | `jobs` | integer | yes | jobs running, delegates excluded |
@@ -878,6 +878,7 @@ Durable. The envelope's `action_id` is the tool call.
 | `grant` | object | no | on a person's `allow` that added a session grant: `tool` and `prefix` (strings), the later calls it allows (`docs/permissions.md`, "What a rule matches") |
 | `rule` | object | no | on a person's `allow` that added a standing rule to the project's rules file: `tool` and `prefix` (strings) |
 | `reviewer` | object | no | present whenever `decided_by` is `reviewer`: `model` (string, a model reference) and `stage` (integer, `1` or `2`), the stage that decided or, on a reviewer failure, the stage that failed |
+| `error` | `error` | no | on a `deny` written because the review failed and no person could answer (`reviewer` or `no_reviewer`): the failure. Nobody judged the call, so it is not a block by the reviewer's verdict (`docs/permissions.md`, "What happens on a block") |
 | `effects` | array of strings | no | as in "Declared effects", on a reviewed call's decision that has no `request_id` |
 | `reversible` | boolean | no | as in "Declared effects", with the keys above |
 | `paths` | array of strings | no | as in "Declared effects", with the keys above |
@@ -1140,6 +1141,7 @@ Durable.
 |---|---|---|---|
 | `environment` | object | yes | as below |
 | `instruction_files` | array | yes | each file sent, in order: `path` and `content` (strings) |
+| `global_instructions_omitted` | boolean | no | true when `instructions.global` is false, so the Fiber home `AGENTS.md` was left out (`docs/system-prompt.md`, "Instruction files"); absent otherwise |
 | `extension_sections` | array | no | each extension section sent, in order, each entry as below; absent when empty |
 | `skills` | array | yes | the skills listing, each entry as below |
 | `added_directories` | array | no | the session's added folders, resolved, in log order; absent when empty |
@@ -1681,7 +1683,7 @@ What the reader can tell about work that was in flight, from the log alone:
 | non-detached `job_started`, no `job_completed`, the keeper answers | the job is still running under the keeper; the resumed session takes it back (`docs/tools.md`, "The keeper") |
 | detached `job_started`, no later `job_completed` | Fiber restores a live process group with a recorded process-group ID before exposing tools. A contradicted identity, missing ID or dead group is dropped silently; a missing or unreadable leader identity stays listed and requires review to stop. Detached jobs are not orphan-completed, and their in-memory end writes no synthetic `job_completed` or completion notice (`docs/tools.md`, "Background jobs") |
 | `job_completed` written while the session was gone | the keeper wrote it; the model is sent it with the next turn |
-| `turn_started`, no `turn_completed` | the turn was cut short; render what was logged and say so, unless a `fiber_exited` with `suspended_on` follows, in which case the turn resumes with the request raised again |
+| `turn_started`, no `turn_completed` | the turn was cut short; render what was logged and say so, and the resumed session's `session_status` no longer counts it or its pending requests, unless a `fiber_exited` with `suspended_on` follows, in which case the turn resumes with the request raised again |
 | `fiber_started`, no `fiber_exited`, `rewound` or `moved` after it | that process died rather than exited |
 | `rewound` or `moved` last | the session continued elsewhere |
 | `compaction_started`, no `compaction_completed` | the process died during a compaction; the compaction did not take effect, and the model's context is what it was before it |

@@ -39,6 +39,41 @@ pub struct Installed {
 /// copy of the lock's file for a moment after its owner let go.
 pub(crate) const LOCK_TRIES: u32 = 50;
 
+/// How many times a session's read of the installed set tries for the lock
+/// before it reads without it: two seconds, so a short install ends first.
+const SESSION_LOCK_TRIES: u32 = 200;
+
+/// The lock on the `extensions/` directory itself, held exclusively only
+/// while directories in it are renamed or deleted, and shared while they are
+/// read, for as long as an [`Entries`] lives. It is never held across a fetch, a question or an install step, so
+/// a reader sees the set before or after a change, never between. Locking the
+/// directory adds no file to it.
+pub(crate) fn swap_lock(root: &Path) -> Result<File, Error> {
+    let file = File::open(root).map_err(io(root))?;
+    #[cfg(test)]
+    report_contended(file.try_lock());
+    file.lock().map_err(io(root))?;
+    Ok(file)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Run once, by this thread, when the lock on `extensions/` is held
+    /// elsewhere and this thread is about to wait for it: how a test knows
+    /// the thread got there.
+    pub(crate) static ON_CONTENDED: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn report_contended(tried: Result<(), TryLockError>) {
+    if matches!(tried, Err(TryLockError::WouldBlock))
+        && let Some(report) = ON_CONTENDED.take()
+    {
+        report();
+    }
+}
+
 /// The file lock over `extensions/.lock`. A plan keeps one across approval.
 pub(crate) struct Lock {
     /// Kept so dropping the lock releases it.
@@ -55,6 +90,10 @@ pub(crate) struct Lock {
 /// then fails with [`Error::Busy`]. A commit that stopped halfway is
 /// finished before the lock is returned.
 pub(crate) fn lock(home: &Path, clock: &dyn Clock) -> Result<Lock, Error> {
+    lock_within(home, clock, LOCK_TRIES)
+}
+
+fn lock_within(home: &Path, clock: &dyn Clock, tries: u32) -> Result<Lock, Error> {
     let root = config::extensions_dir(home);
     support::private_fs::create_private_dir(&root).map_err(io(&root))?;
     let path = root.join(".lock");
@@ -64,7 +103,7 @@ pub(crate) fn lock(home: &Path, clock: &dyn Clock) -> Result<Lock, Error> {
         .mode(0o600)
         .open(&path)
         .map_err(io(&path))?;
-    for _ in 0..LOCK_TRIES {
+    for _ in 0..tries {
         match file.try_lock() {
             Ok(()) => {
                 recover(&root)?;
@@ -155,6 +194,10 @@ pub(crate) struct Entry {
 pub(crate) struct Entries {
     pub(crate) found: Vec<Entry>,
     pub(crate) damaged: Vec<Damaged>,
+    /// The shared lock on the `extensions/` directory. A caller that reads
+    /// files under an entry's `dir` keeps this value until it has read them,
+    /// so no directory is renamed or deleted between.
+    _swap: Option<File>,
 }
 
 /// The installed extensions, without taking the lock. The caller holds it
@@ -179,6 +222,13 @@ pub(crate) fn read_entries(home: &Path) -> Result<Entries, Error> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Entries::default()),
         Err(e) => return Err(io(&root)(e)),
     };
+    // Held as long as the entries are. The listing is taken again under it.
+    let swap = File::open(&root).map_err(io(&root))?;
+    #[cfg(test)]
+    report_contended(swap.try_lock_shared());
+    swap.lock_shared().map_err(io(&root))?;
+    drop(entries);
+    let entries = fs::read_dir(&root).map_err(io(&root))?;
     let mut found = Vec::new();
     let mut damaged = Vec::new();
     for entry in entries {
@@ -223,17 +273,28 @@ pub(crate) fn read_entries(home: &Path) -> Result<Entries, Error> {
     }
     found.sort_by(|a, b| a.dir.file_name().cmp(&b.dir.file_name()));
     damaged.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Entries { found, damaged })
+    Ok(Entries {
+        found,
+        damaged,
+        _swap: Some(swap),
+    })
 }
 
-/// The installed extensions with their manifests, under the same lock every
-/// other operation takes. A commit that stopped halfway is finished first.
+/// The installed extensions with their manifests, for a session's load.
+/// Under the same lock every other operation takes, a commit that stopped
+/// halfway is finished first. An operation that keeps the lock past
+/// [`SESSION_LOCK_TRIES`] is still fetching, asking or running an install
+/// step, so the set is read as it stands.
 pub(crate) fn locked_entries(home: &Path, clock: &dyn Clock) -> Result<Entries, Error> {
     let root = config::extensions_dir(home);
     if !root.try_exists().map_err(io(&root))? {
         return Ok(Entries::default());
     }
-    let _lock = lock(home, clock)?;
+    let _lock = match lock_within(home, clock, SESSION_LOCK_TRIES) {
+        Ok(lock) => Some(lock),
+        Err(Error::Busy) => None,
+        Err(e) => return Err(e),
+    };
     read_entries(home)
 }
 
@@ -303,9 +364,11 @@ impl Removal {
         for path in &self.data_dirs {
             present(path)?;
         }
+        let swapping = swap_lock(&config::extensions_dir(&self.home))?;
         for dir in &self.dirs {
             remove(dir)?;
         }
+        drop(swapping);
         for path in &self.data_dirs {
             // `present` already ran. A path that vanished since then is
             // already gone; any other failure names the path.

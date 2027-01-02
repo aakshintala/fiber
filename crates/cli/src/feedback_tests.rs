@@ -6,8 +6,8 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
 
 use super::{
-    FeedbackError, ReportContext, build_report, crash_details, diagnostics, install_method,
-    issue_link, select_session, title, write,
+    DoctorText, FeedbackError, ReportContext, build_report, crash_details, diagnostics,
+    install_method, issue_link, select_session, title, write,
 };
 use contract::clock::{Clock, wall_ms};
 use contract::{ErrorCode, SessionId};
@@ -21,6 +21,14 @@ const INSTALL: &str = "install.sh";
 const DESCRIPTION: &str = "The picker opened empty.";
 const DOCTOR: &str = "fiber 0.3.0 (abc123)\ndefault model: none\n";
 
+/// A doctor text with nothing to take out of its public form.
+fn same(text: String) -> DoctorText {
+    DoctorText {
+        public: text.clone(),
+        full: text,
+    }
+}
+
 const DIAGNOSTICS: &str = "## Diagnostics\n\nstub diagnostics\n";
 
 fn stub_diagnostics(_: Option<&SessionId>) -> String {
@@ -32,7 +40,7 @@ fn stub_diagnostics(_: Option<&SessionId>) -> String {
 fn ctx<'a>(
     cwd: &'a Path,
     clock: &'a dyn Clock,
-    doctor: &'a dyn Fn() -> Result<String, FeedbackError>,
+    doctor: &'a dyn Fn() -> Result<DoctorText, FeedbackError>,
 ) -> ReportContext<'a> {
     ctx_with(cwd, clock, doctor, &stub_diagnostics)
 }
@@ -40,7 +48,7 @@ fn ctx<'a>(
 fn ctx_with<'a>(
     cwd: &'a Path,
     clock: &'a dyn Clock,
-    doctor: &'a dyn Fn() -> Result<String, FeedbackError>,
+    doctor: &'a dyn Fn() -> Result<DoctorText, FeedbackError>,
     diagnostics: &'a dyn Fn(Option<&SessionId>) -> String,
 ) -> ReportContext<'a> {
     ctx_frames(cwd, clock, doctor, diagnostics, &[])
@@ -49,7 +57,7 @@ fn ctx_with<'a>(
 fn ctx_frames<'a>(
     cwd: &'a Path,
     clock: &'a dyn Clock,
-    doctor: &'a dyn Fn() -> Result<String, FeedbackError>,
+    doctor: &'a dyn Fn() -> Result<DoctorText, FeedbackError>,
     diagnostics: &'a dyn Fn(Option<&SessionId>) -> String,
     frames: &'a [contract::feedback::FrameShape],
 ) -> ReportContext<'a> {
@@ -341,7 +349,7 @@ fn the_link_four_byte_title_and_empty_description_still_fit() {
 fn the_link_write_reports_fallback_through_attach() {
     let root = fakes::TempDir::new("fiber-feedback-attach");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let short = write(
         DESCRIPTION,
         None,
@@ -362,7 +370,7 @@ fn the_link_write_reports_fallback_through_attach() {
 fn write_writes_the_report_once_and_returns_its_path_and_link() {
     let root = fakes::TempDir::new("fiber-feedback-write");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let done = write(
         DESCRIPTION,
         None,
@@ -398,7 +406,7 @@ fn write_writes_the_report_once_and_returns_its_path_and_link() {
 fn write_bumps_the_name_when_the_millisecond_collides() {
     let root = fakes::TempDir::new("fiber-feedback-collision");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let stamp = wall_ms(clock.wall());
     fs::write(
         root.path().join(format!("fiber-feedback-{stamp}.md")),
@@ -437,7 +445,7 @@ fn write_into_a_file_leaves_no_report_behind() {
     let not_a_dir = root.path().join("file");
     fs::write(&not_a_dir, "x").unwrap();
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let error = write(DESCRIPTION, None, &ctx(&not_a_dir, clock.as_ref(), &doctor)).unwrap_err();
     assert!(matches!(error, FeedbackError::Write { .. }));
     assert_eq!(
@@ -454,7 +462,7 @@ fn an_empty_description_is_a_usage_error() {
     for description in ["", "   ", "\n  \n"] {
         let root = fakes::TempDir::new("fiber-feedback-empty");
         let clock = FakeClock::new();
-        let doctor = || Ok(DOCTOR.to_owned());
+        let doctor = || Ok(same(DOCTOR.to_owned()));
         let error = write(
             description,
             None,
@@ -529,15 +537,20 @@ fn capture_returns_the_printed_report_with_whether_a_session_can_start() {
     let clock = FakeClock::new();
     let report =
         super::super::doctor::capture(&home, &workspace, VERSION, clock.as_ref(), &Remote).unwrap();
-    assert_eq!(report.lines().next(), Some("✗ A session can't start."));
-    assert!(report.contains("hub: not running"));
+    assert_eq!(report.full.lines().next(), Some("✗ A session can't start."));
+    assert!(report.full.contains("hub: not running"));
 }
 
 #[test]
 fn the_file_ends_with_diagnostics_and_the_link_never_carries_them() {
     let root = fakes::TempDir::new("fiber-feedback-link");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || {
+        Ok(DoctorText {
+            full: "credential work-acme\n".to_owned(),
+            public: "credential <label>\n".to_owned(),
+        })
+    };
     let done = write(
         DESCRIPTION,
         None,
@@ -545,6 +558,10 @@ fn the_file_ends_with_diagnostics_and_the_link_never_carries_them() {
     )
     .unwrap();
     let saved = fs::read_to_string(&done.path).unwrap();
+    assert!(saved.contains("credential work-acme\n"), "{saved}");
+    let (_, body) = linked(&done.link);
+    assert!(body.contains("credential <label>"), "{body}");
+    assert!(!body.contains("work-acme"), "{body}");
     assert!(saved.contains(&format!("\n{DIAGNOSTICS}")), "{saved}");
     assert!(saved.ends_with(EMPTY_SHAPES), "{saved}");
     let (_, body) = linked(&done.link);
@@ -553,7 +570,7 @@ fn the_file_ends_with_diagnostics_and_the_link_never_carries_them() {
 
     // A report too long for the link falls back to the description, and
     // that form carries no diagnostics either.
-    let long = || Ok("d".repeat(9000));
+    let long = || Ok(same("d".repeat(9000)));
     let done = write(DESCRIPTION, None, &ctx(root.path(), clock.as_ref(), &long)).unwrap();
     let (_, body) = linked(&done.link);
     assert!(body.contains("attach the report file"), "{body}");
@@ -569,7 +586,7 @@ fn the_file_ends_with_diagnostics_and_the_link_never_carries_them() {
 fn write_hands_the_capturer_the_selected_session() {
     let root = fakes::TempDir::new("fiber-feedback-session");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let seen = std::cell::RefCell::new(Vec::new());
     let capture = |session: Option<&SessionId>| {
         seen.borrow_mut().push(session.cloned());
@@ -1533,7 +1550,7 @@ fn frame_shapes_round_trip_through_write() {
     // so the round trip proves the values survive in that documented order, not exact bytes.
     let root = fakes::TempDir::new("fiber-feedback-shapes");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let frames = two_frames();
     let done = write(
         DESCRIPTION,
@@ -1561,7 +1578,7 @@ fn frame_shapes_round_trip_through_write() {
 fn empty_snapshot_renders_only_the_notice() {
     let root = fakes::TempDir::new("fiber-feedback-shapes-empty");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let done = write(
         DESCRIPTION,
         None,
@@ -1597,7 +1614,7 @@ fn frame_cap_keeps_the_newest_twenty() {
     // frames): the writer keeps the newest 20 and drops the oldest first.
     let root = fakes::TempDir::new("fiber-feedback-shapes-cap");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let written = |frames: &[FrameShape]| {
         let done = write(
             DESCRIPTION,
@@ -1652,7 +1669,7 @@ fn frame_cap_keeps_the_newest_twenty() {
 fn the_link_never_carries_shapes() {
     let root = fakes::TempDir::new("fiber-feedback-shapes-link");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     let frames = two_frames();
     let done = write(
         DESCRIPTION,
@@ -1702,7 +1719,7 @@ fn the_link_never_carries_shapes() {
 fn out_of_range_style_ids_fall_back_to_base() {
     let root = fakes::TempDir::new("fiber-feedback-shapes-fallback");
     let clock = FakeClock::new();
-    let doctor = || Ok(DOCTOR.to_owned());
+    let doctor = || Ok(same(DOCTOR.to_owned()));
     // A hand-built snapshot, never the ring's: its id names no palette
     // entry, so the render falls back to the base slot.
     let frames = vec![FrameShape {

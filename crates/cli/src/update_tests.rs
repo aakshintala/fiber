@@ -112,6 +112,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )
@@ -130,6 +131,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             true
         )
@@ -148,6 +150,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.3.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: true,
             },
             true
         )
@@ -176,10 +179,33 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0-nightly.20240102".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )
     );
+
+    // A candidate behind the newest nightly takes that nightly's archive.
+    let list = serde_json::json!([
+        {"tag_name":"v1.3.0-nightly.20270101","prerelease":true,"draft":false}
+    ]);
+    let ahead = World::new(
+        "0.1.0",
+        "1.3.0-nightly.20270101",
+        "v1.1.0",
+        Some(list),
+        OLD_BINARY,
+    );
+    let (selected, _) = super::release_version(
+        "1.2.0",
+        Some(RUNNING_COMMIT),
+        Channel::Nightly,
+        &ahead.bases(),
+        &observe,
+    )
+    .unwrap();
+    assert_eq!(selected.version, "1.3.0-nightly.20270101");
+    assert!(!super::unpublished(&selected, Channel::Nightly, &ahead.bases(), &observe).unwrap());
 }
 
 // `update` runs against a fixture release server and a local fiber git
@@ -887,6 +913,94 @@ fn stable_older_than_running_takes_the_already_newest_path() {
     assert_eq!(member_version(&world.home), "0.3.0");
 }
 
+/// A candidate reports a final version with no published release: the
+/// binary stays and the extensions still update.
+#[test]
+fn candidate_update_keeps_the_binary_and_updates_extensions() {
+    let world = World::new_with_keeper(
+        "0.1.0",
+        "0.2.0",
+        "v0.2.0",
+        None,
+        OLD_BINARY,
+        Some(KEEPER_MARKER),
+        Some(OLD_KEEPER),
+    );
+    let docs = world.home.join("docs/README.md");
+    fs::write(&docs, "candidate docs").unwrap();
+    let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    let keeper = world.binary.with_file_name("fiber-keeper");
+    assert_eq!(fs::read(keeper).unwrap(), OLD_KEEPER);
+    assert_eq!(fs::read_to_string(docs).unwrap(), "candidate docs");
+    assert_eq!(member_version(&world.home), "0.2.0", "{err}");
+    assert!(
+        err.contains("fiber: 0.3.0 is not published, so only extensions were updated."),
+        "{err}"
+    );
+}
+
+/// A fresh candidate install holds the final version its archives were built
+/// for, above the newest tag; the no-name update moves every such member and
+/// exits 0, with another member at that version or at an older one.
+#[test]
+fn candidate_update_of_a_fresh_candidate_install_takes_the_newest_tag() {
+    for muse_has in ["0.3.0", "0.1.0"] {
+        let world = World::new("0.3.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+        let name = "github.com/aakshintala/fiber/providers/muse";
+        let manifest =
+            serde_json::json!({"name": name, "version": "0.1.0", "fiber": "0.0.0", "api": 1});
+        let muse = world.fiber.join("providers/muse");
+        fs::create_dir_all(&muse).unwrap();
+        fs::write(muse.join("extension.json"), manifest.to_string()).unwrap();
+        let release = |tag: &str| {
+            fakes::git::git(&world.fiber, &["add", "."]);
+            fakes::git::git(&world.fiber, &["commit", "--quiet", "-m", tag]);
+            fakes::git::git(&world.fiber, &["tag", tag]);
+        };
+        fakes::git::git(&world.fiber, &["tag", "-d", "v0.2.0", "v0.3.0"]);
+        release("v0.1.0");
+        extensions::plan(
+            &world.home,
+            &extensions::Request::Install(name.into()),
+            "0.1.0",
+            &world.origin(),
+            &fakes::clock::SystemClock,
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        fs::write(muse.join("changed"), "0.2.0").unwrap();
+        release("v0.2.0");
+        let record = |member: &str| -> serde_json::Value {
+            let path = world.home.join("extensions").join(member);
+            serde_json::from_slice(&fs::read(path.join(".fiber.json")).unwrap()).unwrap()
+        };
+        let mut edited = record("muse");
+        edited["version"] = muse_has.into();
+        fs::write(
+            world.home.join("extensions/muse/.fiber.json"),
+            edited.to_string(),
+        )
+        .unwrap();
+
+        let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
+        assert_eq!(result.unwrap(), 0, "{err}");
+        for member in ["anthropic", "muse"] {
+            assert_eq!(record(member)["version"], "0.2.0", "{member}: {err}");
+        }
+    }
+}
+
+#[test]
+fn candidate_update_fails_when_an_extension_update_fails() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let (result, err) = world.run_with_origin("0.3.0", Channel::Stable, &world.no_git_origin());
+    assert!(result.is_err(), "{err}");
+    assert!(!err.contains("only extensions were updated"), "{err}");
+}
+
 #[test]
 fn nightly_full_update_replaces_the_binary() {
     let nightly = serde_json::json!([
@@ -917,6 +1031,7 @@ fn neither_channel_selects_a_candidate() {
     let list = serde_json::json!([
         {"tag_name": "v9.0.0-rc.1", "prerelease": true, "draft": false},
         {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0-rc.2", "prerelease": true, "draft": false},
         {"tag_name": "v0.2.0-nightly.20240102", "prerelease": true, "draft": false},
     ]);
     for (channel, want) in [
@@ -997,6 +1112,7 @@ fn nightly_skips_non_matching_entries_and_takes_the_maximum_unsorted() {
         {"tag_name": "v0.3.0-nightly.20240201", "prerelease": true, "draft": false},
         {"tag_name": "v0.9.0-rc.1", "prerelease": true, "draft": false},
         {"tag_name": "candidate-9.0.0", "prerelease": true, "draft": false},
+        {"tag_name": "candidate-9.0.0-rc.2", "prerelease": true, "draft": false},
     ]);
     let world = World::new(
         "0.1.0",

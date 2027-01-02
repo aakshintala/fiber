@@ -367,7 +367,7 @@ fn scoped_git_dependencies_keep_existing_global_state_and_write_all_projects_fir
                     .find(|i| i.name == dep)
                     .unwrap()
                     .version,
-                "v1.1.0"
+                "1.1.0"
             );
         },
     );
@@ -550,6 +550,101 @@ fn scoped_install_writes_keys_before_commit_and_other_commands_keep_them() {
             );
             assert_eq!(json_file(&project), serde_json::json!({}));
             assert_eq!(json_file(&global), serde_json::json!({}));
+        },
+    );
+}
+
+#[test]
+fn plain_install_of_a_project_scoped_extension_names_the_enable_command() {
+    fakes::within(
+        "plain install of a scoped extension",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            let setup = Setup::new();
+            let source = setup.source("acme", &manifest("acme"), &[]);
+            assert_eq!(
+                scoped_install(&setup, &source, false, &mut Unread).unwrap(),
+                0
+            );
+            let (err, got) = run_install(
+                &setup.home(),
+                Request::Path(source),
+                &Origin::github(),
+                false,
+                &mut Unread,
+            );
+            assert_eq!(got.unwrap(), 0, "{err}");
+            let command = "fiber config set 'extensions.\"acme\".enabled' true";
+            assert_eq!(
+                err.lines().filter(|line| line.contains(command)).count(),
+                1,
+                "{err}"
+            );
+        },
+    );
+}
+
+#[test]
+fn plain_install_names_an_installed_dependency_that_is_off_in_a_shell_safe_command() {
+    fakes::within(
+        "plain install over a scoped dependency",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            let setup = Setup::new();
+            let dep = setup.source("dep", &manifest(NAME_B), &[]);
+            assert_eq!(scoped_install(&setup, &dep, false, &mut Unread).unwrap(), 0);
+            let mut root = manifest(NAME_A);
+            root["depends"] = serde_json::json!({NAME_B: "1.0"});
+            let root = setup.source("root", &root, &[]);
+            let (err, got) = run_install(
+                &setup.home(),
+                Request::Path(root),
+                &Origin::github(),
+                false,
+                &mut Unread,
+            );
+            assert_eq!(got.unwrap(), 0, "{err}");
+            // Run the printed command in a shell whose `fiber` prints its
+            // arguments: the key must arrive with its quotes.
+            let command = err.split('`').nth(1).expect(&err);
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("fiber() {{ printf '%s\\n' \"$@\"; }}; {command}"))
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                format!("config\nset\nextensions.\"{NAME_B}\".enabled\ntrue\n")
+            );
+        },
+    );
+}
+
+#[test]
+fn plain_install_says_nothing_about_an_extension_that_is_not_off() {
+    fakes::within(
+        "plain install of an extension left on",
+        Deadline::after(Duration::from_secs(20)),
+        || {
+            for global in [None, Some(true)] {
+                let setup = Setup::new();
+                if let Some(value) = global {
+                    write_file(
+                        &setup.home().join("config.json"),
+                        &serde_json::json!({"extensions":{"acme":{"enabled":value}}}).to_string(),
+                    );
+                }
+                let source = setup.source("acme", &manifest("acme"), &[]);
+                let (err, got) = run_install(
+                    &setup.home(),
+                    Request::Path(source),
+                    &Origin::github(),
+                    false,
+                    &mut Unread,
+                );
+                assert_eq!(got.unwrap(), 0, "{err}");
+                assert_eq!(err, "fiber: installed acme\n");
+            }
         },
     );
 }
@@ -1684,6 +1779,12 @@ fn update_all_moves_a_dependency_and_leaves_it_unrequested() {
         &mut unread,
     );
     assert_eq!(got.unwrap(), 0, "{err}");
+    let listed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+    let dep = listed.installed.iter().find(|i| i.name == NAME_B).unwrap();
+    assert_eq!(
+        dep.version, "1.0.0",
+        "an install records a tag without its v"
+    );
     // A newer tag arrives after the install.
     fs::write(dep_source.join("notes.txt"), "new").unwrap();
     for args in [
@@ -1703,7 +1804,7 @@ fn update_all_moves_a_dependency_and_leaves_it_unrequested() {
     let listed = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
     assert!(listed.damaged.is_empty());
     let dep = listed.installed.iter().find(|i| i.name == NAME_B).unwrap();
-    assert_eq!(dep.version, "v1.1.0");
+    assert_eq!(dep.version, "1.1.0");
     assert!(!dep.requested, "an update-all dependency stays unrequested");
     assert_eq!(dep.floor.as_deref(), Some("v1.1.0"));
     let root = listed.installed.iter().find(|i| i.name == NAME_A).unwrap();
@@ -2616,7 +2717,7 @@ fn archive_extension_update_named_uses_archive_and_leaves_other_first_party_memb
             .find(|item| item.name == ARCHIVE_EXPORT)
             .unwrap()
             .version,
-        "v0.1.0"
+        "0.1.0"
     );
     let paths: Vec<String> = server
         .requests()
@@ -2683,7 +2784,7 @@ fn archive_extension_update_all_reports_headless_first_party_and_git_members() {
             .find(|item| item.name == NAME_A)
             .unwrap()
             .version,
-        "v1.1.0"
+        "1.1.0"
     );
     assert!(
         server
@@ -2850,7 +2951,7 @@ fn archive_extension_update_named_third_party_keeps_the_git_path() {
         .into_iter()
         .find(|item| item.name == NAME_A)
         .unwrap();
-    assert_eq!(item.version, "v1.1.0");
+    assert_eq!(item.version, "1.1.0");
 }
 
 #[test]
@@ -2887,4 +2988,51 @@ fn stable_extension_update_without_stable_release_fails() {
         result,
         Err(CliError::Extensions(extensions::Error::StableNoRelease))
     ));
+}
+
+/// A candidate reports a final version that has no release yet, so both
+/// forms of update take the newest tag through git.
+#[test]
+fn a_candidate_update_moves_first_party_extensions_to_the_newest_git_tag() {
+    for name in [Some("memory"), None] {
+        let setup = Setup::new();
+        install_first_party_git_members(&setup, &[("memory", ARCHIVE_MEMORY)]);
+        let repo = setup.root.path().join("first-party-repo");
+        write_file(
+            &repo.join("extensions/memory/extension.json"),
+            &archive_extension_manifest(ARCHIVE_MEMORY, "v0.2.0"),
+        );
+        fakes::git::git(&repo, &["add", "."]);
+        fakes::git::git(&repo, &["commit", "--quiet", "-m", "v0.2.0"]);
+        fakes::git::git(&repo, &["tag", "v0.2.0"]);
+        let origin = Origin::new("git", move |_| format!("file://{}", repo.display()));
+        let server = serve_extension_archive("1.1.0", &[]);
+        let bases = ReleaseBases {
+            web: server.url(),
+            api: server.url(),
+        };
+        let clock = fakes::clock::FakeClock::new();
+        let mut err = Vec::new();
+        let result = super::update_from_channel(
+            &setup.home(),
+            name,
+            ExtensionUpdateContext {
+                fiber_version: "1.2.0",
+                running_commit: Some(ARCHIVE_RELEASE_COMMIT),
+                channel: Channel::Stable,
+                bases: &bases,
+                origin: &origin,
+                clock: clock.as_ref(),
+            },
+            Io {
+                terminal: false,
+                input: &mut Unread,
+                err: &mut err,
+            },
+        );
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(result.unwrap(), 0, "{name:?}: {err}");
+        let listing = extensions::list(&setup.home(), &fakes::clock::SystemClock).unwrap();
+        assert_eq!(listing.installed[0].version, "0.2.0", "{name:?}: {err}");
+    }
 }

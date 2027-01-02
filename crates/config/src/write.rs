@@ -67,7 +67,16 @@ pub fn set(
         );
     }
     let (file, source) = layer_file(home, workspace, project, layer)?;
-    let (segments, notices) = checked(key, value.clone(), &source)?;
+    let segments = parse_key(key)?;
+    if let [roles, name, field, rest @ ..] = segments.as_slice()
+        && roles == "roles"
+    {
+        let field: Vec<String> = std::iter::once(field.clone())
+            .chain(rest.iter().cloned())
+            .collect();
+        return set_role_field(&file, &source, key, name, &field, value);
+    }
+    let notices = checked(&segments, value.clone(), &source)?;
     if !notices.is_empty() {
         return Err(ConfigError::Refused {
             key: key.into(),
@@ -477,7 +486,7 @@ fn check_list(
     source: &Source,
     file: &Path,
 ) -> Result<(), ConfigError> {
-    let (_, notices) = checked(shown, value, source)?;
+    let notices = checked(&parse_key(shown)?, value, source)?;
     if notices.is_empty() {
         return Ok(());
     }
@@ -553,15 +562,20 @@ fn layer_file(
 /// the table, since `keys` names no reason of its own. Only called with a
 /// notice in hand, so a known key that is not repository-settable was
 /// written to a repository, a global-only key was written to another layer,
-/// a person-files key was written outside the person's own files, and any
-/// other known key is repository-only.
+/// a person-files key was written outside the person's own files, a
+/// repository's role was given a credential (the one notice `walk` gives a
+/// repository-settable key), and any other known key is repository-only.
 fn refused_why(segments: &[String], source: &Source) -> &'static str {
-    match keys::leaf(segments) {
-        None => "this Fiber does not know it",
-        Some(found) if !found.scope.repo() && matches!(source, Source::Repository(_)) => {
-            "a repository may not set it"
-        }
-        Some(found) => match found.scope {
+    let Some(found) = keys::leaf(segments) else {
+        return "this Fiber does not know it";
+    };
+    // A repository's role is matched as a pattern, not a `&&` guard: the
+    // only notice a role can get is the repository's credential, so a guard
+    // that also fired elsewhere would be a mutant no test can tell apart.
+    match (&found.kind, source) {
+        (_, Source::Repository(_)) if !found.scope.repo() => "a repository may not set it",
+        (keys::Kind::Role, Source::Repository(_)) => "a repository's role cannot name a credential",
+        _ => match found.scope {
             keys::WriteScope::GlobalOnly | keys::WriteScope::GlobalOrRun => {
                 "only Fiber home's `config.json` may set it"
             }
@@ -575,24 +589,100 @@ fn refused_why(segments: &[String], source: &Source) -> &'static str {
     }
 }
 
-/// Parses `key` and checks one key's value against "Keys" for `source`,
-/// returning the segments and the notices the check pushed. Shared by
-/// [`set_global_if_unset`], [`replace_global`] and [`set`]:
-/// only `set` turns a notice into a refusal, so an unknown key is still
-/// written elsewhere.
-fn checked(
-    key: &str,
-    value: Value,
+/// Parses a dotted `key` into its segments, or refuses it as a `-c`-style
+/// override that is not a dotted path.
+fn parse_key(key: &str) -> Result<Vec<String>, ConfigError> {
+    path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })
+}
+
+/// Writes a `roles.<name>.<field>` key. `roles.<name>` is one type-checked
+/// value ("Keys"), so the role the file holds, with the field merged in, is
+/// checked and stored whole and the field's siblings survive. The check runs
+/// twice: first on the file as it reads without the lock, so a refusal
+/// creates nothing, then under the lock on the snapshot that is written, so
+/// a concurrent change to the role is seen.
+fn set_role_field(
+    file: &Path,
     source: &Source,
-) -> Result<(Vec<String>, Vec<Notice>), ConfigError> {
-    let segments = path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?;
+    key: &str,
+    name: &str,
+    field: &[String],
+    value: Value,
+) -> Result<PathBuf, ConfigError> {
+    role_as_written(read(file)?.as_ref(), file, source, key, name, field, &value)?;
+    let _lock = locked(file)?;
+    let mut root = read(file)?.unwrap_or_else(|| Value::Object(Map::new()));
+    if let Some(Value::Object(extensions)) = root.get("extensions") {
+        crate::full_names(extensions.clone(), source, &[])?;
+    }
+    let written = role_as_written(Some(&root), file, source, key, name, field, &value)?;
+    let role = ["roles".to_owned(), name.to_owned()];
+    let resolved = resolve_spelling(&root, &role);
+    path::set(&mut root, &resolved, written);
+    write_root(file, &root)?;
+    Ok(file.to_path_buf())
+}
+
+/// The role a field write leaves behind, checked for `source` and returned
+/// whole. The file's model string stands for `{model}`, and a role with no
+/// value is an empty object. A role's credential needs a model in the
+/// same file, so the model comes first; a repository's role cannot name a
+/// credential at all (`refused_why`).
+fn role_as_written(
+    root: Option<&Value>,
+    file: &Path,
+    source: &Source,
+    key: &str,
+    name: &str,
+    field: &[String],
+    value: &Value,
+) -> Result<Value, ConfigError> {
+    let mut merged = match root
+        .and_then(|root| root.get("roles"))
+        .and_then(|roles| roles.get(name))
+    {
+        Some(Value::String(model)) => Value::Object(Map::from_iter([(
+            "model".to_owned(),
+            Value::String(model.clone()),
+        )])),
+        Some(Value::Object(object)) => Value::Object(object.clone()),
+        _ => Value::Object(Map::new()),
+    };
+    path::set(&mut merged, field, value.clone());
+    let role = ["roles".to_owned(), name.to_owned()];
+    let needs_model = !matches!(source, Source::Repository(_))
+        && field.first().is_some_and(|first| first == "credential")
+        && merged.get("model").is_none();
+    if needs_model {
+        return Err(ConfigError::RoleNeedsModel {
+            key: key.into(),
+            role: path::display(&role),
+            file: file.to_path_buf(),
+        });
+    }
+    let notices = checked(&role, merged.clone(), source)?;
+    if !notices.is_empty() {
+        return Err(ConfigError::Refused {
+            key: key.into(),
+            file: file.to_path_buf(),
+            why: refused_why(&role, source),
+        });
+    }
+    Ok(merged)
+}
+
+/// Checks one key's value against "Keys" for `source` and returns the
+/// notices the check pushed. Shared by [`set_global_if_unset`],
+/// [`replace_global`] and [`set`]: only `set` turns a notice into a
+/// refusal, so an unknown key is still written elsewhere.
+fn checked(segments: &[String], value: Value, source: &Source) -> Result<Vec<Notice>, ConfigError> {
     let mut candidate = Value::Object(Map::new());
-    path::set(&mut candidate, &segments, value);
+    path::set(&mut candidate, segments, value);
     let mut notices = Vec::new();
     if let Value::Object(map) = candidate {
         keys::check(map, source, &mut notices)?;
     }
-    Ok((segments, notices))
+    Ok(notices)
 }
 
 /// Sets one key when the global `config.json` holds no value at `key`,
@@ -602,7 +692,8 @@ fn checked(
 /// file is looked at.
 pub fn set_global_if_unset(home: &Path, key: &str, value: Value) -> Result<bool, ConfigError> {
     let file = global_config_file(home);
-    let (segments, _) = checked(key, value.clone(), &Source::Global(file.clone()))?;
+    let segments = parse_key(key)?;
+    checked(&segments, value.clone(), &Source::Global(file.clone()))?;
     update(&file, &segments, value, true)
 }
 
@@ -619,10 +710,10 @@ pub fn replace_global(
     value: Option<Value>,
 ) -> Result<Option<Value>, ConfigError> {
     let file = global_config_file(home);
-    let segments = match &value {
-        Some(value) => checked(key, value.clone(), &Source::Global(file.clone()))?.0,
-        None => path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?,
-    };
+    let segments = parse_key(key)?;
+    if let Some(value) = &value {
+        checked(&segments, value.clone(), &Source::Global(file.clone()))?;
+    }
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
     // A concurrent write may have replaced the whole document with a
@@ -709,7 +800,8 @@ pub fn reset(
             why: "an extension's setting has no override here",
         });
     }
-    let (segments, notices) = checked(key, expected.clone(), &source)?;
+    let segments = parse_key(key)?;
+    let notices = checked(&segments, expected.clone(), &source)?;
     if !notices.is_empty() {
         return Err(ConfigError::Refused {
             key: key.into(),
@@ -749,6 +841,23 @@ pub fn insert_entry(
     name: &str,
     value: Value,
 ) -> Result<bool, ConfigError> {
+    let taken = |_: &Value| true;
+    fill_entry(home, workspace, project, layer, (key, name), value, &taken).map(|w| w.is_some())
+}
+
+/// [`insert_entry`] of `name` under `key`, but an object already at `name` that `taken` turns
+/// down is not in the way: `value`'s keys are written into it and its
+/// other keys are kept (`fiber mcp add` over a lone tool switch). The
+/// entry as written, or `None` when `name` is taken.
+pub fn fill_entry(
+    home: &Path,
+    workspace: &Path,
+    project: &ProjectKey,
+    layer: Layer,
+    (key, name): (&str, &str),
+    value: Value,
+    taken: &dyn Fn(&Value) -> bool,
+) -> Result<Option<Value>, ConfigError> {
     refuse_overlapping_repository(home, workspace, layer)?;
     let (file, source) = layer_file(home, workspace, project, layer)?;
     let mut segments = path::parse(key).ok_or_else(|| ConfigError::Override { arg: key.into() })?;
@@ -770,12 +879,18 @@ pub fn insert_entry(
     }
     let _lock = locked(&file)?;
     let mut root = read(&file)?.unwrap_or_else(|| Value::Object(Map::new()));
-    if path::get(&root, &segments).is_some() {
-        return Ok(false);
-    }
-    path::set(&mut root, &segments, value);
+    let written = match (path::get(&root, &segments), value) {
+        (None, value) => value,
+        (Some(Value::Object(held)), Value::Object(new)) if !taken(&Value::Object(held.clone())) => {
+            let mut held = held.clone();
+            held.extend(new);
+            Value::Object(held)
+        }
+        (Some(_), _) => return Ok(None),
+    };
+    path::set(&mut root, &segments, written.clone());
     write_root(&file, &root)?;
-    Ok(true)
+    Ok(Some(written))
 }
 
 /// Removes one named entry from under `key` in a layer's file (`fiber mcp

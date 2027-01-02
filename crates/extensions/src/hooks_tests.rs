@@ -4082,9 +4082,29 @@ fn a_watcher_entry_missing_timeout_names_the_entry_and_field() {
     assert!(
         notices[0]
             .message
-            .contains("`timeout` hook not registered for entry `broken`"),
+            .contains("entry `broken`: missing `timeout`"),
         "{notices:?}"
     );
+}
+
+/// A watcher entry missing `timeout` gives a notice that says so, naming
+/// the entry and the field (`docs/extensions.md`, "Hooks declared in
+/// configuration").
+#[test]
+fn a_watcher_entry_missing_timeout_says_the_field_is_missing() {
+    let home = Home::new();
+    install_hooks(&home, include_str!("../../../extensions/hooks/init.lua"));
+    let session = load_with_hooks(
+        &home,
+        r#"{"h-badwatch":{"watch":["turn_completed"],"command":"true"}}"#,
+    );
+    assert!(session.lua[0].watchers().unwrap().watchers.is_empty());
+    let notices = session.notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let message = &notices[0].message;
+    assert!(message.contains("`h-badwatch`"), "{message}");
+    assert!(message.contains("missing `timeout`"), "{message}");
+    assert!(!message.contains("is not a hook point"), "{message}");
 }
 
 /// The person's `hook_timeout_ms` override reaches watcher entries the
@@ -4304,4 +4324,310 @@ fn start_provider_with_no_script_starts_no_vm() {
         !support::lock(&session.provider_vms).contains_key("fiber.test/data"),
         "a failed provider start keeps no VM"
     );
+}
+
+#[test]
+fn a_failing_notice_watchers_own_notice_reaches_the_log() {
+    let home = Home::new();
+    home.install(
+        "failing",
+        Some(
+            "fiber.watch({\"step_started\", \"notice\"}, { timeout = 5000, run = function() error(\"boom\") end })\n",
+        ),
+        &[],
+    );
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let (_logs, log, _dir) = empty_log();
+    let (notice_tx, notice_rx) = mpsc::channel();
+    let delivering = Arc::clone(&session);
+    let _watchers = log.subscribe(Arc::new(move |event: &contract::events::Event, line| {
+        // The failure's notice comes back here on the watcher's own thread.
+        delivering.deliver(event, line.seq);
+        if matches!(event, contract::events::Event::Notice(_)) {
+            let _ignored = notice_tx.send(());
+        }
+    }));
+    session.emit_to(log.clone());
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&notice_rx)
+        .expect("waited for the failure notice to reach the watchers");
+}
+
+#[test]
+fn a_watcher_of_its_own_extensions_notice_does_not_deadlock_delivery() {
+    let home = Home::new();
+    home.install(
+        "failing",
+        Some(
+            "fiber.watch({\"step_started\"}, { timeout = 5000, run = function() error(\"boom\") end })\n\
+             fiber.watch({\"notice\"}, { timeout = 5000, run = function() end })\n",
+        ),
+        &[],
+    );
+    let session = home.load(&[]);
+    assert!(session.notices().is_empty(), "{:?}", session.notices());
+    let (_logs, log, _dir) = empty_log();
+    let (tx, rx) = mpsc::channel();
+    let delivering = Arc::clone(&session);
+    let _watchers = log.subscribe(Arc::new(move |event: &contract::events::Event, line| {
+        delivering.deliver(event, line.seq);
+        if matches!(event, contract::events::Event::Notice(_)) {
+            let _ignored = tx.send(());
+        }
+    }));
+    session.emit_to(log.clone());
+    session.deliver(&stepped(), Some(contract::Seq(0)));
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&rx)
+        .expect("waited for the failure notice to reach its own extension's watcher");
+}
+
+/// A clock under which an install that is replacing one extension ends a
+/// second after a session start begins waiting for it.
+struct InstallEnds {
+    inner: Arc<FakeClock>,
+    sleeps: std::sync::atomic::AtomicU32,
+    held: std::sync::Mutex<Option<(crate::installed::Lock, PathBuf, PathBuf)>>,
+}
+
+impl contract::clock::Clock for InstallEnds {
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.inner.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        self.inner.sleep(d);
+        if self
+            .sleeps
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            == 99
+            && let Some((lock, aside, target)) = self.held.lock().unwrap().take()
+        {
+            fs::rename(aside, target).unwrap();
+            drop(lock);
+        }
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        self.inner.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
+        self.inner.subscribe(waker);
+    }
+}
+
+#[test]
+fn a_start_between_removal_and_replacement_loads_the_extension() {
+    let home = Home::new();
+    home.install("noted", None, &[]);
+    let config = home.config(&[]);
+    let root = home.home().join("extensions");
+    let lock = crate::installed::lock(&home.home(), &*FakeClock::new()).unwrap();
+    let (target, aside) = (root.join("fiber.test-noted"), root.join(".noted.old"));
+    fs::rename(&target, &aside).unwrap();
+    let clock = Arc::new(InstallEnds {
+        inner: FakeClock::new(),
+        sleeps: std::sync::atomic::AtomicU32::new(0),
+        held: std::sync::Mutex::new(Some((lock, aside, target))),
+    });
+    let dir = home.home();
+    let session = bounded(move || {
+        SessionExtensions::load(&dir, &config, clock, Arc::new(FakeLock::new()), None)
+    });
+    assert_eq!(
+        session.loaded_names(),
+        ["fiber.test/noted"],
+        "notices: {:?}",
+        session.notices()
+    );
+}
+
+/// What a thread working on the installed set did first.
+#[derive(Debug, PartialEq)]
+enum Step<T> {
+    /// It found the lock on `extensions/` held and is about to wait.
+    Blocked,
+    Finished(T),
+}
+
+/// Runs `work` on its own thread, reporting each of its steps.
+fn reporting<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> mpsc::Receiver<Step<T>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let blocked = tx.clone();
+        crate::installed::ON_CONTENDED.set(Some(Box::new(move || {
+            let _sent = blocked.send(Step::Blocked);
+        })));
+        let _sent = tx.send(Step::Finished(work()));
+    });
+    rx
+}
+
+#[track_caller]
+fn next_step<T>(steps: &mpsc::Receiver<Step<T>>) -> Step<T> {
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(steps)
+        .expect("waited for the thread's next step")
+}
+
+/// A real swap of `noted` for a copy whose hook tags `new`, run on its own
+/// thread. With `pause`, it stops between its two renames until released.
+struct Swap {
+    between: mpsc::Receiver<()>,
+    release: mpsc::Sender<()>,
+    steps: mpsc::Receiver<Step<()>>,
+}
+
+impl Swap {
+    fn start(home: &Home, pause: bool) -> Self {
+        let root = home.home().join("extensions");
+        let paths = crate::install::Paths {
+            target: root.join("fiber.test-noted"),
+            fresh: root.join(".noted.fresh"),
+            old: root.join(".noted.old"),
+        };
+        fs::create_dir(&paths.fresh).unwrap();
+        for file in fs::read_dir(&paths.target).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), paths.fresh.join(file.file_name())).unwrap();
+        }
+        fs::write(paths.fresh.join("init.lua"), tagging("new", "transform")).unwrap();
+        let (between_tx, between) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let steps = reporting(move || {
+            let fresh = paths.fresh.clone();
+            crate::install::commit_all(
+                &[paths],
+                |from, to| {
+                    if pause && from == fresh {
+                        between_tx.send(()).unwrap();
+                        release_rx.recv().unwrap();
+                    }
+                    fs::rename(from, to)
+                },
+                |_, _| Ok(()),
+            )
+            .unwrap();
+        });
+        Self {
+            between,
+            release,
+            steps,
+        }
+    }
+}
+
+#[test]
+fn a_start_past_the_lock_wait_waits_out_a_swap_between_its_renames() {
+    let home = Home::new();
+    home.install("noted", Some(&tagging("old", "transform")), &[]);
+    let config = home.config(&[]);
+    let lock = crate::installed::lock(&home.home(), &*FakeClock::new()).unwrap();
+    let swap = Swap::start(&home, true);
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&swap.between)
+        .expect("the swap to remove the old copy");
+    let (dir, clock) = (home.home(), FakeClock::new());
+    let loading = reporting(move || {
+        let locks = Arc::new(FakeLock::new());
+        SessionExtensions::load(&dir, &config, clock, locks, None)
+    });
+    // With the main lock held throughout, only a load past its lock wait
+    // reaches the installed set.
+    assert!(
+        matches!(next_step(&loading), Step::Blocked),
+        "loaded between the two renames"
+    );
+    swap.release.send(()).unwrap();
+    let Step::Finished(session) = next_step(&loading) else {
+        panic!("the load blocked twice");
+    };
+    drop(lock);
+    assert_eq!(session.loaded_names(), ["fiber.test/noted"]);
+    let answer = after_tool(&Arc::new(session), "x");
+    assert_eq!(changed_content(&answer), Some("x|new"));
+}
+
+/// A clock whose first timed wait, the load of an entry script, stops until
+/// released.
+struct HeldLoad {
+    inner: Arc<FakeClock>,
+    held: std::sync::Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
+}
+
+impl contract::clock::Clock for HeldLoad {
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.inner.wall()
+    }
+
+    fn sleep(&self, d: Duration) {
+        self.inner.sleep(d);
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<Duration>),
+    ) {
+        if let Some((arrived, release)) = self.held.lock().unwrap().take() {
+            arrived.send(()).unwrap();
+            release.recv().unwrap();
+        }
+        self.inner.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
+        self.inner.subscribe(waker);
+    }
+}
+
+#[test]
+fn a_swap_waits_for_a_session_that_is_loading() {
+    let home = Home::new();
+    home.install("noted", Some(&tagging("old", "transform")), &[]);
+    let config = home.config(&[]);
+    let (arrived_tx, arrived) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let clock = Arc::new(HeldLoad {
+        inner: FakeClock::new(),
+        held: std::sync::Mutex::new(Some((arrived_tx, release_rx))),
+    });
+    let dir = home.home();
+    let loading = reporting(move || {
+        let locks = Arc::new(FakeLock::new());
+        SessionExtensions::load(&dir, &config, clock, locks, None)
+    });
+    Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv(&arrived)
+        .expect("the load to reach an entry script");
+    let swap = Swap::start(&home, false);
+    assert_eq!(
+        next_step(&swap.steps),
+        Step::Blocked,
+        "swapped under a loading session"
+    );
+    release.send(()).unwrap();
+    let Step::Finished(session) = next_step(&loading) else {
+        panic!("the load blocked");
+    };
+    assert_eq!(next_step(&swap.steps), Step::Finished(()));
+    let answer = after_tool(&Arc::new(session), "x");
+    assert_eq!(changed_content(&answer), Some("x|old"));
 }

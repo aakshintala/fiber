@@ -174,6 +174,7 @@ fn attach_reviewer(
             },
             thinking_levels: Vec::new(),
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: 1_000_000,
         }),
         BlockLimits::default(),

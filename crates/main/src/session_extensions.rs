@@ -110,10 +110,6 @@ pub(crate) fn missing_hooks(
     if !matches!(state, extensions::HooksState::MissingBlocking { .. }) {
         return Ok(());
     }
-    // A list another process holds says nothing about what is installed.
-    if let Some((code, message)) = extensions.inventory_failure() {
-        return Err(failed(code, message));
-    }
     Err(failed(
         contract::ErrorCode::ExtensionMissing,
         "The `hooks` extension is not installed. Run `fiber extension install hooks`.",
@@ -397,29 +393,6 @@ mod hooks_gate_tests {
             Arc::new(tools::PathLocks::new()),
             None,
         )
-    }
-
-    #[test]
-    fn missing_hooks_reports_a_busy_extension_list_not_a_missing_install() {
-        let rig = Rig::new("fiber-hooks-gate-busy");
-        std::fs::create_dir_all(rig.home.join("config")).unwrap();
-        std::fs::write(
-            rig.home.join("config/hooks.json"),
-            r#"{"hooks": {"guard": {"on_failure": "blocking"}}}"#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(rig.home.join("extensions")).unwrap();
-        // Another process holds the lock, as an install does.
-        let held = std::fs::File::create(rig.home.join("extensions/.lock")).unwrap();
-        held.lock().unwrap();
-        let config = load(&rig.home, &rig.workspace, "test", &[] as &[&str]);
-        let extensions = session_extensions(&rig, &config);
-        let failure = missing_hooks(&config, &extensions).unwrap_err();
-        assert_eq!(failure.code, contract::ErrorCode::IoFailed, "{failure:?}");
-        assert_eq!(
-            failure.message,
-            "Another `fiber extension install`, `update` or `remove` is running. Run the command again when it ends."
-        );
     }
 
     #[test]

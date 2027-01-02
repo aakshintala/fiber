@@ -350,6 +350,19 @@ fn render(renderer: &dyn Renderer, ctx: &SessionCtx) -> Decision {
     )
 }
 #[test]
+fn registering_input_box_raises_the_not_built_notice() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "box",
+        None,
+        Some("fiber.slot('input_box',{timeout=100,render=function() return {} end})"),
+    );
+    let (_, notices) = loader.load();
+    assert_eq!(notices, input_box_not_built());
+}
+
+#[test]
 fn client_only_receives_each_session_and_reload_rereads_source() {
     let (_dir, loader) = fixture();
     let dir = package(
@@ -2215,42 +2228,64 @@ fn malformed_key_registrations_become_extension_failed_load_notices() {
 
 #[test]
 fn a_builtin_view_registration_is_refused_with_one_named_notice() {
-    let (_dir, loader) = fixture();
-    let dir = package(
-        &loader,
-        "a",
-        None,
-        Some(
-            "fiber.slot('view:settings', { timeout = 100, \
-             render = function() return {} end, \
-             on_key = { timeout = 100, run = function() return true end } })",
-        ),
-    );
-    std::fs::write(
-        dir.join("init.lua"),
-        "fiber.command('probe', {description='Session probe', timeout=100, run=function() return 'session works' end})",
-    ).unwrap();
+    for slot in [
+        "view:settings",
+        "view:theme",
+        "view:tools",
+        "view:skills",
+        "view:rules",
+        "view:mcp",
+        "view:credential",
+        "view:doctor",
+        "view:keys",
+        "view:usage",
+        "view:quota",
+        "view:context",
+        "view:status",
+        "view:diff",
+        "view:release_notes",
+        "view:running_delegates",
+        "view:jobs",
+        "view:delegates",
+        "view:call",
+        "view:rewind",
+        "view:hooks",
+        "view:model",
+        "view:model_picker",
+        "view:login",
+        "view:logout",
+    ] {
+        let (_dir, loader) = fixture();
+        let dir = package(
+            &loader,
+            "a",
+            None,
+            Some(&format!(
+                "fiber.slot('{slot}', {{ timeout = 100, \
+                 render = function() return {{}} end, \
+                 on_key = {{ timeout = 100, run = function() return true end }} }})"
+            )),
+        );
+        std::fs::write(
+            dir.join("init.lua"),
+            "fiber.command('probe', {description='Session probe', timeout=100, run=function() return 'session works' end})",
+        ).unwrap();
 
-    let (renderer, notices) = loader.load();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
-    assert_eq!(
-        notices[0].1,
-        format!(
-            "{}: fiber.slot: `view:settings` is not a slot name",
-            dir.display()
-        )
-    );
-    assert_eq!(
-        renderer.fills_for(&ctx(None), "view:settings"),
-        SlotSelection::Absent
-    );
-    let session = extensions::LuaExtension::new("a", &dir, &dir, FakeClock::new());
-    assert_eq!(
-        session.commands().unwrap(),
-        vec![("probe".to_owned(), "Session probe".to_owned())]
-    );
-    assert_eq!(session.command("probe", "").unwrap(), "session works");
+        let (renderer, notices) = loader.load();
+        assert_eq!(notices.len(), 1, "{slot}: {notices:?}");
+        assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
+        assert_eq!(
+            notices[0].1,
+            format!("{}: fiber.slot: `{slot}` is not a slot name", dir.display())
+        );
+        assert_eq!(renderer.fills_for(&ctx(None), slot), SlotSelection::Absent);
+        let session = extensions::LuaExtension::new("a", &dir, &dir, FakeClock::new());
+        assert_eq!(
+            session.commands().unwrap(),
+            vec![("probe".to_owned(), "Session probe".to_owned())]
+        );
+        assert_eq!(session.command("probe", "").unwrap(), "session works");
+    }
 }
 
 #[test]
@@ -2327,6 +2362,14 @@ fn clickable_error_line(body: &str) -> String {
     clickable("error_line", body)
 }
 
+/// The load notices of a package that registers `input_box`.
+fn input_box_not_built() -> [(String, String); 1] {
+    [(
+        "extension_failed".to_owned(),
+        tui::INPUT_BOX_NOT_BUILT.to_owned(),
+    )]
+}
+
 /// A slot whose focused-key handler is `body`.
 fn keyable(slot: &str, body: &str) -> String {
     format!(
@@ -2369,7 +2412,7 @@ fn focused_key_dispatch_forwards_each_input_kind() {
             )),
         );
         let (renderer, notices) = loader.load();
-        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(notices, input_box_not_built());
         assert_eq!(
             renderer.on_key_result(&ctx(None), "input_box", event),
             HandlerResult::Handled(true),
@@ -2390,7 +2433,7 @@ fn focused_key_missing_or_incompatible_slot_falls_through() {
         Some(&keyable("input_box", "return true")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     let event = FocusedInput::Key("esc");
     assert_eq!(
         renderer.on_key_result(&ctx(None), "missing", event),
@@ -2415,7 +2458,7 @@ fn focused_key_failure_is_not_handled_and_noticed_once() {
         Some(&keyable("input_box", "error('boom')")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     for _ in 0..2 {
         assert_eq!(
             renderer.on_key_result(&ctx(None), "input_box", FocusedInput::Text("x")),
@@ -2448,7 +2491,7 @@ fn focused_key_timeout_switches_off_the_extension() {
         Some(&keyable("input_box", "return true")),
     );
     let (renderer, notices) = loader.load();
-    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(notices, input_box_not_built());
     clock.advance();
     for _ in 0..2 {
         assert_eq!(
@@ -4007,13 +4050,14 @@ fn the_input_status_table_holds_the_docs_fields() {
             tokens: 268_000,
             window: 1_000_000,
         }),
+        mode: "yolo",
         flat: false,
     });
     assert_eq!(
         input_value(&input),
         json!({
             "workspace": "/w/fiber",
-            "mode": "auto",
+            "mode": "yolo",
             "model": "test/model",
             "thinking": "high",
             "context": {"tokens": 268_000, "window": 1_000_000},
@@ -4026,6 +4070,7 @@ fn the_input_status_table_holds_the_docs_fields() {
         model: None,
         thinking: None,
         context: None,
+        mode: "auto",
         flat: true,
     });
     assert_eq!(input_value(&bare), json!({"mode": "auto", "flat": true}));

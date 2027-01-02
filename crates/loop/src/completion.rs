@@ -40,6 +40,7 @@ pub(crate) fn resolved(
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     }
 }

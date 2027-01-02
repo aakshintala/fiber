@@ -887,7 +887,7 @@ fn answers_and_a_left_fill_and_mark_the_list() {
             "how": "crashed",
         }]}),
     ));
-    assert_eq!(rows(&app), ["○  fix the parser", "○  old work"]);
+    assert_eq!(rows(&app), ["○  fix the parser", "✗  old work"]);
 }
 
 #[test]
@@ -4613,12 +4613,12 @@ fn a_crashed_left_marks_the_known_row_crashed() {
         "-w",
         json!({"state": "idle"}),
     ));
-    // A crash marks the known row in place; the other row keeps working.
+    // A crash moves the known row to the exited ones; the other keeps working.
     assert!(
         app.on_line(left("s_aaaaaaaaaaaaaaaa", "crashed"))
             .is_empty()
     );
-    assert_eq!(rows(&app), ["✗  fix the parser", "✓  tidy docs"]);
+    assert_eq!(rows(&app), ["✓  tidy docs", "✗  fix the parser"]);
 }
 
 #[test]
@@ -6013,37 +6013,47 @@ fn replayed_status_then_left_only_retriggers_without_counting() {
     );
     // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
     assert_eq!(stored(&app, "-w"), Some(1));
-    // A replayed status for a known section queues nothing and keeps
-    // the total.
-    assert!(app.on_line(status("s_aaaaaaaaaaaaaaaa")).is_empty());
-    // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
+    // A status folds the exited row live, so its project's exited count
+    // is asked again once; the total is kept until that answer comes.
+    let revived = commands(app.on_line(status("s_aaaaaaaaaaaaaaaa")));
+    assert_eq!(fanout_projects(&revived), ["-w"]);
     assert_eq!(stored(&app, "-w"), Some(1));
+    // The session is live, so no exited row is left.
+    assert!(
+        app.on_line(accepted(
+            line_id(&revived[0]),
+            json!({"sessions": [], "total": 0}),
+        ))
+        .is_empty()
+    );
+    // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
+    assert_eq!(stored(&app, "-w"), Some(0));
     // A replayed left retriggers one ask without incrementing.
     let queued = commands(app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited")));
     // `docs/tui.md`, "The session list" (one ask per project; request order is open).
     assert_eq!(fanout_projects(&queued), ["-w"]);
     // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
-    assert_eq!(stored(&app, "-w"), Some(1));
+    assert_eq!(stored(&app, "-w"), Some(0));
     // A second replayed left while in flight only marks dirty.
     assert!(app.on_line(left("s_aaaaaaaaaaaaaaaa", "exited")).is_empty());
     // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
-    assert_eq!(stored(&app, "-w"), Some(1));
+    assert_eq!(stored(&app, "-w"), Some(0));
     // Only a fresh scoped answer moves the total, sending the one
     // follow-up the dirty replay earned.
     let second = line_id(&queued[0]).to_owned();
     let follow = answer_value(
         &mut app,
         &second,
-        json!({"sessions": [exited_in("s_aaaaaaaaaaaaaaaa", "a", "/w", "-w")], "total": 2}),
+        json!({"sessions": [exited_in("s_aaaaaaaaaaaaaaaa", "a", "/w", "-w")], "total": 1}),
     );
     // `docs/tui.md`, "The session list" (one ask per project; request order is open).
     assert_eq!(fanout_projects(&follow), ["-w"]);
     // `docs/invocation.md`, "What the hub speaks" (recent total) and `docs/tui.md`, "The session list" (counts from total).
-    assert_eq!(stored(&app, "-w"), Some(2));
+    assert_eq!(stored(&app, "-w"), Some(1));
     assert!(
         app.on_line(accepted(
             line_id(&follow[0]),
-            json!({"sessions": [], "total": 2}),
+            json!({"sessions": [], "total": 1}),
         ))
         .is_empty()
     );

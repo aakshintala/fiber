@@ -886,6 +886,11 @@ fn codex_recorded_list_filters_non_chat_models() {
         by_id["gpt-vendor-only"].compat.get("cache_key_header"),
         Some(&json!("session_id"))
     );
+    assert_eq!(
+        by_id["gpt-vendor-only"].compat.get("reasoning_summary"),
+        Some(&json!(true)),
+        "a live-only model asks for thinking summaries"
+    );
     assert!(
         !by_id.contains_key("codex-functionless"),
         "vendor-visible model disabled for tool calls remains in the admitted list"

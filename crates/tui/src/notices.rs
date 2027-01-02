@@ -19,6 +19,12 @@ use crate::keys::Key;
 /// own, never read off the wire and never drawn.
 pub(crate) const STATUS: &str = "extension_status";
 
+/// The code a successful `/reload` stacks under, this terminal's own.
+const RELOAD: &str = "reload";
+
+/// The code a link that could not open stacks under, this terminal's own.
+const LINK: &str = "link";
+
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;
 
@@ -187,6 +193,49 @@ impl Notices {
         }
     }
 
+    /// Reports a successful `/reload`. Each one shows again, replacing
+    /// the row of the one before.
+    pub(crate) fn reloaded(&mut self) {
+        let code = ErrorCode::Other(RELOAD.to_owned());
+        self.clear_code_all(code.clone());
+        self.push(
+            code,
+            "Reloaded configuration, MCP servers and extensions.".to_owned(),
+        );
+    }
+
+    /// Forgets that `text` showed under `code`, so its next push shows.
+    pub(crate) fn unsee(&mut self, code: ErrorCode, text: &str) {
+        self.seen.remove(&(code.name().to_owned(), text.to_owned()));
+    }
+
+    /// Reports that opening `url` failed. Each failed attempt shows again,
+    /// replacing the row of an earlier one for the same URL.
+    pub(crate) fn link_failed(&mut self, url: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("Could not open the link; copied its URL: {url}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
+    /// Reports why a click did not open the file at `path`, replacing the
+    /// row of an earlier refusal of the same path.
+    pub(crate) fn file_refused(&mut self, path: &str, why: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("Could not open the file ({why}); copied its path: {path}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
+    /// Reports that the remote hub's home, which `path` starts from, is not
+    /// known, so no path was copied.
+    pub(crate) fn home_unknown(&mut self, path: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("The hub's home folder is not known; nothing copied: {path}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
     /// Adds `text` under `code` on top, dropping a same-code same-text
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside
@@ -211,6 +260,8 @@ impl Notices {
     pub(crate) fn push_identified(&mut self, code: ErrorCode, identity: String, text: String) {
         if code != ErrorCode::ModelGuessed
             && code.name() != STATUS
+            && code.name() != RELOAD
+            && code.name() != LINK
             && self.seen.contains(&(code.name().to_owned(), text.clone()))
         {
             return;

@@ -81,6 +81,7 @@ pub(crate) fn frame(
         below: Vec::new(),
         field: None,
         footer: "↑↓/PgUp/PgDn scroll · Esc close".to_owned(),
+        narrow: None,
     };
     let visible = rows_height(&frame, height);
     frame

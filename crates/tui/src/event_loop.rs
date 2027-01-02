@@ -1243,6 +1243,7 @@ impl<B: Backend> Loop<B> {
             | Input::Image { .. }
             | Input::Viewed { .. }
             | Input::Converted { .. }
+            | Input::LinkFailed(_)
             | Input::Models(_)
             | Input::Feedback(_)
             | Input::Login { .. }
@@ -1280,6 +1281,7 @@ impl<B: Backend> Loop<B> {
                 return self.handle_events_inner(events);
             }
             Input::Hub(line) => {
+                self.hub.heard();
                 let steer_answer = self.steer_answer(&line);
                 let queue_fold = if let Line::Session(envelope) = &line
                     && envelope.kind() == contract::events::EventKind::SteeringQueue
@@ -1345,6 +1347,17 @@ impl<B: Backend> Loop<B> {
             Input::Disconnected => self.hub.on_disconnected(&mut self.app),
             Input::WriteFailed(unsent) => self.app.write_failed_inner(&unsent),
             Input::Files { generation, result } => self.app.on_files_inner(generation, result),
+            Input::LinkFailed(url) => {
+                self.app.link_failed(&url);
+                let lock = Arc::clone(&self.tty_lock);
+                let _guard = lock.loop_write();
+                clipboard::copy(
+                    Some(&self.tty),
+                    self.programs.copy.as_deref(),
+                    url,
+                    &self.clock,
+                );
+            }
             Input::Models(result) => {
                 self.app.on_models_inner(result);
                 self.diag.debug_event(
@@ -1460,6 +1473,10 @@ impl<B: Backend> Loop<B> {
         if self.app.rewind_due(now) {
             self.hub.lost(&mut self.app);
         }
+        // A hub that goes silent on an unanswered prompt is a lost
+        // connection too (`docs/tui.md`, "A dropped connection").
+        let waiting = self.app.awaiting_prompt_answer();
+        let silent_at = self.hub.watch_silence(waiting, now, &mut self.app);
         // The open's tail reads before the frame pages: the first frame
         // draws the preview it installs.
         let attached_history = self.open_tail(rx);
@@ -1583,10 +1600,12 @@ impl<B: Backend> Loop<B> {
         // What the frame asked wakes the tick: nothing moving arms
         // nothing. A Close all deadline wakes it too.
         let wake = self.app.take_wake();
-        self.tick.arm(match (wake, self.close_deadline) {
-            (Some(wake), Some(at)) => Some(wake.min(at)),
-            (wake, at) => wake.or(at),
-        });
+        self.tick.arm(
+            [wake, self.close_deadline, silent_at]
+                .into_iter()
+                .flatten()
+                .min(),
+        );
         self.write_title();
         self.write_shape();
         self.write_alerts();
@@ -2185,16 +2204,30 @@ impl<B: Backend> Loop<B> {
     /// Opens `url` with the terminal's opener: `open` or `xdg-open` on the
     /// terminal's machine. Over SSH or with no opener nothing launches;
     /// the URL is drawn either way and the flow completes when it is
-    /// visited (`docs/tui.md`, "Links").
+    /// visited (`docs/tui.md`, "Links"). An opener that cannot start or
+    /// exits non-zero answers with [`Input::LinkFailed`]; one stopped at
+    /// the deadline is not a failure.
     fn open_link(&self, url: String) {
         if let Some(argv) = self.programs.open.clone() {
             let mut argv = argv;
-            argv.push(url);
-            drop(crate::helper::spawn_detached(
-                argv,
-                None,
-                Arc::clone(&self.clock),
-            ));
+            argv.push(url.clone());
+            let clock = Arc::clone(&self.clock);
+            let out = self.files_out.clone();
+            let failed = url.clone();
+            let spawned = crate::sources::builder("tui-open").spawn(move || {
+                let opened = match crate::helper::run_bounded(&argv, None, &clock) {
+                    Ok(crate::helper::Ended::Exited(status)) => status.success(),
+                    Ok(crate::helper::Ended::DeadlinePassed) => true,
+                    Err(_) => false,
+                };
+                if !opened {
+                    // A loop that has quit no longer listens.
+                    drop(out.send(Input::LinkFailed(failed)));
+                }
+            });
+            if spawned.is_err() {
+                drop(self.files_out.send(Input::LinkFailed(url)));
+            }
         }
     }
 

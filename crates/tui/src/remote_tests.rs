@@ -464,17 +464,17 @@ fn each_configure_operation_uses_the_hub_wire_shape() {
             "credentials/a/default"
         );
     }
-    assert_eq!(
-        hub.call(
+    let answer = hub
+        .call(
             "reviewer_models",
             json!({"name":"a"}),
             json!({"models":["m"],"notices":[]}),
-            |r| r.reviewer_models("a", None, fakes::clock::FakeClock::new())
+            |r| r.reviewer_models("a", None, fakes::clock::FakeClock::new()),
         )
-        .unwrap()
-        .models,
-        ["m"]
-    );
+        .unwrap();
+    assert_eq!(answer.models, ["m"]);
+    // A hub built before `saved` existed sends none: the pick is not saved.
+    assert!(!answer.saved);
     hub.call(
         "set_reviewer",
         json!({"name":"a","id":"m"}),
@@ -983,14 +983,15 @@ fn reviewer_discovery_waits_for_the_link_before_sending() {
         line["args"],
         json!({"operation":"reviewer_models","name":"acme"})
     );
-    hub.reply(&line, json!({"models":["m"],"selected":"m","notices":[]}));
-    assert_eq!(
-        Deadline::start()
-            .recv_or_fail(&rx, "reviewer answer")
-            .unwrap()
-            .selected,
-        Some("m".into())
+    hub.reply(
+        &line,
+        json!({"models":["m"],"selected":"m","notices":[],"saved":true}),
     );
+    let answer = Deadline::start()
+        .recv_or_fail(&rx, "reviewer answer")
+        .unwrap();
+    assert_eq!(answer.selected, Some("m".into()));
+    assert!(answer.saved);
 }
 
 #[test]

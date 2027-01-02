@@ -415,13 +415,12 @@ Measured on October 1, 2026 with one OpenCode key (`research/opencode-probe`).
   `openai-completions` requests, as the OpenAI provider does on every
   request; its `anthropic-messages` requests carry no `store` key.
 
-Most OpenCode Go and Zen thinking rows are backed by probes in
-[research/opencode-thinking](../research/opencode-thinking/README.md). The Go
-rows for `beam-contributor`, `hy4-flash`, `glm-5.4`, `minimax-m4`,
-`muse-ember-1.1-free`, `subq-savant-1.4-free` and `step-5` instead follow the
-models.dev catalog because there is no probe measurement for them: the first
-four, `muse-ember-1.1-free` and `subq-savant-1.4-free` use its advertised
-reasoning options, while `step-5` has none in its own OpenCode Go entry.
+OpenCode Go and Zen keep a thinking row only where the direct vendor's row or
+models.dev would give a model different levels, and for a free model. Most are
+backed by probes in
+[research/opencode-thinking](../research/opencode-thinking/README.md). Every
+other model takes its levels as below, such as Go's `step-5`, which takes `low`
+through `max` from models.dev (`https://models.dev/api.json`, January 1, 2027).
 
 An OpenCode Go or Zen model takes its thinking levels from the first of these
 that names it: its own table row, the direct vendor's row for the same id,
@@ -709,7 +708,7 @@ changes it (`docs/configuration.md`, "When Fiber reads configuration"). The key,
 its layers and its handling of an invalid value are in `docs/configuration.md`,
 "A provider's data".
 
-A first-party package's `models` list is generated, except `openrouter`'s, `databricks`'s and `codex`'s, whose `models()` functions read live lists from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. OpenRouter's `models()` also sets `web_search` to `openrouter:web_search` when a row has a non-empty string `pricing.web_search`. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential`, `reviewer_model` and `recommended`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model names its own `thinking` row, with levels and a default, or an explicit empty row for a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is 272000, or 500000 for `gpt-6.1-sol`, `gpt-6.1-terra` and `gpt-6.2-sol`, as OpenAI's Codex client sets them for the ChatGPT backend, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run, as does a `recommended` id the run does not generate. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs. `cargo xtask models-dev` takes each generated field from its package table or models.dev first, then falls back to the checked-in provider file when that field is missing; it skips a gateway model only when neither source has a thinking row.
+A first-party package's `models` list is generated, except `openrouter`'s, `databricks`'s and `codex`'s, whose `models()` functions read live lists from their vendors ("Model discovery"): `openrouter`'s takes each model's `name` from OpenRouter's list, and `databricks`'s matches the workspace's model services to its catalog rows. OpenRouter's `models()` also sets `web_search` to `openrouter:web_search` when a row has a non-empty string `pricing.web_search`. Codex's `models()` and its generated list set, on every model, `web_search` to `web_search` and `extra_body.include` to `reasoning.encrypted_content` and `web_search_call.action.sources`. `cargo xtask models-dev` reads models.dev (`https://models.dev/api.json`) and keeps each source's models that call tools and output text, leaving out Gemini models before Gemini 3 ("Google Generative AI wire facts") and any model with no context window. It derives each model's name, protocol, context window, output token limit, input kinds and cost from models.dev, and takes every other field, such as `base_url`, `compat`, `web_search`, `thinking_levels` and the provider's `credential`, `reviewer_model` and `recommended`, from a table it keeps per package. A gateway package's model (`opencode-go`, `opencode-zen`) whose id a vendor package also lists takes that vendor's `thinking` row unless its own table names one; every other gateway model takes its levels as "OpenCode wire facts" describes, and an explicit empty row is a model that takes none. A `databricks` model found by discovery takes the `thinking` row of the vendor model its bare service name matches, looked up by the same match key discovery routes it with, overlaid by `providers/databricks/thinking-overlay.json`, which wins on a shared key over the four thinking-vendor packages' rows; an overlay row may be explicitly empty, and an empty row still wins over a vendor row; a service neither names a row for keeps no levels. The table also lists the ids a package keeps when its models are a subset of the source's (`codex` keeps five of models.dev's `openai` models; `bedrock` keeps its Claude models' inference profiles and the other models that answered a probe through ConverseStream, "Protocols and providers"), names a model's protocol where models.dev cannot (`bedrock`'s Claude models speak `anthropic-messages`, its others `bedrock-converse`), and pins a derived field the vendor's endpoint differs on (`codex`'s `context_window` is 272000, or 500000 for `gpt-6.1-sol`, `gpt-6.1-terra` and `gpt-6.2-sol`, as OpenAI's Codex client sets them for the ChatGPT backend, where models.dev lists the API's 1050000). It leaves out every model models.dev marks `status = "deprecated"`, in every package. A table entry for a model it leaves out as deprecated is skipped with a note, and an entry for an id models.dev does not list fails the run, as does a `recommended` id the run does not generate. A rerun on an unchanged models.dev changes nothing. A scheduled workflow runs it every night and opens a pull request when a committed file changes (`docs/ci.md`); no other CI job fetches model lists. A test regenerates the lists from a checked-in copy of models.dev and fails when a committed file differs. `cargo xtask models-dev` takes each generated field from its package table or models.dev first, then falls back to the checked-in provider file when that field is missing; it skips a gateway model only when neither source has a thinking row.
 
 This generated list remains each package's fallback. Codex uses its generated list before a successful vendor refresh or when it has no credential. A package whose vendor has a listing endpoint also lists its models live ("Model discovery").
 
@@ -763,7 +762,10 @@ what Fiber records, or that Fiber relies on to read the reply:
 in the URL, not the body. On `bedrock-converse`, `extra_body`'s
 `inferenceConfig` and `additionalModelRequestFields` are laid over Fiber's own
 key by key, so a model can add a field beside the output limit and the
-thinking level; the output limit still caps a `maxTokens` it names. `cache_control` is reserved because cache markers
+thinking level; the output limit still caps a `maxTokens` it names. On
+`openai-responses`, an object in `extra_body.reasoning` is laid over Fiber's
+own key by key in the same way, so it keeps the effort and the summary it does
+not name. `cache_control` is reserved because cache markers
 are Fiber's alone (`docs/prompt-cache.md`, "Cache markers and keys").
 
 A model whose `extra_body` names one of these is left out of the model list,
@@ -836,8 +838,11 @@ fixes, login first: run `fiber login <provider>`, which asks for the host;
 set the named setting in `config/<extension>.json` in Fiber home, for every
 project at once; or, when it names an environment variable, export that
 variable in the shell profile and run `fiber hub refresh`, since the hub
-reads its environment when it starts. For a provider whose data declares
-`credential_label` it names only the last two: its `fiber login` would store
+reads its environment when it starts. A session `fiber ask` starts in process
+names its caller's environment instead, and offers exporting the variable
+there, with no refresh (`docs/invocation.md`, "A session's environment").
+For a provider whose data declares `credential_label` it names only the last
+two: its `fiber login` would store
 a key the provider never reads ("What a provider extension declares").
 
 `fiber login <provider>` asks for each missing value after the credential
@@ -1337,11 +1342,15 @@ with none.
 
 On `anthropic-messages` a model takes adaptive thinking unless its data
 declares `compat.thinking_budget`. Adaptive thinking sends the level as
-`thinking: {type: "adaptive"}` with `output_config: {effort}`. A
+`thinking: {type: "adaptive"}` with `output_config: {effort}`, and `off` as
+`thinking: {type: "disabled"}` with no `output_config`, because some Claude
+models think when the key is absent. A model that cannot turn thinking off
+declares no `off`. A
 budget-tier model sends the level as
 `thinking: {type: "enabled", budget_tokens}` with no `output_config`:
 `minimal` sends 1024, `low` 2048, `medium` 8192, and `high`, `xhigh` and
-`max` 16384. The budget is measured against the sent `max_tokens`: with
+`max` 16384. `off` sends no `thinking` key at all, which is what such a model,
+for example `claude-haiku-4-5`, receives. The budget is measured against the sent `max_tokens`: with
 none, the level's budget is sent; at or below 1024, no `thinking` key is
 sent; otherwise the budget is capped so at least 1024 tokens stay for the
 reply, and is never below 1024.
@@ -1356,6 +1365,13 @@ set the flag on adaptive Claude rows. The Anthropic API list sets it for
 models without a static row. Static compat fields remain authoritative when
 the API lists a model, so budget-form models keep their budget behavior.
 Databricks and OpenCode do not opt in.
+
+The `compat.reasoning_summary` flag opts an `openai-responses` model into
+reasoning summaries, which OpenAI leaves out unless asked. When the level is
+not `off`, Fiber sends `reasoning: {effort, summary: "auto"}`. The `openai`
+and `codex` packages set it on their listed rows, and `codex`'s live list on
+every model. A model only the `openai` live list names does not get it, and
+neither do Databricks or OpenCode.
 
 On `bedrock-converse` a model takes a level only through the field its data
 names in `compat.reasoning_field`, sent in `additionalModelRequestFields`:

@@ -362,18 +362,22 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
                 json!({"type": "enabled", "budget_tokens": budget}),
             );
         }
-    } else if let Some(level) = &request.thinking
-        && *level != contract::ThinkingLevel::Off
-    {
-        body.insert(
-            "thinking".into(),
-            if endpoint.compat.thinking_display {
-                json!({"type": "adaptive", "display": "summarized"})
-            } else {
-                json!({"type": "adaptive"})
-            },
-        );
-        body.insert("output_config".into(), json!({"effort": level.as_str()}));
+    } else if let Some(level) = &request.thinking {
+        // Some adaptive models think when the key is absent, so `off` says
+        // so. It goes with no effort: `disabled` is refused above `high`.
+        if *level == contract::ThinkingLevel::Off {
+            body.insert("thinking".into(), json!({"type": "disabled"}));
+        } else {
+            body.insert(
+                "thinking".into(),
+                if endpoint.compat.thinking_display {
+                    json!({"type": "adaptive", "display": "summarized"})
+                } else {
+                    json!({"type": "adaptive"})
+                },
+            );
+            body.insert("output_config".into(), json!({"effort": level.as_str()}));
+        }
     }
     body.extend(endpoint.extra_body.clone());
     // Anthropic requires `max_tokens`. It is the model's limit, or the

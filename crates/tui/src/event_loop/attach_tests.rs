@@ -288,6 +288,7 @@ fn kinds(inputs: &[Input]) -> Vec<String> {
             | Input::HooksOfferNames { .. }
             | Input::HooksInstalled { .. }
             | Input::Login { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed => "other".to_owned(),
         })
         .collect()

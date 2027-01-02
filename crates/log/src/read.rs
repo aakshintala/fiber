@@ -189,6 +189,16 @@ pub mod lookup_work {
 /// A key-ordered snapshot of `projects/`, shared by all lookups in one answer.
 pub struct ProjectDirs {
     projects: Vec<(String, PathBuf)>,
+    /// Whether the listing may have left a project out.
+    incomplete: bool,
+}
+
+/// Whether a failed lookup confirms that nothing is at the path.
+fn is_absent(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
 }
 
 impl ProjectDirs {
@@ -196,19 +206,41 @@ impl ProjectDirs {
     pub fn read(home: &Path) -> Self {
         #[cfg(debug_assertions)]
         lookup_work::read();
-        let mut projects: Vec<(String, PathBuf)> = std::fs::read_dir(home.join("projects"))
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                Some((
-                    entry.file_name().to_string_lossy().into_owned(),
-                    entry.path(),
-                ))
-            })
-            .collect();
+        let mut projects = Vec::new();
+        let mut incomplete = false;
+        match std::fs::read_dir(home.join("projects")) {
+            Ok(entries) => {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => projects.push((
+                            entry.file_name().to_string_lossy().into_owned(),
+                            entry.path(),
+                        )),
+                        Err(_) => incomplete = true,
+                    }
+                }
+            }
+            Err(error) => incomplete = !is_absent(&error),
+        }
         projects.sort_by(|a, b| a.0.cmp(&b.0));
-        Self { projects }
+        Self {
+            projects,
+            incomplete,
+        }
+    }
+
+    /// Whether it is confirmed that no project holds a plain directory for
+    /// `id`. A lookup that fails for any other reason than absence confirms
+    /// nothing.
+    pub(crate) fn lacks_session_dir(&self, id: &SessionId) -> bool {
+        !self.incomplete
+            && self.projects.iter().all(|(_, project)| {
+                let dir = project.join("sessions").join(id.as_str());
+                match std::fs::symlink_metadata(dir) {
+                    Ok(found) => !found.is_dir(),
+                    Err(error) => is_absent(&error),
+                }
+            })
     }
 
     fn walk<'a>(

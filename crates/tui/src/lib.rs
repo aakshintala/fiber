@@ -156,8 +156,8 @@ pub use paging_session::{paging_session, ticket_session};
 pub use event_loop::{Error, run};
 
 pub use ext::{
-    CallState, Failure, Input as RendererInput, LedgerResult, LedgerRow, RawSpan, Renderer,
-    RowError,
+    CallState, Failure, INPUT_BOX_NOT_BUILT, Input as RendererInput, LedgerResult, LedgerRow,
+    RawSpan, Renderer, RowError,
 };
 
 /// Connects to the hub, starting one when none runs: the stream and the
@@ -231,6 +231,9 @@ pub(crate) enum Input {
         /// The converted PNG in base64, or the failure.
         result: Result<String, String>,
     },
+    /// The link opener could not start or exited non-zero for this URL
+    /// (`docs/tui.md`, "Links").
+    LinkFailed(String),
     /// A model-list read answered: the installed models, or why they
     /// could not be read. An answer for a closed loop is dropped.
     Models(Result<Catalogue, String>),

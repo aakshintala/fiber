@@ -75,9 +75,6 @@ pub struct SessionExtensions {
     /// file's text, in load order.
     prompts: Vec<(String, String)>,
     notices: Vec<Notice>,
-    /// The failed read of the installed extensions when another process
-    /// held their lock: the set then holds none of them.
-    inventory_failure: Option<(contract::ErrorCode, String)>,
     /// The holds that keep the repository copies this session runs for its
     /// whole life: a reload takes the next set's holds before the old set
     /// drops its own.
@@ -382,14 +379,6 @@ impl SessionExtensions {
         )
     }
 
-    /// The code and message of the read of the installed extensions that
-    /// another process's lock stopped, which left the set with none of them.
-    pub fn inventory_failure(&self) -> Option<(contract::ErrorCode, &str)> {
-        self.inventory_failure
-            .as_ref()
-            .map(|(code, message)| (code.clone(), message.as_str()))
-    }
-
     /// The `required` repository extensions the set approved that are not
     /// loaded, by name.
     pub fn missing_required(&self) -> Vec<String> {
@@ -487,9 +476,6 @@ impl SessionExtensions {
                 // refuses a required extension and filters the repository
                 // hook layer, as a read that succeeded would.
                 session.adopt_repository(repository);
-                if matches!(e, crate::Error::Busy) {
-                    session.inventory_failure = Some((e.code(), e.to_string()));
-                }
                 session.notices.push(notice(e.code(), e.to_string(), None));
                 return session;
             }
@@ -1209,19 +1195,18 @@ impl SessionExtensions {
     /// holds no watchers.
     pub fn deliver(&self, event: &Event, seq: Option<Seq>) {
         self.observe_delegate(event);
-        if self.watchers.is_empty() {
+        let wants =
+            |watcher: &WatcherRegistration| watcher.kinds.iter().any(|kind| kind == event.kind());
+        // An event no watcher asked for returns before the cursor lock.
+        if !self.watchers.iter().any(wants) {
             return;
         }
         let arg = watcher_arg(event);
         let ephemeral = event.class() == Class::Ephemeral;
         let seq = seq.map(|seq| seq.0);
-        // The cursor lock is the leaf: the hub lock joins it per push,
-        // never the reverse.
+        // The hub lock is taken under the cursor lock, once per push.
         let mut cursors = lock(&self.cursors);
-        for watcher in &self.watchers {
-            if !watcher.kinds.iter().any(|kind| kind == event.kind()) {
-                continue;
-            }
+        for watcher in self.watchers.iter().filter(|watcher| wants(watcher)) {
             if ephemeral && watcher.extension.is_watcher_busy(watcher.index) {
                 continue;
             }

@@ -157,6 +157,111 @@ fn failed(message: &str) -> Scripted {
     })
 }
 
+/// A normal reviewed tool, without the support fake's optional note carrier.
+struct ReviewedCheck(Arc<TestTool>);
+
+impl Tool for ReviewedCheck {
+    fn definition(&self) -> contract::provider::ToolDefinition {
+        self.0.definition()
+    }
+    fn effects(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<contract::tool::Effects, contract::tool::EffectsError> {
+        self.0.effects(arguments)
+    }
+    fn run(
+        &self,
+        arguments: &serde_json::Map<String, serde_json::Value>,
+        cancel: &dyn contract::tool::Cancel,
+        emit: &dyn contract::emit::Emit,
+    ) -> contract::tool::Output {
+        self.0.run(arguments, cancel, emit)
+    }
+}
+
+#[test]
+fn oversized_reviews_resume_safely_and_work_again_after_compaction() {
+    // A large uncuttable call must not execute, even after a restart; a
+    // compaction must let the job continue rather than leave it stuck.
+    for cutting in [false, true] {
+        for compact_available in [false, true] {
+            let tool = shell(None, None);
+            let mut tools = vec![Arc::new(ReviewedCheck(tool.clone())) as Arc<dyn Tool>];
+            if compact_available {
+                tools.push(Arc::new(TestTool::declaring(
+                    "compact",
+                    "not run",
+                    Vec::new(),
+                    None,
+                )));
+            }
+            let mut session = Session::with_tools(
+                vec![
+                    calls_reply("", &[("shell", json!({"city":"source\n".repeat(30_000)}))]),
+                    Scripted::text("Refused."),
+                    calls_reply("", &[("shell", paris())]),
+                    Scripted::text("Still refused."),
+                    Scripted::text("The note."),
+                    calls_reply("", &[("shell", paris())]),
+                    Scripted::text("Done."),
+                ],
+                None,
+                tools.clone(),
+            );
+            let reviewer = Arc::new(ScriptedProvider::new(vec![
+                Scripted::text("1"),
+                Scripted::text("check"),
+                Scripted::text("safe\nallow"),
+            ]));
+            let attach = |session: &mut Session| {
+                session.looped = Some(session.looped.take().unwrap().answerable(false).reviewer(
+                    Ok(Reviewer {
+                        provider: reviewer.clone(),
+                        model: Model {
+                            reference: REVIEWER_MODEL.into(),
+                            cost: None,
+                            subscription: false,
+                        },
+                        cache_lifetime: CacheLifetime::OneHour,
+                        reviewer_history_cutting: cutting,
+                        context_window: 32_768,
+                        thinking_levels: Vec::new(),
+                    }),
+                    BlockLimits::default(),
+                ));
+            };
+            attach(&mut session);
+            let lines = prompt_turn(&mut session, "run the check");
+            assert!(tool.ran().is_empty());
+            assert!(reviewer.requests().is_empty());
+            let failed = of_kind(&lines, "tool_call_completed")
+                .into_iter()
+                .map(|line| serde_json::to_string(&line.payload).unwrap())
+                .find(|payload| payload.contains("context_overflow"))
+                .unwrap();
+            assert!(failed.contains("Nobody judged the call"));
+            assert_eq!(failed.contains("Call compact, then try"), compact_available);
+            session.resume(tools);
+            attach(&mut session);
+            prompt_turn(&mut session, "try again");
+            assert!(tool.ran().is_empty());
+            assert!(reviewer.requests().is_empty());
+            compaction_turn(&mut session, "c_recover");
+            prompt_turn(&mut session, "run after compaction");
+            assert_eq!(tool.ran().len(), 1);
+            let requests = reviewer.requests();
+            assert_eq!(requests.len(), 3);
+            assert!(requests[1..].iter().all(|request| {
+                !request.conversation.iter().any(|input| {
+                matches!(input, Input::User {text,..} if text.contains(&"source\n".repeat(30_000)))
+            })
+            }));
+            assert_eq!(requests[2].max_output_tokens, Some(4_096));
+        }
+    }
+}
+
 #[test]
 fn the_reviewer_keeps_the_selected_messages_then_what_follows() {
     let tool = shell(None, None);
@@ -438,6 +543,7 @@ fn a_resume_rebuilds_the_reviewers_input_from_the_selection() {
                 subscription: false,
             },
             cache_lifetime: CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),

@@ -171,6 +171,7 @@ fn kept_messages_shift_positions_before_at_and_after_the_insertion() {
         input_positions: vec![0, 2, 4],
         input_at: Some(2),
         reviewed: vec![Reviewed {
+            outcome: None,
             shown: Shown::Person(key),
             input: user("earlier message"),
         }],
@@ -587,6 +588,29 @@ fn manual_compaction_discards_a_ready_background_note_for_the_requested_note() {
         )
     );
     assert!(looped.compaction.background.is_none());
+}
+
+#[test]
+fn a_compaction_leaves_an_omitted_global_file_out() {
+    let started = crate::test_world::Builder::new(vec![fakes::Scripted::text("note")])
+        .prepare(|workspace| {
+            std::fs::write(workspace.join("AGENTS.md"), "Repository rule.\n").unwrap();
+        })
+        .build();
+    std::fs::write(started.home.path().join("AGENTS.md"), "Global rule.\n").unwrap();
+    let mut looped = started.looped;
+    looped.prompt.global_instructions = false;
+    looped.ensure_preamble().unwrap();
+    looped.conversation = vec![user("current context")];
+    looped.compaction.held.push(None);
+
+    looped
+        .check_context(&contract::TurnId("t_omitted_global".into()))
+        .unwrap();
+
+    let sent = format!("{:?}", looped.conversation);
+    assert!(sent.contains("Repository rule."), "{sent}");
+    assert!(!sent.contains("Global rule."), "{sent}");
 }
 
 #[test]
@@ -1600,6 +1624,7 @@ fn resent(skills: &[(&str, &str, &str)]) -> contract::events::Event {
 
 fn opening() -> contract::events::Event {
     contract::events::Event::OpeningMessage(contract::events::OpeningMessage {
+        global_instructions_omitted: false,
         environment: contract::events::Environment {
             date: "2023-11-14".into(),
             os: "test-os".into(),

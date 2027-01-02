@@ -199,6 +199,16 @@ Fiber reads these files, in this order:
 2. In a git repository, each directory from the repository's top level down to
    the workspace. Outside git, the workspace alone.
 
+With `instructions.global` set to false (`docs/configuration.md`), Fiber
+leaves out the first: it is not read at the opening, at a compaction or at a
+turn start. The repository's files are read as before, and `opening_message`
+records `global_instructions_omitted`. For one run, pass
+`-c instructions.global=false`, or the same string in the hub's `start`
+`overrides`. The run keeps the same Fiber home, so it uses the same login, and
+its delegates leave the file out too. A session that already sent the file and
+is resumed with the setting false keeps what the model was given, and still
+sends later changes to it until a compaction.
+
 In each directory Fiber reads `AGENTS.md`, or `CLAUDE.md` when there is no
 `AGENTS.md`. A `CLAUDE.md` whose only content points at `AGENTS.md` is
 therefore never read. `@path` imports are not followed.
@@ -448,6 +458,10 @@ adding it. The turn-start check reads `skills.disabled` with the skill
 directories, so a switch made in `/skills` reaches the model at the next turn
 start as one removed or added line, with no prompt-cache miss.
 
+The same check replaces the `skills` answer the `/skills` view reads with
+the rows its discovery found, so the view lists what the turn sees
+(`docs/invocation.md`, "What each command does").
+
 The check finds skills by the same rules as the listing ("Skills"). A skill
 added with a missing `name` or `description`, or a header that does not parse,
 is left out, and its `skill_invalid` notice is raised once, at the first turn
@@ -515,8 +529,8 @@ line starting `## `, with blank lines at either end removed. Placeholders are
 deliberate, reviewed change to what every session caches.
 
 The note request says what `docs/compaction.md` requires: a fresh agent continues
-the work, and the note refers by path or URL instead of copying, names the
-skills to load, leaves out secrets, and gives the session log's path. The
+the work, and the note refers by path or URL instead of copying, keeps the
+facts the person gave that may still be asked for, names the skills to load, leaves out secrets, and gives the session log's path. The
 person's `/compact` instructions follow it. The nudge says how full the context
 is, that a compaction keeps the work going, and the log's path. Its numbers come
 from `context_nudged`.

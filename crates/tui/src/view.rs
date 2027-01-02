@@ -392,6 +392,7 @@ fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Ve
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     };
     let bound = notice_rows::frame_bound(app);
     let Some((_, projected)) = app.extension_view_input(bound.flat) else {
@@ -483,6 +484,14 @@ fn draw_extension_overlay(
         }),
         prefer: 71,
     };
+    // Only the body rows the frame keeps count as painted.
+    let (_, drawn) =
+        overlay::body_rows_with_width_footer(&frame, area, overlay::Place::Centre, None);
+    for (_, at) in drawn {
+        if let Some(line) = lines.as_deref().and_then(|lines| lines.get(at)) {
+            bound.cache.mark_painted(line.anim.as_slice());
+        }
+    }
     overlay::draw(buf, area, &frame, overlay::Place::Centre, targets)
 }
 
@@ -562,8 +571,8 @@ pub(crate) fn logo_rect(app: &App, area: Rect) -> Option<Rect> {
 /// its top, except that a question form scrolls to keep its cursor's row
 /// shown.
 ///
-/// Returns the click targets drawn, in draw order, with the one mark
-/// scheduling the animated rows the frame painted. Last, the target under
+/// Returns the click targets drawn, in draw order, with the animated
+/// rows the frame painted marked for scheduling. Last, the target under
 /// `pointer`, if any, gets [`lift_hover`] as its background.
 pub(crate) fn render(
     app: &App,
@@ -585,8 +594,8 @@ pub(crate) fn render(
     // the ledger always names the last frame's surviving stops,
     // including through the early returns inside the frame.
     app.pages().ext.cache.begin_click_frame();
-    // Every path hands its painted animated keys to this one mark, so a
-    // painted item schedules exactly one due per frame.
+    // The conversation hands its painted animated keys here; chrome marks
+    // its own as it paints. The painted set keeps one due per item.
     let (targets, painted) = render_frame(app, area, buf, pointer);
     app.pages().ext.cache.finish_click_frame(&targets);
     app.pages().ext.cache.mark_painted(&painted);

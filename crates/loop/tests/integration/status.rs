@@ -21,20 +21,22 @@ use std::time::Duration;
 
 use contract::Envelope;
 use contract::JobId;
+use contract::Seq;
 use contract::events::{
-    CacheLifetime, Event, EventKind, JobCompleted, Outcome, Progress, TextDelta,
+    CacheLifetime, Event, EventKind, JobCompleted, Outcome, Progress, TextDelta, TurnOutcome,
 };
 use contract::inbox::{Ack, Claim, Delivery, JobNotice};
 use contract::jobs::{Foreground, Jobs, OpenError, Opened, Opening};
 use contract::provider::{
     CallError, Delta, ModelCall, ModelRequest, Provider, Reply, ToolDefinition,
 };
+use contract::shapes::Point;
 use contract::tool::Tool;
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use fakes::{Scripted, ScriptedProvider};
 use log::Watcher;
-use r#loop::{Loop, Model};
+use r#loop::{Continuation, Loop, Model, Permissions, PromptInputs, Rewound};
 use serde_json::{Value, json};
 
 use support::{
@@ -732,4 +734,105 @@ fn repeats_counts_three_same_calls_and_resets_on_new_arguments() {
         .recv(&finished)
         .expect("close ended the loop")
         .unwrap();
+}
+
+/// `session_status` is what Home reads: the turns a fork or rewind inherits
+/// are not the new session's own, as in the side panel (`docs/events.md`,
+/// `session_status`).
+#[test]
+fn a_forked_or_rewound_session_counts_only_its_own_turns() {
+    for how in [
+        Continuation::Fork {
+            parent: None,
+            name: None,
+        },
+        Continuation::Rewind {
+            note: String::new(),
+            summary: None,
+            name: None,
+        },
+    ] {
+        let mut parent = Session::with_tools(
+            vec![Scripted::text("One."), Scripted::text("Two.")],
+            None,
+            Vec::new(),
+        );
+        for text in ["one", "two"] {
+            parent.inbox.send(delivery(text)).unwrap();
+            assert_eq!(parent.turn(), Some(TurnOutcome::Completed));
+        }
+        // The point before the second turn: the first is inherited.
+        let second = log::read(&parent.dir)
+            .unwrap()
+            .into_iter()
+            .filter(|line| line.kind() == EventKind::TurnStarted)
+            .nth(1)
+            .unwrap();
+        let from = Point {
+            session_id: second.session_id.clone(),
+            seq: Seq(second.seq.unwrap().0 - 1),
+            project: None,
+        };
+
+        let home = parent.dir.parent().unwrap().to_path_buf();
+        let clock: Arc<dyn contract::clock::Clock> = parent.clock.clone();
+        let log = Arc::new(
+            log::Log::create(
+                &home,
+                support::fixture_id("s_7265776f756e6430"),
+                clock.clone(),
+            )
+            .unwrap(),
+        );
+        let watcher = log.watch();
+        let mut prompt = PromptInputs::new(
+            home,
+            "/bin/sh".into(),
+            log.dir().join("events.jsonl").display().to_string(),
+            clock,
+            fakes::CONTEXT_WINDOW,
+        );
+        prompt.credential = Some("work".into());
+        let (inbox, rx) = mpsc::channel();
+        let child = Loop::rewound(
+            r#loop::Session {
+                log,
+                provider: Arc::new(ScriptedProvider::new(vec![Scripted::text("Own.")])),
+                model: Model {
+                    reference: MODEL.into(),
+                    cost: None,
+                    subscription: false,
+                },
+                prompt,
+                inbox: rx,
+                tools: Vec::new(),
+                permissions: Permissions {
+                    workspace: parent.workspace.display().to_string(),
+                    credentials: parent.credentials.clone(),
+                    credential_files: Vec::new(),
+                    rules: parent.rules.clone(),
+                },
+            },
+            Rewound {
+                factory: None,
+                overrides: Vec::new(),
+                from,
+                worktree: None,
+                how,
+            },
+        )
+        .unwrap();
+        inbox.send(delivery("own")).unwrap();
+        let finished = run(child);
+        let (_watcher, seen) = statuses_until(watcher, |line| {
+            line.payload["state"] == "idle" && line.payload["turns"] != 0
+        });
+        assert_eq!(seen[0].payload["turns"], 0);
+        assert_eq!(seen.last().unwrap().payload["turns"], 1);
+        inbox.send(Delivery::Close(ignore())).unwrap();
+        Deadline::after(DEADLINE)
+            .recv(&finished)
+            .expect("close ended the loop")
+            .unwrap();
+    }
 }

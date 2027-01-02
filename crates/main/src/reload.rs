@@ -276,7 +276,8 @@ fn config_error_file(error: &extensions::Error) -> Option<std::path::PathBuf> {
         | config::ConfigError::Io { file, .. }
         | config::ConfigError::Unsynced { file, .. }
         | config::ConfigError::NotPlain { file, .. }
-        | config::ConfigError::Refused { file, .. } => Some(file.clone()),
+        | config::ConfigError::Refused { file, .. }
+        | config::ConfigError::RoleNeedsModel { file, .. } => Some(file.clone()),
         config::ConfigError::WrongType { source_name, .. }
         | config::ConfigError::DuplicateExtension { source_name, .. } => {
             // A manifest or provider shape error carries its file as
@@ -539,7 +540,8 @@ impl State {
         let run = |command: &mut std::process::Command, timeout: std::time::Duration| {
             reads.credential(command, timeout, &*clock)
         };
-        let lookup = crate::placeholders::lookup(&self.sources.home, &providers, clock.as_ref());
+        providers.set_placeholder_environment(crate::placeholders::environment());
+        let lookup = crate::placeholders::lookup();
         // Join the reload's stale provider discovery before composition:
         // no detached `refresh_lists` here, or the catalogue this reload
         // publishes could keep an older model list.
@@ -1040,8 +1042,26 @@ impl State {
             cache_diagnostics: config.flag("cache.diagnostics", None).unwrap_or_default(),
             databricks_request_tags: self.switching.databricks_request_tags().cloned(),
         };
+        let loader = crate::switch::Loader {
+            extensions: extensions.clone(),
+            owners,
+            ..now.loader.clone()
+        };
+        let (connection, keep_connection) = match self.switching.reconnect(route, &here, &loader) {
+            Ok(Some((connection, keep))) => (Some(connection), Some(keep)),
+            Ok(None) => (None, None),
+            // The old connection stands, and the notice says why.
+            Err(failure) => {
+                notices.push(contract::events::Notice {
+                    code: failure.code,
+                    message: failure.message,
+                    extension: None,
+                });
+                (None, None)
+            }
+        };
         let (reviewer, reviewer_observe, credential_files, publish) =
-            self.switching.reviewer_for(route, &config, &here);
+            self.switching.reviewer_for(route, &config, &here, &loader);
         // A reload that changes the effective sandbox setting stages one
         // flip notice saying which way it went, exactly when the candidate
         // differs from the current value read under the shared-handle lock.
@@ -1109,11 +1129,7 @@ impl State {
             caps,
             backend: extensions.search_backend(),
             hosted_stands: crate::switch::hosted_stands(&tools),
-            loader: crate::switch::Loader {
-                extensions: extensions.clone(),
-                owners,
-                ..now.loader
-            },
+            loader,
         };
         let shared = self.clone();
         let carried_prompts = new_prompts.clone();
@@ -1203,6 +1219,9 @@ impl State {
                     .store(true, std::sync::atomic::Ordering::SeqCst);
             }
             shared.switching.reloaded(next);
+            if let Some(keep) = keep_connection {
+                keep();
+            }
             shared.current.swap(extensions);
         });
         #[cfg(test)]
@@ -1247,6 +1266,7 @@ impl State {
                 None => empty_sync(),
             },
             hooks: Some(hooks),
+            connection,
             reviewer,
             reviewer_observe,
             credential_files,

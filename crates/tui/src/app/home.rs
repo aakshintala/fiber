@@ -486,7 +486,7 @@ impl App {
             let waiting = section
                 .live
                 .iter()
-                .filter(|row| row.left.is_none() && row.state == State::Waiting)
+                .filter(|row| row.state == State::Waiting)
                 .count();
             // The `More` key resolves before the rows below move out of
             // the section: it names the first hidden loaded row, else the
@@ -506,19 +506,15 @@ impl App {
             for row in section.live {
                 live_count += 1;
                 spend += row.spend;
-                if row.left == Some(Left::Crashed) {
-                    crashed += 1;
-                } else {
-                    match row.state {
-                        State::Waiting => waiting_count += 1,
-                        State::Working | State::Jobs => working += 1,
-                        State::Retrying => retrying += 1,
-                        State::Idle => ready += 1,
-                        State::Unreadable => {}
-                    }
+                match row.state {
+                    State::Waiting => waiting_count += 1,
+                    State::Working | State::Jobs => working += 1,
+                    State::Retrying => retrying += 1,
+                    State::Idle => ready += 1,
+                    State::Unreadable => {}
                 }
                 let status = row.status.as_ref();
-                let stop = row.left.is_none() && row.state != State::Unreadable;
+                let stop = row.state != State::Unreadable;
                 // A closing row keeps no ⌥N on home, even before the
                 // rail sheds its card.
                 let number = (!row.status.as_ref().is_some_and(|status| status.closing))
@@ -572,12 +568,13 @@ impl App {
                     // An exited row draws its ✕: Backspace and the
                     // cross archive it through the hub.
                     stop: true,
-                    glyph: "○",
+                    glyph: crate::home::glyph(row),
                     name: crate::home::title(row),
                     id: row.id.0.clone(),
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
                     since: row.status.as_ref().map(|status| status.since),
+                    wait: row.note.clone(),
                 });
             }
             // `More` draws total-minus-shown when a total is held,
@@ -610,6 +607,7 @@ impl App {
                     turns: row.status.as_ref().and_then(|status| status.turns),
                     spend: crate::format::money(row.spend),
                     since: row.status.as_ref().map(|status| status.since),
+                    wait: row.note.clone(),
                 });
             }
         }
@@ -758,6 +756,7 @@ impl App {
         self.resolve_import_offer();
         let mut asks = self.picker_asks();
         asks.extend(self.start_model_pick());
+        asks.extend(self.ask_remote_home(&asks));
         let home = &mut self.home;
         let outbox = &mut self.outbox;
         let Some(sent) = home.recent.first_asks(outbox) else {
@@ -1163,7 +1162,28 @@ impl App {
                         .then(|| project.to_owned())
                     };
                     let row = from_status(envelope);
+                    let exited = self.home.sessions.is_exited(&session);
+                    let unknown = self.home.sessions.row(&session).is_none();
                     self.home.sessions.status(row);
+                    // A status that folds a loaded exited row live revives
+                    // it; a late status the fold refused leaves it exited,
+                    // and changes no count. An unknown id may be an unloaded
+                    // exit coming back, which changes its project's count
+                    // only when the project holds unloaded exits. A fresh
+                    // project's asks already go out below.
+                    let revived_project = self
+                        .home
+                        .sessions
+                        .row(&session)
+                        .filter(|_| fresh.is_none())
+                        .filter(|row| {
+                            if unknown {
+                                self.home.sessions.may_have_unloaded_exits(&row.project)
+                            } else {
+                                exited && !self.home.sessions.is_exited(&session)
+                            }
+                        })
+                        .map(|row| row.project.clone());
                     self.home.refill_picker();
                     // A live status for the session supersedes an exit
                     // that arrived after attach: it is live again.
@@ -1198,6 +1218,15 @@ impl App {
                                 self.outbox.note_hub_sent(&sent.id, &sent.line);
                                 self.home.subs.queue(sent.line);
                             }
+                        }
+                    }
+                    // A revived session leaves the exited count it held, so
+                    // its project asks for that count again; the terminal
+                    // never adjusts a count itself.
+                    if let Some(project) = revived_project {
+                        for sent in self.scoped_first(&project) {
+                            self.outbox.note_hub_sent(&sent.id, &sent.line);
+                            self.home.subs.queue(sent.line);
                         }
                     }
                     self.note_feed(&session);

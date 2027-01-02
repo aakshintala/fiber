@@ -1188,7 +1188,7 @@ fn approve_installs_a_dependency_reached_through_git() {
         "{set:?}"
     );
     assert!(
-        set.contains(&("github.com/test/helper".to_owned(), "v1.4.0".to_owned())),
+        set.contains(&("github.com/test/helper".to_owned(), "1.4.0".to_owned())),
         "{set:?}"
     );
 }

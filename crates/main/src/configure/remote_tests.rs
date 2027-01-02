@@ -442,7 +442,7 @@ fiber.provider("acme", {
     );
     assert_eq!(
         result(&seam, "reviewer_models", json!({"name":"acme"})),
-        json!({"models":["m"],"selected":"m","notices":[]})
+        json!({"models":["m"],"selected":"m","notices":[],"saved":false})
     );
     let requests = server.requests();
     assert_eq!(
@@ -1302,7 +1302,7 @@ fn remote_operations_preserve_other_layers_and_switch_forms() {
     );
     assert_eq!(
         result(&seam, "reviewer_models", json!({"name":"plain"})),
-        json!({"models":["p"],"notices":[]})
+        json!({"models":["p"],"notices":[],"saved":false})
     );
     call(&seam,"switch_tool",json!({"workspace":workspace,"group":{"extension":"acme"},"tool":"t","scope":"everywhere","on":false})).unwrap();
     let tools = result(&seam, "tool_switches", json!({"workspace":workspace}));

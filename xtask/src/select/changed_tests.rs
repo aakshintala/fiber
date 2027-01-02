@@ -25,6 +25,10 @@ pub(crate) struct TestRef {
     pub(crate) binary: Option<String>,
     pub(crate) name: String,
     pub(crate) unit: bool,
+    /// The ids of the `lib` and `bin` binaries that list this unit test, when
+    /// more than one does: its package term runs one instance in each. Empty
+    /// otherwise.
+    pub(crate) shared_by: Vec<String>,
 }
 
 /// A test selection is the changed functions in a source file. A file
@@ -764,6 +768,7 @@ pub(crate) fn parse_planned(text: &str) -> Result<Vec<TestRef>, String> {
             },
             name: name.to_owned(),
             unit: unit == "true",
+            shared_by: Vec::new(),
         });
     }
     Ok(planned)

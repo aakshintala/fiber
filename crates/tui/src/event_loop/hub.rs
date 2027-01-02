@@ -29,8 +29,9 @@ use contract::commands::Command;
 pub(super) const HISTORY_LINES: u64 = 256;
 
 /// How long a `history` wait holds for its answer on the injected clock
-/// before ending as a lost connection, and the hub stream's write
-/// timeout: one bound for both.
+/// before ending as a lost connection, the hub stream's write timeout,
+/// and how long the hub may say nothing while a prompt or a steering
+/// message has no answer: one bound for all three.
 pub(super) const HISTORY_WAIT: Duration = Duration::from_secs(10);
 
 /// What a lost connection fails a fetch with.
@@ -104,6 +105,10 @@ pub(super) struct Connection {
     /// dropped connection"), held by the connection: it quits the permit
     /// when it drops.
     retry: Arc<Retry>,
+    /// When the hub's silence becomes a lost connection: set while a
+    /// prompt or a steering message has no answer, cleared by every
+    /// line the hub sends.
+    silent_at: Option<Instant>,
 }
 
 impl Connection {
@@ -117,7 +122,34 @@ impl Connection {
             #[cfg(test)]
             answer_stash_peak: 0,
             retry,
+            silent_at: None,
         }
+    }
+
+    /// The hub sent a line: its silence starts over.
+    pub(super) fn heard(&mut self) {
+        self.silent_at = None;
+    }
+
+    /// Hangs up once the hub has said nothing for [`HISTORY_WAIT`] while
+    /// `waiting` for a prompt's answer: a stalled link closes nothing and
+    /// takes the write. The reconnect resends the command under the same
+    /// id. Returns when to look again.
+    pub(super) fn watch_silence(
+        &mut self,
+        waiting: bool,
+        now: Instant,
+        app: &mut App,
+    ) -> Option<Instant> {
+        self.silent_at = self
+            .silent_at
+            .or_else(|| now.checked_add(HISTORY_WAIT))
+            .filter(|_| waiting);
+        if self.silent_at.is_some_and(|at| now >= at) {
+            self.silent_at = None;
+            self.lost(app);
+        }
+        self.silent_at
     }
 
     /// Holds the hub thread's permit after construction, for a loop that
@@ -504,6 +536,7 @@ impl Connection {
                 | Input::FindDue(_)
                 | Input::Image { .. }
                 | Input::Viewed { .. }
+                | Input::LinkFailed(_)
                 | Input::Models(_)
                 | Input::Feedback(_)
                 | Input::Install { .. }

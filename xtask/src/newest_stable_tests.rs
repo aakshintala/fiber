@@ -6,6 +6,7 @@ fn the_newest_stable_ignores_candidate_nightly_and_malformed_tags() {
         "v1.9.0",
         "v1.10.0",
         "candidate-1.11.0",
+        "candidate-1.11.0-rc.2",
         "v1.11.0-rc.1",
         "v1.11.0-nightly.20261226",
         "v01.12.0",

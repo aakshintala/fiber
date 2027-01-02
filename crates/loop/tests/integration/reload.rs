@@ -460,6 +460,7 @@ fn prepared() -> ReloadPrepared {
         },
         extension_failures: Vec::new(),
         hooks: None,
+        connection: None,
         reviewer: Err(contract::shapes::Failure {
             code: ErrorCode::NoModel,
             message: "no reviewer".into(),

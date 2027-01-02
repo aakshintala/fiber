@@ -336,10 +336,7 @@ pub struct Context {
 
 /// The input box's status row: the working directory on the left; the
 /// model, the thinking level and the ctx segment right-aligned
-/// (`docs/tui.md`, "The input box"). The permission mode is always
-/// `auto` (`docs/permissions.md`, "One mode"), so the input carries no
-/// mode field and the renderer emits the fixed value. A replacement
-/// draws one line; an empty replacement leaves the row blank with the
+/// (`docs/tui.md`, "The input box"). A replacement draws one line; an empty replacement leaves the row blank with the
 /// rule staying.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InputStatus<'a> {
@@ -351,6 +348,8 @@ pub struct InputStatus<'a> {
     pub thinking: Option<&'a str>,
     /// The context tokens and window, if a status carried them.
     pub context: Option<Context>,
+    /// The permission mode of the session on screen.
+    pub mode: &'a str,
     /// Whether the screen reader drops every style.
     pub flat: bool,
 }
@@ -368,6 +367,7 @@ impl InputStatus<'_> {
             context.tokens.hash(&mut key);
             context.window.hash(&mut key);
         }
+        self.mode.hash(&mut key);
         self.flat.hash(&mut key);
         key.finish()
     }

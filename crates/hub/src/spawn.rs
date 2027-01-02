@@ -185,11 +185,10 @@ impl Starter for SpawnStarter {
 /// Marks a hub-spawned session's process: set beside the startup snapshot
 /// in [`apply`], so the session knows its process already holds its fixed
 /// environment (`docs/invocation.md`, "A session's environment"). The
-/// value is the names-only `"1"`, never a secret. `placeholders::lookup`
-/// (`crates/main/src/placeholders.rs`) keys off its presence: present →
-/// the process environment is the snapshot, and no hub query runs;
-/// absent → an in-process `fiber ask`, which queries the hub so the
-/// session agrees with `fiber models` (issue #2909).
+/// value is the names-only `"1"`, never a secret. It tells the session's
+/// wording which environment an absent placeholder variable names
+/// (`crates/main/src/placeholders.rs`, `environment`); placeholders read
+/// the process environment either way, and no session queries the hub.
 pub use contract::HUB_SESSION_MARKER;
 
 /// Overlay the launched session's identity after applying the inherited snapshot.

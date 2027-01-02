@@ -40,9 +40,9 @@ pub(crate) enum McpError {
     /// The spawn, `initialize` or `tools/list` failed. A remote server
     /// has no `command` to check: its advice names its `url`.
     #[error(
-        "{} failed to start: {detail} {}",
+        "{} failed to start: {}",
         start_subject(.server, *.required),
-        start_advice(*.remote)
+        start_sentence(.detail, *.remote)
     )]
     StartFailed {
         server: String,
@@ -297,6 +297,15 @@ fn start_subject(server: &str, required: bool) -> String {
     } else {
         format!("The MCP server `{server}`")
     }
+}
+
+/// The start failure's detail, then its advice. An unreachable remote
+/// server's detail already names its `url`, so it stands alone.
+fn start_sentence(detail: &str, remote: bool) -> String {
+    if detail == crate::http::UNREACHABLE {
+        return detail.to_owned();
+    }
+    format!("{detail} {}", start_advice(remote))
 }
 
 /// The start failure's advice: a remote server has no `command` to check.

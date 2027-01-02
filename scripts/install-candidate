@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Installs a release candidate, for testers only (`docs/agents/release-qa.md`).
 #
-# Usage: scripts/install-candidate <version> [install.sh args...]
+# Usage: scripts/install-candidate <version>[-rc.<n>] [install.sh args...]
 #
-# <version> is a final version such as 1.2.0. The script downloads
-# candidate-<version>'s files, lays them out as `latest/download/` and
+# <version> is a final version such as 1.2.0, for its first candidate; 1.2.0-rc.2
+# names a later one. The script downloads the files of the candidate's tag,
+# `candidate-` and that argument, lays them out as `latest/download/` and
 # `download/v<version>/`, serves them on loopback and runs the candidate's own
 # `install.sh --base-url` against them. `FIBER_VERSION` and `FIBER_CHANNEL`
 # are unset for that run. Every other argument reaches `install.sh`, which
@@ -17,11 +18,13 @@ fail() {
   exit "${2:-1}"
 }
 
-[ "$#" -ge 1 ] || fail "usage: scripts/install-candidate <version> [install.sh args...]" 2
-version=${1#v}
+[ "$#" -ge 1 ] || fail "usage: scripts/install-candidate <version>[-rc.<n>] [install.sh args...]" 2
+candidate=${1#v}
 shift
-[[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
-  fail "$version is not a candidate version such as 1.2.0." 2
+[[ "$candidate" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.([2-9]|[1-9][0-9]+))?$ ]] ||
+  fail "$candidate is not a candidate version such as 1.2.0 or 1.2.0-rc.2." 2
+# A later candidate's files still report the final version.
+version=${candidate%%-*}
 for arg in "$@"; do
   case $arg in
     --) break ;;
@@ -61,7 +64,7 @@ tmp=$(mktemp -d)
 files=$tmp/files/download/v$version
 mkdir -p "$files" "$tmp/files/latest"
 
-from=https://github.com/aakshintala/fiber/releases/download/candidate-$version
+from=https://github.com/aakshintala/fiber/releases/download/candidate-$candidate
 for file in install.sh \
   "fiber-$target.tar.gz" "fiber-$target.tar.gz.sha256" \
   fiber-docs.tar.gz fiber-docs.tar.gz.sha256 \

@@ -1,12 +1,12 @@
 [package]
 name = "main"
-version = "1.1.1"
+version = "1.3.1"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [package.metadata.release]
-commit = "9584cbfc0e054c56d2a74dab78918cb037e532b4"
+commit = "a339f8ba98402c679b07800ec1ec3e03e89d1729"
 
 [[bin]]
 name = "fiber"

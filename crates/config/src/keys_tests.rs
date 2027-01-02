@@ -400,6 +400,7 @@ const TABBED: &[(SettingsTab, &[&str])] = &[
             "compaction.tokens",
             "compaction.window_fraction",
             "compaction.nudge",
+            "instructions.global",
             "budget.usd",
             "tui.editor",
             "repository_extensions",
@@ -510,7 +511,7 @@ fn control_of(path: &str) -> SettingControl {
 fn every_kind_has_the_control_its_type_calls_for() {
     // One value per Kind variant: a new variant fails to compile in
     // `control`, and the table below pins what each maps to.
-    let cases: [(Kind, SettingControl); 19] = [
+    let cases: [(Kind, SettingControl); 18] = [
         (Kind::Str, SettingControl::Text),
         (Kind::Model, SettingControl::Model),
         (Kind::Theme, SettingControl::Theme),
@@ -518,7 +519,6 @@ fn every_kind_has_the_control_its_type_calls_for() {
         (Kind::Count, SettingControl::Number),
         (Kind::CountBelow(12), SettingControl::Number),
         (Kind::PositiveCount, SettingControl::Number),
-        (Kind::Number, SettingControl::Number),
         (Kind::NonNegative, SettingControl::Number),
         (Kind::Fraction, SettingControl::Number),
         (

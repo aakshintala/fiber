@@ -5,7 +5,7 @@ use super::Input;
 use super::tests::{Sink, feed, new_loop, offering};
 use crate::link::Line;
 use contract::{HubEventKind, events::EventKind};
-use fakes::Deadline;
+use fakes::{Deadline, MUST_SUCCEED_WITHIN};
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, TestBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
@@ -1635,6 +1635,157 @@ fn a_link_click_runs_the_opener() {
         Some("https://example.com/a")
     );
     watchdog.stand_down(fakes::Deadline::after(LINK_DEADLINE));
+}
+
+#[test]
+fn a_click_on_a_relative_file_link_passes_its_absolute_path_to_the_opener() {
+    let dir = fakes::TempDir::new("tui-file-link-run");
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("report.html"), "x").unwrap();
+    let out = root.join("opened").display().to_string();
+    let watchdog = fakes::Watchdog::matching(&out);
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    lp.programs.open = Some(
+        [
+            "/bin/sh",
+            "-c",
+            "printf '%s\\n' \"$1\" > \"$0.part\" && mv \"$0.part\" \"$0\"",
+            &out,
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+    lp.app.set_opener(true);
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let workspace = serde_json::json!({"workspace": root.to_str().unwrap(),
+        "variables": {"path": "", "names": [], "source": "inherited"}});
+    let started = serde_json::json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": " "}]}]});
+    feed(
+        &mut lp,
+        vec![
+            session("session_started", workspace, None),
+            session("turn_started", started, None),
+            session(
+                "text_completed",
+                serde_json::json!({"text": "[page](report.html)"}),
+                Some("a_1"),
+            ),
+        ],
+    );
+    let at = find_on(lp.screen.backend().buffer(), "page");
+    feed(&mut lp, vec![click(at.0, at.1)]);
+    // The opener writes a whole line, moved into place, on its own thread.
+    let path = out.clone();
+    fakes::within(
+        "the opener to write its file",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let (_pace_tx, pace) = std::sync::mpsc::channel::<()>();
+            while !std::path::Path::new(&path).exists() {
+                Deadline::after(std::time::Duration::from_millis(1))
+                    .recv(&pace)
+                    .unwrap_or(());
+            }
+        },
+    );
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        format!("{}\n", root.join("report.html").display())
+    );
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+#[test]
+fn a_failing_opener_raises_a_notice_and_copies_the_url() {
+    let url = "https://example.com/a";
+    let dir = fakes::TempDir::new("tui-link-fail");
+    let missing = dir.path().join("no-such-opener").display().to_string();
+    for (opener, fails) in [
+        (vec!["/bin/sh", "-c", "exit 1"], true),
+        (vec![missing.as_str()], true),
+        (vec!["/bin/sh", "-c", "exit 0"], false),
+    ] {
+        let copied = dir.path().join("copied").display().to_string();
+        let watchdog = fakes::Watchdog::matching(&copied);
+        let (mut lp, _) = new_loop(TestBackend::new(80, 12), None);
+        let (out, posted) = std::sync::mpsc::channel();
+        lp.files_out = out;
+        lp.programs.open = Some(opener.iter().map(|&arg| arg.to_owned()).collect());
+        lp.programs.copy = Some(
+            ["/bin/sh", "-c", "cat > \"$0\"", &copied]
+                .map(str::to_owned)
+                .to_vec(),
+        );
+        lp.open_link(url.to_owned());
+        // Only the opener's thread holds a sender now: a success ends the
+        // channel with nothing posted.
+        lp.files_out = std::sync::mpsc::channel().0;
+        let answer = Deadline::after(MUST_SUCCEED_WITHIN).recv(&posted);
+        if !fails {
+            assert!(
+                matches!(answer, Err(std::sync::mpsc::RecvTimeoutError::Disconnected)),
+                "{opener:?} posted an input or hung"
+            );
+        } else {
+            let input = answer.unwrap_or_else(|err| panic!("{opener:?}: {err}"));
+            feed(&mut lp, vec![input]);
+            let screen = lp.screen.backend().buffer();
+            find_on(screen, "Could not open the link");
+            let path = copied.clone();
+            fakes::within(
+                "the copy command to write",
+                Deadline::after(MUST_SUCCEED_WITHIN),
+                move || {
+                    let (_pace_tx, pace) = std::sync::mpsc::channel::<()>();
+                    while std::fs::read_to_string(&path).ok().as_deref() != Some(url) {
+                        Deadline::after(std::time::Duration::from_millis(1))
+                            .recv(&pace)
+                            .unwrap_or(());
+                    }
+                },
+            );
+            std::fs::remove_file(&copied).unwrap_or_else(|err| panic!("remove: {err}"));
+        }
+        watchdog.stand_down(fakes::Deadline::after(MUST_SUCCEED_WITHIN));
+    }
+}
+
+#[test]
+fn an_opener_stopped_at_the_deadline_posts_no_failure() {
+    use contract::clock::Clock as _;
+
+    let dir = fakes::TempDir::new("tui-link-deadline");
+    let block = dir.path().join("block.fifo");
+    fakes::fifo(&block);
+    let block = block.display().to_string();
+    let watchdog = fakes::Watchdog::matching(&block);
+    let (mut lp, _) = new_loop(TestBackend::new(80, 12), None);
+    let clock = fakes::clock::FakeClock::new();
+    let end = clock.now() + crate::paste_image::READ_LIMIT;
+    lp.clock = clock.clone();
+    let (out, posted) = std::sync::mpsc::channel();
+    lp.files_out = out;
+    lp.programs.open = Some(
+        ["/bin/sh", "-c", "read -r _ < \"$0\"", &block]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+    lp.open_link("https://example.com/a".to_owned());
+    lp.files_out = std::sync::mpsc::channel().0;
+    clock.advance_when_parked(
+        Some(end),
+        None,
+        crate::paste_image::READ_LIMIT,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    // Nothing posted means no notice and no copy: both follow the input.
+    assert!(matches!(
+        Deadline::after(MUST_SUCCEED_WITHIN).recv(&posted),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    ));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 /// `turns` turns that each read one file: every turn leaves a group line,

@@ -186,7 +186,7 @@ struct Writer {
     inline: Vec<Cell>,
     /// Open links: each one's start in `inline`, or nothing when its
     /// destination does not open (`docs/tui.md`, "Links").
-    link_stack: Vec<Option<(usize, String)>>,
+    link_stack: Vec<(bool, usize, String)>,
     /// The valid links closed in the gathered inline text, as indices
     /// into it.
     inline_links: Vec<(Range<usize>, String)>,
@@ -334,9 +334,11 @@ impl Writer {
             Tag::Strikethrough => self.strike = self.strike.saturating_add(1),
             Tag::Link { dest_url, .. } => {
                 let dest = dest_url.into_string();
-                let open = crate::opener::valid(&dest).then_some((self.inline.len(), dest));
-                self.link_stack.push(open);
-                self.link = self.link.saturating_add(1);
+                let opens = crate::opener::opens(&dest);
+                self.link_stack.push((opens, self.inline.len(), dest));
+                if opens {
+                    self.link = self.link.saturating_add(1);
+                }
             }
             Tag::TableHead
             | Tag::TableRow
@@ -401,12 +403,24 @@ impl Writer {
             TagEnd::Strong => self.strong = self.strong.saturating_sub(1),
             TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
             TagEnd::Link => {
-                if let Some(open) = self.link_stack.pop().flatten() {
-                    let (start, dest) = open;
+                let Some((opens, start, dest)) = self.link_stack.pop() else {
+                    return;
+                };
+                if opens {
                     let end = self.inline.len();
                     self.inline_links.push((start..end, dest));
+                    self.link = self.link.saturating_sub(1);
+                } else if !dest.is_empty()
+                    && !self
+                        .inline
+                        .iter()
+                        .skip(start)
+                        .map(|(ch, _)| *ch)
+                        .eq(dest.chars())
+                {
+                    // A destination that cannot open stays readable.
+                    self.push(&format!(" ({dest})"), self.style());
                 }
-                self.link = self.link.saturating_sub(1);
             }
             TagEnd::Image
             | TagEnd::FootnoteDefinition

@@ -66,4 +66,24 @@ Result: 30 of the 43 `openai-responses` ids accepted `web_search` (6 refused, 7 
 
 The 10 existing Gemini `google_search` marks from #654 keep their rows and were not re-probed, so they have no per-model record here.
 
-Codex (`providers/codex`) is out of scope for this probe.
+## Codex (`providers/codex`), 2027-01-01
+
+Method: `fiber ask` (1.3.0-nightly.20270101, `providers/codex` from d3e25165850b) through its own sign-in, one prompt per listed model asking for one web search. HTTP status was not recorded.
+
+Run 1, with `web_search` set and no `extra_body`: 9 of 9 turns completed, each with `{"type":"web_search"}` declared and one `web_search_call` with status `completed`. `tool_call_completed` held no URL in 9 of 9.
+
+Run 2, with `extra_body.include` also set to `reasoning.encrypted_content` and `web_search_call.action.sources`: 9 of 9 turns completed, 1 search each, with these URL counts logged.
+
+| model | URLs |
+| --- | --- |
+| `gpt-6.3-astra` | 13 |
+| `gpt-6.2-astra` | 12 |
+| `gpt-6.2-sol` | 12 |
+| `gpt-6.1-terra` | 15 |
+| `gpt-6.1-sol` | 12 |
+| `gpt-6-astra` | 12 |
+| `gpt-6-sol` | 12 |
+| `gpt-6-luna` | 16 |
+| `gpt-5.6-luna` | 12 |
+
+The first three logged 0 URLs when only `codex.lua` had the `include`, and 12 to 13 once `codex.json` had it too, so both places need it.

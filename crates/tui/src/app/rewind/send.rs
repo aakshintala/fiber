@@ -374,6 +374,9 @@ impl App {
                 // A new fork attachment asks commands directly; unlike a
                 // rewind, it does not replace the current conversation.
                 let mut lines = vec![self.subscribe_fork(&new), self.ask_commands(&new)];
+                // The side panel's figures are the source's; the fork folds
+                // its own from its log, as a rewound session does.
+                self.panel_state.reset();
                 self.attach(new.clone());
                 self.close_session_view();
                 lines.extend(self.switch_done(&accepted.command_id.0, &new));

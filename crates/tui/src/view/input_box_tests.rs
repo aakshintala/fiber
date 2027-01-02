@@ -2165,6 +2165,8 @@ fn status_rows_replacement_draws_its_lines_under_the_row() {
 #[derive(Debug, Default)]
 struct ContextRecorder {
     seen: std::cell::RefCell<Vec<Option<(u64, u64)>>>,
+    /// The permission mode handed on every call.
+    modes: std::cell::RefCell<Vec<String>>,
 }
 
 impl crate::ext::Renderer for ContextRecorder {
@@ -2185,6 +2187,7 @@ impl crate::ext::Renderer for ContextRecorder {
         _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
     ) -> crate::ext::Decision {
         if let crate::ext::Input::InputStatus(row) = input {
+            self.modes.borrow_mut().push(row.mode.to_owned());
             self.seen.borrow_mut().push(
                 row.context
                     .as_ref()
@@ -2193,6 +2196,24 @@ impl crate::ext::Renderer for ContextRecorder {
         }
         crate::ext::tests::decide("context-recorder", || Ok(Vec::new()))
     }
+}
+
+/// The input_status slot is handed the session's permission mode: `yolo`
+/// once it disables the reviewer (`docs/tui.md`, "Extension seams").
+#[test]
+fn the_input_status_input_says_yolo_once_the_reviewer_is_disabled() {
+    use std::rc::Rc;
+    let mut app = full(100, 30);
+    let fake = Rc::new(ContextRecorder::default());
+    let renderer: Rc<dyn crate::ext::Renderer> = fake.clone();
+    app.install_renderer(renderer);
+    app.on_line(session_line(
+        "s_aaaaaaaaaaaaaaaa",
+        "reviewer_disabled",
+        serde_json::json!({}),
+    ));
+    let _ = screen(&app, 100, 30);
+    assert_eq!(fake.modes.take().last().map(String::as_str), Some("yolo"));
 }
 
 /// The input_status slot is handed the context figures, and a zero window
@@ -2682,4 +2703,61 @@ fn delegate_row_input_zero_window_names_no_context() {
     let _ = screen(&app, 100, 30);
     let seen = fake.seen.take();
     assert_eq!(seen.last(), Some(&None));
+}
+
+#[test]
+fn a_finished_delegate_is_read_only_and_keeps_figures_for_a_late_terminal() {
+    use crate::mouse::TargetId;
+    let mut app = item_home();
+    item_opened(&mut app);
+    app.set_size(160, 40);
+    // Only the parent's log replays: no status of the delegate ever arrives.
+    for (ts, kind, payload) in [
+        (
+            2_000,
+            "job_started",
+            serde_json::json!({"job_id": "j_1", "description": "review the parser",
+                "output_path": "/tmp/out"}),
+        ),
+        (
+            2_000,
+            "delegate_started",
+            serde_json::json!({"job_id": "j_1", "delegate_session_id": ITEM_DELEGATE,
+                "harness": "fiber", "model": "test/model", "workspace": "/w"}),
+        ),
+        (
+            50_000,
+            "delegate_finished",
+            serde_json::json!({"job_id": "j_1", "text": "done",
+                "usage": {"tokens": {"input": 1, "cache_read": 0, "cache_write": {},
+                    "output": 2}, "cost": 0.5, "subscription_cost": 0.0}}),
+        ),
+        (
+            50_000,
+            "job_completed",
+            serde_json::json!({"job_id": "j_1", "status": "completed"}),
+        ),
+    ] {
+        let mut line = session_line(ITEM_SESSION, kind, payload);
+        if let crate::link::Line::Session(envelope) = &mut line {
+            envelope.ts = ts;
+        }
+        app.on_line(line);
+    }
+    app.on_click(TargetId::Panel(crate::app::panel::Spot::DelegateFold));
+    let card = screen(&app, 160, 40);
+    open_delegate(&mut app);
+    let view = screen(&app, 160, 40);
+    let wrong: Vec<&str> = [
+        (
+            !card.contains("48s · $0.50 · done"),
+            "card lost time and spend",
+        ),
+        (view.contains("autocompleted"), "title parts run together"),
+        (view.contains("steering goes to"), "view offers steering"),
+    ]
+    .into_iter()
+    .filter_map(|(bad, what)| bad.then_some(what))
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:?}\ncard:\n{card}\nview:\n{view}");
 }

@@ -377,6 +377,31 @@ impl Drop for Setup {
                 }
             }
         }
+        if std::thread::panicking() {
+            stop_untracked_hubs(&self.home());
+        }
+    }
+}
+
+/// Kills a hub of `home` that a client under test started, which no hub slot
+/// holds: a test that fails before its `fiber stop` would otherwise leave it
+/// running. It matches by process, so it also finds a hub not yet listening.
+/// A passing test keeps its hubs for the temp dir's own check, which fails
+/// the test that leaves one.
+fn stop_untracked_hubs(home: &Path) {
+    let home = home.to_string_lossy().into_owned();
+    // A failed listing must not replace the test's own panic.
+    let cleanup = std::panic::catch_unwind(|| {
+        let table = pty::list_processes(fakes::MUST_SUCCEED_WITHIN / 2);
+        for pid in pty::hub_pids(&table, &home) {
+            // A hub that already exited has no group left to kill.
+            match fakes::kill_group(pid, "KILL") {
+                Ok(_) | Err(_) => {}
+            }
+        }
+    });
+    if cleanup.is_err() {
+        report_cleanup_outcome(format!("stopping the hubs of {home} panicked"));
     }
 }
 

@@ -320,9 +320,17 @@ fn a_standing_ask_draws_the_panel_typing_feeds_back_and_esc_puts_it_aside() {
 #[test]
 fn a_reviewer_failure_escalates_to_an_alert_panel() {
     let setup = shell_setup("cargo mutants -p hub");
-    // An empty reviewer script: the reviewer's first request fails, which
-    // reads as a reviewer failure. No rule asks first.
-    write_json(&setup.workspace().join("empty.json"), &json!({"steps": []}));
+    // A reviewer script whose steps all fail with a fixed message. The
+    // reviewer retries a failed request, so every step is the same error:
+    // no request runs out of steps, and the reason never carries the
+    // workspace path (scripted.rs reports a missing step with the path).
+    // No rule asks first.
+    let failure = json!({"error": {"code": "provider_unavailable",
+        "message": "The reviewer model is not reachable from this machine right now, so this command was not checked by any model."}});
+    write_json(
+        &setup.workspace().join("empty.json"),
+        &json!({"steps": vec![failure; 8]}),
+    );
     configure(
         &setup,
         json!({"reviewer": {"model": "scripted/empty.json"},
@@ -351,7 +359,9 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
                 .all(|cell| cell == '▀')
         })
         .expect("the bottom edge");
-    assert_eq!(bottom - header, 10, "ten text rows to the edge");
+    // Eleven: the facts line now carries the reason, which wraps onto a
+    // second row.
+    assert_eq!(bottom - header, 11, "eleven text rows to the edge");
     for y in header..bottom {
         for x in 1..end + 1 {
             assert_eq!(grid.cell(x, y).bg, ALERT_BG, "({x}, {y})");
@@ -362,8 +372,7 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
     let facts = row_with(&grid, "the reviewer failed");
     assert!(
         grid.rows[usize::from(facts)]
-            .trim_end()
-            .ends_with("the reviewer failed"),
+            .contains("the reviewer failed: The reviewer model is not reachable"),
         "{}",
         grid.contents
     );

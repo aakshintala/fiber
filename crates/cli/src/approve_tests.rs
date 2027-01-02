@@ -441,7 +441,7 @@ fn yes_installs_the_dependencies_inside_each_pinned_copy() {
             .join(".fiber-depends/extensions/example.com-acme-helper/.fiber.json"),
     )
     .unwrap();
-    assert!(record.contains(r#""version":"v1.2.0""#), "{record}");
+    assert!(record.contains(r#""version":"1.2.0""#), "{record}");
     assert!(record.contains(r#""requested":false"#), "{record}");
     assert!(!record.contains("floor"), "{record}");
     // The root and the setup's hook.

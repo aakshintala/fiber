@@ -1249,6 +1249,7 @@ fn compaction_done(outcome: Outcome, note: Option<&str>) -> Event {
 
 fn compaction_opening() -> Event {
     Event::OpeningMessage(OpeningMessage {
+        global_instructions_omitted: false,
         environment: Environment {
             date: "2023-11-14".to_owned(),
             os: "test-os".to_owned(),
@@ -1361,6 +1362,7 @@ fn seeded(texts: &[&str], session_log: &str) -> Carry {
                     item: 0,
                 };
                 crate::reviewer::Reviewed {
+                    outcome: None,
                     shown: crate::reviewer::Shown::Person(key),
                     input: user_input(&format!("The person: {text}")),
                 }

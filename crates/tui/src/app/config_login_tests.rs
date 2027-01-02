@@ -374,6 +374,7 @@ fn choices(models: &[&str], selected: Option<&str>) -> crate::configure::Reviewe
     crate::configure::ReviewerModels {
         models: models.iter().map(|model| (*model).to_owned()).collect(),
         selected: selected.map(str::to_owned),
+        saved: false,
         notices: Vec::new(),
     }
 }

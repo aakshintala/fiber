@@ -833,6 +833,7 @@ fn resolved(id: &str) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }

@@ -44,8 +44,8 @@ pub(crate) enum Visibility {
 /// A skill's visibility: `off` when either `skills.disabled` list names
 /// it, else `shadowed` when another skill shadows it (the model cannot
 /// load a shadowed skill), else whether its header and place let the
-/// model load it. The answer's `disabled` is fixed at session start, so
-/// the view never reads it.
+/// model load it. The switches come from the view's own read of the
+/// lists, not the answer's `disabled`, so a switch shows at once.
 pub(crate) fn visibility(info: &SkillInfo, off: &SkillsDisabled) -> Visibility {
     if off.project.iter().any(|name| name == &info.name)
         || off.everywhere.iter().any(|name| name == &info.name)
@@ -992,6 +992,7 @@ impl Skills {
             field: None,
             footer: footer.to_owned(),
             footer_action: true,
+            narrow: None,
         };
         let shown = rows_height(&frame, height);
         if let Some(split) = &mut frame.split_body {
@@ -1051,7 +1052,7 @@ impl Skills {
             (source_word(info), None, source_group(info).3.style()),
             (" · ".to_owned(), None, Ink::Muted.style()),
             (
-                if info.model_invocable {
+                if visibility(info, &self.off) == Visibility::Model {
                     "seen by the model".to_owned()
                 } else {
                     "hidden from the model".to_owned()

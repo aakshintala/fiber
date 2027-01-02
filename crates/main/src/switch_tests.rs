@@ -236,7 +236,8 @@ fn reload_reviewer_uses_the_route_label_and_publishes_only_other_provider_reads(
                 credential: Some("work".into()),
             };
             let own_config = config(&fixture, &["reviewer.model=fake/r"]);
-            let (reviewer, _, files, publish) = switching.reviewer_for(&route, &own_config, &here);
+            let (reviewer, _, files, publish) =
+                switching.reviewer_for(&route, &own_config, &here, &switching.loader());
             assert_eq!(reviewer.unwrap().model.reference, "fake/r");
             assert_eq!(files, [work.canonicalize().unwrap()]);
             publish();
@@ -247,13 +248,14 @@ fn reload_reviewer_uses_the_route_label_and_publishes_only_other_provider_reads(
             );
             let other_config = config(&fixture, &["reviewer.model=filed/fm"]);
             let (reviewer, _, files, publish) =
-                switching.reviewer_for(&route, &other_config, &here);
+                switching.reviewer_for(&route, &other_config, &here, &switching.loader());
             assert_eq!(reviewer.unwrap().model.reference, "filed/fm");
             assert_eq!(files, [fixture.key_file.canonicalize().unwrap()]);
             std::fs::remove_file(&fixture.key_file).unwrap();
             publish();
             // The installed reviewer reuses its key, without reopening its removed file.
-            let (reviewer, _, files, _) = switching.reviewer_for(&route, &other_config, &here);
+            let (reviewer, _, files, _) =
+                switching.reviewer_for(&route, &other_config, &here, &switching.loader());
             assert_eq!(reviewer.unwrap().model.reference, "filed/fm");
             assert!(files.is_empty());
         },
@@ -297,7 +299,7 @@ pub(super) fn assembled(
         Arc::new(tools::PathLocks::new()),
         None,
     );
-    let lookup = crate::placeholders::lookup(home, &providers, &*fakes::clock::FakeClock::new());
+    let lookup = crate::placeholders::lookup();
     let (naming, _) = crate::lua_providers::add_lua(
         &extensions,
         &mut providers,
@@ -1134,8 +1136,7 @@ fn an_unconfigured_model_counts_toward_ambiguity() {
         Arc::new(tools::PathLocks::new()),
         None,
     );
-    let lookup =
-        crate::placeholders::lookup(&fixture.home, &providers, &*fakes::clock::FakeClock::new());
+    let lookup = crate::placeholders::lookup();
     let (naming, _) = crate::lua_providers::add_lua(
         &extensions,
         &mut providers,
@@ -2217,7 +2218,7 @@ fn the_missing_label_check_reads_selected_at_read_time() {
         .unwrap()
         .selected
         .insert("other".to_owned(), "bogus".to_owned());
-    let failure = match switching.read(want) {
+    let failure = match switching.read(want, &switching.loader()) {
         Ok(_) => panic!("the read succeeded"),
         Err(failure) => failure,
     };

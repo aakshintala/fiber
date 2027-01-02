@@ -86,6 +86,7 @@ fn frame() -> Frame {
         split_body: None,
         title_accessory: None,
         chrome: None,
+        narrow: None,
     }
 }
 

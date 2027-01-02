@@ -68,14 +68,12 @@ const OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX: &[&str] =
     &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const OFF_LOW_MEDIUM_HIGH: &[&str] = &["off", "low", "medium", "high"];
 const OFF_LOW_HIGH_MAX: &[&str] = &["off", "low", "high", "max"];
-const OFF_HIGH: &[&str] = &["off", "high"];
 const OFF_LOW_HIGH: &[&str] = &["off", "low", "high"];
 /// No thinking level: the model takes none that could be shown, so Fiber
 /// never sends a level. Cited by the record that shows why.
 const NO_LEVELS: &[&str] = &[];
 const OFF_LOW_MEDIUM_HIGH_XHIGH: &[&str] = &["off", "low", "medium", "high", "xhigh"];
 const MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["minimal", "low", "medium", "high"];
-const MINIMAL_LOW_MEDIUM_HIGH_XHIGH: &[&str] = &["minimal", "low", "medium", "high", "xhigh"];
 const MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX: &[&str] =
     &["minimal", "low", "medium", "high", "xhigh", "max"];
 const MINIMAL_HIGH: &[&str] = &["minimal", "high"];
@@ -84,10 +82,7 @@ const LOW_HIGH_MAX: &[&str] = &["low", "high", "max"];
 const LOW_MEDIUM_HIGH_XHIGH: &[&str] = &["low", "medium", "high", "xhigh"];
 const LOW_MEDIUM_HIGH_XHIGH_MAX: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const LOW_MEDIUM_HIGH_MAX: &[&str] = &["low", "medium", "high", "max"];
-const OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX: &[&str] =
-    &["off", "minimal", "low", "medium", "high", "max"];
 const MEDIUM_HIGH_XHIGH: &[&str] = &["medium", "high", "xhigh"];
-const MAX_ONLY: &[&str] = &["max"];
 const OFF_MINIMAL_LOW_MEDIUM_HIGH: &[&str] = &["off", "minimal", "low", "medium", "high"];
 
 /// Anthropic's adaptive models return summarized reasoning blocks.
@@ -97,8 +92,7 @@ const DEFERRED_THINKING_DISPLAY: &str =
     r#"{"compat":{"thinking_display":true},"deferred_tools":true}"#;
 
 /// The compat layer for Codex's probed forced-choice model.
-const CODEX_FORCED_TOOL_CHOICE: &str =
-    r#"{"compat":{"cache_key_header":"session_id","store":false,"tool_choice":"forced"}}"#;
+const CODEX_FORCED_TOOL_CHOICE: &str = r#"{"compat":{"cache_key_header":"session_id","reasoning_summary":true,"store":false,"tool_choice":"forced"}}"#;
 
 /// The compat layer for OpenCode Go's probed completions models.
 const OPENCODE_GO_FORCED_TOOL_CHOICE: &str = r#"{"compat":{"cache_key_header":"x-opencode-session","max_tokens":true,"store":false,"tool_choice":"forced"}}"#;
@@ -150,8 +144,8 @@ const ANTHROPIC: Package = Package {
         ("claude-opus-4-6", OFF_LOW_MEDIUM_HIGH_MAX, None),
         ("claude-opus-4-7", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-4-8", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        ("claude-opus-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        ("claude-haiku-5-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-opus-5", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        ("claude-haiku-5-5", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-5-5", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-opus-5-6", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         ("claude-sonnet-4-6", OFF_LOW_MEDIUM_HIGH_MAX, None),
@@ -226,7 +220,11 @@ const GEMINI: Package = Package {
         // `low` through `xhigh` for hydrogen, which defaults to `high`.
         ("gemini-4-carbon", LOW_MEDIUM_HIGH, Some("medium")),
         ("gemini-4-hydrogen", LOW_MEDIUM_HIGH_XHIGH, Some("high")),
-        ("gemini-flash-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
+        // https://ai.google.dev/gemini-api/docs/thinking (fetched
+        // 2027-01-01): Gemini 3.8 Flash has no `minimal`; models.dev
+        // (https://models.dev/api.json, same date) names low, medium and
+        // high for this alias.
+        ("gemini-flash-latest", LOW_MEDIUM_HIGH, None),
         ("gemini-flash-lite-latest", MINIMAL_LOW_MEDIUM_HIGH, None),
         ("gemma-4-26b-a4b-it", MINIMAL_HIGH, None),
         ("gemma-4-31b-it", MINIMAL_HIGH, None),
@@ -251,7 +249,7 @@ const OPENAI: Package = Package {
     skip: &["gpt-5.6"],
     only: &[],
     protocol_overrides: &[],
-    every_model: r#"{"compat":{"store":false}}"#,
+    every_model: r#"{"compat":{"reasoning_summary":true,"store":false}}"#,
     by_protocol: &[],
     by_model: &[
         ("gpt-4.1", OPENAI_SEARCH),
@@ -316,7 +314,10 @@ const OPENAI: Package = Package {
             LOW_MEDIUM_HIGH_XHIGH_MAX,
             Some("low"),
         ),
-        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("low")),
+        // https://developers.openai.com/api/docs/guides/reasoning
+        // (fetched 2027-01-01): with effort omitted the model defaults to
+        // `medium`.
+        ("gpt-6.3-astra", LOW_MEDIUM_HIGH_XHIGH_MAX, Some("medium")),
         (
             "gpt-daybreak-blue-latest",
             OFF_LOW_MEDIUM_HIGH_XHIGH_MAX,
@@ -353,7 +354,7 @@ const CODEX: Package = Package {
         "gpt-6.3-astra",
     ],
     protocol_overrides: &[],
-    every_model: r#"{"compat":{"cache_key_header":"session_id","store":false},"context_window":272000,"subscription":true}"#,
+    every_model: r#"{"compat":{"cache_key_header":"session_id","reasoning_summary":true,"store":false},"context_window":272000,"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"subscription":true,"web_search":"web_search"}"#,
     by_protocol: &[],
     by_model: &[
         // openai/codex@f8cc658d4616, codex-rs/models-manager/models.json.
@@ -428,12 +429,8 @@ const OPENCODE_GO: Package = Package {
     base_url: "https://opencode.ai/zen/go/v1",
     drop_deprecated: true,
     skip: &[
-        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
-        "hungerg-free",
         // Unprobed: reasoning per models.dev, levels unknown.
         "longcat-2.5",
-        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
-        "hy4-flash-free",
         // Unprobed: reasoning per models.dev, levels unknown.
         "qwen4-max",
     ],
@@ -454,18 +451,14 @@ const OPENCODE_GO: Package = Package {
     ],
     by_model: &[
         // research/reviewer-verdict-tool/raw/deepseek-v4.1-flash.json.
-        ("deepseek-v4.1-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
+        (
+            "deepseek-v4.1-flash",
+            r#"{"compat":{"cache_key_header":"x-opencode-session","max_tokens":true,"store":false,"tool_choice":"forced"},"reviewer_history_cutting":true}"#,
+        ),
         // research/reviewer-verdict-tool/raw/glm-5.3-flash.json.
         ("glm-5.3-flash", OPENCODE_GO_FORCED_TOOL_CHOICE),
     ],
     thinking: &[
-        // https://models.dev/api.json (fetched 2026-12-02): reasoning
-        // options for this unprobed id are low through max.
-        ("beam-contributor", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-beam-free.json (low through
-        // max 200; off and minimal are rejected as unsupported) and
-        // models.dev's effort values for this id.
-        ("beam-free", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-deepseek-v4-pro.json (every
         // level 200s).
         (
@@ -480,34 +473,11 @@ const OPENCODE_GO: Package = Package {
             OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon:
-        // thinking levels LOW, MEDIUM (default) and HIGH; models.dev
-        // names the same three for this id.
-        ("gemini-4-argon", LOW_MEDIUM_HIGH, None),
-        // research/opencode-thinking/raw/go-glm-5.2.json (`off` is
-        // rejected: a thinking-only model).
-        ("glm-5.2", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-glm-5.3.json (reasoning tokens
         // move with the level).
         ("glm-5.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-04): reasoning
-        // options for this unprobed id are low, high and max.
-        ("glm-5.4", LOW_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-glm-5.3-flash.json
         ("glm-5.3-flash", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://docs.x.ai/developers/model-capabilities/text/reasoning:
-        // `reasoning.effort` takes low, medium, high and xhigh (4.6 and
-        // later); reasoning cannot be disabled, so no `off`.
-        ("grok-4.7", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/go-hy3.json
-        ("hy3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // models.dev names effort values none and high for this id.
-        ("hy4", OFF_HIGH, None),
-        // https://models.dev/api.json (fetched 2026-12-02): reasoning
-        // options for this unprobed id are none and high.
-        ("hy4-flash", OFF_HIGH, None),
-        // research/opencode-thinking/raw/go-hy4-preview.json
-        ("hy4-preview", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-iceman-contributor-free.json:
         // the route enumerates low, medium, high and xhigh as the
         // supported values (max 400s).
@@ -516,68 +486,21 @@ const OPENCODE_GO: Package = Package {
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.
         ("kimi-k3", LOW_HIGH_MAX, None),
-        // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
-        // K3.1 Pro configures reasoning effort with top-level
-        // `reasoning_effort`, supporting low, high and max with a max
-        // default; models.dev names the same three for this id.
-        ("kimi-k3.1-pro", LOW_HIGH_MAX, None),
-        // research/opencode-thinking/raw/go-longcat-2.0.json
-        ("longcat-2.0", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-longcat-2.5-free.json (every
-        // level 200s, as on longcat-2.0 and longcat-2.5-preview-free).
-        (
-            "longcat-2.5-free",
-            OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
-        // research/opencode-thinking/raw/go-mimo-v2.5.json
-        ("mimo-v2.5", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-mimo-v2.5-pro.json: upstream
-        // enumerates none, low, medium, high (plus max, accepted).
-        ("mimo-v2.5-pro", OFF_LOW_MEDIUM_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-mimo-v2.6-flash.json
         ("mimo-v2.6-flash", OFF_LOW_MEDIUM_HIGH_MAX, None),
-        // research/opencode-thinking/raw/go-mimo-v2.6-pro.json
-        ("mimo-v2.6-pro", OFF_LOW_MEDIUM_HIGH_MAX, None),
+        // research/opencode-thinking/raw/go-mimo-v2.6-pro.json; no `off`,
+        // since `none` still returns reasoning
+        // (https://github.com/anomalyco/models.dev/issues/18411, fetched
+        // 2027-01-01, checked live on 2026-12-31).
+        ("mimo-v2.6-pro", LOW_MEDIUM_HIGH_MAX, None),
         // research/opencode-thinking/raw/go-minimax-m3.json
         ("minimax-m3", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-04): reasoning
-        // options for this unprobed id are low, medium, high, xhigh and max.
-        ("minimax-m4", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://platform.minimax.io/docs/guides/text-generation: effort
-        // accepts low, medium, high, xhigh and max (thinking cannot be
-        // disabled); models.dev names the same five for this id.
-        ("minimax-m3.1-flash", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-09): reasoning
-        // options are minimal, low, medium, high, xhigh and max.
-        (
-            "muse-ember-1.1-free",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
-        // research/opencode-thinking/raw/go-muse-spark-1.2-contributor.json:
-        // the route enumerates minimal through xhigh.
-        (
-            "muse-spark-1.2-contributor",
-            MINIMAL_LOW_MEDIUM_HIGH_XHIGH,
-            None,
-        ),
         // research/opencode-thinking/raw/go-qwen3.7-plus.json
         ("qwen3.7-plus", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-flash.json
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-06): reasoning
-        // options for this unprobed id are low, high and max.
-        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-02): this OpenCode
-        // Go entry has no reasoning options, so Fiber sends no level.
-        ("step-5", NO_LEVELS, None),
-        // https://platform.stepfun.ai/docs/en/guides/models/step-5-preview:
-        // reasoning effort supports low, medium and high; models.dev names
-        // the same three for this id.
-        ("step-5-preview", LOW_MEDIUM_HIGH, None),
     ],
 };
 
@@ -594,47 +517,16 @@ const OPENCODE_ZEN: Package = Package {
         // FreeTierError outside OpenCode
         // (research/opencode-thinking/raw/zen-big-pickle.json).
         "big-pickle",
-        // Endpoint is unavailable on Zen; the Go row cites the same-model
-        // Go probe (research/opencode-thinking/raw/zen-deepseek-v4-flash-vision-exp.json).
-        "deepseek-v4-flash-vision-exp",
-        // The route retired this model
-        // (research/opencode-thinking/raw/zen-exo-free.json).
-        "exo-free",
         // Model is unavailable on Go; FreeUsageLimitError on Zen
         // (research/opencode-thinking/raw/go-iceman-free.json and
         // raw/zen-iceman-free.json).
         "iceman-free",
-        // Endpoint is unavailable on Zen, unavailable on Go
-        // (research/opencode-thinking/raw/zen-kimi-k2.5.json and
-        // raw/go-kimi-k2.5.json).
-        "kimi-k2.5",
-        // Upstream reports these models unavailable
-        // (research/opencode-thinking/raw/zen-ling-3.0-flash-fin-free.json
-        // and raw/zen-ling-3.1-flash-free.json).
-        "ling-3.0-flash-fin-free",
-        "ling-3.1-flash-free",
-        // FreeTierError outside OpenCode; the Go row cites the same-model
-        // Go probe
-        // (research/opencode-thinking/raw/zen-longcat-2.5-preview-free.json).
-        "longcat-2.5-preview-free",
         // FreeTierError outside OpenCode
         // (research/opencode-thinking/raw/zen-mimo-v2.6-flash-free.json).
         "mimo-v2.6-flash-free",
         // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-muse-spark-1.3-contributor-free.json).
-        "muse-spark-1.3-contributor-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-nemotron-3-ultra-free.json
-        // and raw/zen-nemotron-3.5-lightning-free.json).
-        "nemotron-3-ultra-free",
+        // (research/opencode-thinking/raw/zen-nemotron-3.5-lightning-free.json).
         "nemotron-3.5-lightning-free",
-        // FreeTierError outside OpenCode
-        // (research/opencode-thinking/raw/zen-space-bunny-free.json).
-        "space-bunny-free",
-        // FreeTierError outside OpenCode; the Go row cites the same-model
-        // Go probe
-        // (research/opencode-thinking/raw/zen-step-5-preview-free.json).
-        "step-5-preview-free",
         // Unprobed: reasoning per models.dev, levels unknown.
         "gemini-4-neon",
         // Unprobed: reasoning per models.dev, levels unknown.
@@ -645,10 +537,6 @@ const OPENCODE_ZEN: Package = Package {
         "hy4-flash-free",
         // Unprobed: reasoning per models.dev, levels unknown.
         "kimi-k3.1-pro",
-        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
-        "seaglass-alpha-free",
-        // Free OpenCode models: served for OpenCode's own harness only, so Fiber doesn't list them (owner, #5103).
-        "tidepool-alpha-free",
     ],
     only: &[],
     protocol_overrides: &[],
@@ -663,6 +551,10 @@ const OPENCODE_ZEN: Package = Package {
     ],
     by_model: &[
         (
+            "deepseek-v4.1-flash",
+            r#"{"reviewer_history_cutting":true}"#,
+        ),
+        (
             "gpt-6.1-sol",
             r#"{"extra_body":{"include":["reasoning.encrypted_content","web_search_call.action.sources"]},"web_search":"web_search"}"#,
         ),
@@ -671,22 +563,8 @@ const OPENCODE_ZEN: Package = Package {
         // thinking (`docs/model-routing.md`, "Thinking").
         ("claude-haiku-4-5", GATEWAY_THINKING_BUDGET),
         ("claude-opus-4-5", GATEWAY_THINKING_BUDGET),
-        ("claude-sonnet-4-5", GATEWAY_THINKING_BUDGET),
     ],
     thinking: &[
-        // https://models.dev/api.json (fetched 2026-12-08): reasoning
-        // options for this unprobed id are low, medium, high, xhigh and max.
-        ("amazon-ergo-1.0", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/go-beam-free.json (low through
-        // max 200); Zen answers FreeUsageLimitError
-        // (research/opencode-thinking/raw/zen-beam-free.json); models.dev
-        // names the same five for this id.
-        ("beam-free", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://ngrok.com/changelog/ai-gateway-claude-fable-5-2: adaptive
-        // thinking is always on; effort sets low, medium, high, xhigh or
-        // max; models.dev names the same five for this id.
-        ("claude-fable-5-2", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        ("claude-sonnet-4-5", OFF_MINIMAL_LOW_MEDIUM_HIGH, None),
         // research/opencode-thinking/raw/zen-deepseek-v4-pro.json (every
         // level 200s).
         (
@@ -700,30 +578,19 @@ const OPENCODE_ZEN: Package = Package {
             OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
+        // `deepseek-v4.1-flash-ultra-fast` has no row: it takes `off`, low,
+        // high and max from models.dev (https://models.dev/api.json, fetched
+        // 2027-01-01: a toggle and those efforts). DeepSeek's docs
+        // (https://api-docs.deepseek.com/guides/thinking_mode, same date)
+        // say thinking can be disabled. This id is not probed.
         // https://docs.anyfast.ai/guides/model-api/deepseek/deepseek-v4-1-flash:
         // reasoning_effort takes none, low, high and max; models.dev names
         // effort values low, high and max for this id.
         ("deepseek-v4.1-flash-free", OFF_LOW_HIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-08): reasoning
-        // options for this unprobed id are low, high and max.
-        ("deepseek-v4.1-flash-ultra-fast", LOW_HIGH_MAX, None),
-        // https://docs.recursive.com/guides/coding-agents: leave reasoning
-        // effort out, since Flint always reasons, so Fiber sends no level.
-        ("flint-40b-free", NO_LEVELS, None),
         // https://models.dev/api.json (fetched 2026-12-28): no reasoning
         // options, so Fiber sends no level. A row, unlike other new free
         // models (owner, P-19598).
         ("flint-v1.1-free", NO_LEVELS, None),
-        // research/opencode-thinking/raw/zen-gemini-3-flash.json (every
-        // level but xhigh 200s; xhigh 400s as an invalid thinking level).
-        ("gemini-3-flash", OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX, None),
-        // research/opencode-thinking/raw/zen-gemini-3.1-pro.json (low,
-        // medium, high and max 200; off, minimal and xhigh 400).
-        ("gemini-3.1-pro", LOW_MEDIUM_HIGH_MAX, None),
-        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon:
-        // thinking levels LOW, MEDIUM (default) and HIGH; models.dev
-        // names the same three for this id.
-        ("gemini-4-argon", LOW_MEDIUM_HIGH, None),
         // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon:
         // thinking levels LOW, MEDIUM (default) and HIGH; models.dev
         // names the same three for this id.
@@ -731,78 +598,15 @@ const OPENCODE_ZEN: Package = Package {
         // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen:
         // thinking levels LOW, MEDIUM, HIGH (default) and XHIGH.
         ("gemini-4-hydrogen", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/zen-glm-5.json (minimal through
-        // max 200; off 400: a thinking-only model).
-        ("glm-5", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/zen-glm-5.1.json (minimal through
-        // max 200; off 400: a thinking-only model).
-        ("glm-5.1", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/zen-glm-5.2.json (minimal through
-        // max 200; off 400: a thinking-only model).
-        ("glm-5.2", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-glm-5.3.json (minimal through
         // max 200; off 400: a thinking-only model).
         ("glm-5.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-glm-5.3-flash.json
         ("glm-5.3-flash", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://docs.z.ai/guides/llm/glm-5.3: always reasons; effort
-        // takes low, high and max; models.dev names the same three for
-        // this id.
-        ("glm-5.3-flash-free", LOW_HIGH_MAX, None),
-        // Minimal through high; OpenAI keeps no row for this id, so Zen's
-        // own row carries it.
-        ("gpt-5", MINIMAL_LOW_MEDIUM_HIGH, None),
-        // research/opencode-thinking/raw/zen-gpt-5-codex.json: the route
-        // enumerates low, medium and high as the supported efforts.
-        ("gpt-5-codex", LOW_MEDIUM_HIGH, None),
-        // Minimal through high, as for `gpt-5`.
-        ("gpt-5-nano", MINIMAL_LOW_MEDIUM_HIGH, None),
-        // research/opencode-thinking/raw/zen-gpt-5.1-codex.json: the route
-        // enumerates low, medium and high as the supported efforts.
-        ("gpt-5.1-codex", LOW_MEDIUM_HIGH, None),
-        // research/opencode-thinking/raw/zen-gpt-5.1-codex-max.json: the
-        // route enumerates low, medium, high and xhigh.
-        ("gpt-5.1-codex-max", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/zen-gpt-5.1-codex-mini.json: the
-        // route enumerates low, medium and high.
-        ("gpt-5.1-codex-mini", LOW_MEDIUM_HIGH, None),
-        // research/opencode-thinking/raw/zen-gpt-5.2-codex.json: the route
-        // enumerates low, medium, high and xhigh.
-        ("gpt-5.2-codex", LOW_MEDIUM_HIGH_XHIGH, None),
-        // research/opencode-thinking/raw/zen-grok-build-0.1.json: every
-        // level 400s `reasoningEffort` unsupported, so the model takes no
-        // level and Fiber sends none.
-        ("grok-build-0.1", NO_LEVELS, None),
-        // https://docs.x.ai/developers/model-capabilities/text/reasoning:
-        // `reasoning.effort` takes low, medium and high on 4.5, plus xhigh
-        // on 4.6 and later; reasoning cannot be disabled, so no `off`.
-        ("grok-4.5", LOW_MEDIUM_HIGH, None),
-        ("grok-4.6", LOW_MEDIUM_HIGH_XHIGH, None),
-        ("grok-4.7", LOW_MEDIUM_HIGH_XHIGH, None),
-        // https://docs.nvidia.com/dynamo/dev/recipes/inkling: named levels
-        // none, minimal, low, medium, high and max (default high);
-        // models.dev names the same six for this id.
-        (
-            "inkling-2-small-free",
-            OFF_MINIMAL_LOW_MEDIUM_HIGH_MAX,
-            None,
-        ),
-        // research/opencode-thinking/raw/go-kimi-k2.6.json (every level
-        // 200s, including `off`); Zen answers `Endpoint is unavailable`
-        // (research/opencode-thinking/raw/zen-kimi-k2.6.json).
-        ("kimi-k2.6", OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://platform.moonshot.ai/docs/guide/use-reasoning-effort:
         // K3 configures reasoning effort with top-level `reasoning_effort`,
         // supporting low, high and max with a max default.
         ("kimi-k3", LOW_HIGH_MAX, None),
-        // research/opencode-thinking/raw/go-longcat-2.5-free.json (every
-        // level 200s); Zen answers FreeUsageLimitError
-        // (research/opencode-thinking/raw/zen-longcat-2.5-free.json).
-        (
-            "longcat-2.5-free",
-            OFF_MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
-            None,
-        ),
         // research/opencode-thinking/raw/zen-minimax-m2.5.json (every level
         // but minimal 200s).
         ("minimax-m2.5", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
@@ -812,18 +616,11 @@ const OPENCODE_ZEN: Package = Package {
         // research/opencode-thinking/raw/zen-minimax-m3.json (every level
         // but minimal 200s).
         ("minimax-m3", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://platform.minimax.io/docs/guides/text-generation: effort
-        // accepts low, medium, high, xhigh and max; models.dev names the
-        // same five for this free-tier id.
-        ("minimax-m3.1-flash-free", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // research/opencode-thinking/raw/zen-mistral-large-4.json (the
-        // `high` reply carries a thinking chunk) and
-        // https://docs.mistral.ai/capabilities/reasoning.
-        ("mistral-large-4", OFF_HIGH, None),
-        // research/opencode-thinking/raw/zen-muse-spark-1.2.json (minimal
-        // through xhigh 200; off and max are rejected with the supported
-        // set).
-        ("muse-spark-1.2", MINIMAL_LOW_MEDIUM_HIGH_XHIGH, None),
+        // https://docs.mistral.ai/capabilities/reasoning (fetched
+        // 2027-01-01): Mistral Large 4 takes low, medium and high;
+        // https://models.dev/api.json (same date) names the same three
+        // for this id, so it has no `off`.
+        ("mistral-large-4", LOW_MEDIUM_HIGH, None),
         // https://models.dev/api.json (fetched 2026-12-09): reasoning
         // options are minimal, low, medium, high, xhigh and max.
         (
@@ -831,8 +628,6 @@ const OPENCODE_ZEN: Package = Package {
             MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
             None,
         ),
-        // Same levels as the vendor muse package's row for this id.
-        ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer:
         // reasoning_effort takes none, low and high (default high).
         ("nemotron-3.5-super-vl-free", OFF_LOW_HIGH, None),
@@ -846,14 +641,6 @@ const OPENCODE_ZEN: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/zen-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-04): reasoning
-        // options for this unprobed id are low, high and max.
-        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
-        // https://models.dev/api.json (fetched 2026-12-05): reasoning
-        // options for this unprobed id are max.
-        ("tinsel-alpha-free", MAX_ONLY, None),
-        // Carries the inherited openai row over unchanged (#5098, RULING-5098-1).
-        ("gpt-5.3-codex-spark", LOW_MEDIUM_HIGH_XHIGH, None),
     ],
 };
 

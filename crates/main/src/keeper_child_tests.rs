@@ -1002,6 +1002,7 @@ fn keeper_start_output_and_exit_are_ordered_and_shutdown_does_not_take_a_log() {
             }
             FromKeeper::Exit { exit, .. } => {
                 assert_eq!(exit.code, Some(0));
+                assert!(!exit.stopped, "nothing stopped it");
                 break;
             }
             FromKeeper::Started { .. }
@@ -1370,6 +1371,7 @@ fn keeper_crashed_socket_stop_ends_the_job_and_exits() {
                     Some(signal_hook::consts::SIGTERM),
                     "stop signals first"
                 );
+                assert!(exit.stopped, "the ending names the stop");
                 break;
             }
             FromKeeper::Output { .. } | FromKeeper::Started { .. } => {}
@@ -1998,6 +2000,7 @@ fn keeper_prewound_reap_keeps_the_normal_completion() {
             signal: None,
             timed_out: false,
             output_cap: false,
+            stopped: false,
             output_write_failure: None,
         },
     );
@@ -2299,6 +2302,63 @@ fn takeover_appends_started_then_bound() {
         "the takeover appends keeper_started before keeper_bound: {:?}",
         lines.iter().map(|line| line.kind()).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn output_written_while_no_one_holds_the_log_reaches_the_job_file() {
+    // `docs/tools.md`, "The keeper": what a job writes between the session's
+    // death and the takeover is not lost.
+    let input = fakes::TempDir::new("keeper-held-output-input");
+    let gate = input.path().join("gate.fifo");
+    fakes::fifo(&gate);
+    let (paused, paused_rx) = ready_signal();
+    let (release, released) = mpsc::channel::<()>();
+    let released = std::sync::Mutex::new(released);
+    let hooks = super::Hooks {
+        before_open: Some(Box::new(move || {
+            paused();
+            Deadline::after(Duration::from_secs(10))
+                .recv_or_fail(&super::lock(&released), "the takeover's release");
+        })),
+        ..super::Hooks::default()
+    };
+    let (mut keeper, runtime) = serve_keeper_with(
+        "keeper-held-output",
+        SessionId("s_0123456789abcdef".into()),
+        fakes::clock::FakeClock::new(),
+        hooks,
+        None,
+    );
+    let shell = format!("read gate < '{}'; printf late", gate.display());
+    let _reaper = Reaper(start_shell(&keeper, "job", &shell));
+    adopt_call(&keeper, "job", "j_job");
+    crash(&mut keeper);
+    Deadline::after(Duration::from_secs(10)).recv_or_fail(&paused_rx, "the takeover to start");
+
+    std::fs::write(&gate, b"go\n").expect("release the job");
+    let process = Arc::clone(
+        super::lock(&runtime.processes)
+            .get("job")
+            .expect("the job's process"),
+    );
+    // The job ends only once its readers have taken all it wrote.
+    let (state, _) = process
+        .cv
+        .wait_timeout_while(
+            super::lock(&process.state),
+            Deadline::after(Duration::from_secs(10)).left(),
+            |state| !state.ended,
+        )
+        .expect("job state");
+    assert!(state.ended, "the job did not end");
+    drop(state);
+    release.send(()).expect("release the takeover");
+
+    Deadline::after(Duration::from_secs(10))
+        .recv_or_fail(&keeper.result, "keeper exit")
+        .expect("keeper exits cleanly");
+    let written = std::fs::read(keeper.home.path().join("job.out")).expect("job file");
+    assert_eq!(String::from_utf8_lossy(&written), "late");
 }
 
 #[test]

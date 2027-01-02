@@ -617,6 +617,7 @@ impl hub::Machine for Seam {
                 if let Some(selected) = models.selected {
                     drop(value.insert("selected".to_owned(), json!(selected)));
                 }
+                drop(value.insert("saved".to_owned(), json!(models.saved)));
                 Value::Object(value)
             }
             "blocking_hooks" => {

@@ -13,7 +13,7 @@ use crate::home::read;
 use crate::layout::global_config_file;
 
 use super::atomic::locked;
-use super::{checked, write_root};
+use super::{checked, parse_key, write_root};
 
 /// Sets each `Some` entry and removes each `None` entry of the object at
 /// `key` in Fiber home's `config.json`: one lock, one read, one write. An
@@ -60,7 +60,11 @@ pub fn update_global_entries(
         let _ = crate::path::remove(&mut root, &[key.to_owned()]);
     } else {
         crate::path::set(&mut root, &[key.to_owned()], Value::Object(table.clone()));
-        checked(key, Value::Object(table), &Source::Global(file.clone()))?;
+        checked(
+            &parse_key(key)?,
+            Value::Object(table),
+            &Source::Global(file.clone()),
+        )?;
     }
     write_root(&file, &root)?;
     Ok(())

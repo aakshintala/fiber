@@ -15,6 +15,10 @@ use crate::swapped::{Frame, Ink, List, Spot, compact};
 pub(crate) struct UsageFold {
     spend: Spend,
     turns: Vec<TurnId>,
+    /// The turn that takes a line naming none.
+    running: Option<TurnId>,
+    /// The last exit left its turn waiting, so a resume keeps it running.
+    suspended: bool,
     delegates: Vec<(SessionId, String)>,
     jobs: BTreeMap<JobId, String>,
 }
@@ -23,7 +27,25 @@ impl UsageFold {
     /// Keeps a turn once, in arrival order.
     pub(crate) fn turn_started(&mut self, turn: TurnId) {
         if !self.turns.contains(&turn) {
-            self.turns.push(turn);
+            self.turns.push(turn.clone());
+        }
+        self.running = Some(turn);
+    }
+
+    /// The running turn completed.
+    pub(crate) fn turn_completed(&mut self) {
+        self.running = None;
+    }
+
+    /// Notes whether the process exited with its turn suspended.
+    pub(crate) fn fiber_exited(&mut self, suspended: bool) {
+        self.suspended = suspended;
+    }
+
+    /// A resume cuts the running turn short, unless it was suspended.
+    pub(crate) fn fiber_started(&mut self, resumed: bool) {
+        if !std::mem::take(&mut self.suspended) && resumed {
+            self.running = None;
         }
     }
 
@@ -52,9 +74,12 @@ impl UsageFold {
         ));
     }
 
-    /// Keeps the first turn for a generation and its latest usage line.
+    /// Keeps the first turn for a generation and its latest usage line. A
+    /// line naming no turn, such as a delegate's, is in the running one, as
+    /// on that turn's ▣ line.
     pub(crate) fn recorded(&mut self, turn: Option<TurnId>, line: UsageRecorded) {
-        self.spend.record(turn, line);
+        self.spend
+            .record(turn.or_else(|| self.running.clone()), line);
     }
 }
 
@@ -62,6 +87,28 @@ impl UsageFold {
 /// session summary is first, and the budget is last (`docs/tui.md`,
 /// "Swapped views").
 pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame {
+    let (mut frame, natural) = table(fold, budget, list, LabelFit::Natural);
+    let (narrow, _) = table(fold, budget, list, LabelFit::Narrow);
+    // A body too narrow for the natural tables draws the narrow ones:
+    // their label column gives way, so the numbers stay on screen.
+    frame.narrow = Some(crate::swapped::NarrowRows {
+        below: u16::try_from(natural.saturating_add(crate::swapped::GUTTER)).unwrap_or(u16::MAX),
+        rows: narrow.rows,
+    });
+    frame
+}
+
+/// Which label width a table is laid at.
+#[derive(Clone, Copy)]
+enum LabelFit {
+    /// The longest label, up to `MAX_LABEL_WIDTH`.
+    Natural,
+    /// The width left after the numbers in a 60-column table.
+    Narrow,
+}
+
+/// The frame's tables at `fit`, and the table's natural width.
+fn table(fold: &UsageFold, budget: Option<f64>, list: List, fit: LabelFit) -> (Frame, usize) {
     let calls: Vec<&UsageRecorded> = fold.spend.iter().map(|(_, line)| line).collect();
     let session = entry("session total", &calls);
     let columns = Columns::from_calls(&calls);
@@ -124,7 +171,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
     all_entries.extend(turn_rows.iter());
     all_entries.extend(model_rows.iter());
     all_entries.extend(delegate_rows.iter());
-    let widths = Widths::new(&columns, &all_entries);
+    let widths = Widths::new(&columns, &all_entries, fit);
 
     let mut rows = vec![draw_entry(
         &session,
@@ -196,15 +243,19 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         list.gutter_surface().blur()
     };
 
-    Frame {
-        footer_action: true,
-        title: "Usage".to_owned(),
-        command: "/usage".to_owned(),
-        rows,
-        list,
-        footer: "↑↓/PgUp/PgDn move · Enter go to turn · Esc close".to_owned(),
-        ..Frame::new()
-    }
+    let width = widths.line_width(&columns);
+    (
+        Frame {
+            footer_action: true,
+            title: "Usage".to_owned(),
+            command: "/usage".to_owned(),
+            rows,
+            list,
+            footer: "↑↓/PgUp/PgDn move · Enter go to turn · Esc close".to_owned(),
+            ..Frame::new()
+        },
+        width,
+    )
 }
 
 pub(crate) fn displayed_turn_number(label: &str) -> Option<usize> {
@@ -212,6 +263,14 @@ pub(crate) fn displayed_turn_number(label: &str) -> Option<usize> {
 }
 
 const MAX_LABEL_WIDTH: usize = 24;
+/// The table's width on a 60-column screen: the screen less the swapped
+/// frame's inset and the list gutter each row's text starts after. The
+/// narrow layout's label column gives way to the numbers, never the
+/// reverse, so the numbers stay on screen wherever they fit this width.
+const TABLE_WIDTH: usize = 60 - crate::swapped::FRAME_INSET - crate::swapped::GUTTER;
+/// The label column never narrows below the session total's label, so
+/// that row is always named.
+const MIN_LABEL_WIDTH: usize = "session total".len();
 const UNKNOWN_SUFFIX: &str = " + unknown";
 
 type Cell = (String, Option<Spot>, Ink);
@@ -274,8 +333,8 @@ struct Widths {
 }
 
 impl Widths {
-    fn new(columns: &Columns, entries: &[&Entry<'_>]) -> Self {
-        let label = entries
+    fn new(columns: &Columns, entries: &[&Entry<'_>], fit: LabelFit) -> Self {
+        let natural = entries
             .iter()
             .map(|entry| format::width(&format::cut(&entry.label, MAX_LABEL_WIDTH)))
             .chain(std::iter::once(format::width("session total")))
@@ -317,10 +376,10 @@ impl Widths {
                 .max()
                 .unwrap_or_default()
         };
-        Self {
-            label,
-            input: count_width(columns.input, "input", |usage| usage.tokens.input),
-            output: count_width(columns.output, "output", |usage| usage.tokens.output),
+        let mut widths = Self {
+            label: 0,
+            input: count_width(columns.input, "in", |usage| usage.tokens.input),
+            output: count_width(columns.output, "out", |usage| usage.tokens.output),
             cache_read: count_width(columns.cache_read, "cache read", |usage| {
                 usage.tokens.cache_read
             }),
@@ -333,7 +392,15 @@ impl Widths {
             }),
             billed: cost_width(columns.billed, "billed", true),
             subscription: cost_width(columns.subscription, "subscription", false),
-        }
+        };
+        widths.label = match fit {
+            LabelFit::Natural => natural,
+            LabelFit::Narrow => {
+                let numbers = widths.line_width(columns);
+                natural.min(TABLE_WIDTH.saturating_sub(numbers).max(MIN_LABEL_WIDTH))
+            }
+        };
+        widths
     }
 
     fn line_width(&self, columns: &Columns) -> usize {
@@ -483,8 +550,8 @@ fn header_row(columns: &Columns, widths: &Widths) -> Vec<Cell> {
         _ => ("billed", "subscription"),
     };
     for (enabled, label, width) in [
-        (columns.input, "input", widths.input),
-        (columns.output, "output", widths.output),
+        (columns.input, "in", widths.input),
+        (columns.output, "out", widths.output),
         (columns.cache_read, "cache read", widths.cache_read),
         (columns.cache_write, "cache write", widths.cache_write),
         (columns.billed, billed_label, widths.billed),

@@ -50,7 +50,16 @@ A repository's `.fiber/config.json` sets `"model":
 Databricks model, unless the person's `projects/<key>/config.json` sets
 another, or they pass `-c model=...` for one run.
 
-Objects merge key by key, so a layer changes only the keys it names. Any other
+`fiber config set` cannot unset a key: `null` removes only `hub.port`, and is
+refused for every other key whose type has no null, such as `compaction.tokens`.
+To unset `model`, `tui.theme`, `compaction.tokens` or a `roles."<name>"` entry,
+delete its key from the file of the layer that sets it (`config.json`,
+`.fiber/config.json` or `projects/<key>/config.json`). The layers below it then
+decide, and with none setting it, the built-in default applies.
+
+Objects merge key by key, so a layer changes only the keys it names, though a
+file that names a role's `credential` must name its `model` too (`roles."<name>"`
+under "Keys"). Any other
 value, a list included, replaces the one below it. Each entry under a provider's
 `credentials` replaces the one below it as a whole: it does not merge key by key.
 Two values do not replace. `reviewer.context`: the reviewer reads the global
@@ -140,7 +149,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `model_lists.refresh_after` | `"24h"` | no | How old a provider's cached model list must be before Fiber refreshes it in the background, as a duration such as `"7d"`. The model picker's refresh button ignores it (`docs/model-routing.md`, "Model discovery"). |
 | `model_lists.models_dev` | `true` | no | Whether Fiber fetches models.dev's catalog to fill in model details, under the same age rule as `model_lists.refresh_after`; `false` keeps the details Fiber shipped with (`docs/model-routing.md`, "Which models exist, and what Fiber knows about them"). |
 | `scoped_models` | none | yes | A list of model references the model picker shows; none means every installed model (`docs/tui.md`, "Swapped views"). |
-| `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
+| `roles."<name>"` | none | yes | A delegate's model reference, such as `"fiber:openai/gpt-5.6:xhigh"`, or an object with `model`, the reference, and `credential`, the credential label the delegate uses (`docs/delegates.md`). The object needs `model` in the same file as `credential`: a `model` set in another layer does not count, so `fiber config set` refuses the `credential`, and a file written that way by hand is `config_invalid`. A repository's role cannot name a credential: its `credential` is ignored with a `notice`. |
 | `hub.port` | none | no | The port of `127.0.0.1` an installed hub listens on, as well as its local socket; unset, it listens on its local socket only. `fiber hub install --port` writes it, `fiber config set hub.port null` removes it, and `fiber hub uninstall` clears it (`docs/invocation.md`, "The hub"). |
 | `hub.allowed_origins` | `[]` | no | The web page origins, such as `"https://fiber.example.ts.net"`, whose websockets the hub accepts (`docs/invocation.md`, "Remote clients"). |
 | `hub.idle_exit_ms` | 1800000 (30 minutes) | no | How long a hub a client started stays running with no client connected, the same default as `session.idle_exit_ms`; an installed hub never exits for being idle (`docs/invocation.md`, "The hub"). |
@@ -154,7 +163,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `reviewer.block_limits.consecutive` | 3 | no | Consecutive blocks before a person is asked. |
 | `reviewer.block_limits.session` | 20 | no | Blocks in a session before a person is asked; 0 is no limit, and only `reviewer.block_limits.consecutive` then sends a block to a person (`docs/permissions.md`, "What happens on a block"). |
 | `compaction.enabled` | true | yes | Whether automatic compaction runs (`docs/compaction.md`). |
-| `compaction.tokens` | 400000 | yes | The token trigger. |
+| `compaction.tokens` | 400000 | yes | The token trigger, a whole number above 0, here and per model; `compaction.enabled` turns automatic compaction off. |
 | `compaction.window_fraction` | 0.7 | yes | The trigger as a fraction of the model's context window; it must be a number in (0, 1]. |
 | `compaction.nudge` | true | yes | Whether the nudge is given. |
 | `cache.lifetime` | `"1h"` | yes | The prompt-cache lifetime, `"5m"` or `"1h"` (`docs/prompt-cache.md`). |
@@ -177,7 +186,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `sandbox.deny_read` | `[]` | no | Extra paths a confined call may not read, such as `["~/extra-secret"]`, as a list of strings. Person-only, like every `sandbox.*` key. Existing resolved credential paths merge into the same deny set. |
 | `diagnostics.level` | `"info"` | no | How much the diagnostic logs record: `"info"` or `"debug"` (`docs/state.md`, "What each part holds", says what each level writes). Only Fiber home's `config.json` sets it; a project's file or `-c` is ignored with a `notice`. A process reads it when it starts. Timing `startup.config` starts from one monotonic read taken before the configuration is read; at `"info"` that read is the only extra cost. |
 | `budget.usd` | none | no | The most a session may spend, in US dollars billed per token, its delegates included; unset means no limit (`docs/loop.md`, "Spending budget"). |
-| `quota.notice_at` | 80 | yes | The percent used of a quota window at which the model gets a notice (`docs/tools.md`, "Provider quota"). |
+| `quota.notice_at` | 80 | yes | The percent used of a quota window at which the model gets a notice, a number from 0 to 100 (`docs/tools.md`, "Provider quota"). |
 | `mcp.servers."<name>"` | none | yes, with approval | An MCP server ("MCP servers"). |
 | `repository_extensions` | none | yes, with approval | The extension packages the repository ships: a list of objects with `path`, inside the repository, and `required`, default false (`docs/extensions.md`, "Code a repository ships"). Set anywhere but the repository's file, it is ignored with a `notice`. |
 | `extensions."<name>".enabled` | true | no | Whether an installed extension's non-provider parts load; `false` globally and `true` in a project's file scopes those parts to that project (`docs/extensions.md`, "Code a repository ships"). Provider data and discovery ignore this key: credential presence is their switch. In a mixed package, `false` still suppresses init, commands and hooks. |
@@ -188,6 +197,7 @@ notice; use Fiber home's `projects/<key>/config.json` for a per-project value.
 | `hooks.order."<hook point>"` | none | no | Extension names in the order their hooks run at that point (`docs/extensions.md`, "When several hooks share a point"). |
 | `providers."<name>".credential` | `default`; `fiber login` writes the first label it stores | no | The credential label a new session uses (`docs/model-routing.md`, "Which credential a session uses"). Logging out the selected label clears this key in the global file, not the project file; if other labels remain, use `/credential` to select one. |
 | `providers."<name>".credentials."<label>"` | none | no | Where that label's key comes from, when it is not stored in Fiber home ("Secrets"). |
+| `instructions.global` | true | no | Whether the `AGENTS.md` at the top of Fiber home is sent to the model (`docs/system-prompt.md`, "Instruction files"). The person's global and project files and `-c` set it; a repository's value is ignored with a notice. Read once, when the session's process starts, so `reload` does not apply a change. |
 | `providers.databricks.request_tags` | none | no | An object of string values merged into the `Databricks-Ai-Gateway-Request-Tags` header of the session's Databricks model calls, such as `{"run": "r1"}` ("A provider's data"). The person's global and project files and `-c` set it; a repository's value is ignored with a notice. |
 | `providers."<name>".reviewer_model` | the package's `reviewer_model` | no | The provider's saved reviewer pick, written by `fiber login` ("Secrets"). A reviewed call uses it after `reviewer.model` and before the package default; the stored ID is local and gains the provider's prefix once. A default equal to the session's model is skipped (`docs/permissions.md`, "How it runs"). |
 | `tui.panel.cards` | `["session", "changed_files", "delegates", "jobs", "quota"]` | no | The cards the terminal's panel shows, in order; an extension widget is listed as `"<extension>/<widget>"`, and a widget the list does not name shows after the listed cards (`docs/tui.md`, "The panel"); a `"-<extension>/<widget>"` entry hides that widget even when it is installed. The input box's status line, shown while the panel is not, follows the same order. |
@@ -335,6 +345,10 @@ rotated. A name that is neither a provider nor a secret an installed extension
 declares is refused, so a mistyped name is caught rather than stored where
 nothing reads it.
 
+No command deletes an extension's secret: `fiber logout` deletes provider
+credentials only. To delete one, remove its file `credentials/<name>` from Fiber
+home.
+
 This is one namespace, not a wall between extensions. An extension runs with
 the account's full rights and could read `credentials/` with `host.fs` anyway
 (`docs/extensions.md`, "Lua extensions"). The credential deny protects the
@@ -430,7 +444,7 @@ when (`docs/tui.md`, "Swapped views"):
 - `hub.port`, `hub.allowed_origins` and `hub.idle_exit_ms` when the hub starts again
 - `hub.default` and `hubs.*` at a client's next connection: the next `fiber` command, or the terminal's next start
 - `diagnostics.level` when each Fiber process starts again
-- `model`, `thinking`, `models."<provider/model>".thinking`, `providers."<name>".credential`, `providers."<name>".credentials` and `providers.databricks.request_tags` for sessions started after the write: a running session changes model, thinking level or credential only through a switch (`docs/model-routing.md`), never on `reload`
+- `model`, `thinking`, `models."<provider/model>".thinking`, `providers."<name>".credential`, `providers."<name>".credentials` and `providers.databricks.request_tags` and `instructions.global` for sessions started after the write: a running session changes model, thinking level or credential only through a switch (`docs/model-routing.md`), never on `reload`
 - `skills.disabled` at the next turn start
 - every other key on `/reload`, with the one prompt-cache miss it costs
 
@@ -500,7 +514,10 @@ access"). Keys are written sorted with a 2-space indent, so a hand-chosen key
 order is lost on the first write.
 
 `fiber config get <key>` prints the effective value and the layer or flag it
-came from. It takes no `-c`, so it never prints a run's override. The `fiber config set` command never touches the network. It checks
+came from. It takes no `-c`, so it never prints a run's override. For an
+object merged across layers, the source named is the highest layer holding any
+part of it; a key none of the layers set reads from the built-in default, which
+the line does not name. The `fiber config set` command never touches the network. It checks
 the value's type and any stated range for its key. `fiber config set --repo`
 refuses a key a repository may not set ("What a repository may set"), before
 it writes anything. It refuses `keys."<action>"` for an action id that is not
@@ -716,6 +733,7 @@ declares") lists:
   | `cache_key_header` | string | `openai-responses`, `openai-completions`, `anthropic-messages`, `google-generative-ai` | a header that carries the cache key, such as OpenCode's `x-opencode-session` |
   | `thinking_budget` | boolean | `anthropic-messages` | the thinking level goes in `thinking: {type: "enabled", budget_tokens}` (`docs/model-routing.md`, "Thinking"); absent, it goes in `thinking: {type: "adaptive"}` and `output_config: {effort}` |
   | `thinking_display` | boolean | `anthropic-messages` | when true, adaptive requests with thinking enabled send `thinking.display: "summarized"`; absent or false, no display field is sent. Budget-form requests ignore it. The `anthropic` and `bedrock` packages opt in adaptive Claude rows, and API-listed Anthropic models without a static row get it |
+  | `reasoning_summary` | boolean | `openai-responses` | when true, a request with thinking on sends `reasoning.summary: "auto"` beside the effort; with level `off`, or absent or false, no summary is asked for. The `openai` and `codex` packages opt in their listed rows, and `codex`'s live list opts in every model. Other routes do not opt in |
   | `bearer` | boolean | `anthropic-messages` | the key goes in `authorization: Bearer`; absent, it goes in `x-api-key` |
   | `bedrock_invoke` | boolean | `anthropic-messages` | the model is Claude on AWS Bedrock's Invoke API: the request goes to `<base_url>/model/<id>/invoke-with-response-stream` with `anthropic_version` in the body and no `model` or `stream`, the key goes in `authorization: Bearer`, and the reply is read in AWS event-stream framing (`docs/model-routing.md`, "Bedrock Invoke wire facts") |
   | `vertex_raw_predict` | boolean | `anthropic-messages` | the model is Claude on Google Vertex: the request goes to `<base_url>/models/<id>:streamRawPredict` with `anthropic_version` in the body and no `model`, and an error body that is a list of one object is read as that object (`docs/model-routing.md`, "Google Vertex wire facts") |

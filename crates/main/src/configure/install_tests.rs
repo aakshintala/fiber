@@ -76,7 +76,7 @@ fn origin(repo: &std::path::Path) -> Arc<extensions::Origin> {
 fn summary() -> Vec<String> {
     vec![
         format!("Install {NAME} from {NAME}"),
-        "Version v0.1.0".into(),
+        "Version 0.1.0".into(),
         "Provider openai: https://example.com".into(),
     ]
 }

@@ -106,6 +106,9 @@ pub(crate) struct State {
     time_zone: jiff::tz::TimeZone,
     /// Canonical Fiber home: its directory holds only `AGENTS.md`.
     home: PathBuf,
+    /// Whether the home directory's `AGENTS.md` is left out
+    /// (`instructions.global`).
+    omit_global: bool,
     /// The content the model last had per path, updated as instruction
     /// lines render, live and in `rebuild`.
     pub(crate) had: BTreeMap<String, String>,
@@ -145,6 +148,7 @@ impl State {
             date: String::new(),
             time_zone: jiff::tz::TimeZone::UTC,
             home,
+            omit_global: false,
             had: BTreeMap::new(),
             sections: Vec::new(),
             queued: Vec::new(),
@@ -165,6 +169,7 @@ impl State {
         let workspace = opening::canonical(workspace);
         let (chain, _) = opening::repo_chain(&workspace);
         let mut state = Self::empty(&prompt.home);
+        state.omit_global = !prompt.global_instructions;
         state.dirs.extend(chain.iter().cloned());
         state.top_level.extend(chain);
         // The folders the opening lists: tracked, never walked. Their
@@ -210,6 +215,7 @@ impl State {
         let workspace = opening::canonical(workspace);
         let (chain, _) = opening::repo_chain(&workspace);
         let mut state = Self::empty(&prompt.home);
+        state.omit_global = !prompt.global_instructions;
         state.dirs.extend(chain.iter().cloned());
         state.top_level.extend(chain);
         // Today's manifest only: a path the log's opening message sent
@@ -533,7 +539,7 @@ impl State {
             // The global file is `<home>/AGENTS.md` only: absent reads
             // as gone, unreadable reads as a notice, through the same
             // arms below.
-            Some(dir.join("AGENTS.md"))
+            (!self.omit_global).then(|| dir.join("AGENTS.md"))
         } else {
             opening::candidate(dir)
         };

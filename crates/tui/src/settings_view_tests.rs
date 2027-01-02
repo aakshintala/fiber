@@ -1348,7 +1348,7 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |  About compaction.tokens.
 |  compaction.tokens · using the default · changing compaction.tokens needs a r
-|↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close
 "#,
     );
@@ -3123,7 +3123,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     let numeric = at(&fake, "tui.rail.width");
     assert_eq!(
         footer_line(&numeric, 140),
-        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
     );
 
     let mut search = open(&fake);
@@ -3140,7 +3140,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     one(&mut search, &fake, Key::Esc);
     assert_eq!(
         footer_line(&search, 140),
-        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
     );
 
     let field_fake = editor_fake();
@@ -4601,6 +4601,14 @@ fn applies_by_key() {
 fn a_credential_write_applies_to_new_sessions() {
     assert_eq!(
         applies_text("providers.openai.credential", None),
+        "Applies to new sessions."
+    );
+}
+
+#[test]
+fn a_global_instructions_write_applies_to_new_sessions() {
+    assert_eq!(
+        applies_text("instructions.global", Some(180_000)),
         "Applies to new sessions."
     );
 }
@@ -7019,4 +7027,14 @@ fn session_block_limit_no_limit_is_a_written_zero_the_list_wraps_to() {
         [w(Layer::Project, "reviewer.block_limits.session", "0")]
     );
     assert!(resets(&fake).is_empty());
+}
+
+/// ←→ only change the tab, so the footer says so on a number row too
+/// (`docs/tui.md`, `/settings`, "Footer").
+#[test]
+fn a_number_rows_footer_names_the_arrows_as_tab() {
+    let fake = Fake::new(rows());
+    let settings = at(&fake, "compaction.tokens");
+    let footer = footer_line(&settings, 140);
+    assert!(footer.contains("←→ tab"), "{footer}");
 }

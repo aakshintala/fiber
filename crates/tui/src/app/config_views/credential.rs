@@ -213,6 +213,7 @@ impl Picker {
             field: None,
             footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close"
                 .to_owned(),
+            narrow: None,
         }
     }
 }

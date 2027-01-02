@@ -198,6 +198,8 @@ struct Choices {
     /// The preselected model ID: the saved pick or package default, kept
     /// even when the list does not name it.
     selected: Option<String>,
+    /// Whether `selected` is the saved pick, which alone is marked.
+    saved: bool,
     /// Discovery notices, shown under the list.
     notices: Vec<String>,
 }
@@ -215,13 +217,15 @@ impl Choices {
             models: choices.models,
             cursor,
             selected: choices.selected,
+            saved: choices.saved,
             notices: choices.notices,
         }
     }
 
-    /// Whether `id` is the preselected row.
+    /// Whether `id` is the preselected row and that pick was saved. The
+    /// package default is preselected too, but is not marked.
     fn is_saved(&self, id: &str) -> bool {
-        self.selected.as_deref().is_some_and(|saved| saved == id)
+        self.saved && self.selected.as_deref().is_some_and(|saved| saved == id)
     }
 
     /// Whether the preselection names no listed row.
@@ -1594,9 +1598,12 @@ fn choice_rows(
     // nothing draws either way, so the reserve needs no budget check.
     let reserve = usize::from(!choices.models.is_empty());
     let stale_cap = budget.saturating_sub(reserve);
-    if let Some(saved) = choices.selected.as_deref().filter(|_| choices.is_stale()) {
+    if let Some(kept) = choices.selected.as_deref().filter(|_| choices.is_stale()) {
+        // Only a saved pick reads "Saved"; a package default reads "Default",
+        // as the CLI prompt does.
+        let kind = if choices.saved { "Saved" } else { "Default" };
         for pair in wrapped_rows(
-            &format!("Saved reviewer `{saved}` is not listed; Enter keeps it."),
+            &format!("{kind} reviewer `{kept}` is not listed; Enter keeps it."),
             inner,
             dim,
         ) {

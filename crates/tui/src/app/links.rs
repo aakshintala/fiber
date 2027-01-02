@@ -7,9 +7,14 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 
+use contract::CommandId;
+use contract::commands::hub::{Directories, HubCommand};
 use ratatui::layout::Rect;
 
+use super::answer::Answer;
+use super::outbox::hub_line;
 use super::{App, Effect};
 use crate::mouse::TargetId;
 
@@ -23,6 +28,27 @@ pub(crate) struct VisibleLink {
     pub(crate) id: TargetId,
     pub(crate) rects: Vec<Rect>,
     pub(crate) url: String,
+}
+
+/// The absolute path the opener gets for `path`, symbolic links resolved:
+/// a regular file of an openable type, or why not. It starts with `/`, so
+/// the opener never reads it as an option.
+fn openable(path: &Path) -> Result<String, String> {
+    if !path.is_absolute() {
+        return Err("no workspace or home directory to find it in".to_owned());
+    }
+    let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+    let meta = resolved.metadata().map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    if !crate::opener::document(&resolved) {
+        return Err("not a type that opens".to_owned());
+    }
+    resolved
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "its name is not UTF-8".to_owned())
 }
 
 /// The hash of the destination drawn, so a stale frame never opens
@@ -652,7 +678,10 @@ impl App {
             return Effect::None;
         };
         if !crate::opener::valid(&link.url) {
-            return Effect::None;
+            return match crate::opener::file_path(&link.url) {
+                Some(path) => self.follow_file(&path),
+                None => Effect::None,
+            };
         }
         if self.opener {
             Effect::OpenLink(link.url)
@@ -662,12 +691,130 @@ impl App {
         }
     }
 
-    /// A focused link's URL, for `y` (`docs/tui.md`, "Links").
-    pub(in crate::app) fn link_text(&self, id: TargetId) -> Option<String> {
-        self.visible_links(self.conversation_area())
+    /// A click on a link to the file `path` names: opens the file it
+    /// resolves to, or says why not and copies the path. With no opener, or
+    /// on a remote hub, whose paths are not this machine's, only copies
+    /// (`docs/tui.md`, "Links").
+    fn follow_file(&mut self, path: &str) -> Effect {
+        let Some(full) = self.full_path(path) else {
+            self.home_unknown(path);
+            return Effect::None;
+        };
+        if !self.opener || self.on_remote_hub() {
+            self.copied = true;
+            return Effect::Copy(full);
+        }
+        match openable(Path::new(&full)) {
+            Ok(resolved) => Effect::OpenLink(resolved),
+            Err(why) => {
+                self.notices.file_refused(&full, &why);
+                self.chrome.invalidate_placement();
+                Effect::Copy(full)
+            }
+        }
+    }
+
+    /// Says that `path` is under a hub home this terminal does not know.
+    fn home_unknown(&mut self, path: &str) {
+        self.notices.home_unknown(path);
+        self.chrome.invalidate_placement();
+    }
+
+    /// On a remote hub, learns the hub's home from a `directories` listing
+    /// of `~/`, which answers with the path it expanded to. The home picker's
+    /// listing among `sent` serves; without one, returns the line asking.
+    pub(super) fn ask_remote_home(&mut self, sent: &[String]) -> Option<String> {
+        if !std::mem::take(&mut self.remote_home_owed) {
+            return None;
+        }
+        let listing = sent.iter().find_map(|line| {
+            let line: serde_json::Value = serde_json::from_str(line).ok()?;
+            let field = |pointer| line.pointer(pointer).and_then(serde_json::Value::as_str);
+            (field("/command") == Some("directories") && field("/args/path") == Some("~/"))
+                .then(|| field("/id").map(str::to_owned))?
+        });
+        if let Some(id) = listing {
+            self.remote_home_ask = Some(CommandId(id));
+            return None;
+        }
+        let id = CommandId(support::mint("c_"));
+        let line = hub_line(
+            &id,
+            HubCommand::Directories(Directories { path: "~/".into() }),
+        );
+        self.outbox.note_hub_sent(&id, &line);
+        self.remote_home_ask = Some(id);
+        Some(line)
+    }
+
+    /// Keeps the home that the answer to the `~/` listing names.
+    pub(super) fn note_remote_home(&mut self, answer: &Answer<'_>) {
+        if self.remote_home_ask.as_ref().map(|id| id.0.as_str()) != Some(answer.id) {
+            return;
+        }
+        self.remote_home_ask = None;
+        if answer.accepted {
+            self.remote_home = answer
+                .payload
+                .get("result")
+                .and_then(|result| result.get("path"))
+                .and_then(serde_json::Value::as_str)
+                .map(PathBuf::from);
+        }
+    }
+
+    /// `path` made absolute: `~/` from the home directory of the machine
+    /// the session runs on, a relative path from the workspace of the session
+    /// on screen. None for `~/` on a remote hub that has not said its home.
+    fn full_path(&self, path: &str) -> Option<String> {
+        let full = if let Some(rest) = path.strip_prefix("~/") {
+            if self.on_remote_hub() && self.remote_home.is_none() {
+                return None;
+            }
+            if self.on_remote_hub() {
+                self.remote_home.as_ref()
+            } else {
+                self.home_path.as_ref()
+            }
+            .map(|home| home.join(rest))
+        } else {
+            self.panel_state
+                .workspace()
+                .map(PathBuf::from)
+                .or_else(|| self.workspace())
+                .map(|workspace| workspace.join(path))
+        };
+        Some(
+            full.and_then(|full| full.into_os_string().into_string().ok())
+                .unwrap_or_else(|| path.to_owned()),
+        )
+    }
+
+    /// Whether the session on screen runs on a remote hub's machine.
+    pub(super) fn on_remote_hub(&self) -> bool {
+        matches!(
+            self.home.launch.location,
+            crate::home::LaunchLocation::Remote { .. }
+        )
+    }
+
+    /// A focused link's URL, or a file link's path, for `y`
+    /// (`docs/tui.md`, "Links").
+    pub(in crate::app) fn link_text(&mut self, id: TargetId) -> Option<String> {
+        let link = self
+            .visible_links(self.conversation_area())
             .into_iter()
-            .find(|link| link.id == id)
-            .map(|link| link.url)
+            .find(|link| link.id == id)?;
+        match crate::opener::file_path(&link.url) {
+            Some(path) if !crate::opener::valid(&link.url) => {
+                let full = self.full_path(&path);
+                if full.is_none() {
+                    self.home_unknown(&path);
+                }
+                full
+            }
+            _ => Some(link.url),
+        }
     }
 
     /// Whether a link opener is on `PATH`.

@@ -349,6 +349,7 @@ impl Fake {
             reviewer_answer: Mutex::new(Ok(ReviewerModels {
                 models: Vec::new(),
                 selected: None,
+                saved: false,
                 notices: Vec::new(),
             })),
             reviewer_saves: Mutex::new(Vec::new()),

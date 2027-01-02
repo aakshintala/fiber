@@ -6,7 +6,8 @@ use extensions::QuotaEntry;
 use super::loader::{Store, info};
 
 impl Store {
-    /// The fetch path: one fetch per label whose key read succeeded,
+    /// The fetch path: labels added since the loader ran are loaded, then
+    /// one fetch per label whose key read succeeded,
     /// whatever the cache's age, answering once every fetch it started
     /// has ended (`docs/invocation.md`, "What each command does",
     /// `quota`). A label whose fetch failed or timed out answers
@@ -14,20 +15,19 @@ impl Store {
     /// lock is held across a fetch or a wait: labels are cloned under the
     /// lock like the cached path clones them.
     pub(super) fn answer_fetch(self: &Arc<Self>) -> (Vec<QuotaInfo>, f64) {
-        let (checked, labels, failed, _) = self.snapshot_starting(Self::spawn_loader);
-        let (labels, mut quota) = match checked {
-            true => (labels, failed),
-            // A cold cache: wait for the loader's label list instead of
-            // answering the partial snapshot as complete.
-            false => match self.wait_loaded() {
-                Some((labels, failed)) => (labels, failed),
-                // The budget expired or the session shut down with the
-                // loader still unchecked: no label resolved, so every
-                // startup label answers `unreachable` through the failure
-                // mapper, never partial and never empty as complete.
-                None => return self.with_threshold(self.startup_unreachable()),
-            },
-        };
+        let (checked, ..) = self.snapshot_starting(Self::spawn_loader);
+        // A cold cache: wait for the loader's label list instead of
+        // answering the partial snapshot as complete.
+        if !checked && !self.wait_loaded() {
+            // The budget expired or the session shut down with the
+            // loader still unchecked: no label resolved, so every label
+            // the loader found with a key answers `unreachable` from its
+            // startup snapshot, never partial and never empty as
+            // complete. The request path reads no disk here.
+            return self.with_threshold(self.startup_unreachable());
+        }
+        self.load_added();
+        let (_, labels, mut quota, _) = self.snapshot_starting(Self::spawn_loader);
         // Every flight starts before any wait: the flights share one
         // deadline, so the sequential waits still end ~8 s after the
         // fetches start instead of staggering a fresh 8 s per label.

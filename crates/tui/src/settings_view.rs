@@ -319,7 +319,8 @@ pub(crate) enum Applies {
     HubStart,
     /// When each Fiber process starts again.
     ProcessStart,
-    /// Route settings apply only to sessions started after the write.
+    /// Route settings and `instructions.global` apply only to sessions
+    /// started after the write.
     NewSessions,
     /// At the next turn start.
     NextTurn,
@@ -341,6 +342,7 @@ pub(crate) fn applies(key: &str) -> Applies {
         Applies::ProcessStart
     } else if key == "model"
         || key == "thinking"
+        || key == "instructions.global"
         || matches!(
             key.split('.').collect::<Vec<_>>().as_slice(),
             ["models", _, .., "thinking"]
@@ -2463,6 +2465,7 @@ impl Settings {
                 draft: None,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3008,6 +3011,7 @@ impl Settings {
                 split_body: None,
                 title_accessory: None,
                 chrome: None,
+                narrow: None,
             },
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
         }
@@ -3077,6 +3081,7 @@ impl Settings {
                 draft,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3114,18 +3119,9 @@ impl Settings {
                 ),
             ])
         } else {
-            let horizontal = if self.selected().is_some_and(|row| {
-                number_slider(&row.key).is_some()
-                    || number_list(&row.key).is_some()
-                    || text_list(&row.key).is_some()
-            }) {
-                "value"
-            } else {
-                "tab"
-            };
             footer(&[
                 ("↑↓/PgUp/PgDn", " move · "),
-                ("←→", &format!(" {horizontal} · ")),
+                ("←→", " tab · "),
                 ("/", " search · "),
                 ("Enter/Space", " change · "),
                 ("Tab", " layer · "),
@@ -3419,6 +3415,7 @@ impl Settings {
                 draft,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 
@@ -3486,6 +3483,7 @@ impl Settings {
                 draft: None,
                 footer: spans,
             }),
+            narrow: None,
         }
     }
 }

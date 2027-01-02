@@ -468,7 +468,8 @@ it is missed.
   them (`scripts/partition-results`). It fails, naming each reason, when a
   partition is missing, unfinished or failed, when a test ran in two
   partitions, when the partitions disagree about the selected total, or when
-  the tests they ran do not add up to it. It prints how many tests ran.
+  the tests they ran do not add up to it. It prints how many tests ran, and
+  names each failed test's classname and name on stderr.
 
 The merge writes to `DIR` what the steps after a whole run read:
 
@@ -555,16 +556,16 @@ concurrency is unchanged: a newer push still cancels an older pull request
 run, which can lose its report, and a later test run reports the flake
 again. No other test retries.
 
-A test the pull request adds or changes runs 30 times under the `stress`
-profile, which never retries. When the pull request fixes a flaky test,
+The `stress` job runs only on the push to `main`, never on a pull request.
+A test the push adds or changes runs 30 times under the `stress`
+profile, which never retries. When the push fixes a flaky test,
 each test the linked flake issue names runs 100 times, in every binary
-that compiles it. One failure fails the run. The retry above applies only
-to tests the pull request did not touch.
+that compiles it. One failure fails the run. On a pull request, a pass on the
+retry above fails the test job when the pull request touched the test.
 
-The `stress` job runs on the backstop on Linux x86_64 beside the
-test jobs and builds from the same restored cache. On a push, its plan reads
-the diff from the pushed commit's first parent; on a pull request it continues
-to read the pull request diff. The tests it runs are
+The `stress` job runs on Linux x86_64 beside the
+test jobs and builds from the same restored cache. Its plan reads
+the diff from the pushed commit's first parent. The tests it runs are
 the test functions the diff adds or changes, found by
 `cargo xtask stress-plan`. An empty plan skips the run unless a changed
 source contains a test function, at least one indexed test binary compiles
@@ -591,15 +592,17 @@ plan, named in the job output and not stressed. It still runs in the
 macOS leg on the backstop. A plan left empty by that intersection skips
 the run. A run whose
 filter matches no test, or whose iteration runs a different number of tests
-than the plan names, fails the job. The count is read from the linked issue's
-labels, which decide whether the pull request fixes a flaky test. Which tests
+than the plan names, fails the job. The plan names one test per instance:
+a unit test that more than one `lib` or `bin` binary of its package lists is
+named once for each. The count is read from the linked issue's
+labels, which decide whether the push fixes a flaky test. Which tests
 run 100 times is decided by the names: each test the linked flake issue names
 runs 100 times and every other selected test runs 30; when the issue names no
 test, every selected test runs 30 times. Nothing caps the test set: the job stresses
-every test the plan selects. The job is in `ci`'s `needs`; on the backstop
-a failure fails the run instead of stopping a merge. It writes its wall
-time, runner minutes and selected tests to its job summary. A touched
-test still gets nextest's one retry but a pass on that retry fails the
+every test the plan selects. The job is in `ci`'s `needs`; a failure
+fails the push's run and stops no merge. It writes its wall
+time, runner minutes and selected tests to its job summary. On a pull
+request, a touched test still gets nextest's one retry but a pass on that retry fails the
 test job (`cargo xtask touched-retries`).
 
 Names are the test ids on the linked issue's marker lines, the body and the
@@ -1076,9 +1079,13 @@ match the release merge's tree, so the release API can publish without wider
 workflow permissions. Do not merge between choosing that commit and publishing;
 a workflow change makes the candidate ineligible.
 
-The version and full commit identify exactly `candidate-<version>`, never a
-nightly or another candidate found by search. Its tag must point at that commit
-(annotated tags are peeled), and its Release must be a published pre-release.
+The version identifies its newest candidate: the highest build number among
+origin's `candidate-<version>` and `candidate-<version>-rc.<n>` tags and the
+published releases of those names, never a nightly. Its tag must point at the
+selected commit (annotated tags are peeled), and its Release must be a
+published pre-release. A commit that an older candidate of the version points
+at refuses with a message naming both candidates. Every later check, its smoke
+included, reads that one tag's page and run.
 The page must link one publishing attempt of a `release.yml` dispatch from
 `main` in this repository, with a successful `Candidate publish` job. The latest
 attempt of that same run must have exactly one completed, successful
@@ -1107,10 +1114,10 @@ version, version decrease, or missing merge section also refuses.
 
 `candidate-files` acquires that candidate's files and the independent SHA-256
 manifest retained by its publishing run. It requires one unexpired artifact
-named `candidate-<version>` on that exact run, downloads its validated ID, and
+named for the full candidate tag on that exact run, downloads its validated ID, and
 accepts only a zip containing the regular file `SHA256SUMS`. The artifact is
 retained for 90 days. Missing, deleted, expired, ambiguous or unreadable evidence
-refuses with the next-number remedy. Every upload must match the manifest:
+refuses and says to build a later candidate. Every upload must match the manifest:
 exactly the installer, five archives and five sidecars, with no missing, extra,
 changed, unsafe or nonregular entry. Sidecars on the release page are not the
 authority; replacing an archive and its sidecar together still refuses. Evidence
@@ -1185,12 +1192,16 @@ Only `main` can run a rehearsal: the `release` environment deploys only from
 
 A dispatch with `candidate_commit` and `candidate_version` builds a release
 candidate (`docs/releasing.md`, "Release candidates") and no nightly or stable
-job runs. `candidate-preflight` validates the final version and refuses reused
-or out-of-order numbers before building (`docs/releasing.md`, "Release candidates").
+job runs. Adding `candidate_build=<n>`, 2 or higher, builds a later candidate of
+that version. Any one of the three inputs selects the candidate path, so an
+incomplete dispatch refuses instead of starting a nightly.
+`candidate-preflight` validates the final version and build number, and refuses
+reused or out-of-order ones before building (`docs/releasing.md`, "Release candidates").
 `candidate-build`, `candidate-assets` and `candidate-gate` check out the chosen
 commit, stamp the final version and run what the nightly's build, assets
 and release gate run. `macos-sign` signs after the gate. `Candidate publish`
-creates the draft pre-release under `candidate-<version>` and uploads the
+creates the draft pre-release under the full candidate tag
+(`candidate-<version>`, or `candidate-<version>-rc.<n>`) and uploads the
 files. Before publishing, it saves SHA-256 digests of every uploaded file in a
 workflow artifact named for the candidate tag, retained for 90 days. Only
 publish holds `contents: write`. A failed or cancelled publish deletes only
@@ -1200,7 +1211,7 @@ the draft whose page links that run attempt.
 `scripts/install-candidate` in the nightly smoke's clean container and runs the
 nightly smoke's four checks ("The nightly install smoke"), after one that
 `fiber --version` names the candidate version and the commit's first seven
-characters. Its last step writes the candidate, its full commit and the result
+characters. Its last step writes the full candidate tag, its commit and the result
 to the run summary, whatever the outcome. A failure fails the run and leaves
 the pre-release published.
 
@@ -1346,15 +1357,30 @@ the rest of `docs/` too, for readers who follow a link into an area doc. Every
 docs page renders in the front page's theme, with the same palette and faces.
 The front page's "Docs" link opens the rendered guide. The build fails when a
 front-page link points at `docs/` on GitHub, or names a page or anchor the
-build didn't write.
+build didn't write at the root, which is the stable docs.
 
-The site follows releases, not merges. `/fiber/` shows the front page and
-`docs/` at the newest stable release tag, and `/fiber/nightly/` shows `docs/`
-at the newest nightly tag, under a banner naming the nightly. A deploy
+`docs/` follows releases, not merges. `/fiber/` shows `docs/` at the newest
+stable release tag, and `/fiber/nightly/` shows `docs/` at the newest nightly
+tag, under a banner naming the nightly. The front page is read from the
+deploying commit (`HEAD`), so a correction merged to main reaches the site on
+the next deploy, without a release. The front page describes the newest stable
+release, so text for an unreleased feature waits for that release. A deploy
 replaces the whole site, so the release job and the nightly job each build
-both trees from those two tags and deploy them together, after the
-release is published. Until the first stable release, `/fiber/` shows the
+both trees from those two tags and deploy them together. They do so after the
+release is published, or, for the nightly job, on a site-only dispatch. Until the first stable release, `/fiber/` shows the
 front page and the nightly's docs. Nothing else hosts Fiber's documentation.
+
+A site-only deploy publishes the site without a release. Use it when a
+correction to the site cannot wait for the next nightly or stable release:
+
+```sh
+gh workflow run release.yml --ref main -f site_only=true
+```
+
+It runs only the `nightly-site` job, which builds from the newest stable and
+nightly tags, and builds, tags and publishes no release. It waits behind a
+running nightly. Combined with `rehearse`, `candidate_commit`,
+`candidate_version` or `candidate_build`, it deploys nothing.
 
 The command reference in `docs/user/` is generated from the same command
 definitions as `fiber help` and shell completion. A test in the `fiber` crate

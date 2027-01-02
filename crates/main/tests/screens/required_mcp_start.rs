@@ -10,6 +10,7 @@
 
 use crate::support;
 
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use fakes::{ProviderServer, Response};
@@ -150,4 +151,214 @@ fn required_mcp_start_failure() {
         !screen.alternate_screen && !screen.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
+}
+
+/// `/mcp` Enter on a server that needs a login: the waiting row shows the
+/// login URL (`docs/tui.md`, "Swapped views").
+#[test]
+fn pending_mcp_login_shows_its_url() {
+    let remote = ProviderServer::start_responding(|req: &fakes::Request| {
+        let base = format!("http://{}", req.header("host").unwrap_or_default());
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET" | "POST", "/mcp") => Response::status(401, "{}").header(
+                "www-authenticate",
+                &format!("Bearer resource_metadata=\"{base}/prm\""),
+            ),
+            ("GET", "/prm") => {
+                Response::status(200, json!({"authorization_servers": [base]}).to_string())
+            }
+            ("GET", "/.well-known/oauth-authorization-server") => Response::status(
+                200,
+                json!({
+                    "issuer": base,
+                    "authorization_endpoint": format!("{base}/authorize"),
+                    "token_endpoint": format!("{base}/token"),
+                    "registration_endpoint": format!("{base}/register"),
+                    "code_challenge_methods_supported": ["S256"],
+                })
+                .to_string(),
+            ),
+            ("POST", "/register") => Response::status(200, json!({"client_id": "c1"}).to_string()),
+            _ => Response::status(404, "{}"),
+        }
+    })
+    .unwrap();
+    let setup = Setup::new();
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {"remote": {"url": format!("{}/mcp", remote.url())}}},
+        }),
+    );
+    // A browser that does nothing, as on a machine with none.
+    let bin = setup.root.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("xdg-open")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("open")).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+
+    let mut run = Run::spawn_debug_build(
+        &setup,
+        170,
+        32,
+        &[],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test"), ("PATH", &path)],
+    );
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
+    let typed = run.write(b"/mcp");
+    run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
+    let opened = run.write(b"\r");
+    run.wait_screen(opened, "the server's needs-login row", |screen| {
+        shows(screen, "global · needs-login")
+    });
+    let login = run.write(b"\r");
+    run.wait_screen(login, "the pending login's row", |screen| {
+        shows(screen, "waiting for login")
+    });
+    run.wait_screen(login, "the login URL in the waiting row", |screen| {
+        shows(screen, "waiting for login · http://")
+    });
+}
+
+/// `/mcp` Enter on a server that needs a login, at 100 columns: the screen
+/// gives the whole login URL, the one the browser was asked to open.
+#[test]
+fn pending_mcp_login_gives_the_whole_url_at_100_columns() {
+    let remote = ProviderServer::start_responding(|req: &fakes::Request| {
+        let base = format!("http://{}", req.header("host").unwrap_or_default());
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET" | "POST", "/mcp") => Response::status(401, "{}").header(
+                "www-authenticate",
+                &format!("Bearer resource_metadata=\"{base}/prm\""),
+            ),
+            ("GET", "/prm") => {
+                Response::status(200, json!({"authorization_servers": [base]}).to_string())
+            }
+            ("GET", "/.well-known/oauth-authorization-server") => Response::status(
+                200,
+                json!({
+                    "issuer": base,
+                    "authorization_endpoint": format!("{base}/authorize"),
+                    "token_endpoint": format!("{base}/token"),
+                    "registration_endpoint": format!("{base}/register"),
+                    "code_challenge_methods_supported": ["S256"],
+                })
+                .to_string(),
+            ),
+            ("POST", "/register") => Response::status(200, json!({"client_id": "c1"}).to_string()),
+            _ => Response::status(404, "{}"),
+        }
+    })
+    .unwrap();
+    let setup = Setup::new();
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {"remote": {"url": format!("{}/mcp", remote.url())}}},
+        }),
+    );
+    // A browser that does nothing, as on a machine with none.
+    let bin = setup.root.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    // It records the URL it was asked to open.
+    let opened_url = setup.root.path().join("opened-url");
+    let script = format!(
+        "#!/bin/sh\nprintf %s \"$1\" > '{0}.tmp' && /bin/mv '{0}.tmp' '{0}'\n",
+        opened_url.display()
+    );
+    for name in ["xdg-open", "open"] {
+        std::fs::write(bin.join(name), &script).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+
+    let mut run = Run::spawn_debug_build(
+        &setup,
+        100,
+        32,
+        &[],
+        &[("FIBER_TEST_FAKE_KEY", "sk-test"), ("PATH", &path)],
+    );
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
+    let typed = run.write(b"/mcp");
+    run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
+    let opened = run.write(b"\r");
+    run.wait_screen(opened, "the server's needs-login row", |screen| {
+        shows(screen, "global · needs-login")
+    });
+    let login = run.write(b"\r");
+    run.wait_screen(login, "the whole login URL", |screen| {
+        let Ok(url) = std::fs::read_to_string(&opened_url) else {
+            return false;
+        };
+        let joined: String = screen.rows.iter().map(|row| row.trim()).collect();
+        url.len() > 100 && joined.contains(&url)
+    });
+}
+
+/// `/mcp` at 80 columns gives a failed server's whole sentence, to its
+/// closing advice (`docs/tui.md`, "Swapped views").
+#[test]
+fn failed_mcp_row_gives_the_whole_sentence_at_80_columns() {
+    let setup = Setup::new();
+    let model = ProviderServer::start_with_fallback([], support::hello()).unwrap();
+    provider_full(&setup, &json!({}), &model, &json!({}));
+    // Nothing listens on port 1, so the connection is refused.
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m",
+            "model_lists": {"models_dev": false},
+            "hub": {"idle_exit_ms": 1000},
+            "tui": tui_off(),
+            "mcp": {"servers": {"gone": {"url": "http://127.0.0.1:1/mcp"}}},
+        }),
+    );
+    let mut run =
+        Run::spawn_debug_build(&setup, 80, 24, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    run.ready();
+    let prompt = run.write(b"Reply ok.\r");
+    run.wait_screen(prompt, "the first turn", |screen| {
+        shows(screen, "▣ completed")
+    });
+    let typed = run.write(b"/mcp");
+    run.wait_screen(typed, "the typed command", |screen| shows(screen, "/mcp"));
+    let opened = run.write(b"\r");
+    run.wait_screen(
+        opened,
+        "the end of the failed server's sentence",
+        |screen| {
+            let joined: Vec<&str> = screen
+                .rows
+                .iter()
+                .flat_map(|row| row.split_whitespace())
+                .collect();
+            joined
+                .join(" ")
+                .contains("Fiber could not reach the server. Check its `url`.")
+        },
+    );
 }

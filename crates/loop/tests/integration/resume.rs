@@ -378,6 +378,7 @@ fn a_session_grant_from_before_the_resume_is_honoured() {
             }),
             rule: None,
             reviewer: None,
+            error: None,
             hosts: None,
         }),
         Some("a_1"),
@@ -523,6 +524,7 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
                     model: "fake/reviewer-1".into(),
                     stage: 2,
                 }),
+                error: None,
                 hosts: None,
             }),
             Some("a_old"),
@@ -572,6 +574,7 @@ fn reviewer_denies_from_before_the_resume_count_toward_the_session_limit() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -648,6 +651,7 @@ fn resume_after_prior_denials(decided_by: DecidedBy) -> (History, contract::even
                         grant: None,
                         rule: None,
                         reviewer: None,
+                        error: None,
                         hosts: None,
                     }),
                     Some("a_old"),
@@ -681,6 +685,7 @@ fn resume_after_prior_denials(decided_by: DecidedBy) -> (History, contract::even
                 grant: None,
                 rule: None,
                 reviewer: None,
+                error: None,
                 hosts: None,
             }),
             Some("a_old"),
@@ -699,6 +704,7 @@ fn resume_after_prior_denials(decided_by: DecidedBy) -> (History, contract::even
                     grant: None,
                     rule: None,
                     reviewer: None,
+                    error: None,
                     hosts: None,
                 }),
                 Some("a_old"),
@@ -748,6 +754,7 @@ fn resume_after_prior_denials(decided_by: DecidedBy) -> (History, contract::even
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -869,6 +876,7 @@ fn resumed_after_two_consecutive_blocks_escalates_next_block() {
                     subscription: false,
                 },
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: Vec::new(),
             }),
@@ -992,6 +1000,7 @@ fn restored_block_mix_matches_live_limit() {
                     subscription: false,
                 },
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: Vec::new(),
             }),
@@ -1093,6 +1102,7 @@ fn the_reviewers_first_request_contains_the_earlier_tool_calls() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -1224,6 +1234,7 @@ fn a_resume_over_a_log_with_an_opening_message_writes_none() {
     // the conversation proves it.
     history.write(
         Event::OpeningMessage(OpeningMessage {
+            global_instructions_omitted: false,
             environment: Environment {
                 date: "2023-11-14".into(),
                 os: "test-os".into(),
@@ -1686,6 +1697,7 @@ fn denied_resolved(request_id: Option<&str>) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -1702,6 +1714,7 @@ fn person_denied(request_id: &str) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -1721,6 +1734,7 @@ fn reviewer_denied() -> Event {
             model: "fake/reviewer-1".into(),
             stage: 2,
         }),
+        error: None,
         hosts: None,
     })
 }
@@ -1739,6 +1753,7 @@ fn closed_resolved(request_id: &str) -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -1754,6 +1769,7 @@ fn allowed_resolved() -> Event {
         grant: None,
         rule: None,
         reviewer: None,
+        error: None,
         hosts: None,
     })
 }
@@ -2980,6 +2996,7 @@ fn twenty_prior_denials(history: &History) {
                     model: "fake/reviewer-1".into(),
                     stage: 2,
                 }),
+                error: None,
                 hosts: None,
             }),
             Some("a_old"),
@@ -3007,6 +3024,7 @@ fn with_blocking_reviewer(looped: Loop, reviewer: Arc<ScriptedProvider>) -> Loop
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -5060,6 +5078,7 @@ fn resumed_answer_matches_restart() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -5100,6 +5119,7 @@ fn resumed_answer_matches_restart() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: Vec::new(),
         }),
@@ -6273,6 +6293,7 @@ fn known_hosts_resume_restores_every_source_but_reviews_an_unknown_host() {
             rule: None,
             reviewer: None,
             call: None,
+            error: None,
             hosts: Some(vec!["https://allowed.test/".into()]),
         }),
         Some("earlier"),
@@ -6315,6 +6336,7 @@ fn known_hosts_resume_restores_every_source_but_reviews_an_unknown_host() {
                     subscription: false,
                 },
                 cache_lifetime: contract::events::CacheLifetime::OneHour,
+                reviewer_history_cutting: true,
                 context_window: fakes::CONTEXT_WINDOW,
                 thinking_levels: vec![],
             }),

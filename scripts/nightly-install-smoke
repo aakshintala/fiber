@@ -120,7 +120,7 @@ check_install() {
     for dir in "$root/$kind"/*/; do
       [ -d "$dir" ] || continue
       want="github.com/aakshintala/fiber/$kind/$(basename "$dir")"
-      printf '%s' "$seen" | grep -Fxq -- "$want" || fail "no row for $want"
+      grep -Fxq -- "$want" <<<"$seen" || fail "no row for $want"
     done
   done
 }
@@ -142,7 +142,7 @@ check_extension() {
   esac
   list=$(fiber extension list 2>&1) || fail "fiber extension list exited non-zero: $list"
   check_rows
-  printf '%s' "$seen" | grep -Fxq -- "github.com/aakshintala/fiber/extensions/hooks" ||
+  grep -Fxq -- "github.com/aakshintala/fiber/extensions/hooks" <<<"$seen" ||
     fail "no row for github.com/aakshintala/fiber/extensions/hooks after the install"
 }
 
@@ -154,7 +154,7 @@ check_doctor() {
   esac
   # With no signed-in provider the finding is silent too, so the doctor
   # must show the provider the install step's token signs in.
-  printf '%s\n' "$out" | grep -Fxq 'databricks: key found' ||
+  grep -Fxq 'databricks: key found' <<<"$out" ||
     fail "fiber doctor does not show databricks as found: $out"
   out=$(fiber config get reviewer.model 2>&1) || fail "fiber config get reviewer.model exited non-zero: $out"
   case $out in

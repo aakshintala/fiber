@@ -143,8 +143,8 @@ fn a_working_tree_edit_after_tagging_is_not_in_the_output() {
     fixture.commit_front_page("tagged");
     fixture.tag("v0.1.0");
     fixture.commit_text("index.html", "uncommitted:index.html\n", "later");
-    // The tag still names "tagged": the later commit is untagged and the
-    // working tree holds an uncommitted edit.
+    // HEAD holds the committed "uncommitted:" edit; the working tree holds a
+    // further edit that was never committed.
     let path = fixture
         .repo
         .path()
@@ -154,10 +154,9 @@ fn a_working_tree_edit_after_tagging_is_not_in_the_output() {
     let out_dir = out.path().join("site");
     let (code, text) = site_out(&fixture.repo, &out_dir);
     assert_eq!(code, Some(0), "{text}");
-    // The committed-but-untagged "later" edit is not at the tag either.
     assert_eq!(
         read_out(&out_dir, "index.html"),
-        b"tagged:index.html\n".to_vec()
+        b"uncommitted:index.html\n".to_vec()
     );
 }
 
@@ -461,6 +460,9 @@ fn docs_render_to_html_with_rewritten_links_tables_and_heading_ids() {
 fn each_tree_carries_its_own_tags_style_logo_and_docs() {
     let fixture = Fixture::new();
     tag_both_trees(&fixture);
+    // A front-page commit after the nightly tag: the root takes it from HEAD,
+    // while the nightly tree keeps its own tag's style and logo.
+    fixture.commit_front_page("head-front");
     let out = TempDir::new("xtask-site-out");
     let out_dir = out.path().join("site");
     let (code, text) = site_out(&fixture.repo, &out_dir);
@@ -468,12 +470,12 @@ fn each_tree_carries_its_own_tags_style_logo_and_docs() {
 
     assert_eq!(
         read_site(&out_dir, "index.html"),
-        "stable-front:index.html\n",
-        "the root is the front page at the stable tag: {text}"
+        "head-front:index.html\n",
+        "the root is the front page at HEAD, not the tag: {text}"
     );
     assert_eq!(
         read_site(&out_dir, "style.css"),
-        "stable-front:style.css\n",
+        "head-front:style.css\n",
         "{text}"
     );
     assert_eq!(
@@ -682,4 +684,17 @@ fn good_front_page_links_build() {
         "<a href=\"top.html#some-part\">x</a><a href=\"style.css\">y</a><a href=\"#main\">z</a><a href=\"https://github.com/aakshintala/fiber\">r</a><main id=\"main\"></main>",
     );
     assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn a_front_page_commit_after_the_stable_tag_is_published() {
+    let fixture = Fixture::new();
+    fixture.commit_front_page("tagged");
+    fixture.tag("v0.1.0");
+    fixture.commit_text("index.html", "corrected:index.html\n", "correct the page");
+    let out = TempDir::new("xtask-site-out");
+    let out_dir = out.path().join("site");
+    let (code, text) = site_out(&fixture.repo, &out_dir);
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(read_site(&out_dir, "index.html"), "corrected:index.html\n");
 }

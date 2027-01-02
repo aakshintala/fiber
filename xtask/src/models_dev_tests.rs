@@ -437,42 +437,6 @@ fn output_for<'a>(outputs: &'a [Output], file: &str) -> &'a Output {
 }
 
 #[test]
-fn opencode_go_models_use_their_catalog_thinking_levels() {
-    // `docs/model-routing.md`, "OpenCode wire facts": these unprobed rows
-    // follow the models.dev catalog's advertised options.
-    let production = PACKAGES
-        .iter()
-        .find(|package| package.path.ends_with("opencode-go.json"))
-        .unwrap();
-    for (id, expected) in [
-        (
-            "beam-contributor",
-            json!(["low", "medium", "high", "xhigh", "max"]),
-        ),
-        ("hy4-flash", json!(["off", "high"])),
-    ] {
-        let row = production
-            .thinking
-            .iter()
-            .find(|(row_id, _, _)| *row_id == id)
-            .unwrap();
-        let mut package = gateway_package("opencode-go");
-        package.thinking = std::slice::from_ref(row);
-        let (output, _) = generate_one(&package, &[(id, tool_model(json!({})))]);
-        let model = generated_model(&output, id).unwrap();
-        let mut actual: Vec<_> = model["thinking_levels"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .collect();
-        let mut expected: Vec<_> = expected.as_array().unwrap().iter().collect();
-        actual.sort_by_key(|level| level.as_str());
-        expected.sort_by_key(|level| level.as_str());
-        assert_eq!(actual, expected, "{id}");
-    }
-}
-
-#[test]
 fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
     let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
@@ -491,6 +455,7 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     .map(|(path, id)| (path.to_owned(), id.to_owned()))
     .collect::<std::collections::BTreeSet<_>>();
     let mut declared = std::collections::BTreeSet::new();
+    let mut cutting = std::collections::BTreeSet::new();
 
     for output in &outputs {
         let file: Value = serde_json::from_str(&output.text).unwrap();
@@ -515,6 +480,20 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
         for model in file["models"].as_array().unwrap() {
             let id = model["id"].as_str().unwrap();
             let route = (output.path.to_owned(), id.to_owned());
+            let measured = id == "deepseek-v4.1-flash"
+                && matches!(
+                    output.path,
+                    "providers/opencode/providers/opencode-go.json"
+                        | "providers/opencode/providers/opencode-zen.json"
+                );
+            assert_eq!(
+                model.get("reviewer_history_cutting"),
+                measured.then_some(&json!(true)),
+                "{route:?}"
+            );
+            if measured {
+                cutting.insert(route.clone());
+            }
             if expected.contains(&route) {
                 assert_eq!(model["compat"]["tool_choice"], "forced", "{route:?}");
                 declared.insert(route);
@@ -528,6 +507,7 @@ fn opencode_go_and_codex_force_tool_choice_only_for_probed_models() {
     }
 
     assert_eq!(declared, expected);
+    assert_eq!(cutting.len(), 2);
 }
 
 #[test]
@@ -944,7 +924,12 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
             json!(["low", "medium", "high", "xhigh", "max"]),
             "{id}"
         );
-        assert_eq!(model["thinking_default"], "low", "{id}");
+        let default = if id == "gpt-6.3-astra" {
+            "medium"
+        } else {
+            "low"
+        };
+        assert_eq!(model["thinking_default"], default, "{id}");
     }
 
     let databricks = databricks_thinking(&PACKAGES).unwrap();
@@ -1056,6 +1041,95 @@ fn vendor_thinking_rows_cover_sibling_and_gateway_models() {
         "direct-vendor thinking rows are missing:\n{}",
         missing.join("\n")
     );
+}
+
+/// `off` is offered on Claude Opus 5 and Claude Haiku 5.5, which can turn
+/// thinking off. The drift test only compares the tables with files generated
+/// from them, so these are literals.
+#[test]
+fn opus_5_and_haiku_5_5_offer_off_on_every_anthropic_route() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    let levels = json!(["off", "low", "medium", "high", "xhigh", "max"]);
+    for (file, ids) in [
+        ("anthropic.json", &["claude-opus-5", "claude-haiku-5-5"][..]),
+        (
+            "opencode-zen.json",
+            &["claude-opus-5", "claude-haiku-5-5"][..],
+        ),
+        ("opencode-go.json", &["claude-haiku-5-5"][..]),
+        (
+            "bedrock.json",
+            &[
+                "au.anthropic.claude-opus-5",
+                "eu.anthropic.claude-opus-5",
+                "global.anthropic.claude-opus-5",
+                "in.anthropic.claude-opus-5",
+                "us.anthropic.claude-opus-5",
+                "au.anthropic.claude-haiku-5-5",
+                "eu.anthropic.claude-haiku-5-5",
+                "global.anthropic.claude-haiku-5-5",
+                "jp.anthropic.claude-haiku-5-5",
+                "us.anthropic.claude-haiku-5-5",
+            ][..],
+        ),
+    ] {
+        for id in ids {
+            let model = generated_model(output_for(&outputs, file), id).unwrap();
+            assert_eq!(model["thinking_levels"], levels, "{file} {id}");
+        }
+    }
+}
+
+/// The levels corrected against vendor documentation, as literals: the
+/// drift test only compares the tables with files generated from them.
+#[test]
+fn corrected_thinking_levels_reach_the_generated_models() {
+    let snapshot: Value = serde_json::from_str(include_str!("../tests/models-dev.json")).unwrap();
+    let (outputs, _) = generate(&snapshot, &PACKAGES).unwrap();
+    for (file, id, levels) in [
+        (
+            "gemini/providers/gemini.json",
+            "gemini-flash-latest",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "mimo-v2.6-pro",
+            json!(["low", "medium", "high", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-go.json",
+            "step-5",
+            json!(["low", "medium", "high", "xhigh", "max"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "mistral-large-4",
+            json!(["low", "medium", "high"]),
+        ),
+        (
+            "opencode/providers/opencode-zen.json",
+            "deepseek-v4.1-flash-ultra-fast",
+            json!(["off", "low", "high", "max"]),
+        ),
+    ] {
+        let output = output_for(&outputs, file);
+        let model = generated_model(output, id).unwrap();
+        assert_eq!(model["thinking_levels"], levels, "{file} {id}");
+    }
+
+    let databricks = databricks_thinking(&PACKAGES).unwrap();
+    for row in [
+        r#"  ["claude-opus-4-6"] = { levels = { "off", "minimal", "low", "medium", "high", "max" } },"#,
+        r#"  ["kimi-k3-1-pro"] = { levels = { "off", "low", "medium", "high", "max" }, default = "max" },"#,
+    ] {
+        assert!(
+            databricks.text.lines().any(|line| line == row),
+            "{row}\n{}",
+            databricks.text
+        );
+    }
 }
 
 #[test]
@@ -1860,7 +1934,7 @@ fn databricks_thinking_inherits_known_vendor_ids() {
     let output = databricks_thinking(&PACKAGES).unwrap();
     assert!(
         output.text.contains(
-            "  [\"claude-opus-5\"] = { levels = { \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
+            "  [\"claude-opus-5\"] = { levels = { \"off\", \"low\", \"medium\", \"high\", \"xhigh\", \"max\" } },\n"
         ),
         "{}",
         output.text

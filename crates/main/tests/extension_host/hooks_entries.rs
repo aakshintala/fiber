@@ -19,6 +19,7 @@ use crate::support;
 use crate::support::run_from;
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -52,6 +53,7 @@ fn entry(point: &str, command: &str, args: Value, timeout: u64, on_failure: &str
 trait SetupExt: Sized {
     fn install_hooks(&self);
     fn remove_hooks(&self);
+    fn hooks_entries_command(&self, args: &[&str]) -> Command;
     fn hooks_entries_run(&self, args: &[&str]) -> Run;
 }
 
@@ -80,8 +82,8 @@ impl SetupExt for Setup {
     /// test's deadline, and asserts that nothing it started is left in the
     /// group. A watchdog beside it kills that group if this process dies
     /// first.
-    #[track_caller]
-    fn hooks_entries_run(&self, args: &[&str]) -> Run {
+    /// `fiber` with the fake key and piped output, for this setup.
+    fn hooks_entries_command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
@@ -95,7 +97,12 @@ impl SetupExt for Setup {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (child, watchdog) = spawn_watched(&mut command);
+        command
+    }
+
+    #[track_caller]
+    fn hooks_entries_run(&self, args: &[&str]) -> Run {
+        let (child, watchdog) = spawn_watched(&mut self.hooks_entries_command(args));
         let group = child.id();
         let guard = KillGroup(group);
         let (done, finished) = mpsc::channel();
@@ -1031,7 +1038,7 @@ fn a_watch_entry_is_not_registered_and_names_the_entry() {
     assert_eq!(notices[0]["payload"]["code"], "extension_failed");
     let message = notices[0]["payload"]["message"].as_str().unwrap();
     assert!(
-        message.contains("`timeout` hook not registered for entry `seen`"),
+        message.contains("entry `seen`: missing `timeout`"),
         "{message}"
     );
     assert!(
@@ -1607,4 +1614,86 @@ fn first_message_non_blocking_failure_drops_change_and_runs_original() {
     );
     let input = captured(&setup, "soft.log");
     assert_eq!(input.len(), 1, "the failing entry ran once");
+}
+
+/// The watcher fails once while the model's reply is held, so the session
+/// is live, and it watches `notice`, so it is offered its own failure. Its
+/// next run is then held on a FIFO until the turn has ended, so the turn
+/// ends with that failing run going and a second event queued behind it.
+#[test]
+fn a_failing_watcher_with_events_queued_still_ends_the_run() {
+    let gates = fakes::TempDir::new("watcher-gates");
+    let gate = gates.path().join("gate");
+    fakes::fifo(&gate);
+    let failed = gates.path().join("failed");
+    let released = gates.path().join("released");
+    // The first run fails at once, the second waits, later ones fail at once.
+    let script = r#"[ -e "$2" ] || { : > "$2"; exit 4; }
+[ -e "$3" ] || { read -r _ < "$1"; : > "$3"; }
+exit 4"#;
+    let (setup, server) = hooked(
+        vec![hello()],
+        &json!({
+            "bad": json!({
+                "watch": ["step_started", "text_completed", "usage_recorded", "notice"],
+                "command": "/bin/sh",
+                "args": ["-c", script, "sh", &gate, &failed, &released],
+                "timeout": 30000,
+            }),
+        }),
+    );
+    server.hold();
+    let (mut child, watchdog) = spawn_watched(&mut setup.hooks_entries_command(&["ask", "hi"]));
+    let group = child.id();
+    let guard = KillGroup(group);
+    let stdout = BufReader::new(child.stdout.take().unwrap());
+    let (line_tx, line_rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        for line in stdout.lines() {
+            line_tx.send(line.unwrap()).unwrap();
+        }
+    });
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+
+    let mut lines = String::new();
+    let mut read_until = |kind: &str| loop {
+        let Ok(line) = setup.deadline.recv(&line_rx) else {
+            panic!("waited for a `{kind}` line: {lines}");
+        };
+        lines.push_str(&line);
+        lines.push('\n');
+        let event: Value = serde_json::from_str(&line).unwrap();
+        if event["kind"] == kind {
+            break;
+        }
+    };
+    read_until("notice");
+    server.release();
+    // The same thread appends `text_completed`, `usage_recorded` and then
+    // this line, so the first of those runs is held and the second queued.
+    read_until("turn_completed");
+    // Opening a FIFO blocks until its reader is there, so not on this thread.
+    thread::spawn(move || fs::write(gate, "go\n").unwrap());
+    let Ok(output) = setup.deadline.recv(&finished) else {
+        support::expired(setup.deadline, group, &finished, "`fiber ask` to exit");
+    };
+    let mut output = output.unwrap();
+    reader.join().unwrap();
+    for line in line_rx.try_iter() {
+        lines.push_str(&line);
+        lines.push('\n');
+    }
+    output.stdout = lines.into_bytes();
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber` left a process in its group behind"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+
+    let run = run_from(output);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    let kinds = run.kinds();
+    assert_eq!(kinds.last(), Some(&"fiber_exited"), "{kinds:?}");
 }

@@ -290,7 +290,10 @@ fn a_switch_racing_the_loader_reuses_its_instance() {
     let other = switching.clone();
     let thread = std::thread::Builder::new()
         .name("switch".into())
-        .spawn(move || tx.send(other.read(other.want("qp", Some("work")))).unwrap())
+        .spawn(move || {
+            tx.send(other.read(other.want("qp", Some("work")), &other.loader()))
+                .unwrap()
+        })
         .unwrap();
     let switch_p = receive(
         &rx,
@@ -1186,16 +1189,21 @@ fn fetch_true_waits_for_a_held_loader_then_answers() {
     );
 }
 
-#[test]
-fn fetch_true_answers_unreachable_when_the_loader_budget_expires() {
-    let fixture = fixture(false, false, &[]);
-    let store = fixture.switching.quota_store();
+/// One fetch past an expired loader budget. The loader is parked before its
+/// quota check, after it has published its startup labels; `after_park`
+/// runs while it is parked; then the budget expires on the loader clock.
+/// Returns the fetch's answer and releases the loader.
+fn fetch_past_the_budget(
+    switching: &Switching,
+    after_park: impl FnOnce(),
+) -> (Vec<QuotaInfo>, f64) {
+    let store = switching.quota_store();
     // A test-owned fake loader clock: its parks name the instants the
     // waits below synchronize on.
     let loader_clock = fakes::clock::FakeClock::new();
-    let mut now = fixture.switching.reloadable();
+    let mut now = switching.reloadable();
     now.loader.clock = loader_clock.clone();
-    fixture.switching.reloaded(now);
+    switching.reloaded(now);
     let (entered, at_register) = mpsc::channel();
     let (release, released) = mpsc::channel();
     store.pause_at_register(entered, released);
@@ -1203,8 +1211,8 @@ fn fetch_true_answers_unreachable_when_the_loader_budget_expires() {
     let reader = store.clone();
     std::thread::spawn(move || found.send(reader.answer_fetch()));
     receive(&at_register, "the loader before the quota check");
-    // Past the budget on the loader clock, which the waiter reads: no
-    // label resolved, so every startup label answers `unreachable`. The
+    after_park();
+    // Past the budget on the loader clock, which the waiter reads. The
     // parked thread proves the reader reached its wait, and the advance
     // names that park, never a sleep; reaching the deadline is enough,
     // since the waiter's own check is `now >= end`.
@@ -1222,8 +1230,52 @@ fn fetch_true_answers_unreachable_when_the_loader_budget_expires() {
         LOADER_BUDGET,
         &Deadline::after(MUST_SUCCEED_WITHIN),
     );
+    let answer = receive(&got, "the expired budget's answer");
+    release.send(()).unwrap();
+    answer
+}
+
+#[test]
+fn fetch_true_answers_unreachable_when_the_loader_budget_expires() {
+    let fixture = fixture(false, false, &[]);
+    // The loader found every key before the budget expired, so a key
+    // deleted now still answers `unreachable`: the fallback reads the
+    // startup snapshot, never the disk.
+    let stored = fixture._root.path().join("home/credentials/qp/home");
     assert_eq!(
-        receive(&got, "the expired budget's answer"),
+        fetch_past_the_budget(&fixture.switching, || std::fs::remove_file(&stored)
+            .unwrap()),
+        (
+            vec![
+                failed("qp", "broken"),
+                failed("qp", "home"),
+                failed("qp", "work"),
+            ],
+            80.0
+        )
+    );
+}
+
+#[test]
+fn fetch_true_answers_unreachable_when_shutdown_fires_while_unchecked() {
+    let fixture = fixture(false, false, &[]);
+    let store = fixture.switching.quota_store();
+    // The loader publishes its startup labels, then parks before its quota
+    // check. Only then does the session shut down, so the snapshot exists
+    // before the fetch's wait ends.
+    let (entered, at_register) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    store.pause_at_register(entered, released);
+    let (found, got) = mpsc::channel();
+    let reader = store.clone();
+    std::thread::spawn(move || found.send(reader.answer_fetch()));
+    receive(&at_register, "the loader before the quota check");
+    drop(fixture.switching);
+    // The loader finds no session and ends it unchecked: every startup
+    // label answers `unreachable` at once, never partial and never empty
+    // as complete.
+    assert_eq!(
+        receive(&got, "the shutdown fetch's answer"),
         (
             vec![
                 failed("qp", "broken"),
@@ -1234,32 +1286,6 @@ fn fetch_true_answers_unreachable_when_the_loader_budget_expires() {
         )
     );
     release.send(()).unwrap();
-}
-
-#[test]
-fn fetch_true_answers_unreachable_when_shutdown_fires_while_unchecked() {
-    let fixture = fixture(false, false, &[]);
-    let store = fixture.switching.quota_store();
-    drop(fixture.switching);
-    // The loader finds no session and ends it unchecked: every startup
-    // label answers `unreachable` at once, never partial and never empty
-    // as complete.
-    let unreachable = Arc::clone(&store);
-    assert_eq!(
-        fakes::within(
-            "the shutdown fetch's answer",
-            Deadline::after(MUST_SUCCEED_WITHIN),
-            move || unreachable.answer_fetch()
-        ),
-        (
-            vec![
-                failed("qp", "broken"),
-                failed("qp", "home"),
-                failed("qp", "work"),
-            ],
-            80.0
-        )
-    );
 }
 
 #[test]
@@ -1292,4 +1318,305 @@ fn a_fetched_no_quota_stays_absent() {
         (Vec::new(), 80.0)
     );
     assert_eq!(fixture.server.requests().len(), 2);
+}
+
+/// An installed quota provider whose only credential is the environment
+/// variable `env`, which the test keeps unset.
+fn install_nocred(root: &Path, home: &Path, env: &str) {
+    install_provider(
+        root,
+        home,
+        "nocred",
+        json!({"name":"nocred", "credential":{"env": env}, "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
+        "fiber.provider('nocred', { quota = { timeout = 1000, run = function() return {} end } })",
+    );
+}
+
+/// An environment variable name this process alone uses: no other run has
+/// it set, so the absence the tests assert holds whatever the host's
+/// environment holds.
+fn unset_env() -> String {
+    format!("FIBER_T3324_UNSET_{}", std::process::id())
+}
+
+fn install_provider(root: &Path, home: &Path, name: &str, provider: serde_json::Value, lua: &str) {
+    install_extension(
+        root,
+        name,
+        json!({"name":name, "version":"v0.0.0", "fiber":"0.0.0", "api":1}),
+        &[(name, provider)],
+    );
+    let src = root.join(name);
+    std::fs::create_dir_all(src.join("providers")).unwrap();
+    std::fs::write(src.join(format!("providers/{name}.lua")), lua).unwrap();
+    extensions::plan(
+        home,
+        &extensions::Request::Path(src),
+        "0.1.0",
+        &extensions::Origin::github(),
+        &*fakes::clock::FakeClock::new(),
+    )
+    .unwrap()
+    .commit()
+    .unwrap();
+}
+
+#[test]
+fn an_installed_provider_with_no_credential_is_not_listed() {
+    let fixture = fixture(false, false, &[]);
+    let home = fixture._root.path().join("home");
+    install_nocred(fixture._root.path(), &home, &unset_env());
+    let config = crate::test_support::load(
+        &home,
+        &fixture._root.path().join("workspace"),
+        "test",
+        Vec::<&str>::new(),
+    );
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    load(&store);
+    let listed: Vec<_> = cached(&store)
+        .into_iter()
+        .filter(|row| row.provider == "nocred")
+        .collect();
+    assert_eq!(listed, []);
+}
+
+#[test]
+fn fetch_true_omits_an_absent_label_when_the_loader_budget_expires() {
+    let fixture = fixture(false, false, &[]);
+    let home = fixture._root.path().join("home");
+    install_nocred(fixture._root.path(), &home, &unset_env());
+    let config = crate::test_support::load(
+        &home,
+        &fixture._root.path().join("workspace"),
+        "test",
+        Vec::<&str>::new(),
+    );
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    // The no-credential provider has no label with a key, so the snapshot
+    // holds none for it and the fallback lists no `nocred` row.
+    assert_eq!(
+        fetch_past_the_budget(&switching, || {}),
+        (
+            vec![
+                failed("qp", "broken"),
+                failed("qp", "home"),
+                failed("qp", "work"),
+            ],
+            80.0
+        )
+    );
+}
+
+#[test]
+fn a_blank_configured_file_for_a_no_quota_provider_is_listed_silently() {
+    let fixture = fixture(false, false, &[]);
+    let home = fixture._root.path().join("home");
+    // An empty regular file is a key that exists: the presence test reads
+    // no bytes, so the blank file is not dropped as absent.
+    let blank = fixture._root.path().join("blank.key");
+    std::fs::write(&blank, "").unwrap();
+    install_provider(
+        fixture._root.path(),
+        &home,
+        "blank",
+        json!({"name":"blank", "credential":{"file": blank.display().to_string()}, "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
+        "fiber.provider('blank', {})",
+    );
+    let config = crate::test_support::load(
+        &home,
+        &fixture._root.path().join("workspace"),
+        "test",
+        Vec::<&str>::new(),
+    );
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    let (done, ended) = mpsc::channel();
+    store.note_loaded(done);
+    assert!(matches!(store.entries(), QuotaView::Loading));
+    receive(&ended, "the loader's end");
+    let QuotaView::Loaded(view) = store.entries() else {
+        panic!("the loaded view lists the silent label");
+    };
+    assert!(
+        view.contains(&LabelQuota {
+            provider: "blank".to_owned(),
+            credential: "default".to_owned(),
+            entry: QuotaEntry::NoQuota,
+            pending: false,
+        }),
+        "{view:?}"
+    );
+}
+
+#[test]
+fn a_label_logged_out_after_the_first_read_gets_no_entry() {
+    let fixture = fixture(false, false, &[]);
+    let store = fixture.switching.quota_store();
+    load(&store);
+    assert!(cached(&store).iter().any(|row| row.credential == "work"));
+    let home = fixture.counter.parent().unwrap().join("home");
+    assert!(config::delete_credential(&home, "qp", "work").unwrap());
+    let labels: Vec<String> = store
+        .answer_fetch()
+        .0
+        .into_iter()
+        .map(|row| row.credential)
+        .collect();
+    assert_eq!(labels, ["broken", "home"]);
+    let notice_labels: Vec<String> = store
+        .cached()
+        .0
+        .into_iter()
+        .map(|row| row.credential)
+        .collect();
+    assert_eq!(notice_labels, ["broken", "home"]);
+}
+
+#[test]
+fn logging_out_a_silent_or_failed_label_removes_its_row_and_keeps_the_rest() {
+    let fixture = fixture(false, false, &[]);
+    let root = fixture._root.path();
+    let home = root.join("home");
+    let provider = |name: &str| json!({"name":name, "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]});
+    // `blank` registers no quota (silent rows); `gone` fails to load, so its
+    // labels are failed rows.
+    install_provider(
+        root,
+        &home,
+        "blank",
+        provider("blank"),
+        "fiber.provider('blank', {})",
+    );
+    install_provider(
+        root,
+        &home,
+        "gone",
+        provider("gone"),
+        "error('broken provider')",
+    );
+    for name in ["blank", "gone"] {
+        std::fs::create_dir_all(home.join("credentials").join(name)).unwrap();
+        std::fs::write(home.join("credentials").join(name).join("work"), "key").unwrap();
+    }
+    let config =
+        crate::test_support::load(&home, &root.join("workspace"), "test", Vec::<&str>::new());
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    load(&store);
+    let QuotaView::Loaded(before) = store.entries() else {
+        panic!("the loaded view lists every label");
+    };
+    let silent = LabelQuota {
+        provider: "blank".to_owned(),
+        credential: "work".to_owned(),
+        entry: QuotaEntry::NoQuota,
+        pending: false,
+    };
+    let failed_row = LabelQuota {
+        provider: "gone".to_owned(),
+        credential: "work".to_owned(),
+        entry: QuotaEntry::Unreachable { last: None },
+        pending: false,
+    };
+    assert!(before.contains(&silent), "{before:?}");
+    assert!(before.contains(&failed_row), "{before:?}");
+    let names = |rows: Vec<QuotaInfo>| -> Vec<String> {
+        rows.into_iter()
+            .map(|row| format!("{}/{}", row.provider, row.credential))
+            .collect()
+    };
+    let answered_before = names(store.answer().0);
+    let noticed_before = names(store.cached().0);
+    assert!(answered_before.contains(&"gone/work".to_owned()));
+    assert!(noticed_before.contains(&"gone/work".to_owned()));
+    for name in ["blank", "gone", "qp"] {
+        assert!(config::delete_credential(&home, name, "work").unwrap());
+    }
+    // Each reader drops the logged-out labels' rows, silent and failed
+    // alike, and keeps the other labels' rows exactly as they were.
+    // Compared by label, not by value: a value of a label still in flight
+    // from the first read can differ between two reads.
+    let kept_names = |names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .filter(|name| !name.ends_with("/work"))
+            .cloned()
+            .collect()
+    };
+    let QuotaView::Loaded(after) = store.entries() else {
+        panic!("the loaded view stays loaded");
+    };
+    let view_before: Vec<String> = before
+        .iter()
+        .map(|row| format!("{}/{}", row.provider, row.credential))
+        .collect();
+    let view_after: Vec<String> = after
+        .iter()
+        .map(|row| format!("{}/{}", row.provider, row.credential))
+        .collect();
+    assert_eq!(view_after, kept_names(&view_before));
+    // A label's first read starts in the background, so the door answer's
+    // other rows can land between reads: only the logged-out labels' absence
+    // is asserted for those readers.
+    assert!(
+        names(store.answer().0)
+            .iter()
+            .all(|name| !name.ends_with("/work")),
+        "the door answer still lists a logged-out label"
+    );
+    assert!(
+        names(store.cached().0)
+            .iter()
+            .all(|name| !name.ends_with("/work")),
+        "the notice reader still lists a logged-out label"
+    );
+}
+
+#[test]
+fn a_credential_added_after_the_first_fetch_gets_a_row() {
+    let fixture = fixture(false, false, &[]);
+    let root = fixture._root.path();
+    let home = root.join("home");
+    // `late` has no key until after the first fetch, so the loader never
+    // started it; `qp` is already loaded.
+    install_provider(
+        root,
+        &home,
+        "late",
+        json!({"name":"late", "models":[{"id":"m", "protocol":"openai-responses", "base_url":"http://127.0.0.1:9/v1", "context_window":1000}]}),
+        "fiber.provider('late', { quota = { timeout = 1000, run = function() return { windows = { {name = 'weekly', used_percent = 62} } } end } })",
+    );
+    let config =
+        crate::test_support::load(&home, &root.join("workspace"), "test", Vec::<&str>::new());
+    let switching = assembled(&home, config, BTreeMap::new(), &[]);
+    let store = switching.quota_store();
+    let names = |rows: Vec<QuotaInfo>| -> Vec<String> {
+        rows.into_iter()
+            .map(|row| format!("{}/{}", row.provider, row.credential))
+            .collect()
+    };
+    assert_eq!(
+        names(store.answer_fetch().0),
+        ["qp/broken", "qp/home", "qp/work"]
+    );
+    std::fs::create_dir_all(home.join("credentials/late")).unwrap();
+    std::fs::write(home.join("credentials/late/new"), "key").unwrap();
+    std::fs::write(home.join("credentials/qp/added"), "key").unwrap();
+    let all = ["late/new", "qp/added", "qp/broken", "qp/home", "qp/work"];
+    let rows = store.answer_fetch().0;
+    // The added labels' quota is fetched, not just their names listed.
+    for (provider, credential, percent_used) in [("late", "new", 62.0), ("qp", "added", 35.0)] {
+        let row = rows
+            .iter()
+            .find(|row| row.provider == provider && row.credential == credential);
+        assert_eq!(
+            serde_json::to_value(row).unwrap(),
+            json!({"provider":provider, "credential":credential, "windows":[{"name":"weekly", "percent_used":percent_used}]})
+        );
+    }
+    assert_eq!(names(rows), all);
+    // A later fetch lists each added label once.
+    assert_eq!(names(store.answer_fetch().0), all);
 }

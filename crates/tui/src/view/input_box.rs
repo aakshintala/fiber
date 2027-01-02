@@ -10,7 +10,6 @@ use ratatui::text::Span;
 use super::panel::PERMISSION_MODE;
 use super::panel::{bar_spans, permission_mode};
 use super::status_rows::{Joined, Segment, StatusRow, cut_row, push_segment};
-use contract::events::ContextFill;
 
 use crate::app::App;
 use crate::app::panel::Spot;
@@ -80,15 +79,17 @@ fn put_shell_label(buf: &mut Buffer, area: Rect, y: u16, label: &str) {
 }
 
 /// The item view's input hint while its draft is empty and no queued
-/// message is edited: steering for a delegate, job input for a job;
-/// `None` anywhere else (`docs/tui.md`, "Swapped views").
+/// message is edited: steering for a running delegate, job input for a
+/// job; `None` for a finished delegate, whose view is read-only, and
+/// anywhere else (`docs/tui.md`, "Swapped views").
 fn item_hint(app: &App) -> Option<String> {
     if !app.item_open() || app.steering_selected().is_some() || !app.input().expand().is_empty() {
         return None;
     }
     let view = app.item_view()?;
     if view.kind_glyph == "◆" {
-        Some(format!("steering goes to ◆ {}", view.description))
+        view.running
+            .then(|| format!("steering goes to ◆ {}", view.description))
     } else {
         Some("type into the job".to_owned())
     }
@@ -375,24 +376,26 @@ fn status_left_with_mode(workspace: &str, room: usize, permission_mode: &'static
     cut_row(rest, room.saturating_add(1))
 }
 
-/// The context the status row reads: the open Fiber delegate's window
-/// and status context, else the attached session's. A zero window names
-/// no context, so the row shows dashes (`docs/tui.md`, "Swapped views").
-fn followed_context(app: &App) -> Option<(u64, &ContextFill)> {
+/// The context the status row reads, as (window, tokens): the open Fiber
+/// delegate's window and context, else the attached session's. The
+/// delegate's context is the one the Session status card reads, usage
+/// included. A zero window names no context, so the row shows dashes
+/// (`docs/tui.md`, "Swapped views").
+fn followed_context(app: &App) -> Option<(u64, u64)> {
     let panel = app.panel_state();
     match app.delegate_session().as_ref() {
         Some(session) => {
             let window = panel
                 .delegate_window_for(session)
                 .filter(|window| *window > 0)?;
-            let context = panel.delegate_status_for(session)?.context.as_ref()?;
-            Some((window, context))
+            let tokens = panel.delegate_context_tokens_for(session)?;
+            Some((window, tokens))
         }
         None => {
             let session = app.session()?;
             let window = panel.window_for(session).filter(|window| *window > 0)?;
             let context = panel.status_for(session)?.context.as_ref()?;
-            Some((window, context))
+            Some((window, context.tokens))
         }
     }
 }
@@ -435,21 +438,12 @@ fn ctx_segment(app: &App) -> Segment {
         Span::raw(" ".to_owned()),
     ];
     match known {
-        Some((window, context)) => {
-            spans.extend(bar_spans(
-                context.tokens,
-                trigger.unwrap_or(window),
-                None,
-                8,
-            ));
+        Some((window, tokens)) => {
+            spans.extend(bar_spans(tokens, trigger.unwrap_or(window), None, 8));
             spans.push(Span::raw(" ".to_owned()));
-            spans.push(Span::styled(compact(context.tokens), style(Role::Muted)));
+            spans.push(Span::styled(compact(tokens), style(Role::Muted)));
             spans.push(Span::styled(" · ", style(Role::Muted)));
-            let share = context
-                .tokens
-                .saturating_mul(100)
-                .checked_div(window)
-                .unwrap_or(0);
+            let share = tokens.saturating_mul(100).checked_div(window).unwrap_or(0);
             spans.push(Span::styled(format!("{share}%"), style(Role::Muted)));
         }
         None => {
@@ -635,10 +629,8 @@ fn row_input(app: &App, flat: bool) -> InputStatus<'_> {
         workspace: status.map(|status| status.workspace.as_str()),
         model,
         thinking,
-        context: known.map(|(window, context)| Context {
-            tokens: context.tokens,
-            window,
-        }),
+        context: known.map(|(window, tokens)| Context { tokens, window }),
+        mode: permission_mode(app),
         flat,
     }
 }

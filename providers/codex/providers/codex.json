@@ -8,6 +8,7 @@
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 272000,
@@ -26,6 +27,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6-astra",
       "input": [
         "text",
@@ -42,12 +49,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false,
         "tool_choice": "forced"
       },
@@ -67,6 +76,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6-luna",
       "input": [
         "text",
@@ -83,12 +98,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 272000,
@@ -107,6 +124,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6-sol",
       "input": [
         "text",
@@ -123,12 +146,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 500000,
@@ -145,6 +170,12 @@
             "input_tokens_above": 272000,
             "output": 15
           }
+        ]
+      },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
         ]
       },
       "id": "gpt-6.1-sol",
@@ -163,12 +194,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 500000,
@@ -187,6 +220,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6.1-terra",
       "input": [
         "text",
@@ -203,12 +242,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 272000,
@@ -225,6 +266,12 @@
             "input_tokens_above": 272000,
             "output": 60
           }
+        ]
+      },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
         ]
       },
       "id": "gpt-6.2-astra",
@@ -243,12 +290,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 500000,
@@ -267,6 +316,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6.2-sol",
       "input": [
         "text",
@@ -283,12 +338,14 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     },
     {
       "base_url": "https://chatgpt.com/backend-api/codex",
       "compat": {
         "cache_key_header": "session_id",
+        "reasoning_summary": true,
         "store": false
       },
       "context_window": 272000,
@@ -307,6 +364,12 @@
           }
         ]
       },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.action.sources"
+        ]
+      },
       "id": "gpt-6.3-astra",
       "input": [
         "text",
@@ -323,7 +386,8 @@
         "high",
         "xhigh",
         "max"
-      ]
+      ],
+      "web_search": "web_search"
     }
   ],
   "models_dev": {
@@ -332,42 +396,58 @@
       "gpt-6-astra": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6-luna": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6-sol": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6.1-sol": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6.1-terra": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6.2-astra": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6.2-sol": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ],
       "gpt-6.3-astra": [
         "compat",
         "context_window",
-        "subscription"
+        "extra_body",
+        "subscription",
+        "web_search"
       ]
     },
     "source": "openai"

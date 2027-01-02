@@ -14,18 +14,32 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 [profile.mutants]
 fail-fast = { max-fail = 1, terminate = "immediate" }
 
-# Run in-source unit tests first so they catch mutants before integration
-# binaries spend time on their longer waits (docs/testing/mutants.md,
-# "Proving a test bites").
+# guardian.rs close_all_but replaced by (), or `>=` by `<` in it: a confined
+# spawn then blocks, so tests that spawn one hang. Run the test that fails on
+# it first, before they fill every slot for the 120 s mutant timeout. This stays above
+# the unit-test override: nextest takes a setting from the first match.
 [[profile.mutants.overrides]]
-filter = 'kind(lib) | kind(bin)'
-priority = 99
+filter = 'test(=shell::command::keeper_lock_tests::the_spawn_returns_while_the_confined_command_still_runs)'
+priority = 100
 
 # Remote::delete_stored_with_selection replaced by a constant: run its wire
 # test before other unit tests consume the mutant's 120 s timeout.
 [[profile.mutants.overrides]]
 filter = 'test(=remote::tests::delete_stored_carries_selection_note_separately)'
 priority = 100
+
+# reviewer/budget.rs limit() or overflow()'s `>` mutated: other reviewer tests
+# then wait out their deadlines. Run the test that fails on it first.
+[[profile.mutants.overrides]]
+filter = 'test(=reviewer::tests::budget_cutting_limit_is_seventy_percent_of_the_window)'
+priority = 100
+
+# Run in-source unit tests first so they catch mutants before integration
+# binaries spend time on their longer waits (docs/testing/mutants.md,
+# "Proving a test bites").
+[[profile.mutants.overrides]]
+filter = 'kind(lib) | kind(bin)'
+priority = 99
 
 # continue_session.rs:46:5 replace session_continues -> i32 with 1.
 # These two e2e tests are its only killers; otherwise the suite reaches them
@@ -95,6 +109,13 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 [[profile.default.overrides]]
 filter = 'test(=event_loop::loop_tests::a_long_search_answers_every_fetch_each_settle_queues)'
 slow-timeout = { period = "30s", terminate-after = 9 }
+
+# docs/testing.md, "Waits and timeouts": the four packing steps share one 59 s
+# bound, and the test's deadline starts after it, cleanup ending by 100 s. 210 s
+# covers both in turn and leaves 51 s for copying the binaries.
+[[profile.default.overrides]]
+filter = 'package(main) & test(=commands::release_install::a_downloaded_release_installs_and_starts)'
+slow-timeout = { period = "30s", terminate-after = 7 }
 
 [profile.default.junit]
 path = "junit.xml"

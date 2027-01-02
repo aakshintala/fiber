@@ -793,6 +793,30 @@ fn a_duplicate_name_in_the_layer_is_refused_and_keeps_the_bytes() {
 }
 
 #[test]
+fn an_add_over_a_lone_tool_switch_declares_the_server_and_keeps_the_switch() {
+    for layer in [Layer::Global, Layer::Repository] {
+        let setup = Setup::new();
+        let file = setup.file(layer);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let switch = json!({"mcp": {"servers": {"docs": {"tools": {"disabled": ["search"]}}}}});
+        fs::write(&file, switch.to_string()).unwrap();
+        let ran = ok(&setup, layer, "docs", Some(URL), &[], &[], &[], "");
+        assert!(
+            ran.result.is_ok(),
+            "{:?}",
+            ran.result.err().map(|e| e.to_string())
+        );
+        assert_eq!(
+            setup.read(layer)["mcp"]["servers"]["docs"],
+            json!({"url": URL, "tools": {"disabled": ["search"]}})
+        );
+        if layer == Layer::Repository {
+            assert_eq!(decision_of(&setup, "docs"), Some(Decision::Approve));
+        }
+    }
+}
+
+#[test]
 fn a_duplicate_name_restores_the_previous_secret() {
     let setup = Setup::new();
     let first = ok(

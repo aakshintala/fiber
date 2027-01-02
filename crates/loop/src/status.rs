@@ -19,7 +19,7 @@ use contract::events::{
     PreambleReason, SentTool, SessionState, SessionStatus, Waiting, WaitingKind,
 };
 use contract::shapes::{ContentPart, Origin, Tokens, Usage};
-use contract::{ActionId, Envelope, JobId, SessionId};
+use contract::{ActionId, Envelope, JobId, RequestId, SessionId};
 use log::{Injector, Log, Watcher};
 use support::text::one_line;
 
@@ -150,6 +150,17 @@ pub(crate) struct Fold {
     /// Requests waiting on a person, in the order requested.
     pending: Vec<Waiting>,
     turn_running: bool,
+    /// Each call with a `tool_call_started`, by action.
+    started_calls: BTreeSet<ActionId>,
+    /// Unanswered requests a resumed process may raise again: every
+    /// approval, and a question `suspend::interaction_pending` would take.
+    resumable: BTreeSet<RequestId>,
+    /// The requests a process start cut off, kept until the next turn: a
+    /// later `fiber_exited` may still suspend on one.
+    cut: Vec<Waiting>,
+    /// The last process exited suspended on a pending approval or question:
+    /// the next one finishes its turn.
+    resumes_turn: bool,
     retrying: bool,
     /// True once the session accepted `close`: nothing clears it.
     closing: bool,
@@ -233,6 +244,10 @@ impl Fold {
             running_calls: Vec::new(),
             pending: Vec::new(),
             turn_running: false,
+            started_calls: BTreeSet::new(),
+            resumable: BTreeSet::new(),
+            cut: Vec::new(),
+            resumes_turn: false,
             retrying: false,
             closing: false,
             context: None,
@@ -437,6 +452,7 @@ impl Fold {
                     self.first_prompt = clean_first_prompt(&started.input);
                 }
                 self.turn_running = true;
+                self.cut.clear();
                 self.retrying = false;
                 // A new turn is a new request: no output yet.
                 self.output_at = None;
@@ -498,6 +514,7 @@ impl Fold {
             }
             Event::ToolCallStarted(_) => {
                 if let Some(id) = &line.action_id {
+                    self.started_calls.insert(id.clone());
                     self.running_calls.push(id.clone());
                 }
             }
@@ -515,6 +532,7 @@ impl Fold {
             }
             Event::PermissionRequested(asked) => {
                 let summary = self.tool_of(line.action_id.as_ref());
+                self.resumable.insert(asked.request_id.clone());
                 self.pending.push(Waiting {
                     request_id: asked.request_id.clone(),
                     kind: WaitingKind::Approval,
@@ -523,10 +541,20 @@ impl Fold {
             }
             Event::PermissionResolved(resolved) => {
                 if let Some(id) = &resolved.request_id {
+                    self.resumable.remove(id);
                     self.pending.retain(|p| p.request_id != *id);
                 }
             }
             Event::InteractionRequested(asked) => {
+                // The latest logging of a request stands.
+                let resumes = asked.resumes
+                    && asked.extension.is_none()
+                    && matches!(asked.action_ids.as_deref(), Some([call]) if self.started_calls.contains(call));
+                if resumes {
+                    self.resumable.insert(asked.request_id.clone());
+                } else {
+                    self.resumable.remove(&asked.request_id);
+                }
                 let text = match &asked.interaction {
                     Interaction::Form { fields } => fields.first().map(|f| f.question.clone()),
                     Interaction::Confirm { prompt }
@@ -547,6 +575,7 @@ impl Fold {
                 });
             }
             Event::InteractionResolved(resolved) => {
+                self.resumable.remove(&resolved.request_id);
                 self.pending.retain(|p| p.request_id != resolved.request_id);
             }
             // The offer comes before any approval its process raises, so it
@@ -590,7 +619,14 @@ impl Fold {
                     && recorded.extension.is_none()
                     && recorded.reviewer.is_none();
                 let refresh = recorded.warming == Some(true) && recorded.reviewer.is_none();
-                if !corrected && recorded.origin_session_id.is_none() && (conversation || refresh) {
+                // A model with no prompt cache pins nothing, so its
+                // countdown never starts (`docs/model-routing.md`, "The
+                // scripted provider").
+                if !corrected
+                    && recorded.origin_session_id.is_none()
+                    && (conversation || refresh)
+                    && contract::model::has_prompt_cache(&self.model)
+                {
                     self.cache_ts = Some(line.ts);
                 }
             }
@@ -619,9 +655,23 @@ impl Fold {
                 self.delegates.remove(&finished.job_id);
             }
             // A process boundary: a call the last process left running is
-            // not running now. A pending approval stays: the resumed turn
-            // finishes it.
+            // not running now. A turn goes on only when that process
+            // exited suspended on a request the resumed one raises again;
+            // any other open turn was cut short, and its requests with it.
             Event::FiberStarted(_) => {
+                if std::mem::take(&mut self.resumes_turn) {
+                    self.pending.retain(|p| {
+                        p.kind == WaitingKind::Offer || self.resumable.contains(&p.request_id)
+                    });
+                } else {
+                    self.turn_running = false;
+                    self.output_at = None;
+                    let (offers, cut): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+                        .into_iter()
+                        .partition(|p| p.kind == WaitingKind::Offer);
+                    self.pending = offers;
+                    self.cut.extend(cut);
+                }
                 self.process_started = Some(
                     self.process_started
                         .map_or(line.ts, |previous| line.ts.max(previous.saturating_add(1))),
@@ -632,8 +682,25 @@ impl Fold {
             }
             Event::WorkspaceIdentified(_) => {}
             Event::ReviewerDisabled(_) => {}
-            Event::FiberExited(_)
-            | Event::Rewound(_)
+            Event::FiberExited(exited) => {
+                let suspended = exited
+                    .suspended_on
+                    .as_ref()
+                    .filter(|id| self.resumable.contains(id));
+                // It may name a request an earlier process left, which the
+                // start of this one cut off.
+                if suspended.is_some_and(|id| self.cut.iter().any(|p| p.request_id == *id)) {
+                    self.turn_running = true;
+                    let cut = std::mem::take(&mut self.cut);
+                    self.pending.extend(
+                        cut.into_iter()
+                            .filter(|p| self.resumable.contains(&p.request_id)),
+                    );
+                }
+                self.resumes_turn =
+                    suspended.is_some_and(|id| self.pending.iter().any(|p| p.request_id == *id));
+            }
+            Event::Rewound(_)
             | Event::Moved(_)
             | Event::SteeringApplied(_)
             | Event::SteeringQueue(_)

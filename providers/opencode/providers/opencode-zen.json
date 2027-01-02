@@ -175,6 +175,7 @@
       "name": "Claude Haiku 5.5",
       "protocol": "anthropic-messages",
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",
@@ -318,6 +319,7 @@
       "name": "Claude Opus 5",
       "protocol": "anthropic-messages",
       "thinking_levels": [
+        "off",
         "low",
         "medium",
         "high",
@@ -543,6 +545,7 @@
       "max_output_tokens": 384000,
       "name": "DeepSeek V4.1 Flash 1214",
       "protocol": "openai-completions",
+      "reviewer_history_cutting": true,
       "thinking_levels": [
         "off",
         "minimal",
@@ -628,6 +631,7 @@
       "name": "DeepSeek V4.1 Flash 1214 Ultra Fast",
       "protocol": "openai-completions",
       "thinking_levels": [
+        "off",
         "low",
         "high",
         "max"
@@ -1727,7 +1731,7 @@
       "max_output_tokens": 128000,
       "name": "GPT-6.3 Astra",
       "protocol": "openai-responses",
-      "thinking_default": "low",
+      "thinking_default": "medium",
       "thinking_levels": [
         "low",
         "medium",
@@ -2075,7 +2079,8 @@
       "name": "Mistral Large 4",
       "protocol": "openai-completions",
       "thinking_levels": [
-        "off",
+        "low",
+        "medium",
         "high"
       ]
     },
@@ -2556,7 +2561,8 @@
         "compat"
       ],
       "deepseek-v4.1-flash": [
-        "compat"
+        "compat",
+        "reviewer_history_cutting"
       ],
       "deepseek-v4.1-flash-fast": [
         "compat"

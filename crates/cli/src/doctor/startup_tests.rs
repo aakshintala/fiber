@@ -859,6 +859,7 @@ fn a_windowless_model_blocks_through_the_window_check() {
             base_url: "http://127.0.0.1:1/v1".to_owned(),
             compat: Default::default(),
             deferred_tools: false,
+            reviewer_history_cutting: false,
             extra_body: Default::default(),
             context_window: window,
             max_output_tokens: None,

@@ -309,6 +309,7 @@ fn live_reviewer() {
                 subscription: false,
             },
             cache_lifetime: contract::events::CacheLifetime::OneHour,
+            reviewer_history_cutting: true,
             context_window: fakes::CONTEXT_WINDOW,
             thinking_levels: model_data.thinking_levels.clone(),
         }),

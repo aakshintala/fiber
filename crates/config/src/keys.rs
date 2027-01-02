@@ -38,9 +38,9 @@ pub(crate) enum Kind {
     CountBelow(u64),
     /// A whole number above zero: `extensions.*.hook_timeout_ms`.
     PositiveCount,
-    Number,
     /// A number from the first bound to the second, both included:
-    /// `tui.rail.width`, `tui.panel.width`.
+    /// `tui.rail.width`, `tui.panel.width`,
+    /// `quota.notice_at`.
     Between(u8, u8),
     /// A number of zero or more.
     NonNegative,
@@ -78,7 +78,6 @@ impl Kind {
             Self::Count => value.is_u64(),
             Self::CountBelow(ceiling) => value.as_u64().is_some_and(|n| n < ceiling),
             Self::PositiveCount => value.as_u64().is_some_and(|n| n > 0),
-            Self::Number => value.is_number(),
             Self::Between(low, high) => value
                 .as_f64()
                 .is_some_and(|number| number >= f64::from(low) && number <= f64::from(high)),
@@ -98,9 +97,10 @@ impl Kind {
             }
             Self::Role => {
                 value.is_string()
-                    || value
-                        .as_object()
-                        .is_some_and(|object| object.get("model").is_some_and(Value::is_string))
+                    || value.as_object().is_some_and(|object| {
+                        object.get("model").is_some_and(Value::is_string)
+                            && object.get("credential").is_none_or(Value::is_string)
+                    })
             }
             Self::EnvMap => value.as_object().is_some_and(|map| {
                 map.values().all(|item| {
@@ -133,6 +133,19 @@ impl Kind {
         }
     }
 
+    /// Whether a role object has a string `model` and a `credential` that is
+    /// not a string: the one role fault that names the credential, not the
+    /// role, in its refusal.
+    fn bad_role_credential(self, value: &Value) -> bool {
+        matches!(self, Self::Role)
+            && value.as_object().is_some_and(|object| {
+                object.get("model").is_some_and(Value::is_string)
+                    && object
+                        .get("credential")
+                        .is_some_and(|credential| !credential.is_string())
+            })
+    }
+
     /// How `/settings` edits a value of this type. Exhaustive, so a new
     /// kind cannot reach the view without a control.
     pub(crate) fn control(self) -> SettingControl {
@@ -144,7 +157,6 @@ impl Kind {
             Self::PositiveCount => SettingControl::Number,
             Self::Count
             | Self::CountBelow(_)
-            | Self::Number
             | Self::Between(..)
             | Self::NonNegative
             | Self::Fraction => SettingControl::Number,
@@ -169,7 +181,6 @@ impl Kind {
             Self::Count => "a whole number of zero or more".into(),
             Self::CountBelow(ceiling) => format!("a whole number less than {ceiling}"),
             Self::PositiveCount => "a whole number above 0".into(),
-            Self::Number => "a number".into(),
             Self::Between(low, high) => format!("a number from {low} to {high}"),
             Self::NonNegative => "a non-negative number".into(),
             Self::Fraction => "a number in (0, 1]".into(),
@@ -366,8 +377,8 @@ const fn entry_replaced(path: &'static str, kind: Kind, metadata: SettingsMetada
 
 use Kind::{
     Between, Bool, BoolMap, Count, CountBelow, Credential, Duration as DurationKind, EnvMap,
-    Fraction, Model, NonNegative, Number, OneOf, PositiveCount, RepositoryExtensions, RequestTags,
-    Role, Str, StrList, StrOrStrList, Theme,
+    Fraction, Model, NonNegative, OneOf, PositiveCount, RepositoryExtensions, RequestTags, Role,
+    Str, StrList, StrOrStrList, Theme,
 };
 
 /// Metadata for a key `/settings` lists on `tab`.
@@ -587,7 +598,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "compaction.tokens",
-        Count,
+        PositiveCount,
         YES,
         Some("400000"),
         tabbed(
@@ -685,7 +696,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "models.*.compaction.tokens",
-        Count,
+        PositiveCount,
         YES,
         None,
         untabbed(
@@ -871,7 +882,7 @@ pub const KEYS: &[Key] = &[
     ),
     key(
         "quota.notice_at",
-        Number,
+        Between(0, 100),
         YES,
         Some("80"),
         tabbed(
@@ -1095,6 +1106,17 @@ pub const KEYS: &[Key] = &[
         untabbed(
             "Provider credential source",
             "Where one credential label's key comes from, when it is not stored in Fiber home.",
+        ),
+    ),
+    key(
+        "instructions.global",
+        Bool,
+        NO,
+        Some("true"),
+        tabbed(
+            SettingsTab::Sessions,
+            "Global instruction file",
+            "Whether the AGENTS.md at the top of Fiber home is sent to the model.",
         ),
     ),
     key(
@@ -1403,29 +1425,33 @@ fn walk(
                     | WriteScope::GlobalOnly
                     | WriteScope::GlobalOrRun
                     | WriteScope::PersonFiles => {
+                        // A repository's role cannot name a credential: the
+                        // model still applies, but the credential is ignored
+                        // with a notice, whatever its type.
+                        if matches!(source, Source::Repository(_))
+                            && matches!(key.kind, Kind::Role)
+                            && let Value::Object(object) = &mut value
+                            && object.remove("credential").is_some()
+                        {
+                            // The acceptance names `roles."<name>".credential`,
+                            // but `path::display` quotes a segment only when it
+                            // holds a dot, so the shared `ignored` closure would
+                            // print `roles.<name>.credential`: this one notice
+                            // hand-formats the key.
+                            notices.push(Notice {
+                                code: ErrorCode::ConfigKeyIgnored,
+                                message: format!(
+                                    "{source}: ignored `roles.\"{name}\".credential`, which a repository's role may not set."
+                                ),
+                                extension: None,
+                            });
+                        }
                         if key.kind.accepts(&value) {
-                            // A repository's role cannot name a credential:
-                            // the model still applies, but the credential is
-                            // ignored with a notice.
-                            if matches!(source, Source::Repository(_))
-                                && matches!(key.kind, Kind::Role)
-                                && let Value::Object(object) = &mut value
-                                && object.remove("credential").is_some()
-                            {
-                                // The acceptance names `roles."<name>".credential`,
-                                // but `path::display` quotes a segment only when it
-                                // holds a dot, so the shared `ignored` closure would
-                                // print `roles.<name>.credential`: this one notice
-                                // hand-formats the key.
-                                notices.push(Notice {
-                                    code: ErrorCode::ConfigKeyIgnored,
-                                    message: format!(
-                                        "{source}: ignored `roles.\"{name}\".credential`, which a repository's role may not set."
-                                    ),
-                                    extension: None,
-                                });
-                            }
                             kept.insert(name, value);
+                        } else if key.kind.bad_role_credential(&value) {
+                            let mut field = path.clone();
+                            field.push("credential".to_owned());
+                            return Err(wrong(&field, "a string".into()));
                         } else {
                             return Err(wrong(path, key.kind.expected()));
                         }

@@ -534,6 +534,14 @@ impl Load for Loader {
                 )),
             }
         }
+        // Replacing the input box is not built, so say so rather than
+        // draw the built-in box in silence (`docs/tui.md`, "The slots").
+        if composite.fills("input_box") {
+            notices.push((
+                "extension_failed".into(),
+                tui::INPUT_BOX_NOT_BUILT.to_owned(),
+            ));
+        }
         // Key-slot winners name an extension the same way drawable slots
         // do, with the suffix canonicalized by the key parser. Neither an
         // unparseable suffix nor a parseable setting naming no contender
@@ -1774,9 +1782,7 @@ fn input_status_value(status: &tui::ext::InputStatus<'_>) -> Value {
         "workspace",
         status.workspace.map(|workspace| json!(workspace)),
     );
-    // The mode is always `auto` (`docs/permissions.md`, "One mode"): the
-    // input carries no mode field, so the table emits the fixed value.
-    out.insert("mode".to_owned(), json!("auto"));
+    out.insert("mode".to_owned(), json!(status.mode));
     insert_present(&mut out, "model", status.model.map(|model| json!(model)));
     insert_present(
         &mut out,

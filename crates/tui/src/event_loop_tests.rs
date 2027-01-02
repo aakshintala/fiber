@@ -3436,6 +3436,7 @@ fn the_pause_thread_sends_find_due_on_the_fake_clock() {
             | Input::Image { .. }
             | Input::Feedback(_)
             | Input::Viewed { .. }
+            | Input::LinkFailed(_)
             | Input::KittyFailed => panic!("a pause sent something else"),
         }
     }
@@ -4069,6 +4070,7 @@ fn the_signal_thread_sends_each_taken_signal() {
         | Input::HooksInstalled { .. }
         | Input::Login { .. }
         | Input::Tick
+        | Input::LinkFailed(_)
         | Input::KittyFailed => panic!("the signal thread sent something else"),
     }
 }

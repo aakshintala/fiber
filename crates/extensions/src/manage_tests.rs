@@ -345,7 +345,7 @@ fn batch_retains_moved_dependencies_without_the_old_git_object_and_rolls_back_re
                             .find(|item| item.name == sibling)
                             .unwrap()
                             .version,
-                        "v1.1.0"
+                        "1.1.0"
                     );
                 }
                 assert_eq!(
