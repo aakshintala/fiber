@@ -275,3 +275,67 @@ fn a_closed_rewind_reopens_with_its_ancestor() {
 fn a_closed_workspace_move_reopens_with_its_ancestor() {
     reopened_chain(true);
 }
+
+/// The Home delete question calls a session that continues the target by the
+/// name its own Home row shows, not by its provisional fork name.
+#[test]
+fn the_delete_question_names_a_prompted_fork_as_home_does() {
+    let setup = support::Setup::new();
+    support::repo_provider::git_init(&setup.workspace());
+    fs::create_dir(setup.workspace().join("c")).unwrap();
+    let server = ProviderServer::start([
+        text_reply("Parent answer."),
+        text_reply("Middle answer."),
+        text_reply("Leaf answer."),
+    ])
+    .unwrap();
+    setup.provider(&server);
+    let config = setup.home().join("config.json");
+    let mut settings: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    settings["hub"] = json!({"idle_exit_ms": 200});
+    write_json(&config, &settings);
+
+    let mut run = terminal(&setup, &[]);
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.ready();
+    prompt(&mut run, "parent prompt", "Parent answer.");
+    let forked = run.write(b"/fork\r");
+    run.wait_screen(forked, "the forked child", |grid| {
+        grid.contents.contains("nothing restored")
+    });
+    prompt(&mut run, "middle prompt", "Middle answer.");
+    // A move closes the middle session and continues it in a third one.
+    let moved = run.write(b"/cd c\r");
+    run.wait_screen(moved, "the moved child", |grid| {
+        grid.contents.contains("nothing restored")
+    });
+    prompt(&mut run, "leaf prompt", "Leaf answer.");
+    let closed = run.write(b"/close\r");
+    run.wait_screen(closed, "all three exited rows", |grid| {
+        grid.contents.contains("exited · 3")
+            && grid.contents.contains("middle prompt")
+            && grid.contents.contains("leaf prompt")
+    });
+    let listed = run.write(b"/resume\r");
+    run.wait_screen(listed, "an exited row focused", |grid| {
+        grid.contents.contains("Delete delete")
+    });
+    // `/resume` focuses the leaf, the newest row; the middle one is below it.
+    run.write(b"\x1b[B");
+    let asked = run.write(b"\x1b[3~");
+    run.wait_screen(asked, "the question naming both as Home does", |grid| {
+        let text = grid
+            .contents
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        text.contains("Delete middle prompt (")
+            && text.contains("1 session that continues it: leaf prompt (")
+    });
+    let kept = run.write(b"\x1b[27u");
+    run.wait_screen(kept, "the dismissed question", |grid| {
+        !grid.contents.contains("that continues it")
+    });
+    quit(&mut run);
+    assert_eq!(run.wait().status.code(), Some(0));
+}

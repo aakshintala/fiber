@@ -126,38 +126,37 @@ pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
 
 /// The display name shown for the session in `dir`: the latest
 /// `session_named` value, or the first prompt after a cleared or absent
-/// name. An explicit empty name stays empty, matching session search.
+/// name. A provisional `by: fork` name yields to the first prompt, as in
+/// `session_status`. An explicit empty name stays empty.
 pub fn session_display_name(dir: &Path) -> Option<String> {
-    let name = crate::scan::last_line_where(dir, |line| {
+    let (name, fork) = crate::scan::last_line_where(dir, |line| {
         let event: Value = serde_json::from_slice(line).ok()?;
         if !is_session_named(&event) {
             return None;
         }
-        Some(
-            event
-                .get("payload")
-                .and_then(|payload| payload.get("name"))
+        let payload = event.get("payload");
+        let field = |key| {
+            payload
+                .and_then(|payload| payload.get(key))
                 .and_then(Value::as_str)
-                .map(str::to_owned),
-        )
+        };
+        Some((
+            field("name").map(str::to_owned),
+            field("by") == Some("fork"),
+        ))
     })
-    .flatten();
-    if name.is_some() {
+    .unwrap_or_default();
+    if name.is_some() && !fork {
         return name;
     }
 
-    let lines = crate::lines(dir).ok()?;
-    for line in lines {
-        let Ok(line) = line else {
-            continue;
-        };
-        if line.kind() == contract::events::EventKind::TurnStarted
-            && let Some(prompt) = first_prompt(&line.payload)
-        {
-            return Some(prompt);
-        }
-    }
-    None
+    let prompt = crate::lines(dir).ok().and_then(|lines| {
+        lines
+            .flatten()
+            .filter(|line| line.kind() == contract::events::EventKind::TurnStarted)
+            .find_map(|line| first_prompt(&line.payload))
+    });
+    prompt.or(name)
 }
 
 /// The joined text parts of a `turn_started`'s first driver message; `None`
