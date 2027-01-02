@@ -1680,7 +1680,7 @@ fn a_click_on_a_relative_file_link_passes_its_absolute_path_to_the_opener() {
     let path = out.clone();
     fakes::within(
         "the opener to write its file",
-        Deadline::after(LINK_DEADLINE),
+        Deadline::after(MUST_SUCCEED_WITHIN),
         move || {
             let (_pace_tx, pace) = std::sync::mpsc::channel::<()>();
             while !std::path::Path::new(&path).exists() {
@@ -1694,7 +1694,7 @@ fn a_click_on_a_relative_file_link_passes_its_absolute_path_to_the_opener() {
         std::fs::read_to_string(&out).unwrap(),
         format!("{}\n", root.join("report.html").display())
     );
-    watchdog.stand_down(fakes::Deadline::after(LINK_DEADLINE));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
 }
 
 #[test]

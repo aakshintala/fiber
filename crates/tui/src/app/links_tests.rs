@@ -1481,6 +1481,15 @@ fn on_a_remote_hub_a_home_link_copies_the_path_under_the_hubs_home() {
         .find(|line| line["command"] == "directories")
         .expect("the ask for the hub's home");
     assert_eq!(ask["args"]["path"], "~/");
+    // Before the hub answers, there is no absolute path to copy.
+    app.focus = Some(id);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::None);
+    assert_eq!(app.on_click(id), Effect::None);
+    assert!(!app.copied());
+    app.settle();
+    let text = crate::view::text(&draw(&app).0);
+    assert!(text.contains("home folder is not known"), "{text}");
+    let (id, _) = link_for(&app, "~/report.html");
     app.on_line(Line::Hub(contract::HubLine {
         kind: HubEventKind::CommandAccepted,
         ts: 0,

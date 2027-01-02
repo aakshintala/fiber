@@ -696,7 +696,10 @@ impl App {
     /// on a remote hub, whose paths are not this machine's, only copies
     /// (`docs/tui.md`, "Links").
     fn follow_file(&mut self, path: &str) -> Effect {
-        let full = self.full_path(path);
+        let Some(full) = self.full_path(path) else {
+            self.home_unknown(path);
+            return Effect::None;
+        };
         if !self.opener || self.on_remote_hub() {
             self.copied = true;
             return Effect::Copy(full);
@@ -709,6 +712,12 @@ impl App {
                 Effect::Copy(full)
             }
         }
+    }
+
+    /// Says that `path` is under a hub home this terminal does not know.
+    fn home_unknown(&mut self, path: &str) {
+        self.notices.home_unknown(path);
+        self.chrome.invalidate_placement();
     }
 
     /// On a remote hub, learns the hub's home from a `directories` listing
@@ -755,10 +764,12 @@ impl App {
 
     /// `path` made absolute: `~/` from the home directory of the machine
     /// the session runs on, a relative path from the workspace of the session
-    /// on screen. Until a remote hub has said its home, `~/` stays as
-    /// written.
-    fn full_path(&self, path: &str) -> String {
+    /// on screen. None for `~/` on a remote hub that has not said its home.
+    fn full_path(&self, path: &str) -> Option<String> {
         let full = if let Some(rest) = path.strip_prefix("~/") {
+            if self.on_remote_hub() && self.remote_home.is_none() {
+                return None;
+            }
             if self.on_remote_hub() {
                 self.remote_home.as_ref()
             } else {
@@ -772,8 +783,10 @@ impl App {
                 .or_else(|| self.workspace())
                 .map(|workspace| workspace.join(path))
         };
-        full.and_then(|full| full.into_os_string().into_string().ok())
-            .unwrap_or_else(|| path.to_owned())
+        Some(
+            full.and_then(|full| full.into_os_string().into_string().ok())
+                .unwrap_or_else(|| path.to_owned()),
+        )
     }
 
     /// Whether the session on screen runs on a remote hub's machine.
@@ -786,14 +799,21 @@ impl App {
 
     /// A focused link's URL, or a file link's path, for `y`
     /// (`docs/tui.md`, "Links").
-    pub(in crate::app) fn link_text(&self, id: TargetId) -> Option<String> {
-        self.visible_links(self.conversation_area())
+    pub(in crate::app) fn link_text(&mut self, id: TargetId) -> Option<String> {
+        let link = self
+            .visible_links(self.conversation_area())
             .into_iter()
-            .find(|link| link.id == id)
-            .map(|link| match crate::opener::file_path(&link.url) {
-                Some(path) if !crate::opener::valid(&link.url) => self.full_path(&path),
-                _ => link.url,
-            })
+            .find(|link| link.id == id)?;
+        match crate::opener::file_path(&link.url) {
+            Some(path) if !crate::opener::valid(&link.url) => {
+                let full = self.full_path(&path);
+                if full.is_none() {
+                    self.home_unknown(&path);
+                }
+                full
+            }
+            _ => Some(link.url),
+        }
     }
 
     /// Whether a link opener is on `PATH`.

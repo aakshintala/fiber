@@ -2736,7 +2736,9 @@ afterwards. A file
 that is missing or refused opens nothing: a notice says why and the path is
 copied. On a remote hub the file is on the hub's machine, so the click copies
 the path and shows "Copied"; `~/` is the hub's home, which the terminal asks
-for with `directories` when it connects.
+for with `directories` when it connects. Until the hub has answered, or if
+it refused, a click or `y` on a `~/` link copies nothing and a notice says the
+hub's home folder is not known.
 
 A Markdown link to anything else draws as ordinary text, followed by its
 destination in parentheses when that differs from the label. A click runs
