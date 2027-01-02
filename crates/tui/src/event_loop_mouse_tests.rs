@@ -1714,8 +1714,12 @@ fn an_opener_stopped_at_the_deadline_posts_no_failure() {
     );
     lp.open_link("https://example.com/a".to_owned());
     lp.files_out = std::sync::mpsc::channel().0;
-    assert!(clock.await_parked(end, Deadline::after(MUST_SUCCEED_WITHIN)));
-    clock.advance(crate::paste_image::READ_LIMIT);
+    clock.advance_when_parked(
+        Some(end),
+        None,
+        crate::paste_image::READ_LIMIT,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
     // Nothing posted means no notice and no copy: both follow the input.
     assert!(matches!(
         Deadline::after(MUST_SUCCEED_WITHIN).recv(&posted),
