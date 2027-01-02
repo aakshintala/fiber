@@ -22,6 +22,9 @@ pub(crate) const STATUS: &str = "extension_status";
 /// The code a successful `/reload` stacks under, this terminal's own.
 const RELOAD: &str = "reload";
 
+/// The code a link that could not open stacks under, this terminal's own.
+const LINK: &str = "link";
+
 /// How many notices show before "+N more".
 const SHOWN: usize = 3;
 
@@ -201,6 +204,15 @@ impl Notices {
         );
     }
 
+    /// Reports that opening `url` failed. Each failed attempt shows again,
+    /// replacing the row of an earlier one for the same URL.
+    pub(crate) fn link_failed(&mut self, url: &str) {
+        let code = ErrorCode::Other(LINK.to_owned());
+        let text = format!("Could not open the link; copied its URL: {url}");
+        self.clear_code(code.clone(), &text);
+        self.push(code, text);
+    }
+
     /// Adds `text` under `code` on top, dropping a same-code same-text
     /// repeat while it is stacked, and one the run already showed. A sent
     /// `switch_pending` choice is one notice worth of state even beside
@@ -226,6 +238,7 @@ impl Notices {
         if code != ErrorCode::ModelGuessed
             && code.name() != STATUS
             && code.name() != RELOAD
+            && code.name() != LINK
             && self.seen.contains(&(code.name().to_owned(), text.clone()))
         {
             return;

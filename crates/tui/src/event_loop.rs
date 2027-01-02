@@ -1348,10 +1348,7 @@ impl<B: Backend> Loop<B> {
             Input::WriteFailed(unsent) => self.app.write_failed_inner(&unsent),
             Input::Files { generation, result } => self.app.on_files_inner(generation, result),
             Input::LinkFailed(url) => {
-                self.app.push_notice(
-                    ErrorCode::Other("link".to_owned()),
-                    format!("Could not open the link; copied its URL: {url}"),
-                );
+                self.app.link_failed(&url);
                 let lock = Arc::clone(&self.tty_lock);
                 let _guard = lock.loop_write();
                 clipboard::copy(

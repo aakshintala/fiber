@@ -2180,10 +2180,12 @@ notice shows the whole text in an overlay.
 One pass stacks one notice per code: a pass that finds the same failure
 many times stacks one grouped row, whose message names the count and lists
 every item, the first item first. In one terminal run, a notice whose code
-and text match one already shown does not show again. There are two
+and text match one already shown does not show again. There are three
 exceptions. The terminal shows every `model_guessed` a session process raises,
 so it shows again when a session is reopened and in each new session. It shows
 `reload` after every successful `/reload`, replacing the row of the one before.
+It shows the link notice ("Links") after every failed open, replacing the row
+of an earlier failure of the same URL.
 
 - At most 3 show, then "+N more", which lists them.
 - An extension's status line (`host.status`) is a notice that fades. It is

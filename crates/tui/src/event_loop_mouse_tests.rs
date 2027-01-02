@@ -1692,6 +1692,38 @@ fn a_failing_opener_raises_a_notice_and_copies_the_url() {
     }
 }
 
+#[test]
+fn an_opener_stopped_at_the_deadline_posts_no_failure() {
+    use contract::clock::Clock as _;
+
+    let dir = fakes::TempDir::new("tui-link-deadline");
+    let block = dir.path().join("block.fifo");
+    fakes::fifo(&block);
+    let block = block.display().to_string();
+    let watchdog = fakes::Watchdog::matching(&block);
+    let (mut lp, _) = new_loop(TestBackend::new(80, 12), None);
+    let clock = fakes::clock::FakeClock::new();
+    let end = clock.now() + crate::paste_image::READ_LIMIT;
+    lp.clock = clock.clone();
+    let (out, posted) = std::sync::mpsc::channel();
+    lp.files_out = out;
+    lp.programs.open = Some(
+        ["/bin/sh", "-c", "read -r _ < \"$0\"", &block]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+    lp.open_link("https://example.com/a".to_owned());
+    lp.files_out = std::sync::mpsc::channel().0;
+    assert!(clock.await_parked(end, Deadline::after(MUST_SUCCEED_WITHIN)));
+    clock.advance(crate::paste_image::READ_LIMIT);
+    // Nothing posted means no notice and no copy: both follow the input.
+    assert!(matches!(
+        Deadline::after(MUST_SUCCEED_WITHIN).recv(&posted),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    ));
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
 /// `turns` turns that each read one file: every turn leaves a group line,
 /// so scrolled rows hold groups to click.
 fn reads(turns: usize) -> Vec<Input> {

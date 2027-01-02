@@ -1274,6 +1274,21 @@ fn every_successful_reload_shows_its_notice_again() {
 }
 
 #[test]
+fn every_failed_link_open_shows_its_notice_again() {
+    let mut notices = Notices::default();
+    let start = fakes::clock::FakeClock::new().now();
+    notices.link_failed("https://example.com/a");
+    notices.sweep(start);
+    notices.sweep(start + FADE);
+    assert_eq!(notices.newest(), None);
+    notices.link_failed("https://example.com/a");
+    assert_eq!(
+        notices.newest(),
+        Some("Could not open the link; copied its URL: https://example.com/a")
+    );
+}
+
+#[test]
 fn hooks_refusal_filter_runs_before_the_cap_and_row_count() {
     let mut notices = Notices::default();
     for text in [
