@@ -887,6 +887,17 @@ fn stable_older_than_running_takes_the_already_newest_path() {
     assert_eq!(member_version(&world.home), "0.3.0");
 }
 
+/// A candidate reports a final version with no published release: the
+/// binary stays and the extensions still update.
+#[test]
+fn candidate_update_keeps_the_binary_and_updates_extensions() {
+    let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
+    let (result, err) = world.run("0.3.0", Channel::Stable, false, b"", &World::no_restart);
+    assert_eq!(result.unwrap(), 0, "{err}");
+    assert_eq!(fs::read(&world.binary).unwrap(), OLD_BINARY);
+    assert_eq!(member_version(&world.home), "0.2.0", "{err}");
+}
+
 #[test]
 fn nightly_full_update_replaces_the_binary() {
     let nightly = serde_json::json!([
