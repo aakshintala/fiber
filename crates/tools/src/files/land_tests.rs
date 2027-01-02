@@ -1,12 +1,12 @@
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process;
 use std::sync::atomic::Ordering;
 
 use fakes::TempDir;
 
-use super::{Ending, TEMP_SEQ, ending_of, land, shape_replacement, temporary_name};
+use super::{Ending, Old, TEMP_SEQ, ending_of, land, replace, shape_replacement, temporary_name};
 
 fn fiber_temps(dir: &std::path::Path) -> Vec<String> {
     let mut names = Vec::new();
@@ -53,6 +53,40 @@ fn permission_bits_are_kept() {
         fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o640
     );
+}
+
+#[test]
+fn the_temp_file_of_a_private_target_is_private_before_any_content() {
+    let dir = TempDir::new("fiber-land-private");
+    let target = dir.path().join("a.txt");
+    fs::write(&target, b"old").unwrap();
+    fakes::set_mode(&target, 0o600);
+    let gid = fs::metadata(&target).unwrap().gid();
+    let old = Old { mode: 0o600, gid };
+    replace(&target, Some(old), |file| {
+        let meta = file.metadata()?;
+        assert_eq!(meta.len(), 0);
+        assert_eq!(meta.permissions().mode() & 0o077, 0);
+        file.write_all(b"new")
+    })
+    .unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+}
+
+#[test]
+fn a_group_that_cannot_be_kept_gets_no_more_than_others() {
+    let dir = TempDir::new("fiber-land-group");
+    let target = dir.path().join("a.txt");
+    // No unprivileged user can give a file to this group.
+    let gid = u32::MAX - 1;
+    for (mode, kept) in [(0o440, 0o400), (0o2664, 0o644), (0o604, 0o600)] {
+        replace(&target, Some(Old { mode, gid }), |file| {
+            file.write_all(b"new")
+        })
+        .unwrap();
+        let got = fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(got, kept, "{mode:o}");
+    }
 }
 
 #[test]
