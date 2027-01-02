@@ -529,8 +529,8 @@ line starting `## `, with blank lines at either end removed. Placeholders are
 deliberate, reviewed change to what every session caches.
 
 The note request says what `docs/compaction.md` requires: a fresh agent continues
-the work, and the note refers by path or URL instead of copying, names the
-skills to load, leaves out secrets, and gives the session log's path. The
+the work, and the note refers by path or URL instead of copying, keeps the
+facts the person gave that may still be asked for, names the skills to load, leaves out secrets, and gives the session log's path. The
 person's `/compact` instructions follow it. The nudge says how full the context
 is, that a compaction keeps the work going, and the log's path. Its numbers come
 from `context_nudged`.
