@@ -2807,6 +2807,21 @@ fn the_branch_is_read_from_git_and_a_detached_head_is_null() {
 }
 
 #[test]
+fn the_branch_is_read_before_the_first_commit() {
+    let root = fakes::TempDir::new("status-git-unborn");
+    let repo = root.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "trunk"]);
+    let git_child = Arc::new(super::GitChild::default());
+    assert_eq!(
+        branch_with_system_clock(&repo, &git_child),
+        Some(Git {
+            branch: Some("trunk".into())
+        })
+    );
+}
+
+#[test]
 fn a_stopped_git_reader_does_not_spawn_a_child() {
     let root = fakes::TempDir::new("status-git-stopped");
     let marker = root.path().join("started");
