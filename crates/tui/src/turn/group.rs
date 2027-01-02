@@ -265,18 +265,62 @@ impl Group {
         &mut self.sections[at]
     }
 
-    /// Whether the group is only thinking, every block of it ended.
-    pub(in crate::turn) fn is_ended_thinking(&self) -> bool {
-        !self.has_ledger()
-            && self.streaming.is_empty()
-            && self.thoughts().all(|thought| thought.ended.is_some())
+    /// Whether the group holds anything the log has in full: ended thinking,
+    /// a call or a failed model call.
+    pub(in crate::turn) fn is_logged(&self) -> bool {
+        self.has_ledger() || self.thoughts().any(|thought| thought.ended.is_some())
     }
 
-    /// Takes the thinking of `later`, a group [`Self::is_ended_thinking`].
+    /// Whether a call or a thinking block of it is still streaming.
+    pub(in crate::turn) fn is_streaming(&self) -> bool {
+        !self.streaming.is_empty() || self.thoughts().any(|thought| thought.ended.is_none())
+    }
+
+    /// Splits off what [`Self::is_logged`] counts; what is still streaming
+    /// stays.
+    pub(in crate::turn) fn take_logged(&mut self) -> Self {
+        let mut taken = Self {
+            open: self.open,
+            first: self.first,
+            last: self.last,
+            ..Self::default()
+        };
+        for section in &mut self.sections {
+            let (ended, live) = std::mem::take(&mut section.thoughts)
+                .into_iter()
+                .partition(|thought| thought.ended.is_some());
+            section.thoughts = live;
+            taken.sections.push(Section {
+                step: section.step,
+                thoughts: ended,
+                calls: std::mem::take(&mut section.calls),
+                failed: std::mem::take(&mut section.failed),
+            });
+        }
+        self.sections.retain(|section| !section.thoughts.is_empty());
+        taken.key = taken.first_action();
+        self.key = self.first_action();
+        taken
+    }
+
+    /// The action of its first thinking block, else of its first call.
+    fn first_action(&self) -> Option<String> {
+        let thought = self.thoughts().next().map(|thought| &thought.action);
+        thought
+            .or_else(|| self.calls().next().map(|call| &call.action))
+            .cloned()
+    }
+
+    /// Takes what `later`, a group the log places before the text between the
+    /// two, holds.
     pub(in crate::turn) fn absorb(&mut self, later: Self) {
         self.touch(later.last);
+        self.key = self.key.take().or(later.key);
         for section in later.sections {
-            self.section(section.step).thoughts.extend(section.thoughts);
+            let into = self.section(section.step);
+            into.thoughts.extend(section.thoughts);
+            into.calls.extend(section.calls);
+            into.failed.extend(section.failed);
         }
     }
 

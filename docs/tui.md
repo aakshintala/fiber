@@ -2080,8 +2080,9 @@ first.
 
 A provider may send no summary text. The line is then "Thinking" or "+ Thought"
 with no heading, and clicking it shows nothing more. Such a block is logged
-only after the reply has streamed; the terminal then draws it above the text
-that follows it in the log, where reopening the session draws it.
+only after the reply has streamed. The terminal then draws it, and any call
+logged before the same text, above that text, where reopening the session draws
+them.
 
 ### Steering
 

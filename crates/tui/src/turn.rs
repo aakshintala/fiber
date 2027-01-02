@@ -349,48 +349,98 @@ impl Turn {
         match found {
             Some((at, reply)) => {
                 reply.set(text);
-                self.below_thinking(at);
+                self.below_logged(at);
             }
             None => self.reply(action, text, fold),
         }
         true
     }
 
-    /// Moves the streamed reply at entry `at` below the thinking logged
-    /// before it. A block the provider streamed no text for reaches the log
-    /// only once the reply has streamed, so it was placed under it. It joins
-    /// the group above the reply, as it does when the log is read back
-    /// (`docs/tui.md`, "Thinking").
-    fn below_thinking(&mut self, mut at: usize) {
-        while let Some(&Entry::Group(index)) = self.entries.get(at.saturating_add(1))
-            && self.groups.get(index).is_some_and(Group::is_ended_thinking)
-        {
+    /// Moves the streamed reply at entry `at` below what the log holds
+    /// before it: thinking the provider streamed no text for, and calls whose
+    /// arguments did not stream, reach the log only once the reply has
+    /// streamed, so they were placed under it. They join the group above the
+    /// reply, as they do when the log is read back (`docs/tui.md`,
+    /// "Thinking"). What is still streaming follows the text and stays.
+    fn below_logged(&mut self, mut at: usize) {
+        let mut next = at.saturating_add(1);
+        while let Some(entry) = self.entries.get(next) {
+            let &Entry::Group(index) = entry else {
+                next = next.saturating_add(1);
+                continue;
+            };
+            let Some(group) = self.groups.get_mut(index).filter(|group| group.is_logged()) else {
+                next = next.saturating_add(1);
+                continue;
+            };
+            let split = group.is_streaming().then(|| group.take_logged());
             let above = match at.checked_sub(1).and_then(|at| self.entries.get(at)) {
                 Some(&Entry::Group(above)) => Some(above),
                 _ => None,
             };
-            if self.open_group == Some(index) {
+            let seq = self.entry_seqs.get(next).copied().flatten();
+            if split.is_none() && self.open_group == Some(index) {
                 self.open_group = None;
             }
-            let last = index.saturating_add(1) == self.groups.len();
-            if let Some(above) = above.filter(|_| last)
-                && let Some(moved) = self.groups.pop()
-                && let Some(group) = self.groups.get_mut(above)
-            {
-                group.absorb(moved);
-                self.entries.remove(at.saturating_add(1));
-                if at.saturating_add(1) < self.entry_seqs.len() {
-                    self.entry_seqs.remove(at.saturating_add(1));
+            match (above, split) {
+                (Some(above), Some(taken)) => {
+                    if let Some(group) = self.groups.get_mut(above) {
+                        group.absorb(taken);
+                    }
+                    next = next.saturating_add(1);
                 }
-            } else {
-                let next = at.saturating_add(1);
-                self.entries.swap(at, next);
-                if next < self.entry_seqs.len() {
-                    self.entry_seqs.swap(at, next);
+                (Some(above), None) => {
+                    self.entries.remove(next);
+                    if next < self.entry_seqs.len() {
+                        self.entry_seqs.remove(next);
+                    }
+                    let moved = self.remove_group(index);
+                    let above = above.saturating_sub(usize::from(above > index));
+                    if let Some(group) = self.groups.get_mut(above) {
+                        group.absorb(moved);
+                    }
                 }
-                at = next;
+                (None, split) => {
+                    let entry = match split {
+                        Some(taken) => {
+                            self.groups.push(taken);
+                            next = next.saturating_add(1);
+                            Entry::Group(self.groups.len().saturating_sub(1))
+                        }
+                        None => {
+                            if next < self.entry_seqs.len() {
+                                self.entry_seqs.remove(next);
+                            }
+                            self.entries.remove(next)
+                        }
+                    };
+                    self.entries.insert(at, entry);
+                    if at <= self.entry_seqs.len() {
+                        self.entry_seqs.insert(at, seq);
+                    }
+                    at = at.saturating_add(1);
+                    next = next.saturating_add(1);
+                }
             }
         }
+    }
+
+    /// Takes the group at `index` out of the card, renumbering the later ones.
+    /// Its entry is already gone.
+    fn remove_group(&mut self, index: usize) -> Group {
+        for entry in &mut self.entries {
+            if let Entry::Group(other) = entry
+                && *other > index
+            {
+                *other = other.saturating_sub(1);
+            }
+        }
+        if let Some(open) = &mut self.open_group
+            && *open > index
+        {
+            *open = open.saturating_sub(1);
+        }
+        self.groups.remove(index)
     }
 
     /// A new reply, which ends the open group.
