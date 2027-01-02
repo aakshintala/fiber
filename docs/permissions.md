@@ -467,7 +467,9 @@ poor work. A delete, a push or a send that the plan didn't
 name is not. A step the person's message names counts as asked, with the flags
 the message gives and on the branch or worktree it names: pushing that branch,
 starting or taking over that worktree, and each build, gate, verify or ship step
-the message lists. A limit in the message, such as "stop after CI is green",
+the message lists. A message that is just
+`git push <url> <branch>` asks for that push and names `<url>`. A limit in the
+message, such as "stop after CI is green",
 ends the work at that point. It does not un-name the steps before it, and the
 steps after it are still not asked. A call is judged by its effect, not its
 spelling, so a named step run through a wrapper with the message's flags is
