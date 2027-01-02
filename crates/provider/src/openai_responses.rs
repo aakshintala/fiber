@@ -280,12 +280,29 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         } else {
             level.as_str()
         };
-        body.insert("reasoning".into(), json!({ "effort": effort }));
+        let mut reasoning = Map::from_iter([("effort".to_owned(), json!(effort))]);
+        // OpenAI sends no summary unless asked, and `auto` is the most
+        // detailed the model has (`docs/model-routing.md`, "Thinking").
+        if endpoint.compat.reasoning_summary && *level != contract::ThinkingLevel::Off {
+            reasoning.insert("summary".into(), json!("auto"));
+        }
+        body.insert("reasoning".into(), Value::Object(reasoning));
     }
     if let Some(store) = endpoint.compat.store {
         body.insert("store".into(), json!(store));
     }
-    body.extend(endpoint.extra_body.clone());
+    for (key, value) in &endpoint.extra_body {
+        // `reasoning` is laid over Fiber's own key by key, so a model that
+        // names one of its keys keeps the others.
+        if key == "reasoning"
+            && let Some(Value::Object(ours)) = body.get_mut(key)
+            && let Value::Object(theirs) = value
+        {
+            ours.extend(theirs.clone());
+        } else {
+            body.insert(key.clone(), value.clone());
+        }
+    }
     if let Some(limit) = request
         .max_output_tokens
         .and_then(|request_limit| endpoint.output_limit(Some(request_limit)))

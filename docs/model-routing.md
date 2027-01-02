@@ -762,7 +762,10 @@ what Fiber records, or that Fiber relies on to read the reply:
 in the URL, not the body. On `bedrock-converse`, `extra_body`'s
 `inferenceConfig` and `additionalModelRequestFields` are laid over Fiber's own
 key by key, so a model can add a field beside the output limit and the
-thinking level; the output limit still caps a `maxTokens` it names. `cache_control` is reserved because cache markers
+thinking level; the output limit still caps a `maxTokens` it names. On
+`openai-responses`, an object in `extra_body.reasoning` is laid over Fiber's
+own key by key in the same way, so it keeps the effort and the summary it does
+not name. `cache_control` is reserved because cache markers
 are Fiber's alone (`docs/prompt-cache.md`, "Cache markers and keys").
 
 A model whose `extra_body` names one of these is left out of the model list,
@@ -1362,6 +1365,13 @@ set the flag on adaptive Claude rows. The Anthropic API list sets it for
 models without a static row. Static compat fields remain authoritative when
 the API lists a model, so budget-form models keep their budget behavior.
 Databricks and OpenCode do not opt in.
+
+The `compat.reasoning_summary` flag opts an `openai-responses` model into
+reasoning summaries, which OpenAI leaves out unless asked. When the level is
+not `off`, Fiber sends `reasoning: {effort, summary: "auto"}`. The `openai`
+and `codex` packages set it on their listed rows, and `codex`'s live list on
+every model. A model only the `openai` live list names does not get it, and
+neither do Databricks or OpenCode.
 
 On `bedrock-converse` a model takes a level only through the field its data
 names in `compat.reasoning_field`, sent in `additionalModelRequestFields`:

@@ -387,7 +387,7 @@ fiber.provider("codex", {
           subscription = true,
           web_search = "web_search",
           extra_body = { include = { "reasoning.encrypted_content", "web_search_call.action.sources" } },
-          compat = { store = false, cache_key_header = "session_id" },
+          compat = { store = false, cache_key_header = "session_id", reasoning_summary = true },
         }
       end
     end
