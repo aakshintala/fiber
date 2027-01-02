@@ -2740,3 +2740,42 @@ fn a_finished_delegate_is_read_only_and_keeps_figures_for_a_late_terminal() {
     .collect();
     assert!(wrong.is_empty(), "{wrong:?}\ncard:\n{card}\nview:\n{view}");
 }
+
+#[test]
+fn an_input_box_replacement_draws_or_raises_a_notice() {
+    #[derive(Debug)]
+    struct Replaces;
+    impl crate::ext::Renderer for Replaces {
+        fn name(&self) -> &str {
+            "replaces"
+        }
+        fn fills(&self, slot: &str) -> bool {
+            slot == "input_box"
+        }
+        fn render(
+            &self,
+            _: &crate::ext::SessionCtx,
+            _: &str,
+            _: &crate::ext::Input<'_>,
+            _: u16,
+            _: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
+        ) -> crate::ext::Decision {
+            crate::ext::Decision::Draw {
+                extension: "replaces".into(),
+                lines: vec![vec![crate::ext::RawSpan {
+                    text: "REPLACED".into(),
+                    ..Default::default()
+                }]],
+            }
+        }
+    }
+    let mut app = typed(80, 12, "hi");
+    app.install_renderer(std::rc::Rc::new(Replaces));
+    screen(&app, 80, 12);
+    app.settle();
+    let shown = screen(&app, 80, 12);
+    assert!(
+        shown.contains("REPLACED") || shown.contains("input_box"),
+        "neither the replacement nor a notice naming the slot:\n{shown}"
+    );
+}
