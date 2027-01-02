@@ -203,9 +203,13 @@ expect_ok "install passes" install "$V"
 # match breaks the writer.
 reset
 long=$(printf '%01000d' 0)
-for ((i = 0; i < 200; i++)); do
-  printf 'example.com/%s/%s %s abc1234\n' "$long" "$i" "$V"
-done >>"$stub/list"
+long_rows() {
+  local i
+  for ((i = 0; i < 200; i++)); do
+    printf 'example.com/%s/%s %s abc1234\n' "$long" "$i" "$V"
+  done
+}
+long_rows >>"$stub/list"
 expect_ok "install with a listing larger than the pipe buffer" install "$V"
 
 reset
@@ -316,6 +320,10 @@ expect_ok "extension passes" extension "$V"
 [ ! -e "$stub/ask_args" ] || fail "extension ran ask"
 
 reset
+long_rows >>"$stub/list"
+expect_ok "extension with a listing larger than the pipe buffer" extension "$V"
+
+reset
 printf '1\n' >"$stub/rc.install"
 expect_fail "extension with a failing install" "fiber extension install hooks exited non-zero" extension "$V"
 
@@ -342,6 +350,10 @@ expect_ok "extension with hooks recorded at the v-prefixed tag" extension "$V"
 # --- doctor --------------------------------------------------------------
 reset
 expect_ok "doctor passes" doctor "$V"
+
+reset
+long_rows >>"$stub/doctor_out"
+expect_ok "doctor with output larger than the pipe buffer" doctor "$V"
 
 reset
 printf '1\n' >"$stub/rc.doctor"
