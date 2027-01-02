@@ -1470,7 +1470,33 @@ fn click_registration_matrix() {
 
 #[test]
 fn builtin_view_slots_are_refused_and_owned_surfaces_load() {
-    for slot in crate::tui_vm::BUILT_IN_VIEW_SLOTS {
+    for slot in [
+        "view:settings",
+        "view:theme",
+        "view:tools",
+        "view:skills",
+        "view:rules",
+        "view:mcp",
+        "view:credential",
+        "view:doctor",
+        "view:keys",
+        "view:usage",
+        "view:quota",
+        "view:context",
+        "view:status",
+        "view:diff",
+        "view:release_notes",
+        "view:running_delegates",
+        "view:jobs",
+        "view:delegates",
+        "view:call",
+        "view:rewind",
+        "view:hooks",
+        "view:model",
+        "view:model_picker",
+        "view:login",
+        "view:logout",
+    ] {
         let message = refused(&format!(
             "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end }})"
         ));
@@ -1489,9 +1515,8 @@ fn builtin_view_slots_are_refused_and_owned_surfaces_load() {
 
 #[test]
 fn the_model_view_slot_is_refused() {
-    let message = refused(
-        "fiber.slot('view:model', { timeout = 100, render = function() return {} end })",
-    );
+    let message =
+        refused("fiber.slot('view:model', { timeout = 100, render = function() return {} end })");
     assert!(
         message.contains("`view:model` is not a slot name"),
         "{message}"

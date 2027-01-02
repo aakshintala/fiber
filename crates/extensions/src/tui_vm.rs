@@ -64,6 +64,7 @@ pub(crate) const BUILT_IN_VIEW_SLOTS: &[&str] = &[
     "view:call",
     "view:rewind",
     "view:hooks",
+    "view:model",
     "view:model_picker",
     "view:login",
     "view:logout",
