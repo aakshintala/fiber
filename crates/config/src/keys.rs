@@ -136,7 +136,7 @@ impl Kind {
     /// Whether a role object has a string `model` and a `credential` that is
     /// not a string: the one role fault that names the credential, not the
     /// role, in its refusal.
-    pub(crate) fn bad_role_credential(self, value: &Value) -> bool {
+    fn bad_role_credential(self, value: &Value) -> bool {
         matches!(self, Self::Role)
             && value.as_object().is_some_and(|object| {
                 object.get("model").is_some_and(Value::is_string)
