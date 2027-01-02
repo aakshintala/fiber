@@ -1924,7 +1924,17 @@ its floor go too.
 
 Two extensions that need different major versions, such as 1.x and 2.x, stop
 the install with `version_conflict`, naming both. So does a minimum that no
-tag meets. A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
+tag meets: the message names the dependency and who asks for that minimum.
+
+What happens to the other extensions depends on where the update takes them
+from. From a release's extensions archive (`fiber update`, and `fiber extension
+update` with a first-party extension installed from git, once that release is
+published), they are all planned together, and a failure leaves every extension
+as it was. Otherwise, as on a candidate, an update of everything takes them one
+at a time, in name order, and stops at the first that fails: those before it
+stay updated, and those after it are not tried.
+
+A pre-release tag, such as `v0.0.1-nightly.20261030`, counts only
 when some minimum on that extension is itself a pre-release. It then counts
 like any other tag, and sorts below the stable release on its base.
 

@@ -88,7 +88,7 @@ fn a_minimum_no_tag_meets_names_the_dependency_and_the_highest_minimum() {
     let w = wants(&[("a", "1.2"), ("b", "1.10")]);
     let err = pick("h", &w, &tags(ALL)).unwrap_err();
     assert!(
-        matches!(&err, Error::NoVersion { needs, .. } if needs == "1.10"),
+        matches!(&err, Error::NoVersion { asked, .. } if asked.minimum == "1.10"),
         "{err}"
     );
     let err = pick("h", &w, &[]).unwrap_err();
