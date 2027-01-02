@@ -1220,7 +1220,8 @@ impl PanelState {
     }
 
     /// Folds the branch query's answer: the first line trimmed is the
-    /// branch, `HEAD` reads detached, and anything else leaves the row
+    /// branch; a detached head prints no name, so the shell's own exit
+    /// line comes first and reads detached. Anything else leaves the row
     /// out. Clears the query; a turn end held while it was in flight
     /// sends one more. Returns whether another query goes out now.
     fn answer_branch(&mut self, result: Option<&CommandResult>) -> bool {
@@ -1229,7 +1230,8 @@ impl PanelState {
                 output, process, ..
             }) if process.signal.is_none() && process.exit_code == Some(0) => {
                 match output.lines().next().map(str::trim) {
-                    Some("HEAD") => Branch::Detached,
+                    // A branch name holds no space, so no branch reads as this.
+                    Some("Exit code 0.") => Branch::Detached,
                     Some(name) if !name.is_empty() => Branch::Named(name.to_owned()),
                     _ => Branch::Absent,
                 }
@@ -1401,7 +1403,7 @@ impl App {
     }
 
     /// The branch query's answers and triggers (`docs/tui.md`, "Git"): a
-    /// `shell` running `git rev-parse --abbrev-ref HEAD` on attach and
+    /// `shell` running `git branch --show-current` on attach and
     /// after each turn. Nothing polls.
     fn panel_branch(&mut self, envelope: &Envelope, ended: bool) -> Vec<String> {
         let mut send = Vec::new();
@@ -1500,7 +1502,7 @@ impl App {
         }
         let session = self.session()?.clone();
         let id = support::mint("c_");
-        let line = shell::command(&id, &session, "git rev-parse --abbrev-ref HEAD", false);
+        let line = shell::command(&id, &session, "git branch --show-current", false);
         self.panel_state.due = false;
         self.outbox.wait(&id, super::Waiting::Branch);
         self.panel_state.asked = Some(id);

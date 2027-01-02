@@ -1058,7 +1058,7 @@ fn branch_query(lines: &[String]) -> String {
     let line = &branches[0];
     assert_eq!(line["command"], "shell");
     assert_eq!(line["session_id"], SESSION);
-    assert_eq!(line["args"]["command"], "git rev-parse --abbrev-ref HEAD");
+    assert_eq!(line["args"]["command"], "git branch --show-current");
     assert_eq!(line["args"]["send"], false);
     line["id"]
         .as_str()
@@ -1372,7 +1372,7 @@ fn head_reads_detached() {
     let mut app = home();
     let out = opened(&mut app);
     let id = branch_query(&ack(&mut app, &out));
-    answer(&mut app, &id, "HEAD\n");
+    answer(&mut app, &id, "Exit code 0.\n");
     assert_eq!(app.panel_state().branch(), Some(&Branch::Detached));
 }
 
