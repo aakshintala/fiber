@@ -1,6 +1,6 @@
 # A first task
 
-Running `fiber` with nothing set up opens sign-in, then the model picker (`docs/tui.md`, "First run"). Once past that, `fiber` opens the terminal on home: the session list, the input box at the bottom, and the chip row with the workspace, the model and the thinking level. Typing a prompt and pressing Enter starts a session in the chosen workspace. What each part of home does is [Home](../tui.md).
+Running `fiber` with nothing set up opens sign-in, then the model picker (`docs/tui.md`, "First run"). With no provider extension installed there is nothing to sign in to, so sign-in does not open: `fiber` opens the model picker with no models listed. A normal install includes the first-party providers, so this case comes up only after they are removed; see [The model picker with no provider installed](extensions.md#the-model-picker-with-no-provider-installed). Once past that, `fiber` opens the terminal on home: the session list, the input box at the bottom, and the chip row with the workspace, the model and the thinking level. Typing a prompt and pressing Enter starts a session in the chosen workspace. What each part of home does is [Home](../tui.md).
 
 Pick the model first if you have one in mind: the model chip opens the model picker. `fiber models` lists the installed providers' models from the command line, with the configured default marked.
 
