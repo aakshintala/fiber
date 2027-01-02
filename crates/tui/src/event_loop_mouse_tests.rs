@@ -1638,6 +1638,66 @@ fn a_link_click_runs_the_opener() {
 }
 
 #[test]
+fn a_click_on_a_relative_file_link_passes_its_absolute_path_to_the_opener() {
+    let dir = fakes::TempDir::new("tui-file-link-run");
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("report.html"), "x").unwrap();
+    let out = root.join("opened").display().to_string();
+    let watchdog = fakes::Watchdog::matching(&out);
+    let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    lp.programs.open = Some(
+        [
+            "/bin/sh",
+            "-c",
+            "printf '%s\\n' \"$1\" > \"$0.part\" && mv \"$0.part\" \"$0\"",
+            &out,
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    );
+    lp.app.set_opener(true);
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let workspace = serde_json::json!({"workspace": root.to_str().unwrap(),
+        "variables": {"path": "", "names": [], "source": "inherited"}});
+    let started = serde_json::json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": " "}]}]});
+    feed(
+        &mut lp,
+        vec![
+            session("session_started", workspace, None),
+            session("turn_started", started, None),
+            session(
+                "text_completed",
+                serde_json::json!({"text": "[page](report.html)"}),
+                Some("a_1"),
+            ),
+        ],
+    );
+    let at = find_on(lp.screen.backend().buffer(), "page");
+    feed(&mut lp, vec![click(at.0, at.1)]);
+    // The opener writes a whole line, moved into place, on its own thread.
+    let path = out.clone();
+    fakes::within(
+        "the opener to write its file",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            let (_pace_tx, pace) = std::sync::mpsc::channel::<()>();
+            while !std::path::Path::new(&path).exists() {
+                Deadline::after(std::time::Duration::from_millis(1))
+                    .recv(&pace)
+                    .unwrap_or(());
+            }
+        },
+    );
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        format!("{}\n", root.join("report.html").display())
+    );
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+}
+
+#[test]
 fn a_failing_opener_raises_a_notice_and_copies_the_url() {
     let url = "https://example.com/a";
     let dir = fakes::TempDir::new("tui-link-fail");

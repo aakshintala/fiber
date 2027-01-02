@@ -291,6 +291,12 @@ pub(crate) struct App {
     home: home::Home,
     /// The validated client home directory used by configuration views.
     home_path: Option<PathBuf>,
+    /// On a remote hub, a link owes the ask for the hub's home until the
+    /// next outgoing pass: then the command id of the ask, and the home
+    /// once it answers. A `~/` file link copies under it.
+    remote_home_owed: bool,
+    remote_home_ask: Option<CommandId>,
+    remote_home: Option<PathBuf>,
     draft: Draft,
     /// The last `/feedback` submission's full draft text, while its
     /// report write is pending: completion clears the draft only when it
@@ -521,6 +527,9 @@ impl App {
             installed_floor: None,
             home: home::Home::new(seed),
             home_path,
+            remote_home_owed: false,
+            remote_home_ask: None,
+            remote_home: None,
             draft: Draft::default(),
             feedback_submitted: None,
             feedback_overlay: None,
@@ -839,6 +848,9 @@ impl App {
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn on_line_inner(&mut self, line: Line) -> Vec<String> {
         let answer = answer::Answer::of(&line, &self.outbox);
+        if let Some(answer) = &answer {
+            self.note_remote_home(answer);
+        }
         if let Line::Session(envelope) = &line {
             // The attached session's last live process boundary decides
             // whether a drop that follows is an explicit stop (`docs/tui.md`,
@@ -1936,6 +1948,7 @@ impl App {
                     lines.push(sent.line);
                 }
                 lines.extend(self.reconnected());
+                self.remote_home_owed = self.on_remote_hub();
                 self.outbox.link = Link::Up;
                 lines
             }

@@ -28,7 +28,8 @@ fn linked(app: &mut App) -> (String, String) {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
         .collect();
-    assert_eq!(lines.len(), 2);
+    // The third asks the hub for its home.
+    assert_eq!(lines.len(), if app.on_remote_hub() { 3 } else { 2 });
     (
         lines[0]["id"]
             .as_str()

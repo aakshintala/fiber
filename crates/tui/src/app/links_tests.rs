@@ -1369,3 +1369,139 @@ fn a_focused_link_keeps_surface_raised_when_a_line_hover_covers_it() {
     );
     assert_focused_link_cells(&buf, &app, id);
 }
+
+#[test]
+fn a_markdown_link_to_an_html_file_is_a_link() {
+    let dir = fakes::TempDir::new("tui-file-link");
+    let file = dir.path().join("report.html");
+    std::fs::write(&file, "<p>report</p>").unwrap();
+    let dest = file.to_str().unwrap();
+    let mut app = replied(200, 12, &format!("[report]({dest})"));
+    app.set_opener(true);
+    let (id, _) = link_for(&app, dest);
+    assert_ne!(app.on_click(id), Effect::None);
+}
+
+/// A reply linking `dest`, in a session whose workspace is `workspace`, and
+/// the link's id.
+fn file_link(workspace: &std::path::Path, dest: &str) -> (App, TargetId) {
+    let markdown = format!("[report]({dest})");
+    let mut app = replied(200, 12, &markdown);
+    app.on_line(line(
+        "session_started",
+        json!({"workspace": workspace.to_str().unwrap(),
+            "variables": {"path": "", "names": [], "source": "inherited"}}),
+        None,
+    ));
+    app.set_opener(true);
+    // `<…>` carries a space; the link's destination is without it.
+    let (id, _) = link_for(&app, dest.trim_start_matches('<').trim_end_matches('>'));
+    (app, id)
+}
+
+#[test]
+fn a_file_link_opens_the_file_under_the_session_workspace() {
+    let dir = fakes::TempDir::new("tui-file-open");
+    let root = dir.path().canonicalize().unwrap();
+    for name in ["report.html", "my report.HTML"] {
+        std::fs::write(root.join(name), "x").unwrap();
+    }
+    let url = format!("file://localhost{}/my%20report.HTML", root.display());
+    for (dest, name) in [
+        ("report.html", "report.html"),
+        ("./report.html:12:3", "report.html"),
+        ("report.html#top", "report.html"),
+        ("my%20report.HTML", "my report.HTML"),
+        ("<my report.HTML>", "my report.HTML"),
+        (url.as_str(), "my report.HTML"),
+    ] {
+        let (mut app, id) = file_link(&root, dest);
+        let path = root.join(name).to_str().unwrap().to_owned();
+        assert_eq!(app.on_click(id), Effect::OpenLink(path), "{dest}");
+    }
+}
+
+#[test]
+fn a_file_link_that_is_missing_or_refused_copies_its_path_and_says_why() {
+    let dir = fakes::TempDir::new("tui-file-refused");
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("run.command"), "x").unwrap();
+    std::fs::create_dir(root.join("folder.html")).unwrap();
+    std::os::unix::fs::symlink(root.join("run.command"), root.join("sly.html")).unwrap();
+    for (dest, why) in [
+        ("folder.html", "not a regular file"),
+        ("sly.html", "not a type that opens"),
+        ("gone.html", "No such file"),
+    ] {
+        let (mut app, id) = file_link(&root, dest);
+        let path = root.join(dest).to_str().unwrap().to_owned();
+        assert_eq!(app.on_click(id), Effect::Copy(path), "{dest}");
+        app.settle();
+        let text = crate::view::text(&draw(&app).0);
+        assert!(text.contains(why), "{dest}: {text}");
+    }
+}
+
+#[test]
+fn a_file_link_with_no_opener_or_on_a_remote_hub_only_copies() {
+    let dir = fakes::TempDir::new("tui-file-copy");
+    let file = dir.path().join("report.html");
+    std::fs::write(&file, "x").unwrap();
+    let path = file.to_str().unwrap();
+    // No opener is also what a session over SSH has.
+    for remote in [false, true] {
+        let (mut app, id) = file_link(dir.path(), path);
+        app.set_opener(remote);
+        if remote {
+            app.home.launch.location = crate::LaunchLocation::Remote { hub: "far".into() };
+        }
+        assert_eq!(app.on_click(id), Effect::Copy(path.to_owned()), "{remote}");
+        assert!(app.copied(), "{remote}");
+    }
+}
+
+#[test]
+fn y_on_a_focused_file_link_copies_its_absolute_path() {
+    let (mut app, id) = file_link(std::path::Path::new("/w/x"), "a.md");
+    app.focus = Some(id);
+    assert_eq!(
+        app.on_key(Key::Char('y'), now()),
+        Effect::Copy("/w/x/a.md".to_owned())
+    );
+}
+
+#[test]
+fn on_a_remote_hub_a_home_link_copies_the_path_under_the_hubs_home() {
+    let (mut app, id) = file_link(std::path::Path::new("/w"), "~/report.html");
+    app.home.launch.location = crate::LaunchLocation::Remote { hub: "far".into() };
+    let sent = app.on_line(hello());
+    let ask: Value = sent
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|line| line["command"] == "directories")
+        .expect("the ask for the hub's home");
+    assert_eq!(ask["args"]["path"], "~/");
+    // Before the hub answers, there is no absolute path to copy.
+    app.focus = Some(id);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::None);
+    assert_eq!(app.on_click(id), Effect::None);
+    assert!(!app.copied());
+    app.settle();
+    let text = crate::view::text(&draw(&app).0);
+    assert!(text.contains("home folder is not known"), "{text}");
+    let (id, _) = link_for(&app, "~/report.html");
+    app.on_line(Line::Hub(contract::HubLine {
+        kind: HubEventKind::CommandAccepted,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: json!({"command_id": ask["id"],
+            "result": {"directories": [], "path": "/home/far"}})
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    }));
+    let path = "/home/far/report.html".to_owned();
+    assert_eq!(app.on_click(id), Effect::Copy(path.clone()));
+    app.focus = Some(id);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::Copy(path));
+}
