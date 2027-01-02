@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -78,10 +78,25 @@ pub(crate) fn land(target: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     match fs::symlink_metadata(target) {
         Ok(meta) if meta.file_type().is_file() && meta.nlink() > 1 => write_in_place(target, bytes),
-        Ok(meta) => replace(target, bytes, Some(meta.permissions())),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => replace(target, bytes, None),
+        Ok(meta) => {
+            let old = Old {
+                mode: meta.mode() & 0o7777,
+                gid: meta.gid(),
+            };
+            replace(target, Some(old), |file| file.write_all(bytes))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            replace(target, None, |file| file.write_all(bytes))
+        }
         Err(err) => Err(err),
     }
+}
+
+/// The permission bits and group of the file being replaced.
+#[derive(Debug, Clone, Copy)]
+struct Old {
+    mode: u32,
+    gid: u32,
 }
 
 /// `.<name>.fiber-<pid>-<n>.tmp` beside `target`.
@@ -105,31 +120,47 @@ fn write_in_place(target: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Renames a temp file filled by `write` over `target`, which was `old`.
 fn replace(
     target: &Path,
-    bytes: &[u8],
-    permissions: Option<std::fs::Permissions>,
+    old: Option<Old>,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
-    let (path, mut file) = fresh_temp(target, permissions.as_ref())?;
+    let (path, mut file) = fresh_temp(target, old.is_some())?;
     let mut temp = TempFile { path, armed: true };
-    file.write_all(bytes)?;
+    let mode = old.map(|old| mode_in_group(&file, old)).transpose()?;
+    write(&mut file)?;
     file.sync_all()?;
     drop(file);
-    if let Some(permissions) = permissions {
-        fs::set_permissions(&temp.path, permissions)?;
+    if let Some(mode) = mode {
+        fs::set_permissions(&temp.path, fs::Permissions::from_mode(mode))?;
     }
     fs::rename(&temp.path, target)?;
     temp.armed = false;
     Ok(())
 }
 
-/// An empty temp file beside `target`. When `permissions` says there is a
-/// file to replace, only the owner can open it, from creation on; [`replace`]
-/// sets the file's own bits once the contents are written.
-fn fresh_temp(target: &Path, permissions: Option<&fs::Permissions>) -> io::Result<(PathBuf, File)> {
+/// Gives `file` the group of the file it replaces and returns the bits to set
+/// on it. Where the system refuses the group, group and others get only what
+/// `old` gave both, and set-group-ID is dropped: the same bits on another
+/// group would let more users in.
+fn mode_in_group(file: &File, old: Old) -> io::Result<u32> {
+    // A refusal shows in the group read back below.
+    drop(fchown(file, None, Some(old.gid)));
+    if file.metadata()?.gid() == old.gid {
+        return Ok(old.mode);
+    }
+    let both = (old.mode >> 3) & old.mode & 0o7;
+    Ok((old.mode & !0o2077) | (both << 3) | both)
+}
+
+/// An empty temp file beside `target`. A `private` one can be opened only by
+/// its owner, from creation on; [`replace`] sets the replaced file's bits once
+/// the contents are written.
+fn fresh_temp(target: &Path, private: bool) -> io::Result<(PathBuf, File)> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
-    if permissions.is_some() {
+    if private {
         options.mode(0o600);
     }
     let pid = std::process::id();
