@@ -2730,10 +2730,13 @@ app, so no other type opens. Percent-encoding is decoded, and a `#fragment`
 or trailing `:line` or `:line:column` is dropped. A relative path starts from
 the workspace of the session on screen. Drawing reads no disk. At the click,
 symbolic links are resolved, and the result must be a regular file with a
-listed extension; the opener gets that absolute path as one argument. A file
+listed extension; the opener gets that absolute path as one argument. The
+check holds at the click: the opener and the program it starts read the path
+afterwards. A file
 that is missing or refused opens nothing: a notice says why and the path is
 copied. On a remote hub the file is on the hub's machine, so the click copies
-the path and shows "Copied", with `~/` left as written.
+the path and shows "Copied"; `~/` is the hub's home, which the terminal asks
+for with `directories` when it connects.
 
 A Markdown link to anything else draws as ordinary text, followed by its
 destination in parentheses when that differs from the label. A click runs

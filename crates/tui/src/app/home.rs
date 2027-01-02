@@ -756,6 +756,7 @@ impl App {
         self.resolve_import_offer();
         let mut asks = self.picker_asks();
         asks.extend(self.start_model_pick());
+        asks.extend(self.ask_remote_home(&asks));
         let home = &mut self.home;
         let outbox = &mut self.outbox;
         let Some(sent) = home.recent.first_asks(outbox) else {

@@ -9,8 +9,12 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use contract::CommandId;
+use contract::commands::hub::{Directories, HubCommand};
 use ratatui::layout::Rect;
 
+use super::answer::Answer;
+use super::outbox::hub_line;
 use super::{App, Effect};
 use crate::mouse::TargetId;
 
@@ -707,15 +711,60 @@ impl App {
         }
     }
 
-    /// `path` made absolute: `~/` from the home directory, a relative path
-    /// from the workspace of the session on screen. A remote hub's home is
-    /// unknown here, so `~/` stays as written there.
+    /// On a remote hub, learns the hub's home from a `directories` listing
+    /// of `~/`, which answers with the path it expanded to. The home picker's
+    /// listing among `sent` serves; without one, returns the line asking.
+    pub(super) fn ask_remote_home(&mut self, sent: &[String]) -> Option<String> {
+        if !std::mem::take(&mut self.remote_home_owed) {
+            return None;
+        }
+        let listing = sent.iter().find_map(|line| {
+            let line: serde_json::Value = serde_json::from_str(line).ok()?;
+            (line["command"] == "directories" && line["args"]["path"] == "~/")
+                .then(|| line["id"].as_str().map(str::to_owned))?
+        });
+        if let Some(id) = listing {
+            self.remote_home_ask = Some(CommandId(id));
+            return None;
+        }
+        let id = CommandId(support::mint("c_"));
+        let line = hub_line(
+            &id,
+            HubCommand::Directories(Directories { path: "~/".into() }),
+        );
+        self.outbox.note_hub_sent(&id, &line);
+        self.remote_home_ask = Some(id);
+        Some(line)
+    }
+
+    /// Keeps the home that the answer to the `~/` listing names.
+    pub(super) fn note_remote_home(&mut self, answer: &Answer<'_>) {
+        if self.remote_home_ask.as_ref().map(|id| id.0.as_str()) != Some(answer.id) {
+            return;
+        }
+        self.remote_home_ask = None;
+        if answer.accepted {
+            self.remote_home = answer
+                .payload
+                .get("result")
+                .and_then(|result| result.get("path"))
+                .and_then(serde_json::Value::as_str)
+                .map(PathBuf::from);
+        }
+    }
+
+    /// `path` made absolute: `~/` from the home directory of the machine
+    /// the session runs on, a relative path from the workspace of the session
+    /// on screen. Until a remote hub has said its home, `~/` stays as
+    /// written.
     fn full_path(&self, path: &str) -> String {
         let full = if let Some(rest) = path.strip_prefix("~/") {
-            self.home_path
-                .as_ref()
-                .filter(|_| !self.on_remote_hub())
-                .map(|home| home.join(rest))
+            if self.on_remote_hub() {
+                self.remote_home.as_ref()
+            } else {
+                self.home_path.as_ref()
+            }
+            .map(|home| home.join(rest))
         } else {
             self.panel_state
                 .workspace()
@@ -728,7 +777,7 @@ impl App {
     }
 
     /// Whether the session on screen runs on a remote hub's machine.
-    fn on_remote_hub(&self) -> bool {
+    pub(super) fn on_remote_hub(&self) -> bool {
         matches!(
             self.home.launch.location,
             crate::home::LaunchLocation::Remote { .. }

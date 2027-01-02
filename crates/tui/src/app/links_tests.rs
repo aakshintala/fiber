@@ -1469,3 +1469,30 @@ fn y_on_a_focused_file_link_copies_its_absolute_path() {
         Effect::Copy("/w/x/a.md".to_owned())
     );
 }
+
+#[test]
+fn on_a_remote_hub_a_home_link_copies_the_path_under_the_hubs_home() {
+    let (mut app, id) = file_link(std::path::Path::new("/w"), "~/report.html");
+    app.home.launch.location = crate::LaunchLocation::Remote { hub: "far".into() };
+    let sent = app.on_line(hello());
+    let ask: Value = sent
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|line| line["command"] == "directories")
+        .expect("the ask for the hub's home");
+    assert_eq!(ask["args"]["path"], "~/");
+    app.on_line(Line::Hub(contract::HubLine {
+        kind: HubEventKind::CommandAccepted,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: json!({"command_id": ask["id"],
+            "result": {"directories": [], "path": "/home/far"}})
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    }));
+    let path = "/home/far/report.html".to_owned();
+    assert_eq!(app.on_click(id), Effect::Copy(path.clone()));
+    app.focus = Some(id);
+    assert_eq!(app.on_key(Key::Char('y'), now()), Effect::Copy(path));
+}
