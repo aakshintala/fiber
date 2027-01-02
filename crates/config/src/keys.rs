@@ -133,6 +133,19 @@ impl Kind {
         }
     }
 
+    /// Whether a role object has a string `model` and a `credential` that is
+    /// not a string: the one role fault that names the credential, not the
+    /// role, in its refusal.
+    fn bad_role_credential(self, value: &Value) -> bool {
+        matches!(self, Self::Role)
+            && value.as_object().is_some_and(|object| {
+                object.get("model").is_some_and(Value::is_string)
+                    && object
+                        .get("credential")
+                        .is_some_and(|credential| !credential.is_string())
+            })
+    }
+
     /// How `/settings` edits a value of this type. Exhaustive, so a new
     /// kind cannot reach the view without a control.
     pub(crate) fn control(self) -> SettingControl {
@@ -1435,6 +1448,10 @@ fn walk(
                         }
                         if key.kind.accepts(&value) {
                             kept.insert(name, value);
+                        } else if key.kind.bad_role_credential(&value) {
+                            let mut field = path.clone();
+                            field.push("credential".to_owned());
+                            return Err(wrong(&field, "a string".into()));
                         } else {
                             return Err(wrong(path, key.kind.expected()));
                         }
