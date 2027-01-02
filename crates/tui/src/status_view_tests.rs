@@ -57,6 +57,7 @@ fn every_row_names_what_the_terminal_holds() {
         credential: Some(Some("work")),
         hub: None,
         version: Some("0.4.0"),
+        mode: "auto",
     };
     assert_eq!(
         lines(&facts),
@@ -95,6 +96,7 @@ fn a_value_that_does_not_fit_ends_in_an_ellipsis() {
         credential: None,
         hub: None,
         version: None,
+        mode: "auto",
     };
     let area = Rect::new(0, 0, 60, 24);
     let built = frame(&facts, List::default(), area.width);
@@ -122,6 +124,7 @@ fn values_not_received_yet_say_so_dim() {
         credential: None,
         hub: Some("work-box"),
         version: None,
+        mode: "auto",
     };
     let built = frame(&facts, List::default(), 0);
     let rows = lines(&facts);
@@ -155,6 +158,7 @@ fn the_rows_follow_what_the_status_says() {
         credential: Some(None),
         hub: None,
         version: Some("0.4.0"),
+        mode: "auto",
     };
     let rows = lines(&facts);
     assert_eq!(rows[1], "workspace    /w/fiber · detached");
@@ -182,6 +186,7 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         credential: Some(Some("work")),
         hub: None,
         version: Some("0.4.0"),
+        mode: "auto",
     };
     let built = frame(&facts, List::default(), 0);
     assert_eq!(built.footer, "↑↓/PgUp/PgDn move · Esc close");

@@ -635,3 +635,28 @@ fn renderer_error_draws_builtin_and_one_hook_notice() {
     });
     quit(run);
 }
+
+#[test]
+fn a_yolo_session_says_yolo_in_status_and_to_the_input_status_slot() {
+    let setup = Setup::new();
+    configure(&setup, None);
+    install(
+        &setup,
+        "mode",
+        "fiber.slot('input_status', {timeout=100,render=function(input,width) return {{{text='slot-mode='..input.mode}}} end})",
+        None,
+    );
+    let mut run = Run::spawn(&setup, 160, 48, &["--yolo"], &[]);
+    run.ready();
+    let sent = run.write(b"run the tool\r");
+    let finished = run.turn_finished(sent);
+    run.write(b"/status\r");
+    run.wait_screen(finished, "yolo in /status and the slot", |grid| {
+        grid.contents.contains("permissions  yolo") && grid.contents.contains("slot-mode=yolo")
+    });
+    let closed = run.write(b"\x1b[27u");
+    run.wait_screen(closed, "the status view closed", |grid| {
+        !grid.contents.contains("permissions  yolo")
+    });
+    quit(run);
+}

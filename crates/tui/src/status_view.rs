@@ -24,6 +24,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) hub: Option<&'a str>,
     /// Fiber's version, from the launch.
     pub(crate) version: Option<&'a str>,
+    /// The permission mode of the session on screen.
+    pub(crate) mode: &'a str,
 }
 
 /// The rows' name column: the longest name and two spaces.
@@ -51,7 +53,7 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List, width: u16) -> Frame {
                 .credential
                 .map(|label| label.unwrap_or("none").to_owned()),
         ),
-        entry("permissions", Some("auto".to_owned())),
+        entry("permissions", Some(facts.mode.to_owned())),
         entry("hub", Some(facts.hub.unwrap_or("this machine").to_owned())),
         entry("version", facts.version.map(str::to_owned)),
         entry(
