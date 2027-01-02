@@ -1553,3 +1553,32 @@ fn a_cascade_delete_notifies_removed_sessions_before_an_io_failure() {
         "the failed parent stays"
     );
 }
+
+#[test]
+fn a_dry_run_names_a_prompted_fork_by_its_own_first_prompt() {
+    let temp = Temp::new();
+    let child = temp.session("-p", 1, None);
+    let line = |kind: &str, seq: u64, payload: Value| {
+        json!({"kind": kind, "seq": seq, "session_id": id(1), "ts": 1,
+            "schema_version": contract::SCHEMA_VERSION, "payload": payload})
+    };
+    let started = line("session_started", 0, json!({"workspace": "/w"}));
+    let named = line(
+        "session_named",
+        1,
+        json!({"name": "fork of parent prompt", "by": "fork"}),
+    );
+    let turn = line(
+        "turn_started",
+        2,
+        json!({"input": [{"type": "message", "source": "driver",
+            "content": [{"type": "text", "text": "child prompt"}]}]}),
+    );
+    fs::write(
+        child.join("events.jsonl"),
+        format!("{started}\n{named}\n{turn}\n"),
+    )
+    .unwrap();
+    let answer = dry_run(&temp.hub(), json!({"session": id(1), "dry_run": true}));
+    assert_eq!(answer["names"][id(1)], json!("child prompt"));
+}
