@@ -1934,7 +1934,11 @@ pick an `-rc.<n>` tag. A candidate has no version tag of its own until it is
 released. Until `v1.2.0` exists, a first-party short name on that binary
 installs from the newest stable tag. `fiber extension update` on that binary,
 with or without a name, also moves first-party extensions to their newest tag
-through git, because there is no release archive to take them from. The
+through git, because there is no release archive to take them from. An
+installed first-party version that no tag reaches and that is not above the
+binary's, such as `1.2.0` from a candidate's archive, is no minimum then, so
+the update can move it down to the newest tag. A minimum another extension
+states still counts. The
 exception is the nightly channel once a nightly above `1.2.0` is published: the
 update takes them from that nightly's archive, as on any other binary.
 

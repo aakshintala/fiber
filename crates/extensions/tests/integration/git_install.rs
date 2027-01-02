@@ -3001,6 +3001,55 @@ fn update_all_named(setup: &Setup, repos: &Repos, name: &str) -> Result<Vec<Stri
     .commit()
 }
 
+/// A candidate's archive records the final version, which has no tag yet. The
+/// no-name update moves that member and an older one to the newest tag.
+#[test]
+fn update_all_moves_a_candidates_untagged_first_party_versions_to_the_newest_tag() {
+    let setup = Setup::new();
+    let mut repos = Repos::new(&setup);
+    let repo = "github.com/aakshintala/fiber";
+    let muse = "github.com/aakshintala/fiber/providers/muse";
+    let opencode = "github.com/aakshintala/fiber/providers/opencode";
+    // One release holds both: the tag lands with the second commit.
+    let release = |repos: &mut Repos, tag: &str| {
+        repos.tag(repo, "providers/muse", "", &manifest(muse), &[]);
+        repos.tag(repo, "providers/opencode", tag, &manifest(opencode), &[]);
+    };
+    release(&mut repos, "v1.2.0");
+    for name in [muse, opencode] {
+        plan(
+            &setup.home(),
+            &Request::Install(name.into()),
+            "1.2.0",
+            &repos.origin(),
+            &*fakes::clock::FakeClock::new(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        assert_eq!(versions(&setup)[name], "1.2.0");
+    }
+    release(&mut repos, "v1.3.0");
+    let path = setup.home().join("extensions/muse/.fiber.json");
+    let mut edited = record(&setup.home(), "muse");
+    edited["version"] = json!("1.3.1");
+    fs::write(path, edited.to_string()).unwrap();
+
+    for name in [muse, opencode] {
+        plan(
+            &setup.home(),
+            &Request::UpdateAll(name.into()),
+            "1.3.1",
+            &repos.origin(),
+            &*fakes::clock::FakeClock::new(),
+        )
+        .unwrap()
+        .commit()
+        .unwrap();
+        assert_eq!(versions(&setup)[name], "1.3.0");
+    }
+}
+
 /// The install record of `dir` under `extensions/`, as JSON.
 fn record(home: &Path, dir: &str) -> Value {
     serde_json::from_str(&record_text(home, dir)).unwrap()
