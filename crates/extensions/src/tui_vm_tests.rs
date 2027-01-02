@@ -1488,6 +1488,17 @@ fn builtin_view_slots_are_refused_and_owned_surfaces_load() {
 }
 
 #[test]
+fn the_model_view_slot_is_refused() {
+    let message = refused(
+        "fiber.slot('view:model', { timeout = 100, render = function() return {} end })",
+    );
+    assert!(
+        message.contains("`view:model` is not a slot name"),
+        "{message}"
+    );
+}
+
+#[test]
 fn click_returns_and_wire() {
     for (body, handled) in [
         ("return true", true),
