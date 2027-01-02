@@ -2389,8 +2389,28 @@ fn accepted_rewind_attaches_subscribes_and_closes_the_view() {
     // The terminal attaches to the new session; the view closes.
     assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
     assert!(app.session_view_screen(80).is_none());
-    // The turns the new session inherited are not ones it started.
+    // The turns the new session inherited are not ones it started, before
+    // or after its history loads.
     assert_eq!(app.panel_state().turns(), 0);
+    let point = out[0]["args"]["seq"].as_u64().unwrap_or_default();
+    finish_rewind_attach(
+        &mut app,
+        NEW,
+        commands.iter().map(Value::to_string).collect(),
+        SESSION,
+        point,
+        vec![segment_a().into_iter().take(4).collect(), segment_b()],
+    );
+    assert_eq!(app.panel_state().turns(), 0);
+    app.on_line(crate::link::Line::Session(history_line(
+        NEW,
+        "turn_started",
+        1,
+        Some("t_new"),
+        None,
+        message_input("next"),
+    )));
+    assert_eq!(app.panel_state().turns(), 1);
 }
 
 #[test]
