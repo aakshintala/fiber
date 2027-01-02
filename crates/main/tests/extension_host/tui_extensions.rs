@@ -652,11 +652,11 @@ fn a_yolo_session_says_yolo_in_status_and_to_the_input_status_slot() {
     let finished = run.turn_finished(sent);
     run.write(b"/status\r");
     run.wait_screen(finished, "yolo in /status and the slot", |grid| {
-        grid.contents.contains("permissions  yolo") && grid.contents.contains("slot-mode=yolo")
+        grid.contents.contains("permissions yolo") && grid.contents.contains("slot-mode=yolo")
     });
     let closed = run.write(b"\x1b[27u");
     run.wait_screen(closed, "the status view closed", |grid| {
-        !grid.contents.contains("permissions  yolo")
+        !grid.contents.contains("permissions yolo")
     });
     quit(run);
 }

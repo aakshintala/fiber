@@ -42,10 +42,16 @@ fn status_draws_the_latest_status_and_credential_the_session_sent() {
         .iter()
         .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
         .collect();
-    assert_eq!(rows[0], "session      s_aaaaaaaaaaaaaaaa · fix the parser");
-    assert_eq!(rows[2], "model        acme/m1");
-    assert_eq!(rows[3], "credential   work");
-    assert_eq!(rows[9], "turns        2 turns · 4 calls");
+    assert_eq!(rows[1], "  id          s_aaaaaaaaaaaaaaaa");
+    assert_eq!(rows[2], "  name        fix the parser");
+    assert_eq!(rows[4], "  activity    2 turns · 4 calls");
+    assert_eq!(rows[7], "  model       acme/m1");
+    assert_eq!(rows[8], "  credential  work");
+    assert_eq!(
+        rows[10],
+        "  spend       $0.25 billed · nothing on subscription"
+    );
+    assert_eq!(rows[14], "  hub         this machine · 1 terminal attached");
     // A credential switch is a `model_changed` naming the new label.
     app.on_line(session_line(
         "model_changed",
@@ -60,7 +66,7 @@ fn status_draws_the_latest_status_and_credential_the_session_sent() {
         .iter()
         .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
         .collect();
-    assert_eq!(rows[3], "credential   home");
+    assert_eq!(rows[8], "  credential  home");
 }
 
 #[test]
@@ -115,8 +121,8 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
         ));
         enter(&mut app, "/status");
         let rows = rows(&app);
-        assert_eq!(rows[5], format!("hub          {hub}"));
-        assert_eq!(rows[6], "version      0.4.0");
+        assert_eq!(rows[14], format!("  hub         {hub}"));
+        assert_eq!(rows[15], "  version     0.4.0");
     }
 }
 
@@ -125,5 +131,5 @@ fn status_says_yolo_once_the_session_disables_the_reviewer() {
     let mut app = attached();
     app.on_line(session_line("reviewer_disabled", json!({})));
     enter(&mut app, "/status");
-    assert_eq!(rows(&app)[4], "permissions  yolo");
+    assert_eq!(rows(&app)[13], "  permissions yolo");
 }
