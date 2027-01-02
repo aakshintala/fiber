@@ -997,6 +997,87 @@ fn usage_with_no_open_turn_and_an_unknown_id_is_dropped() {
     );
 }
 
+#[test]
+fn thinking_with_no_text_stands_above_the_reply_it_preceded_in_the_log() {
+    let shown = |streamed: bool, after_a_call: bool| {
+        let mut app = app();
+        start(&mut app, "go", 0);
+        step(&mut app, 0);
+        if after_a_call {
+            call(&mut app, "a_1", "read", json!({"path": "a.rs"}), 0);
+            step(&mut app, 0);
+        }
+        if streamed {
+            delta(&mut app, "a_m", "Done.", 0);
+        }
+        think(&mut app, "a_t", "", 0, 0);
+        text(&mut app, "a_m", "Done.", 0);
+        if after_a_call {
+            app.open(group(&app));
+        }
+        texts(&app)
+    };
+    let live = shown(true, false);
+    let row = |text: &str| live.iter().position(|line| line.contains(text));
+    assert!(
+        row("+ Thought").unwrap() < row("Done.").unwrap(),
+        "{live:?}"
+    );
+    assert_eq!(live, shown(false, false));
+    // After a call the block joins the call's group.
+    assert_eq!(shown(true, true), shown(false, true));
+}
+
+#[test]
+fn a_call_logged_before_the_reply_stands_above_it_as_in_the_log() {
+    // `docs/tui.md`, "Thinking": live order is the log's order.
+    let shown = |streamed: bool, call_first: bool, after_a_call: bool| {
+        let mut app = app();
+        start(&mut app, "go", 0);
+        step(&mut app, 0);
+        if after_a_call {
+            call(&mut app, "a_0", "read", json!({"path": "z.rs"}), 0);
+            step(&mut app, 0);
+        }
+        if streamed {
+            delta(&mut app, "a_m", "Done.", 0);
+            if !call_first {
+                // The call after the text is still streaming.
+                feed(
+                    &mut app,
+                    "tool_call_arguments_delta",
+                    Some("a_m"),
+                    0,
+                    json!({"index": 0, "name": "read", "text": "{}"}),
+                );
+            }
+        }
+        think(&mut app, "a_t", "", 0, 0);
+        if call_first {
+            call(&mut app, "a_1", "read", json!({"path": "a.rs"}), 0);
+            text(&mut app, "a_m", "Done.", 0);
+        } else {
+            text(&mut app, "a_m", "Done.", 0);
+            call(&mut app, "a_1", "read", json!({"path": "a.rs"}), 0);
+        }
+        for target in app.targets().into_iter().map(|(_, target)| target) {
+            if matches!(target, Target::Group(_)) {
+                app.open(target);
+            }
+        }
+        texts(&app)
+    };
+    for call_first in [true, false] {
+        for after_a_call in [false, true] {
+            assert_eq!(
+                shown(true, call_first, after_a_call),
+                shown(false, call_first, after_a_call),
+                "call first: {call_first}, after a call: {after_a_call}"
+            );
+        }
+    }
+}
+
 /// A turn with one group of two steps: a thought and a read, then an edit,
 /// a failed, a denied, a cancelled and a running call.
 fn ledger_app() -> App {
