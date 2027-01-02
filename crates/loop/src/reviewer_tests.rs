@@ -34,7 +34,7 @@ fn fixed_instructions_are_generic() {
     // R15/R16 ship the measured bytes, not another wording variant.
     assert_eq!(
         support::sha256_hex(PROMPT.as_bytes()),
-        "f95bef0b8d13a8664c9a299f465f019762e1f6eec0606f422c23055be211fac1"
+        "868ba817dd7f5006aa93377054dbf806841b673ef333532f86f844077bcda8eb"
     );
     assert!(
         !contains_private_vocabulary(PROMPT),
@@ -700,7 +700,9 @@ fn the_prompt_scopes_step_naming_to_direct_requests() {
         "reviewer.md lets a repeated proposal satisfy naming"
     );
     assert!(
-        PROMPT.contains("an address written inside a command the person asks for names that destination"),
+        PROMPT.contains(
+            "A message that is just `git push <url> <branch>` asks for it and names `<url>`."
+        ),
         "reviewer.md reads an address in the person's command as named"
     );
 }
