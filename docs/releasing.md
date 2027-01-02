@@ -473,7 +473,7 @@ A candidate newer than the channel's newest release has no published release
 ("Release candidates"). There `fiber update` leaves `fiber`, `fiber-keeper`
 and `docs/` as they are, downloads no release archive, and does not restart the
 hub. It updates installed extensions as `fiber extension update` does on a
-candidate (`docs/extensions.md`, "Staying current"), says that this version is
+candidate (`docs/extensions.md`, "Versions"), says that this version is
 not published so only extensions were updated, and exits 0. An extension
 update that fails still fails the command. Once the channel publishes a newer
 release, or this version itself, the update runs the steps above.
