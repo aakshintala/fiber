@@ -119,3 +119,11 @@ fn status_names_the_hub_and_the_version_from_the_launch() {
         assert_eq!(rows[6], "version      0.4.0");
     }
 }
+
+#[test]
+fn status_says_yolo_once_the_session_disables_the_reviewer() {
+    let mut app = attached();
+    app.on_line(session_line("reviewer_disabled", json!({})));
+    enter(&mut app, "/status");
+    assert_eq!(rows(&app)[4], "permissions  yolo");
+}
