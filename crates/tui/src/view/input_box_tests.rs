@@ -2165,6 +2165,8 @@ fn status_rows_replacement_draws_its_lines_under_the_row() {
 #[derive(Debug, Default)]
 struct ContextRecorder {
     seen: std::cell::RefCell<Vec<Option<(u64, u64)>>>,
+    /// The permission mode handed on every call.
+    modes: std::cell::RefCell<Vec<String>>,
 }
 
 impl crate::ext::Renderer for ContextRecorder {
@@ -2185,6 +2187,7 @@ impl crate::ext::Renderer for ContextRecorder {
         _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
     ) -> crate::ext::Decision {
         if let crate::ext::Input::InputStatus(row) = input {
+            self.modes.borrow_mut().push(row.mode.to_owned());
             self.seen.borrow_mut().push(
                 row.context
                     .as_ref()
@@ -2193,6 +2196,24 @@ impl crate::ext::Renderer for ContextRecorder {
         }
         crate::ext::tests::decide("context-recorder", || Ok(Vec::new()))
     }
+}
+
+/// The input_status slot is handed the session's permission mode: `yolo`
+/// once it disables the reviewer (`docs/tui.md`, "Extension seams").
+#[test]
+fn the_input_status_input_says_yolo_once_the_reviewer_is_disabled() {
+    use std::rc::Rc;
+    let mut app = full(100, 30);
+    let fake = Rc::new(ContextRecorder::default());
+    let renderer: Rc<dyn crate::ext::Renderer> = fake.clone();
+    app.install_renderer(renderer);
+    app.on_line(session_line(
+        "s_aaaaaaaaaaaaaaaa",
+        "reviewer_disabled",
+        serde_json::json!({}),
+    ));
+    let _ = screen(&app, 100, 30);
+    assert_eq!(fake.modes.take().last().map(String::as_str), Some("yolo"));
 }
 
 /// The input_status slot is handed the context figures, and a zero window

@@ -1004,6 +1004,7 @@ impl App {
                         crate::LaunchLocation::Remote { hub } => Some(hub.as_str()),
                     },
                     version: Some(self.home.launch.version.as_str()),
+                    mode: crate::view::panel::permission_mode(self),
                 },
                 *list,
                 width,

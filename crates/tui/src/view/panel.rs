@@ -28,7 +28,7 @@ mod selection;
 pub(super) const PERMISSION_MODE: &str = "auto";
 
 /// The attached or open delegate's effective permission label.
-pub(super) fn permission_mode(app: &App) -> &'static str {
+pub(crate) fn permission_mode(app: &App) -> &'static str {
     let panel = app.panel_state();
     let reviewer_disabled = match app.delegate_session() {
         Some(session) => panel.delegate_reviewer_disabled_for(&session),

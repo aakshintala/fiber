@@ -4007,13 +4007,14 @@ fn the_input_status_table_holds_the_docs_fields() {
             tokens: 268_000,
             window: 1_000_000,
         }),
+        mode: "yolo",
         flat: false,
     });
     assert_eq!(
         input_value(&input),
         json!({
             "workspace": "/w/fiber",
-            "mode": "auto",
+            "mode": "yolo",
             "model": "test/model",
             "thinking": "high",
             "context": {"tokens": 268_000, "window": 1_000_000},
@@ -4026,6 +4027,7 @@ fn the_input_status_table_holds_the_docs_fields() {
         model: None,
         thinking: None,
         context: None,
+        mode: "auto",
         flat: true,
     });
     assert_eq!(input_value(&bare), json!({"mode": "auto", "flat": true}));

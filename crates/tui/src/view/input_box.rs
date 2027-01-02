@@ -630,6 +630,7 @@ fn row_input(app: &App, flat: bool) -> InputStatus<'_> {
         model,
         thinking,
         context: known.map(|(window, tokens)| Context { tokens, window }),
+        mode: permission_mode(app),
         flat,
     }
 }
