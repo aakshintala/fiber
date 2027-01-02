@@ -112,6 +112,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )
@@ -130,6 +131,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             true
         )
@@ -148,6 +150,7 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.3.0".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: true,
             },
             true
         )
@@ -176,10 +179,33 @@ fn archive_extension_update_uses_fiber_update_channel_and_release_selection() {
             super::SelectedRelease {
                 version: "0.2.0-nightly.20240102".to_owned(),
                 commit: Some(TAG_COMMIT.to_owned()),
+                ahead: false,
             },
             false
         )
     );
+
+    // A candidate behind the newest nightly takes that nightly's archive.
+    let list = serde_json::json!([
+        {"tag_name":"v1.3.0-nightly.20270101","prerelease":true,"draft":false}
+    ]);
+    let ahead = World::new(
+        "0.1.0",
+        "1.3.0-nightly.20270101",
+        "v1.1.0",
+        Some(list),
+        OLD_BINARY,
+    );
+    let (selected, _) = super::release_version(
+        "1.2.0",
+        Some(RUNNING_COMMIT),
+        Channel::Nightly,
+        &ahead.bases(),
+        &observe,
+    )
+    .unwrap();
+    assert_eq!(selected.version, "1.3.0-nightly.20270101");
+    assert!(!super::unpublished(&selected, Channel::Nightly, &ahead.bases(), &observe).unwrap());
 }
 
 // `update` runs against a fixture release server and a local fiber git
